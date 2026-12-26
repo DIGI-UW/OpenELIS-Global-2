@@ -152,4 +152,73 @@ describe("OGC-1200 lab blanks and duplicates on a run", () => {
     });
     expect(onRecorded).toHaveBeenCalledWith(answer);
   });
+  describe("switching from a numeric test to a qualitative one", () => {
+    const TWO_TESTS: RunQc = {
+      ...QC,
+      tests: [
+        QC.tests[0],
+        {
+          testId: "12",
+          testName: "HIV rapid",
+          verdict: "PASS",
+          controls: [],
+          items: [],
+        },
+      ],
+    };
+
+    const openOnGlucoseThenPickHiv = () => {
+      utilsMock.getFromOpenElisServer.mockImplementation(
+        (url: string, callback: (body: unknown) => void) =>
+          url === "/rest/result-runs/7/qc-items/outcomes?testId=12"
+            ? callback([
+                { id: "1438", value: "Positive" },
+                { id: "1439", value: "Negative" },
+              ])
+            : callback([]),
+      );
+      utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+        (_url: string, _body: string, callback: (body: unknown) => void) =>
+          callback(TWO_TESTS),
+      );
+      render(
+        <IntlProvider locale="en" messages={messages}>
+          <RunQcBlock runId={7} qc={TWO_TESTS} onRecorded={vi.fn()} active />
+        </IntlProvider>,
+      );
+      fireEvent.click(screen.getByTestId("run-qc-record-item"));
+      fireEvent.change(screen.getByLabelText("Value read"), {
+        target: { value: "42" },
+      });
+      fireEvent.change(screen.getByLabelText("Test"), {
+        target: { value: "12" },
+      });
+      expect(screen.queryByLabelText("Value read")).toBeNull();
+    };
+
+    it("records the answer picked, not the number typed for the first test", () => {
+      openOnGlucoseThenPickHiv();
+      fireEvent.change(screen.getByLabelText("Outcome read"), {
+        target: { value: "1438" },
+      });
+      fireEvent.click(screen.getByTestId("run-qc-item-save"));
+
+      const [, body] = utilsMock.postToOpenElisServerJsonResponse.mock.calls[0];
+      expect(JSON.parse(body)).toMatchObject({
+        testId: "12",
+        value: null,
+        outcome: "1438",
+      });
+    });
+
+    it("does not record with no answer picked", () => {
+      openOnGlucoseThenPickHiv();
+      fireEvent.click(screen.getByTestId("run-qc-item-save"));
+
+      expect(
+        screen.getByText(messages["run.qc.item.incomplete"]),
+      ).toBeVisible();
+      expect(utilsMock.postToOpenElisServerJsonResponse).not.toHaveBeenCalled();
+    });
+  });
 });
