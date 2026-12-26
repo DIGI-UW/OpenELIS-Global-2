@@ -3,7 +3,10 @@ package org.openelisglobal.eqa.controller;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.verifyZeroInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -26,6 +29,8 @@ import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 @RunWith(MockitoJUnitRunner.class)
 public class EQAOrdersRestControllerTest {
@@ -185,6 +190,32 @@ public class EQAOrdersRestControllerTest {
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals(1, response.getBody().size());
+    }
+
+    @Test
+    public void testListOrders_WithMalformedFromDate_Returns400() throws Exception {
+        ResponseEntity<List<Map<String, Object>>> response = controller.listOrders(null, null, null, "not-a-date", null,
+                null);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyZeroInteractions(sampleEQAService);
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc.perform(get("/rest/eqa/orders").param("from", "not-a-date")).andExpect(status().isBadRequest());
+        verifyZeroInteractions(sampleEQAService);
+    }
+
+    @Test
+    public void testListOrders_WithMalformedToDate_Returns400() throws Exception {
+        ResponseEntity<List<Map<String, Object>>> response = controller.listOrders(null, null, null, null, "2026-13-40",
+                null);
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        verifyZeroInteractions(sampleEQAService);
+
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc.perform(get("/rest/eqa/orders").param("to", "2026-13-40")).andExpect(status().isBadRequest());
+        verifyZeroInteractions(sampleEQAService);
     }
 
     @Test
