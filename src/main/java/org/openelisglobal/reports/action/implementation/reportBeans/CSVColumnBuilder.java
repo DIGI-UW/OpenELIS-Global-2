@@ -398,6 +398,8 @@ public abstract class CSVColumnBuilder {
                     return "F"; // Finished, Finale
                 case NonConforming_depricated:
                     return "N"; // Non-conforming, Non-conformes
+                default:
+                    return "?";
                 }
             case ANALYSIS_STATUS:
                 AnalysisStatus analysisStatus = StatusService.getInstance().getAnalysisStatusForID(value);
@@ -420,6 +422,10 @@ public abstract class CSVColumnBuilder {
                     return "Non Conforme"; // commenced, commenc�
                 case Finalized:
                     return "Validation_Biologique"; // Finished, Finale
+                case RejectedByReferenceLab:
+                    return "Rejet - Laboratoire de reference";
+                default:
+                    return "?";
                 }
             case PROJECT:
                 return translateProjectId(value);
