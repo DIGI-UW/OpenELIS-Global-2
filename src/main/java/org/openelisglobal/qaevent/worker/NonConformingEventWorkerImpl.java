@@ -4,12 +4,16 @@ import java.lang.reflect.InvocationTargetException;
 import java.sql.Date;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.dom4j.Document;
 import org.dom4j.DocumentException;
 import org.dom4j.DocumentHelper;
 import org.dom4j.Element;
+import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.DateUtil;
@@ -217,6 +221,37 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
         return null;
     }
 
+    private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+    private static final Pattern DISPLAY_DATE = Pattern.compile("\\d{2}/\\d{2}/\\d{4}");
+
+    /**
+     * Reads the date a corrective action was completed. The React page sends it as
+     * ISO {@code yyyy-MM-dd}. A date written {@code nn/nn/nnnn} is still read, in
+     * the site's display order and as a real calendar date, so a month-first date
+     * is never taken day-first (12/25/2026 used to be saved as 12 January 2028).
+     * Any other shape, such as a two-digit year or trailing text, is refused.
+     *
+     * @return the date, or null when the value is blank or not a real date
+     */
+    static Date parseCompletionDate(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.trim();
+        try {
+            if (ISO_DATE.matcher(trimmed).matches()) {
+                return Date.valueOf(LocalDate.parse(trimmed));
+            }
+            if (!DISPLAY_DATE.matcher(trimmed).matches()) {
+                return null;
+            }
+            return DateUtil.convertStringDateToSqlDate(trimmed);
+        } catch (DateTimeParseException | LIMSRuntimeException e) {
+            LogEvent.logError(e);
+            return null;
+        }
+    }
+
     /**
      * Parse date string trying multiple formats (MM/dd/yyyy and dd/MM/yyyy).
      */
@@ -370,7 +405,7 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
             // per-row action-log date, so nce_action_log.date_completed was lost.
             // Mirror the NCE completion date onto each log whose own date is unset,
             // parsed exactly as the callers parse it so the two stay consistent.
-            Date completed = getDate(form.getDateCompleted(), "dd/MM/yyyy");
+            Date completed = parseCompletionDate(form.getDateCompleted());
             if (actionLogs != null) {
                 for (NceActionLog actionLog : actionLogs) {
                     actionLog.setNcEventId(ncEvent.getId());
@@ -389,8 +424,7 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
         NcEvent ncEvent = ncEventService.get(Integer.valueOf(form.getId()));
         if (ncEvent != null) {
             ncEvent.setDiscussionDate(form.getDiscussionDate());
-            ncEvent.setDateCompleted(getDate(form.getDateCompleted(), "dd/MM/yyyy")); // Convert the string to a Date
-                                                                                      // object
+            ncEvent.setDateCompleted(parseCompletionDate(form.getDateCompleted()));
             setActionLogs(form, ncEvent);
 
             // Record the effectiveness verdict when the review was answered. Only a
@@ -448,7 +482,7 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
             ncEvent.setEffective(form.getEffective());
             SystemUser systemUser = systemUserService.getUserById(form.getCurrentUserId());
             ncEvent.setSignature(systemUser.getNameForDisplay());
-            ncEvent.setDateCompleted(getDate(form.getDateCompleted(), "dd/MM/yyyy"));
+            ncEvent.setDateCompleted(parseCompletionDate(form.getDateCompleted()));
             ncEvent.setSysUserId(form.getCurrentUserId());
             ncEventService.update(ncEvent);
 
