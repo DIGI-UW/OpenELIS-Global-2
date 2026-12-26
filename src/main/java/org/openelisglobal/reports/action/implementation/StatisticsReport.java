@@ -34,6 +34,7 @@ import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.test.valueholder.TestSection;
 import org.openpdf.text.Document;
 import org.openpdf.text.Font;
 import org.openpdf.text.Phrase;
@@ -157,6 +158,18 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                 item.getSamplesNov(), item.getTestsDec(), item.getSamplesDec() };
     }
 
+    /**
+     * The lab sections whose analyses are counted. Choosing no lab unit means every
+     * section, as choosing no priority or reception time means no filter on those.
+     */
+    static List<String> testSectionIdsToCount(ReportForm form) {
+        if (form.getLabSections() == null || form.getLabSections().isEmpty()) {
+            return SpringContext.getBean(TestSectionService.class).getAllTestSections().stream().map(TestSection::getId)
+                    .collect(Collectors.toList());
+        }
+        return new ArrayList<>(form.getLabSections());
+    }
+
     public void createReportData(ReportForm form) {
         AnalysisService analysisService = SpringContext.getBean(AnalysisService.class);
         TestService testService = SpringContext.getBean(TestService.class);
@@ -164,7 +177,7 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
 
         Date lastDate = DateUtil.getLastDayOfTheYear(Integer.valueOf(form.getUpperYear()));
         List<Test> testList = testService.getAllActiveTests(false);
-        List<String> testSectionIds = form.getLabSections().stream().collect(Collectors.toList());
+        List<String> testSectionIds = testSectionIdsToCount(form);
         reportItems = new ArrayList<>();
         testList.forEach(test -> {
             List<Analysis> yearAnalysis = new ArrayList();
@@ -185,7 +198,7 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                     .collect(Collectors.toList());
 
             // filter the analysis by priority
-            if (form.getPriority() != null || form.getPriority().size() > 0) {
+            if (form.getPriority() != null && !form.getPriority().isEmpty()) {
                 if (form.getPriority().size() < OrderPriority.values().length) {
                     yearAnalysis = yearAnalysis.stream().filter(
                             analysis -> form.getPriority().contains(analysis.getSampleItem().getSample().getPriority()))
@@ -384,13 +397,14 @@ public class StatisticsReport extends IndicatorReport implements IReportCreator,
                 .formatDateAsText(DateUtil.getFistDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         String endDate = DateUtil.formatDateAsText(DateUtil.getLastDayOfTheYear(Integer.valueOf(form.getUpperYear())));
         year = startDate + " - " + endDate;
-        priority = form.getPriority().stream().map(priority -> getPriorityMap().get(priority.name()).toString())
-                .collect(Collectors.joining(" , "));
-        labUnits = form.getLabSections().stream()
+        priority = form.getPriority() != null ? form.getPriority().stream()
+                .map(priority -> getPriorityMap().get(priority.name()).toString()).collect(Collectors.joining(" , "))
+                : "";
+        labUnits = form.getLabSections() != null ? form.getLabSections().stream()
                 .map(labunitId -> testSectionService.getTestSectionById(labunitId).getLocalizedName())
-                .collect(Collectors.joining(" , "));
-        receptionTime = form.getReceptionTime().stream().map(time -> getReceptionTimeMap().get(time.name()).toString())
-                .collect(Collectors.joining(" ,"));
+                .collect(Collectors.joining(" , ")) : "";
+        receptionTime = form.getReceptionTime() != null ? form.getReceptionTime().stream()
+                .map(time -> getReceptionTimeMap().get(time.name()).toString()).collect(Collectors.joining(" ,")) : "";
     }
 
     private Map getReceptionTimeMap() {
