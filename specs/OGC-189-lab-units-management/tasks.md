@@ -154,13 +154,13 @@ no shadow column.
 
 Nothing exists — no export, no import, no `FileUploader` in the surface.
 
-- [ ] T200 Add the `import-export` section to [sectionConfig.js](../../frontend/src/components/admin/labUnitManagement/sectionConfig.js) (currently `basic-info`, `assigned-tests`, `display-order` only) and the contextual SideNav
-- [ ] T201 Export to JSON with the three option sets — config only / with tests / full. **Must include the `domain` field**
-- [ ] T202 [P] Export to CSV for review
-- [ ] T203 Import: validate before applying, **including Domain enum values** (CLINICAL / ENVIRONMENTAL / VECTOR — there is no `BOTH`)
-- [ ] T204 Import preview showing the changes to be applied
-- [ ] T205 Import modes: create only / update only / both
-- [ ] T206 Import handles missing references gracefully (AC: Epic, Import/Export)
+- [x] T200 Add the `import-export` section to [sectionConfig.js](../../frontend/src/components/admin/labUnitManagement/sectionConfig.js) (currently `basic-info`, `assigned-tests`, `display-order` only) and the contextual SideNav
+- [x] T201 Export to JSON with the three option sets — config only / with tests / full. **Must include the `domain` field**
+- [x] T202 [P] Export to CSV for review
+- [x] T203 Import: validate before applying, **including Domain enum values** (CLINICAL / ENVIRONMENTAL / VECTOR — there is no `BOTH`)
+- [x] T204 Import preview showing the changes to be applied
+- [x] T205 Import modes: create only / update only / both
+- [x] T206 Import handles missing references gracefully (AC: Epic, Import/Export)
 
 ### List view gaps
 
