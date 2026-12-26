@@ -6,7 +6,7 @@ This directory now follows a single authoritative path for analyzer E2E parity.
 
 Start source development with `scripts/dev-stack up`. Export
 `eval "$(scripts/dev-stack env)"` from the repository root, then use the native
-Playwright/npm commands in `frontend`. Development data persists until an
+Playwright/pnpm commands in `frontend`. Development data persists until an
 explicit reset.
 
 Use `scripts/run-ci-checks.sh` for isolated CI. Select a CI job through that
@@ -111,8 +111,8 @@ The `harness-demo-video` Playwright project records every harness story tagged
 `@evidence` and nothing else. The tags on a story also say where its video
 belongs: one lane per analyzer type (`@astm`, `@hl7`, `@file`) and one stage
 (`@admin`, `@setup`, `@results`, `@exceptions`). After
-`npm run pw:test:harness-demo-video` (which also writes the JSON report),
-`npm run pw:evidence-videos` turns each recording into one MP4 under
+`pnpm run pw:test:harness-demo-video` (which also writes the JSON report),
+`pnpm run pw:evidence-videos` turns each recording into one MP4 under
 `evidence-videos/<lane>/<stage>/`, with the stretches in which nothing on screen
 changes cut short, and lists them in `index.json`. A story without its three
 tags, or without a passing recording, stops the packager. The videos are

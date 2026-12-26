@@ -72,7 +72,7 @@ echo "Step 5: Running sample Cypress test (should fail)..."
 echo ""
 
 cd frontend
-if npm run cy:run -- --spec "cypress/e2e/storageAssignment.cy.js" 2>&1 | head -50; then
+if pnpm run cy:run --spec "cypress/e2e/storageAssignment.cy.js" 2>&1 | head -50; then
     echo "⚠️  WARNING: Cypress test passed, but it should have failed"
 else
     echo "✅ Cypress test failed as expected"
@@ -96,7 +96,7 @@ echo "  1. Stop containers: docker compose -f build.docker-compose.yml -f /tmp/b
 echo "  2. Start with test context: docker compose -f build.docker-compose.yml up -d"
 echo "  3. Verify storage rooms exist: docker exec openelisglobal-database psql -U clinlims -d clinlims -c \"SELECT code FROM storage_room WHERE code IN ('MAIN', 'SEC', 'INACTIVE');\""
 echo "  4. Run load-test-fixtures.sh: ./src/test/resources/load-test-fixtures.sh"
-echo "  5. Run Cypress test: cd frontend && npm run cy:run -- --spec \"cypress/e2e/storageAssignment.cy.js\""
+echo "  5. Run Cypress test: cd frontend && pnpm run cy:run --spec \"cypress/e2e/storageAssignment.cy.js\""
 echo ""
 
 # Cleanup

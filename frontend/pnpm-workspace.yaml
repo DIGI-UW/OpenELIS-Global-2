@@ -1,0 +1,12 @@
+packages:
+  - "packages/*"
+
+# pnpm runs dependency install scripts only for the packages listed here.
+# Cypress downloads its binary in one; set CYPRESS_INSTALL_BINARY=0 to skip it.
+onlyBuiltDependencies:
+  - cypress
+
+overrides:
+  dompurify: 3.4.17
+  lodash: 4.18.1
+  qs: 6.16.1

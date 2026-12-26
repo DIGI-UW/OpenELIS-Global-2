@@ -7,7 +7,7 @@
 # Stages:
 #   base    — node + deps + source (shared foundation, deduped by layer cache)
 #   dev     — Vite dev server with HMR (used by harness local-dev mode)
-#   build   — runs `npm run build` to produce dist/ (intermediate, not shipped)
+#   build   — runs `pnpm run build` to produce dist/ (intermediate, not shipped)
 #   runtime — nginx serving the built SPA (used by CI, prod, harness CI-parity)
 #
 # Callers:
@@ -23,23 +23,23 @@ FROM node:20.20-alpine AS base
 RUN apk update && apk upgrade && apk add --no-cache bash
 WORKDIR /app
 ENV PATH=/app/node_modules/.bin:$PATH
-COPY package.json package-lock.json ./
-# The module SDK is a workspace package: npm ci needs its manifest to be present.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# The module SDK is a workspace package: pnpm needs its manifest to be present.
 COPY packages ./packages
-# legacy-peer-deps: React 17 + @carbon/react v1.15 genuinely requires it.
-# Durable fix lands in #3452 (pnpm migration, epic #3449 M1.f).
+# Corepack provides the pnpm version pinned by "packageManager" in package.json.
+RUN corepack enable pnpm
 # Cypress runs in dedicated E2E jobs; app images do not need its binary.
-RUN CYPRESS_INSTALL_BINARY=0 npm ci --legacy-peer-deps
+RUN CYPRESS_INSTALL_BINARY=0 pnpm install --frozen-lockfile
 COPY . ./
 
 # ---- dev: Vite dev server (HMR via volume mounts from harness compose) ----
 FROM base AS dev
 EXPOSE 80
-CMD ["npm", "start"]
+CMD ["pnpm", "start"]
 
 # ---- build: produce dist/ (intermediate stage, never shipped directly) ----
 FROM base AS build
-RUN npm run build
+RUN pnpm run build
 
 # ---- runtime: nginx serving static SPA on HTTP :80 (edge-termination pattern) ----
 FROM nginx:1.27-alpine AS runtime

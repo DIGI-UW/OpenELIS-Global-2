@@ -1,8 +1,8 @@
-# Dependencies — installed fresh inside the build via `npm ci` from the
-# committed package-lock.json. Copying the host's node_modules/ overwrites
+# Dependencies — installed fresh inside the build via `pnpm install --frozen-lockfile` from the
+# committed pnpm-lock.yaml. Copying the host's node_modules/ overwrites
 # the deterministic install with whatever stale tree the dev had locally
 # (e.g. pre-Vite-migration sass 1.58.3 missing initAsyncCompiler).
-node_modules
+**/node_modules
 .npm
 .pnpm-store
 

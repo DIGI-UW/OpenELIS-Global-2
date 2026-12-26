@@ -311,7 +311,7 @@ Then customize `.env` for your environment (database passwords, domain, etc.).
 
 **Code Quality:**
 
-- **Prettier 3.4.2**: `npm run format` (MUST run before commit)
+- **Prettier 3.4.2**: `pnpm run format` (MUST run before commit)
 - **ESLint 8.48.0** (linting)
 
 ### FHIR Integration
@@ -939,22 +939,22 @@ scripts/dev-stack up
 cd frontend
 
 # Install dependencies
-npm install
+pnpm install
 
 # Start development server (with hot reload)
-npm start
+pnpm start
 
 # Format code (MUST run before commit)
-npm run format
+pnpm run format
 
 # Run unit tests
-npm test
+pnpm test
 
 # Run E2E tests (individual file during development)
-npm run cy:run -- --spec "cypress/e2e/{feature}.cy.js"
+pnpm run cy:run --spec "cypress/e2e/{feature}.cy.js"
 
 # Run full E2E suite (CI/CD only, not during development)
-npm run cy:run
+pnpm run cy:run
 ```
 
 **Docker:**
@@ -1020,14 +1020,14 @@ git checkout -b feat/009-sidenav-m2-frontend
 ```bash
 # 1. Format code (BOTH commands required)
 mvn spotless:apply
-cd frontend && npm run format && cd ..
+cd frontend && pnpm run format && cd ..
 
 # 2. Verify build passes
 mvn clean install -DskipTests -Dmaven.test.skip=true
 
 # 3. Run relevant tests
 mvn test  # Unit + integration tests
-npm run cy:run -- --spec "cypress/e2e/{feature}.cy.js"  # Individual E2E test
+pnpm run cy:run --spec "cypress/e2e/{feature}.cy.js"  # Individual E2E test
 
 # 4. Verify constitution compliance
 # Check .specify/memory/constitution.md for relevant principles
@@ -1727,9 +1727,9 @@ for E2E testing requirements.
 **CRITICAL - Environment Note:**
 
 In Claude Code CLI environment (and some CI environments),
-`ELECTRON_RUN_AS_NODE=1` is set, which breaks Cypress. All `npm run cy:*`
+`ELECTRON_RUN_AS_NODE=1` is set, which breaks Cypress. All `pnpm run cy:*`
 scripts include `unset ELECTRON_RUN_AS_NODE` to work around this. **ALWAYS use
-the npm scripts.**
+the pnpm scripts.**
 
 **Execution Strategy (Constitution V.5):**
 
@@ -1738,26 +1738,26 @@ the npm scripts.**
 3. **After Each Push:** Run `scripts/run-ci-checks.sh` while GitHub CI runs; it
    owns the isolated Cypress stacks and the full test package
 
-**Available npm Scripts (use these, NOT direct cypress commands):**
+**Available pnpm Scripts (use these, NOT direct cypress commands):**
 
 ```bash
 # Run specific test file
-npm run cy:spec "cypress/e2e/home.cy.js"
+pnpm run cy:spec "cypress/e2e/home.cy.js"
 
 # Run all admin tests
-npm run cy:admin
+pnpm run cy:admin
 
 # Run full suite (development)
-npm run cy:run
+pnpm run cy:run
 
 # Focused debugging with fail-fast (not full CI parity)
-npm run cy:failfast
+pnpm run cy:failfast
 
 # Run specific test with fail-fast
-npm run cy:failfast:spec "cypress/e2e/AdminE2E/notifyUser.cy.js"
+pnpm run cy:failfast:spec "cypress/e2e/AdminE2E/notifyUser.cy.js"
 
 # Open Cypress UI (interactive mode)
-npm run cy:open
+pnpm run cy:open
 ```
 
 **Anti-Pattern:** Reporting a targeted browser run as full CI parity. Use the
@@ -1847,9 +1847,9 @@ describe("User Story P1: Sample Storage Assignment", () => {
 >
 > **Execution Contract:**
 >
-> - Always use `npm run pw:test` scripts (never raw `npx playwright test`)
+> - Always use `pnpm run pw:test` scripts (never raw `pnpm exec playwright test`)
 > - For interactive development, export `scripts/dev-stack env` from the
->   repository root, then run `npm run pw:test --` from `frontend`. For CI
+>   repository root, then run `pnpm run pw:test` from `frontend`. For CI
 >   validation, the full runner owns fresh stacks for the core and analyzer
 >   projects.
 > - `TEST_USER` and `TEST_PASS` are required
@@ -1972,29 +1972,29 @@ when no suggestions appear.
 
 **Full guide:** `.specify/guides/playwright-best-practices.md`
 
-#### Available npm Scripts
+#### Available pnpm Scripts
 
 ```bash
 cd frontend
 
 # Run all projects
-npm run pw:test
+pnpm run pw:test
 
 # Run specific project
-npm run pw:test -- --project=core-app
-npm run pw:test -- --project=core-demo
-npm run pw:test -- --project=harness-foundational
-npm run pw:test -- --project=harness-demo
+pnpm run pw:test --project=core-app
+pnpm run pw:test --project=core-demo
+pnpm run pw:test --project=harness-foundational
+pnpm run pw:test --project=harness-demo
 
 # Record demo videos (local only)
-npm run pw:test -- --project=core-demo-video
-npm run pw:test -- --project=harness-demo-video
+pnpm run pw:test --project=core-demo-video
+pnpm run pw:test --project=harness-demo-video
 
 # Run specific test file
-npm run pw:test -- playwright/tests/demo/harness/ogc-1054-m3-guided-setup.spec.ts
+pnpm run pw:test playwright/tests/demo/harness/ogc-1054-m3-guided-setup.spec.ts
 
 # Interactive UI mode
-npm run pw:test:ui
+pnpm run pw:test:ui
 ```
 
 #### Local Execution
@@ -2005,9 +2005,9 @@ For interactive checks, the development launcher owns setup and endpoints:
 scripts/dev-stack up
 eval "$(scripts/dev-stack env)"
 cd frontend
-npm run pw:test -- --project=core-app <spec-path>
-npm run pw:test -- --project=harness-demo <spec-path>
-npm run pw:test -- --project=core-demo-video <spec-path>
+pnpm run pw:test --project=core-app <spec-path>
+pnpm run pw:test --project=harness-demo <spec-path>
+pnpm run pw:test --project=core-demo-video <spec-path>
 ```
 
 For full CI, run `scripts/run-ci-checks.sh` on the committed candidate. For a
@@ -2253,7 +2253,7 @@ without validating the full suite
 
 ```bash
 # 1. Run individual test (passes)
-npm run cy:spec "cypress/e2e/home.cy.js"
+pnpm run cy:spec "cypress/e2e/home.cy.js"
 # 2. Push without running full suite
 git push  # CI fails 60 minutes later
 ```
@@ -2262,17 +2262,17 @@ git push  # CI fails 60 minutes later
 
 ```bash
 # 1. Run individual tests during development
-npm run cy:spec "cypress/e2e/home.cy.js"
+pnpm run cy:spec "cypress/e2e/home.cy.js"
 
 # 2. BEFORE PUSHING: Run full suite with fail-fast (MANDATORY)
-npm run cy:failfast
+pnpm run cy:failfast
 
 # 3. Only push if full suite passes
 git push
 ```
 
 **Note:** In Claude Code CLI environment, `ELECTRON_RUN_AS_NODE=1` breaks
-Cypress. Always use `npm run cy:*` scripts, NOT direct `npx cypress` commands.
+Cypress. Always use `pnpm run cy:*` scripts, NOT direct `pnpm exec cypress` commands.
 
 ### javax.persistence vs jakarta.persistence
 
@@ -2320,7 +2320,7 @@ Before creating PR, verify ALL items:
 4. **Code Formatting (MANDATORY):**
 
    - Backend: `mvn spotless:apply` - MUST run before commit
-   - Frontend: `npm run format` - MUST run before commit
+   - Frontend: `pnpm run format` - MUST run before commit
    - Pre-commit hooks recommended
 
 5. **Build Verification:**
@@ -2488,16 +2488,16 @@ Before creating PR, verify ALL items:
 mvn clean install -DskipTests -Dmaven.test.skip=true
 
 # Format code (MUST before commit)
-mvn spotless:apply && cd frontend && npm run format && cd ..
+mvn spotless:apply && cd frontend && pnpm run format && cd ..
 
 # Hot reload backend
 scripts/dev-stack up
 
-# E2E tests - ALWAYS use npm scripts (unset ELECTRON_RUN_AS_NODE is required)
-npm run cy:spec "cypress/e2e/{feature}.cy.js"  # Individual test (development)
-npm run cy:admin                                # All admin tests
-npm run cy:failfast                             # Full suite with fail-fast (BEFORE PUSHING)
-npm run cy:failfast:spec "cypress/e2e/..."      # Specific test with fail-fast
+# E2E tests - ALWAYS use pnpm scripts (unset ELECTRON_RUN_AS_NODE is required)
+pnpm run cy:spec "cypress/e2e/{feature}.cy.js"  # Individual test (development)
+pnpm run cy:admin                                # All admin tests
+pnpm run cy:failfast                             # Full suite with fail-fast (BEFORE PUSHING)
+pnpm run cy:failfast:spec "cypress/e2e/..."      # Specific test with fail-fast
 
 # Verify Java version
 java -version  # Must be 21.x.x
@@ -2523,8 +2523,8 @@ sdk env        # SDKMAN auto-switch
 - React Intl for ALL strings (NO hardcoded text)
 - Liquibase for ALL schema changes
 - Format before commit (spotless + prettier)
-- E2E: Use npm scripts (NOT direct cypress commands)
-- E2E: Run `npm run cy:failfast` BEFORE pushing
+- E2E: Use pnpm scripts (NOT direct cypress commands)
+- E2E: Run `pnpm run cy:failfast` BEFORE pushing
 
 ---
 

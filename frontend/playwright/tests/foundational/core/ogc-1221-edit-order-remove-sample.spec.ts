@@ -18,7 +18,7 @@ import {
  * the worklist and the analyses themselves.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1221
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1221
  */
 
 const API = "/api/OpenELIS-Global";

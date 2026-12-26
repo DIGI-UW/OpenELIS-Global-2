@@ -14,7 +14,7 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * answer a bare 500.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1786-login-name-limits
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1786-login-name-limits
  */
 
 const PASSWORD = "Pw!Passw0rd";

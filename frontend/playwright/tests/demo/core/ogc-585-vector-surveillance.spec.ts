@@ -8,7 +8,7 @@ import { seedVectorPositivity } from "../../../helpers/seed-vector-data";
  * Build-stack UI demo (no analyzer harness): lives in demo/core, so it runs
  * under the `core-demo` (CI) and `core-demo-video` (local, slowMo + video)
  * Playwright projects. Record the video with:
- *   npm run pw:test:core-demo-video -- ogc-585-vector-surveillance.spec.ts
+ *   pnpm run pw:test:core-demo-video ogc-585-vector-surveillance.spec.ts
  *
  * The dashboard computes its indices from OpenELIS's own recorded vector data
  * (V-01/02/03 must be populated on the instance). Empty dates → the backend

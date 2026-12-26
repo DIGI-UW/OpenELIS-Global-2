@@ -553,10 +553,9 @@ class DevStackContractTest(unittest.TestCase):
         self.assertEqual(
             command,
             [
-                "npm",
+                "pnpm",
                 "run",
                 "pw:test",
-                "--",
                 "--project=core-app",
                 "playwright/tests/foundational/core/example.spec.ts",
             ],
@@ -569,7 +568,7 @@ class DevStackContractTest(unittest.TestCase):
 
         self.assertEqual(
             command,
-            ["npm", "run", "pw:test", "--", "--project=setup", "--headed"],
+            ["pnpm", "run", "pw:test", "--project=setup", "--headed"],
         )
 
     def test_playwright_parser_forwards_native_options_without_separator(self):
@@ -922,10 +921,10 @@ class DevStackPublishedImagesTest(unittest.TestCase):
         self.assertNotIn("astm-simulator runs the published", printed)
 
     def test_frontend_files_that_differ_from_the_image_are_reported_but_never_built(self):
-        commands, printed = self.pull(differences=["package-lock.json"])
+        commands, printed = self.pull(differences=["pnpm-lock.yaml"])
 
         self.assertFalse([command for command in commands if "build" in command])
-        self.assertIn("frontend/package-lock.json differ", printed)
+        self.assertIn("frontend/pnpm-lock.yaml differ", printed)
         self.assertIn("Rerun with --build", printed)
 
     def test_frontend_differences_compare_the_image_files_with_the_checkout(self):
@@ -933,7 +932,7 @@ class DevStackPublishedImagesTest(unittest.TestCase):
             name: hashlib.sha256((REPO_ROOT / "frontend" / name).read_bytes()).hexdigest()
             for name in self.dev_stack.FRONTEND_IMAGE_INPUTS
         }
-        for stale in (None, "package-lock.json"):
+        for stale in (None, "pnpm-lock.yaml"):
             with self.subTest(stale=stale):
                 listing = "\n".join(
                     f"{'0' * 64 if name == stale else digest}  /app/{name}" for name, digest in digests.items()

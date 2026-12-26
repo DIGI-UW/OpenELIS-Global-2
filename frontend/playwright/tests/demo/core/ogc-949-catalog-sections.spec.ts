@@ -12,7 +12,7 @@ import { createDemoPresentation } from "../../../helpers/demo-presentation";
  *   Management SideNav entry (#3504), so the video also re-proves the
  *   consolidated nav for the new sections.
  *
- * Run the recording with: npm run pw:test:core-demo-video
+ * Run the recording with: pnpm run pw:test:core-demo-video
  * Assumes the build stack's seeded catalog has at least one test.
  */
 test.describe("OGC-949: Test Catalog editor sections M9–M12 (US9–US12)", () => {

@@ -69,13 +69,13 @@ Control Cypress fixture behavior via `CYPRESS_*` env vars:
 
 ```bash
 # Fast iteration (skip if fixtures exist)
-npm run cy:run -- --spec "cypress/e2e/storage*.cy.js"
+pnpm run cy:run --spec "cypress/e2e/storage*.cy.js"
 
 # Force reload fixtures
-CYPRESS_FORCE_FIXTURES=true npm run cy:run -- --spec "cypress/e2e/storage*.cy.js"
+CYPRESS_FORCE_FIXTURES=true pnpm run cy:run --spec "cypress/e2e/storage*.cy.js"
 
 # Skip loading entirely (fastest)
-CYPRESS_SKIP_FIXTURES=true npm run cy:run -- --spec "cypress/e2e/storage*.cy.js"
+CYPRESS_SKIP_FIXTURES=true pnpm run cy:run --spec "cypress/e2e/storage*.cy.js"
 ```
 
 ## What Gets Loaded
