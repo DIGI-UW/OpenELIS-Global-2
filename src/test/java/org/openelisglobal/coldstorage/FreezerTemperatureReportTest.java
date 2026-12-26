@@ -21,6 +21,8 @@ import org.openelisglobal.testsupport.PdfText;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class FreezerTemperatureReportTest extends BaseWebContextSensitiveTest {
+    @Autowired
+     private org.openelisglobal.siteinformation.service.SiteInformationService siteInformationService;
 
     @Autowired
     private FreezerService freezerService;
@@ -94,6 +96,25 @@ public class FreezerTemperatureReportTest extends BaseWebContextSensitiveTest {
                 humidity == null ? null : new BigDecimal(humidity), null, status, true, null);
     }
 
+    @Test
+    public void reportHeading_showsSiteNameAsFacility() throws Exception {
+        var siteName = new org.openelisglobal.siteinformation.valueholder.SiteInformation();
+        siteName.setValue("Test Hospital");
+        var mockService = org.mockito.Mockito
+                .mock(org.openelisglobal.siteinformation.service.SiteInformationService.class);
+        org.mockito.Mockito.when(mockService.getSiteInformationByName("SiteName")).thenReturn(siteName);
+
+        org.springframework.test.util.ReflectionTestUtils.setField(freezerReportService, "siteInformationService",
+                mockService);
+        try {
+            List<String> lines = lines(freezerReportService.generatePdfReport("daily", 100L, today, today));
+
+            assertContains(lines, "Facility: Test Hospital");
+        } finally {
+            org.springframework.test.util.ReflectionTestUtils.setField(freezerReportService,
+                    "siteInformationService", siteInformationService);
+        }
+    }
     private List<String> lines(byte[] pdf) throws Exception {
         return Arrays.asList(PdfText.of(pdf).split("\n"));
     }
