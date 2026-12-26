@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="OGC-5436-correct-hematology-reference-ranges" author="palakv07">
+  <comment>
+   Correct the shipped adult male MCH (TCMH) and adult female RBC reference
+   ranges. Each update is guarded by the original row identity and values so
+   locally customized reference ranges are not overwritten.
+  </comment>
+  <sql>
+   UPDATE clinlims.result_limits
+      SET low_normal = 25.6,
+          high_normal = 32.2
+    WHERE id = 85
+      AND test_id = 189
+      AND gender = 'M'
+      AND low_normal = 0.05
+      AND high_normal = 0.2;
+
+   UPDATE clinlims.result_limits
+      SET low_normal = 3.93,
+          high_normal = 5.22
+    WHERE id = 18
+      AND test_id = 14
+      AND gender = 'F'
+      AND low_normal = 4.8
+      AND high_normal = 5.5;
+  </sql>
+ </changeSet>
+</databaseChangeLog>
