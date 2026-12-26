@@ -213,8 +213,7 @@ public class InventoryLotServiceImpl extends AuditableBaseObjectServiceImpl<Inve
     @Override
     @Transactional(readOnly = true)
     public Double getTotalCurrentQuantity(Long itemId) {
-        Integer total = inventoryLotDAO.getTotalCurrentQuantity(itemId);
-        return total != null ? total.doubleValue() : 0.0;
+        return inventoryLotDAO.getTotalCurrentQuantity(itemId);
     }
 
     @Override

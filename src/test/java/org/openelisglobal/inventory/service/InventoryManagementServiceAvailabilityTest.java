@@ -183,6 +183,31 @@ public class InventoryManagementServiceAvailabilityTest {
         assertEquals(Double.valueOf(5.0), expired.getCurrentQuantity());
     }
 
+    @Test
+    public void isSufficientInventoryAvailable_addsFractionalLotsExactly() {
+        when(inventoryLotService.getByInventoryItemId(13L)).thenReturn(List
+                .of(lot(0.7, LotStatus.ACTIVE, QCStatus.PASSED), lot(0.1, LotStatus.ACTIVE, QCStatus.PASSED)));
+
+        assertTrue(service.isSufficientInventoryAvailable(13L, 0.8));
+        assertFalse(service.isSufficientInventoryAvailable(13L, 0.81));
+    }
+
+    @Test
+    public void consumeInventoryFEFO_drainsFractionalLotsWithoutResidue() {
+        InventoryLot first = lot(0.7, LotStatus.ACTIVE, QCStatus.PASSED);
+        InventoryLot second = lot(0.1, LotStatus.ACTIVE, QCStatus.PASSED);
+        InventoryLot third = lot(5.0, LotStatus.ACTIVE, QCStatus.PASSED);
+        when(inventoryLotService.getAvailableLotsByItemFEFO(13L)).thenReturn(List.of(first, second, third));
+
+        List<ConsumptionRecord> consumed = service.consumeInventoryFEFO(13L, 0.8, null, null, "9");
+
+        assertEquals("the third lot must not be touched", 2, consumed.size());
+        assertEquals(Double.valueOf(0.0), first.getCurrentQuantity());
+        assertEquals(Double.valueOf(0.0), second.getCurrentQuantity());
+        assertEquals(LotStatus.CONSUMED, second.getStatus());
+        assertEquals(Double.valueOf(5.0), third.getCurrentQuantity());
+    }
+
     private LocalizedValidationException consumeExpectingRefusal() {
         try {
             service.consumeInventoryFEFO(13L, 1.0, null, null, "9");

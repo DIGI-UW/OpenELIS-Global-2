@@ -1,5 +1,6 @@
 package org.openelisglobal.inventory.service;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.time.Duration;
@@ -135,30 +136,29 @@ public class InventoryManagementServiceImpl implements InventoryManagementServic
         }
 
         // Check if sufficient inventory is available
-        Double totalAvailable = 0.0;
-        for (InventoryLot lot : availableLots) {
-            totalAvailable += lot.getCurrentQuantity();
-        }
+        BigDecimal needed = BigDecimal.valueOf(quantityNeeded);
+        BigDecimal totalAvailable = sumCurrentQuantity(availableLots);
 
-        if (totalAvailable < quantityNeeded) {
+        if (totalAvailable.compareTo(needed) < 0) {
             throw new IllegalStateException(String.format("Insufficient inventory. Needed: %.2f, Available: %.2f",
                     quantityNeeded, totalAvailable));
         }
 
         // Consume from lots using FEFO
         List<ConsumptionRecord> consumptionRecords = new ArrayList<>();
-        Double remainingToConsume = quantityNeeded;
+        BigDecimal remainingToConsume = needed;
 
         for (InventoryLot lot : availableLots) {
-            if (remainingToConsume <= 0) {
+            if (remainingToConsume.signum() <= 0) {
                 break;
             }
 
-            Double lotQuantity = lot.getCurrentQuantity();
-            Double quantityFromThisLot = Math.min(lotQuantity, remainingToConsume);
+            BigDecimal lotQuantity = BigDecimal.valueOf(lot.getCurrentQuantity());
+            BigDecimal taken = lotQuantity.min(remainingToConsume);
+            Double quantityFromThisLot = taken.doubleValue();
 
             // Update lot quantity
-            Double newQuantity = lotQuantity - quantityFromThisLot;
+            Double newQuantity = lotQuantity.subtract(taken).doubleValue();
             lot.setCurrentQuantity(newQuantity);
             lot.setSysUserId(sysUserId);
             lot.setLastupdated(new Timestamp(System.currentTimeMillis()));
@@ -184,7 +184,7 @@ public class InventoryManagementServiceImpl implements InventoryManagementServic
             consumptionRecords
                     .add(new ConsumptionRecord(lot.getId(), lot.getLotNumber(), quantityFromThisLot, newQuantity));
 
-            remainingToConsume -= quantityFromThisLot;
+            remainingToConsume = remainingToConsume.subtract(taken);
         }
 
         return consumptionRecords;
@@ -341,9 +341,18 @@ public class InventoryManagementServiceImpl implements InventoryManagementServic
             return true;
         }
 
-        double available = inventoryLotService.getByInventoryItemId(itemId).stream()
-                .filter(InventoryLot::isAvailableForUse).mapToDouble(InventoryLot::getCurrentQuantity).sum();
-        return available >= quantityNeeded;
+        List<InventoryLot> usableLots = inventoryLotService.getByInventoryItemId(itemId).stream()
+                .filter(InventoryLot::isAvailableForUse).collect(Collectors.toList());
+        return sumCurrentQuantity(usableLots).compareTo(BigDecimal.valueOf(quantityNeeded)) >= 0;
+    }
+
+    /**
+     * Adds lot quantities in decimal: as doubles, 0.7 + 0.1 falls short of 0.8 and
+     * stock that is exactly sufficient would be refused.
+     */
+    private static BigDecimal sumCurrentQuantity(List<InventoryLot> lots) {
+        return lots.stream().map(lot -> BigDecimal.valueOf(lot.getCurrentQuantity())).reduce(BigDecimal.ZERO,
+                BigDecimal::add);
     }
 
     @Override
