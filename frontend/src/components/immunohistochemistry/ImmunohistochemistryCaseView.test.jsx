@@ -63,6 +63,40 @@ const renderCaseView = ({ messageOverrides = {} } = {}) =>
     </MemoryRouter>,
   );
 
+it("leaves an unassigned case unassigned even when the current user is eligible", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    if (url === CASE_URL) {
+      return callback({
+        labNumber: "CASE1",
+        patientPK: "1",
+        status: "IN_PROGRESS",
+        assignedTechnicianId: null,
+        slides: [],
+        reports: [],
+        blocks: [],
+        requests: [],
+        techniques: [],
+        conclusions: [],
+      });
+    }
+    if (url === "/rest/users/Results/labUnit/Immunohistochemistry") {
+      return callback([{ id: "1", value: "Eligible technician" }]);
+    }
+    if (url.startsWith("/rest/paginatedDisplayList/")) {
+      return callback({
+        displayItems: [],
+        paging: { totalPages: 1, currentPage: 1 },
+      });
+    }
+    return callback([]);
+  });
+  renderCaseView();
+  await waitFor(() =>
+    expect(screen.getByText("Eligible technician")).toBeInTheDocument(),
+  );
+  expect(document.getElementById("assignedTechnician").value).toBe("");
+});
+
 describe("ImmunohistochemistryCaseView rollout", () => {
   test("exports a component for OGC-284 rollout", () => {
     expect(ImmunohistochemistryCaseView).toBeTruthy();

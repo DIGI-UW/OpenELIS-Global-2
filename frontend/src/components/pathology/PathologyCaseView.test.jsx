@@ -568,6 +568,25 @@ describe("PathologyCaseView stage transitions", () => {
     );
   });
 
+  it.each([null, "7"])(
+    "preserves technician %s when saving without a selection",
+    async (id) => {
+      servedCase = {
+        ...caseAtStage("PROCESSING"),
+        assignedTechnicianId: id,
+        assignedTechnician: id ? "Tina Tech" : null,
+      };
+      renderCaseView();
+      await loaded();
+      fireEvent.click(saveDraftButton());
+      await waitFor(() =>
+        expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+      );
+      const [, body] = postToOpenElisServerFullResponse.mock.calls.at(-1);
+      expect(JSON.parse(body).assignedTechnicianId).toBe(id);
+    },
+  );
+
   it("never posts a stage with the case save", async () => {
     servedCase = caseAtStage("PROCESSING");
     renderCaseView();
@@ -2071,5 +2090,57 @@ describe("the prior anatomic-pathology results under the patient band", () => {
         ([url]) => url === CASE_URL + "/priorResults",
       ),
     ).toHaveLength(1);
+  });
+});
+
+/**
+ * The technician on a case must be someone allowed to work in Pathology:
+ * the list comes from the lab-unit staff endpoint, never from every user.
+ */
+describe("PathologyCaseView technician list", () => {
+  beforeEach(() => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/PATHOLOGY_STATUS") {
+        return callback(STATUS_LIST);
+      }
+      if (url === CASE_URL) {
+        return callback(caseAtStage("MICROTOMY"));
+      }
+      if (url === "/rest/users/Results/labUnit/Pathology") {
+        return callback([{ id: "10", value: "Kayla Ramlogan" }]);
+      }
+      if (url === "/rest/users") {
+        return callback([
+          { id: "10", value: "Kayla Ramlogan" },
+          { id: "99", value: "Kevin Mohammed" },
+        ]);
+      }
+      if (url.startsWith("/rest/paginatedDisplayList/")) {
+        return callback({
+          displayItems: [],
+          paging: { totalPages: 1, currentPage: 1 },
+        });
+      }
+      return callback([]);
+    });
+  });
+
+  it("offers only staff with Results on Pathology", async () => {
+    renderCaseView();
+
+    const select = await waitFor(() => {
+      const element = document.getElementById("assignedTechnician");
+      expect(element).not.toBeNull();
+      return element;
+    });
+    await waitFor(() =>
+      expect(within(select).getByText("Kayla Ramlogan")).toBeInTheDocument(),
+    );
+    expect(within(select).queryByText("Kevin Mohammed")).toBeNull();
+    expect(getFromOpenElisServer).toHaveBeenCalledWith(
+      "/rest/users/Results/labUnit/Pathology",
+      expect.any(Function),
+    );
   });
 });
