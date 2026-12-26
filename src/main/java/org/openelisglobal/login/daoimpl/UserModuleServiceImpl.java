@@ -64,17 +64,13 @@ public class UserModuleServiceImpl implements UserModuleService, IActionConstant
     UserRoleService userRoleService;
 
 @Override
-public boolean isSessionExpired(HttpServletRequest request)
-    throws LIMSRuntimeException {
-
-HttpSession session = request.getSession(false);
-
-if (session == null) {
-    return true;
-}
-
-return session.getAttribute(USER_SESSION_DATA) == null;
-}
+    public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
+        HttpSession session = request.getSession(false);
+        if (session == null) {
+            return true;
+        }
+        return session.getAttribute(USER_SESSION_DATA) == null;
+    }
     /**
      * Check if the user has any module assign to him/her
      *
