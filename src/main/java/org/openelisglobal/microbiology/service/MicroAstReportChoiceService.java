@@ -86,11 +86,29 @@ public class MicroAstReportChoiceService {
             isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosen.getAstRunId())).skip(1)
                     .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
                             && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()))
-                    .flatMap(run -> latest(run.getId()).stream())
-                    .filter(r -> r.getAntibioticId().equals(choice.getAntibioticId())).reduce((older, newer) -> newer)
-                    .ifPresent(r -> ids.add(r.getId()));
+                    .flatMap(run -> newerResultId(run.getId(), choice.getAntibioticId()).stream())
+                    .reduce((older, newer) -> newer).ifPresent(ids::add);
         }
         return ids;
+    }
+
+    private Optional<String> newerResultId(String runId, String antibioticId) {
+        return latest(runId).stream().filter(r -> r.getAntibioticId().equals(antibioticId)).map(MicroAstReading::getId)
+                .findFirst().or(() -> runAntibiotics.getByRunIdAndAntibioticId(runId, antibioticId)
+                        .filter(agent -> agent.getNotTestedReason() != null).map(MicroAstRunAntibiotic::getId));
+    }
+
+    @Transactional
+    public List<String> dropNotTested(MicroAstRun run) {
+        var notTested = runAntibiotics.getNotTestedByRunIds(List.of(run.getId())).stream()
+                .map(MicroAstRunAntibiotic::getAntibioticId).toList();
+        var dropped = new ArrayList<String>();
+        for (var choice : choices.getByIsolateId(run.getIsolateId()))
+            if (notTested.contains(choice.getAntibioticId())) {
+                choices.delete(choice);
+                dropped.add(choice.getAntibioticId());
+            }
+        return dropped;
     }
 
     public boolean printed(MicroAstReading reading) {

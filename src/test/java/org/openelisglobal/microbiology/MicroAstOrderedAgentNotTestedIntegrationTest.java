@@ -285,6 +285,35 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
     }
 
     @Test
+    public void usingARepeatForTheReportDropsTheEarlierResultForAnAgentTheRepeatMarkedNotTested() {
+        var run = startWithReadingsForTheFirstTwoAgents(null, null);
+        ast.recordReading(run.getId(), cycloserine, new BigDecimal("4"), actor);
+        ast.reviewRun(run.getId(), actor);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture contaminated",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(first, second, cycloserine), actor);
+        ast.recordReading(repeat.getId(), first, new BigDecimal("4"), actor);
+        ast.recordReading(repeat.getId(), second, new BigDecimal("4"), actor);
+        ast.markNotTested(repeat.getId(), cycloserine, "CONTAMINATED", null, actor);
+        ast.reviewRun(repeat.getId(), actor);
+
+        ast.selectReportableRun(repeat.getId(), actor);
+        em.flush();
+        em.clear();
+
+        var reported = reports.preview(caseId).isolates.stream().filter(i -> isolate.equals(i.id())).findFirst()
+                .orElseThrow();
+        assertEquals(
+                ast.latestReadings(repeat.getId()).stream().map(MicroAstReading::getId)
+                        .collect(java.util.stream.Collectors.toSet()),
+                reported.susceptibilities().stream().map(s -> s.readingId())
+                        .collect(java.util.stream.Collectors.toSet()));
+        assertEquals("CONTAMINATED", choices.getNotTested(isolate).get(cycloserine).getNotTestedReason());
+        assertTrue(activities.getByCaseId(caseId).stream()
+                .anyMatch(a -> "AST_REPORTABLE_SELECTED".equals(a.getActivityType())
+                        && "Reportable AST attempt selected; not tested: Cycloserine".equals(a.getNote())));
+    }
+
+    @Test
     public void aNotTestedAgentIsLeftOffThePatientReportAndNeverCountsAsTested() {
         var run = startWithReadingsForTheFirstTwoAgents(null, null);
         ast.markNotTested(run.getId(), cycloserine, "NOT_REPORTED_BY_REFERENCE_LAB", null, actor);
