@@ -49,7 +49,7 @@ All Playwright tests run through a single parameterized reusable workflow
 | Playwright Core    | `build.docker-compose.yml`                    | `core-app` + `core-demo`                | `load-test-fixtures.sh --profile=core`    |
 | Playwright Harness | `build.docker-compose.yml` + harness overlays | `harness-foundational` + `harness-demo` | `load-test-fixtures.sh --profile=harness` |
 
-Both follow the same pattern: **test-shards → merge-reports → gate**. Each
+Both follow the same pattern: **test-shards → merge-reports**. Each
 produces a merged HTML report artifact:
 
 - `core-playwright-report-html-attempt-*`
