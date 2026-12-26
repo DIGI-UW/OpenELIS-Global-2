@@ -28,7 +28,7 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
     private static final String BASE = "/rest/admin/provider-titles";
 
     private static final String INACTIVE_SISTER = "\"Sister\" is already in the list as an inactive title. "
-            + "Show inactive titles and activate it instead.";
+            + "Set the list's Status filter to Inactive or All and activate it instead.";
 
     @Autowired
     private DictionaryService dictionaryService;
@@ -112,7 +112,9 @@ public class ProviderTitleAdminRestControllerTest extends BaseWebContextSensitiv
         mockMvc.perform(post(BASE).sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser)
                 .contentType(MediaType.APPLICATION_JSON).content(titleJson("Senior", "SR")))
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$").value("\"SR\" is already used by the inactive title \"Sister\""));
+                .andExpect(jsonPath("$").value("\"SR\" is already used by the inactive title \"Sister\". "
+                        + "Choose another abbreviation, or set the list's Status filter to Inactive or All "
+                        + "and activate that title."));
     }
 
     @Test

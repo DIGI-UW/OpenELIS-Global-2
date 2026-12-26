@@ -159,12 +159,13 @@ public class ProviderTitleAdminRestController extends BaseRestController {
             if (isSameText(body.title, existing.getDictEntry())) {
                 return active ? "\"" + body.title.trim() + "\" is already in the list"
                         : "\"" + existing.getDictEntry().trim() + "\" is already in the list as an inactive title. "
-                                + "Show inactive titles and activate it instead.";
+                                + "Set the list's Status filter to Inactive or All and activate it instead.";
             }
             if (isSameText(body.abbreviation, existing.getLocalAbbreviation())) {
                 return active ? "\"" + body.abbreviation.trim() + "\" is already in the list"
                         : "\"" + body.abbreviation.trim() + "\" is already used by the inactive title \""
-                                + existing.getDictEntry() + "\"";
+                                + existing.getDictEntry() + "\". Choose another abbreviation, or set the list's Status "
+                                + "filter to Inactive or All and activate that title.";
             }
         }
         return null;
