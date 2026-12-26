@@ -38,6 +38,7 @@ import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import { hasRole, Roles } from "../../utils/Utils";
 import AddDeviceModal from "../shared/AddDeviceModal";
 import { RequiredMarker } from "../../common/RequiredMarker";
+import "./DeviceManagementToolbar.scss";
 
 const getDeviceColumns = (intl, canManage) => [
   { key: "id", header: intl.formatMessage({ id: "coldStorage.device.id" }) },
@@ -537,7 +538,7 @@ function DeviceManagement() {
             {...getTableContainerProps()}
           >
             <TableToolbar>
-              <TableToolbarContent>
+              <TableToolbarContent className="device-management-toolbar">
                 <TableToolbarSearch
                   placeholder={intl.formatMessage({
                     id: "coldStorage.search.placeholder",
