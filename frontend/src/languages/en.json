@@ -5414,7 +5414,7 @@
   "order.externalOrder.alert": "Check this order",
   "order.externalOrder.patientNotFound": "The patient this order names is not on file in this laboratory. Search for the patient or add a new one.",
   "order.externalOrder.awaiting.title": "Sample type to choose",
-  "order.externalOrder.awaiting.body": "The order asks for these tests without saying on which sample type. Choose one for each; the test is then added to that sample.",
+  "order.externalOrder.awaiting.body": "The sample type for these could not be settled from the order: it names none, or one that does not match. Choose one for each to add it to the order.",
   "order.externalOrder.awaiting.label": "Sample type for {name}",
   "order.externalOrder.awaiting.placeholder": "Choose a sample type",
   "order.continue.item.noTestsOnSample": "{sample} has no tests. Add them on Enter Order or remove the sample",
