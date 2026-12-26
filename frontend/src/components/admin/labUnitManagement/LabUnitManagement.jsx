@@ -38,6 +38,7 @@ import {
   TextArea,
   Select,
   SelectItem,
+  MultiSelect,
   RadioButtonGroup,
   RadioButton,
   Toggle,
@@ -158,7 +159,7 @@ function LabUnitManagement({ intl }) {
 
   // Filter state
   const [searchText, setSearchText] = useState("");
-  const [domainFilter, setDomainFilter] = useState("");
+  const [domainFilter, setDomainFilter] = useState([]);
   const [statusFilter, setStatusFilter] = useState("");
 
   // Pagination state (following repository pattern)
@@ -275,13 +276,24 @@ function LabUnitManagement({ intl }) {
         !searchText ||
         unit.name.toLowerCase().includes(searchText.toLowerCase()) ||
         unit.description.toLowerCase().includes(searchText.toLowerCase());
-      const matchesDomain = !domainFilter || unit.domain === domainFilter;
+      const matchesDomain =
+        domainFilter.length === 0 || domainFilter.includes(unit.domain);
       const matchesStatus =
         !statusFilter ||
         (statusFilter === "active" ? unit.active : !unit.active);
       return matchesSearch && matchesDomain && matchesStatus;
     });
   }, [labUnits, searchText, domainFilter, statusFilter]);
+
+  const totalAssignedTests = useMemo(
+    () => labUnits.reduce((sum, unit) => sum + (unit.testCount || 0), 0),
+    [labUnits],
+  );
+
+  const filteredAssignedTests = useMemo(
+    () => filteredUnits.reduce((sum, unit) => sum + (unit.testCount || 0), 0),
+    [filteredUnits],
+  );
 
   // Paginated list (following repository pattern)
   const paginatedUnits = useMemo(() => {
@@ -853,7 +865,7 @@ function LabUnitManagement({ intl }) {
                         fontWeight: 500,
                       }}
                     >
-                      {searchText || domainFilter || statusFilter ? (
+                      {searchText || domainFilter.length > 0 || statusFilter ? (
                         <FormattedMessage
                           id="heading.labUnit.filtered"
                           values={{
@@ -876,8 +888,27 @@ function LabUnitManagement({ intl }) {
                       style={{
                         justifyContent: "flex-end",
                         alignItems: "center",
+                        flexWrap: "wrap",
                       }}
                     >
+                      <Tag type="blue" size="md">
+                        {searchText ||
+                        domainFilter.length > 0 ||
+                        statusFilter ? (
+                          <FormattedMessage
+                            id="heading.labUnit.summary.assignedTestsFiltered"
+                            values={{
+                              filtered: filteredAssignedTests,
+                              total: totalAssignedTests,
+                            }}
+                          />
+                        ) : (
+                          <FormattedMessage
+                            id="heading.labUnit.summary.assignedTests"
+                            values={{ count: totalAssignedTests }}
+                          />
+                        )}
+                      </Tag>
                       {domains.map((d) => (
                         <div
                           key={d.id}
@@ -935,30 +966,29 @@ function LabUnitManagement({ intl }) {
                       gap: "var(--cds-spacing-05)",
                     }}
                   >
-                    <Select
-                      id="lab-unit-domain-filter"
-                      labelText={intl.formatMessage({
-                        id: "admin.labUnit.list.filter.domain",
-                      })}
-                      hideLabel
-                      value={domainFilter}
-                      onChange={(e) => setDomainFilter(e.target.value)}
-                      style={{ flex: "0 0 180px" }}
-                    >
-                      <SelectItem
-                        value=""
-                        text={intl.formatMessage({
+                    <div style={{ flex: "0 0 220px" }}>
+                      <MultiSelect
+                        id="lab-unit-domain-filter"
+                        size="sm"
+                        titleText={intl.formatMessage({
+                          id: "admin.labUnit.list.filter.domain",
+                        })}
+                        hideLabel
+                        label={intl.formatMessage({
                           id: "placeholder.labUnit.filter.domain",
                         })}
+                        items={domains}
+                        itemToString={(d) => (d ? domainLabel(d.id) : "")}
+                        selectedItems={domains.filter((d) =>
+                          domainFilter.includes(d.id),
+                        )}
+                        onChange={({ selectedItems }) =>
+                          setDomainFilter(
+                            (selectedItems || []).map((d) => d.id),
+                          )
+                        }
                       />
-                      {domains.map((d) => (
-                        <SelectItem
-                          key={d.id}
-                          value={d.id}
-                          text={domainLabel(d.id)}
-                        />
-                      ))}
-                    </Select>
+                    </div>
                     <Select
                       id="lab-unit-status-filter"
                       labelText={intl.formatMessage({
