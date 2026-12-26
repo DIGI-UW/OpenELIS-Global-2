@@ -1,0 +1,28 @@
+{
+  "id": "FHIR_OBSERVATIONS",
+  "version": 1,
+  "label": "FHIR Observations",
+  "source": "FHIR_OBSERVATIONS",
+  "dateAnchor": "effective",
+  "layouts": ["TABLE"],
+  "attributes": [
+    "observationId",
+    "status",
+    "labSection",
+    "loincCode",
+    "testName",
+    "resultValue",
+    "resultUnit",
+    "interpretation",
+    "effectiveDate",
+    "issuedDate",
+    "patientReference",
+    "specimenReference",
+    "note"
+  ],
+  "catalogs": [],
+  "filters": ["labSectionIds", "dateBasis"],
+  "defaultColumns": {
+    "TABLE": []
+  }
+}
