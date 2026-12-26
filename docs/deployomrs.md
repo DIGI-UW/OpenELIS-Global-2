@@ -60,6 +60,10 @@ Start up the OpenELIS Update Task in `System Administration` →
 
 ## FHIR Based Intergration Between Openmrs 3.x and OPenELIS 2.6
 
+For OpenELIS 3.2 and later, follow the
+[OpenMRS and OpenELIS integration guide](https://uwdigi.atlassian.net/wiki/spaces/oeg/pages/1777467400)
+on the wiki instead. The steps below describe OpenELIS 2.6.
+
 ### Openmrs 3.x
 
 1.  Setup OpenRMS 3.x on top an instance of the Refference Application see
@@ -73,10 +77,13 @@ Start up the OpenELIS Update Task in `System Administration` →
     - [Order Entry Owa](https://github.com/openmrs/openmrs-owa-orderentry)
 3.  Configure the required settings .
 
-    - `labonfhir.openElisUrl` ,The URL for the FHIR server where OpenELIS polls
-      the Orders From.
-    - `labonfhir.openElisUserUuid` ,UUID for the service user that represents
-      OpenELIS
+    - `labonfhir.lisUrl` ,The URL for the FHIR server where OpenELIS polls the
+      Orders From.
+    - `labonfhir.lisUserUuid` ,UUID for the service user that represents OpenELIS
+
+    Lab on FHIR versions before 1.3.0 call these settings
+    `labonfhir.openElisUrl` and `labonfhir.openElisUserUuid`. Newer versions
+    ignore the old names.
 
     [see more](https://github.com/openmrs/openmrs-module-labonfhir#usage) on
     Configuring the above Modules.
@@ -121,11 +128,11 @@ The FHIR based Lab Workflow is supported in OpenELIS 2.6 .
 
    - `org.openelisglobal.remote.source.uri=<remoreFhirServerUr>`. This is the
      Fhir server that the Lab on FHIR module points to ie via the
-     `labonfhir.openElisUrl`
+     `labonfhir.lisUrl`
    - `org.openelisglobal.remote.source.updateStatus=true`
    - `org.openelisglobal.remote.source.identifier=Practitioner/<userUuuid>`
      .This is the UUID of the user who created the Order ie
-     `labonfhir.openElisUserUuid`
+     `labonfhir.lisUserUuid`
    - `org.openelisglobal.task.useBasedOn=true`
 
    - `org.openelisglobal.fhir.subscriber=h<remoreFhirServerUrl>` .
