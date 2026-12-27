@@ -322,8 +322,7 @@ public class AccessionValidationReviewPanelTest extends BaseWebContextSensitiveT
                 + " ON CONFLICT (id) DO NOTHING");
         mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", "VAL-RP-001").session(session))
                 .andExpect(status().isOk());
-        // the batch save's stale-page check reads the result-entry page cache, which
-        // a session that has opened Results Entry carries
+        // Seed the result-validation page cache for the batch save's stale-page check.
         session.setAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE, new java.util.ArrayList<>(
                 List.of(new java.util.ArrayList<>(List.of(new org.openelisglobal.result.valueholder.Result())))));
 
