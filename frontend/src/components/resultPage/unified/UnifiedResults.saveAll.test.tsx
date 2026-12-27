@@ -302,6 +302,36 @@ const answerSaves = (byAnalysis: Record<string, unknown> = {}) =>
     },
   );
 
+/** Saves answer as answerSaves does; a disposition call gets the given answer. */
+const answerSavesAndDisposition = (disposition: unknown) =>
+  utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+    (url: string, _body: string, callback: (data: unknown) => void) =>
+      callback(
+        String(url).startsWith("/rest/sample-management/")
+          ? disposition
+          : {
+              resultId: `r${String(url).split("/")[4]}`,
+              analysisStatusId: "15",
+            },
+      ),
+  );
+
+const dispositionCalls = () =>
+  utilsMock.postToOpenElisServerJsonResponse.mock.calls
+    .map(([url]: [string]) => url)
+    .filter((url: string) => url.startsWith("/rest/sample-management/"));
+
+const worklistLoads = () =>
+  utilsMock.getFromOpenElisServer.mock.calls.filter(([url]: [string]) =>
+    url.startsWith("/rest/LogbookResults"),
+  ).length;
+
+const notices = () =>
+  notify.addNotification.mock.calls.map(
+    ([notification]: unknown[]) =>
+      notification as { kind: string; message: string },
+  );
+
 const summary = () =>
   notify.addNotification.mock.calls
     .map(([notification]: unknown[]) => notification as { message: string })
@@ -1051,7 +1081,7 @@ describe("OGC-1766: Save all on the unified Results page", () => {
   it("keeps the other rows' changes when an NCE cancels a test and the rows reload", () => {
     const withItem = { ...GLUCOSE, sampleItemId: "41" };
     renderPage([withItem, UREA]);
-    answerSaves();
+    answerSavesAndDisposition({ success: true, analysisId: "801" });
 
     type("802-primary", "7");
     fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
@@ -1071,6 +1101,56 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     ).toHaveLength(2);
     expect(field("802-primary").value).toBe("7");
     expect(saveAll()).toHaveTextContent("Save all (1)");
+  });
+
+  it("orders a retest in one call and reloads the rows", () => {
+    renderPage([{ ...GLUCOSE, sampleItemId: "41" }, UREA]);
+    answerSavesAndDisposition({ success: true, analysisId: "901" });
+    const loaded = worklistLoads();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByTestId("nce-toggle-801-primary"));
+    fireEvent.click(screen.getByTestId("disposition-RETEST"));
+    fireEvent.click(screen.getByTestId("nce-filed"));
+
+    expect(dispositionCalls()).toEqual(["/rest/sample-management/retest-test"]);
+    expect(
+      JSON.parse(
+        utilsMock.postToOpenElisServerJsonResponse.mock.calls.find(
+          ([url]: [string]) => url === "/rest/sample-management/retest-test",
+        )[1],
+      ),
+    ).toEqual({ analysisId: "801", sampleItemId: "41" });
+    expect(notices()).toContainEqual(
+      expect.objectContaining({ kind: "success", message: "Retest ordered." }),
+    );
+    expect(worklistLoads()).toBe(loaded + 1);
+  });
+
+  it("says why a refused retest was not ordered and does not claim it was", () => {
+    renderPage([{ ...GLUCOSE, sampleItemId: "41" }, UREA]);
+    answerSavesAndDisposition({
+      status: 400,
+      error: "Invalid State",
+      message: "Cannot retest on sample item 41: all volume has been dispensed",
+    });
+    const loaded = worklistLoads();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByTestId("nce-toggle-801-primary"));
+    fireEvent.click(screen.getByTestId("disposition-RETEST"));
+    fireEvent.click(screen.getByTestId("nce-filed"));
+
+    expect(notices()).toContainEqual({
+      kind: "error",
+      title: expect.any(String),
+      message:
+        "The result disposition was not applied. Cannot retest on sample item 41: all volume has been dispensed",
+    });
+    expect(notices().map((notice) => notice.message)).not.toContain(
+      "Retest ordered.",
+    );
+    expect(worklistLoads()).toBe(loaded);
   });
 
   it("saves two parts of one analysis in turn, the second under the version the first save returned", async () => {
