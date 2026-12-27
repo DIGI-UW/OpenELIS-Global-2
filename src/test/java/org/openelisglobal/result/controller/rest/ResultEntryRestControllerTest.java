@@ -2275,7 +2275,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     public void bulkSave_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
 
