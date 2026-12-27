@@ -1,10 +1,12 @@
 package org.openelisglobal.delivery.service;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.ObjectNotFoundException;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.distributionlist.service.DistributionListMemberService;
 import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
@@ -12,6 +14,9 @@ import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationLog;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
+import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.provider.service.ProviderService;
@@ -43,6 +48,9 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
     @Lazy
     @Autowired
     private DistributionListService distributionListService;
+    @Lazy
+    @Autowired
+    private OrganizationService organizationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -63,9 +71,22 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
                 return null;
             }
             return blankToNull(NotificationChannel.EMAIL.equals(channel) ? member.getEmail() : member.getPhone());
+        case FACILITY:
+            List<String> addresses = facilityAddresses(message, channel);
+            return addresses.isEmpty() ? null : addresses.get(0);
         default:
             return null;
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> currentAddresses(NotificationLog message, NotificationChannel channel) {
+        if (message != null && message.getRecipientType() == NotificationRecipientType.FACILITY) {
+            return facilityAddresses(message, channel);
+        }
+        String address = currentAddress(message, channel);
+        return address == null ? List.of() : List.of(address);
     }
 
     @Override
@@ -89,6 +110,9 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
             DistributionList list = find(() -> distributionListService.get(member.getListId()));
             return list != null && Boolean.FALSE.equals(list.getActive()) ? MessageUtil.getMessage(
                     "delivery.resend.listInactive", new Object[] { member.getName(), list.getName() }) : null;
+        case FACILITY:
+            Organization facility = facilityOf(message);
+            return facility != null && "N".equals(facility.getIsActive()) ? inactive(message) : null;
         default:
             return null;
         }
@@ -143,6 +167,35 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
             current = survivor;
         }
         return current;
+    }
+
+    /**
+     * OGC-1506 FR-B1: the facility's report addresses today, with the report email
+     * addresses of the order's ward when the ward is one of the facility's.
+     */
+    private List<String> facilityAddresses(NotificationLog message, NotificationChannel channel) {
+        Organization facility = facilityOf(message);
+        if (facility == null) {
+            return List.of();
+        }
+        if (!NotificationChannel.EMAIL.equals(channel)) {
+            String phone = RecipientAddresses.facilityPhone(facility);
+            return phone == null ? List.of() : List.of(phone);
+        }
+        Sample sample = orderOf(message);
+        Organization ward = sample == null ? null
+                : sampleService.getOrganizationRequester(sample,
+                        TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID);
+        return RecipientAddresses.facilityEmails(facility, ward);
+    }
+
+    /**
+     * The facility the message was for. A facility message written by anything but
+     * an alert rule, such as an EQA follow-up to a typed address, names none.
+     */
+    private Organization facilityOf(NotificationLog message) {
+        return GenericValidator.isBlankOrNull(message.getRecipientRefId()) ? null
+                : find(() -> organizationService.get(message.getRecipientRefId()));
     }
 
     private DistributionListMember memberOf(NotificationLog message) {

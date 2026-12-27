@@ -18,6 +18,7 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.distributionlist.service.DistributionListMemberService;
 import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
@@ -43,6 +44,11 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     private static final String LIST_PREFIX = "AlertEvalIT list";
     private static final int CLINICIAN = 990021;
     private static final int PATIENT = 990022;
+    private static final int FACILITY = 990031;
+    private static final int WARD = 990032;
+    private static final int FACILITY_TYPE = 990033;
+    private static final int WARD_TYPE = 990034;
+    private static final String FACILITY_NAME = "AlertEvalIT Kibuli Clinic";
 
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
@@ -71,8 +77,13 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     @Autowired
     private DistributionListMemberService distributionListMemberService;
 
+    private String startupFacilityType;
+    private String startupWardType;
+
     @Before
     public void loadFixture() throws Exception {
+        startupFacilityType = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
+        startupWardType = TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID;
         executeDataSetWithStateManagement("testdata/result-validation-service.xml");
         cleanup();
         jdbcTemplate.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, lastupdated,"
@@ -108,6 +119,16 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = ?", CLINICIAN);
         jdbcTemplate.update("DELETE FROM clinlims.patient WHERE id = ?", PATIENT);
         jdbcTemplate.update("DELETE FROM clinlims.person WHERE id IN (?, ?)", CLINICIAN, PATIENT);
+        jdbcTemplate.update("DELETE FROM clinlims.sample_requester WHERE id IN (?, ?)", FACILITY, WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization_organization_type WHERE org_id IN (?, ?)", FACILITY,
+                WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = ?", WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = ?", FACILITY);
+        jdbcTemplate.update("DELETE FROM clinlims.organization_type WHERE id IN (?, ?)", FACILITY_TYPE, WARD_TYPE);
+        if (startupFacilityType != null) {
+            TableIdService.getInstance().REFERRING_ORG_TYPE_ID = startupFacilityType;
+            TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID = startupWardType;
+        }
         jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name = ?", RULE);
         jdbcTemplate.update("DELETE FROM clinlims.dictionary WHERE id = ?", Integer.valueOf(DICTIONARY_ID));
         jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 5 WHERE status_id = 7");
@@ -345,6 +366,131 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         validate("90.0", AnalysisStatus.Finalized);
 
         assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * OGC-1506 FR-B1, FR-E2: a rule that names the facility alerts the order's
+     * facility at each of its report email addresses and those of the order's ward
+     * (FR-N6), and texts its report number, under the facility's name. The
+     * facility's general email and phone are never used, and an address the
+     * facility and its ward share gets one copy.
+     */
+    @Test
+    public void finalValidation_alertsTheOrdersFacilityAtItsReportAddressesAndItsWards_neverItsGeneralContact() {
+        facility("results@kibuli.example.org;lab.head@kibuli.example.org", "+256 700 000 222",
+                "maternity@kibuli.example.org;RESULTS@kibuli.example.org", true);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyReferringFacility(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "FACILITY|results@kibuli.example.org|null|" + FACILITY_NAME,
+                "FACILITY|lab.head@kibuli.example.org|null|" + FACILITY_NAME,
+                "FACILITY|maternity@kibuli.example.org|null|" + FACILITY_NAME,
+                "FACILITY|null|+256700000222|" + FACILITY_NAME), recipients());
+        assertEquals(5, alertRows().size());
+        assertEquals(List.of(String.valueOf(FACILITY)),
+                jdbcTemplate.queryForList(
+                        "SELECT DISTINCT recipient_ref_id FROM clinlims.notification_log WHERE product = 'ALERT'"
+                                + " AND rule_name = ? AND recipient_type = 'FACILITY'",
+                        String.class, RULE));
+        assertTrue("the facility is sent the alert, not skipped",
+                channelRows("FACILITY").stream().noneMatch(row -> row.contains("|SKIPPED|")));
+    }
+
+    /**
+     * A ward turned off after the order was entered no longer gets the facility's
+     * alerts; the facility still does.
+     */
+    @Test
+    public void finalValidation_leavesOutTheReportAddressesOfAnInactiveWard() {
+        facility("results@kibuli.example.org", null, "maternity@kibuli.example.org", true);
+        jdbcTemplate.update("UPDATE clinlims.organization SET is_active = 'N' WHERE id = ?", WARD);
+        updateRule(rule -> rule.setNotifyReferringFacility(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "FACILITY|results@kibuli.example.org|null|" + FACILITY_NAME), recipients());
+    }
+
+    @Test
+    public void finalValidation_alertsNoFacilityWhenTheRuleDoesNotNameIt() {
+        facility("results@kibuli.example.org", "+256 700 000 222", null, true);
+        updateRule(rule -> rule.setNotifySms(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * FR-A9: a facility with no report address for a ticked channel gets a Skipped
+     * row that says why, even when it has a general email and phone.
+     */
+    @Test
+    public void finalValidation_writesASkippedRowForAFacilityWithNoReportAddress_onEachTickedChannel() {
+        facility(null, null, null, true);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyReferringFacility(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|No Email address|" + FACILITY_NAME,
+                "SMS|SKIPPED|No SMS address|" + FACILITY_NAME), channelRows("FACILITY"));
+    }
+
+    @Test
+    public void finalValidation_writesASkippedRowForAnInactiveFacility() {
+        facility("results@kibuli.example.org;lab.head@kibuli.example.org", null, null, false);
+        updateRule(rule -> rule.setNotifyReferringFacility(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|Recipient is inactive|" + FACILITY_NAME), channelRows("FACILITY"));
+    }
+
+    @Test
+    public void finalValidation_sendsTheFacilityNoSecondCopyOfAnAddressTheRuleAlreadyReaches() {
+        facility("OFFICER@example.org", null, null, true);
+        updateRule(rule -> rule.setNotifyReferringFacility(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * The order's facility, with a general email and phone of its own, the report
+     * addresses and number given, and a ward that has the report addresses given.
+     * The order names both, as order entry saves them.
+     */
+    private void facility(String reportEmail, String reportPhone, String wardReportEmail, boolean active) {
+        jdbcTemplate.update("INSERT INTO clinlims.organization_type (id, short_name, description, lastupdated)"
+                + " VALUES (?, 'AlertEvalIT clinic', 'AlertEvalIT clinic', now()),"
+                + " (?, 'AlertEvalIT dept', 'AlertEvalIT dept', now())", FACILITY_TYPE, WARD_TYPE);
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, email, phone, report_email, report_phone,"
+                + " is_active, mls_sentinel_lab_flag, lastupdated) VALUES (?, ?, 'front.desk@kibuli.example.org',"
+                + " '+256 700 000 999', ?, ?, ?, 'N', now())", FACILITY, FACILITY_NAME, reportEmail, reportPhone,
+                active ? "Y" : "N");
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, org_id, email, report_email, is_active,"
+                + " mls_sentinel_lab_flag, lastupdated) VALUES (?, 'AlertEvalIT Maternity', ?,"
+                + " 'ward.desk@kibuli.example.org', ?, 'Y', 'N', now())", WARD, FACILITY, wardReportEmail);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)" + " VALUES (?, ?), (?, ?)",
+                FACILITY, FACILITY_TYPE, WARD, WARD_TYPE);
+        long organizationRequester = TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID;
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.sample_requester (id, sample_id, requester_id, requester_type_id,"
+                        + " lastupdated) VALUES (?, 1, ?, ?, now()), (?, 1, ?, ?, now())",
+                FACILITY, FACILITY, organizationRequester, WARD, WARD, organizationRequester);
+        TableIdService.getInstance().REFERRING_ORG_TYPE_ID = String.valueOf(FACILITY_TYPE);
+        TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID = String.valueOf(WARD_TYPE);
     }
 
     private interface RuleChange {

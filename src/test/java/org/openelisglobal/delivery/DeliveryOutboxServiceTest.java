@@ -18,6 +18,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.delivery.dao.DeliveryQueueDAO.Claim;
 import org.openelisglobal.delivery.dao.DeliveryQueueSearch;
 import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
@@ -59,6 +60,9 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
     private static final String MEMBER = "ogc1506-resend-member";
     private static final int SURVIVOR = 9392;
     private static final int LATER_SURVIVOR = 9393;
+    private static final int FACILITY = 9394;
+    private static final int WARD = 9395;
+    private static final int WARD_TYPE = 9396;
 
     @Autowired
     private DeliveryOutboxService outbox;
@@ -69,6 +73,7 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
 
     private Object originalSenders;
     private FakeEmailSender email;
+    private String startupWardType;
 
     /**
      * An Email transport the test steers: succeeds, or fails with a chosen error.
@@ -110,6 +115,7 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         ensureSiteInformation("delivery.secureLinks", "false");
         ensureSiteInformation("delivery.linkDays", "14");
         ensureSiteInformation("delivery.countryCode", null);
+        startupWardType = TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID;
         cleanRows();
         email = new FakeEmailSender();
         Object target = AopTestUtils.getTargetObject(outbox);
@@ -158,6 +164,12 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
             jdbcTemplate.update("DELETE FROM clinlims.patient WHERE id = ?", patient);
             jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = ?", patient);
         }
+        jdbcTemplate.update("DELETE FROM clinlims.sample_requester WHERE id IN (?, ?)", FACILITY, WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization_organization_type WHERE org_id = ?", WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = ?", WARD);
+        jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = ?", FACILITY);
+        jdbcTemplate.update("DELETE FROM clinlims.organization_type WHERE id = ?", WARD_TYPE);
+        TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID = startupWardType;
     }
 
     private DeliveryRequest emailTo(String address, String accession) {
@@ -827,5 +839,140 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
         assertEquals("jane.a@example.org", again.getRecipientEmail());
         assertEquals(MEMBER, again.getRecipientRefId());
+    }
+
+    /**
+     * An alert to Mary Kila's facility, Kibuli Clinic, skipped because neither the
+     * facility nor the order's ward, Maternity, had a report email address. Both
+     * have a general email, which is never used.
+     */
+    private NotificationLog alertSkippedForAFacilityWithNoReportAddress() throws Exception {
+        executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.organization (id, name, email, is_active, mls_sentinel_lab_flag,"
+                        + " lastupdated) VALUES (?, 'Kibuli Clinic', 'front.desk@kibuli.example.org', 'Y', 'N', now())",
+                FACILITY);
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, org_id, email, is_active,"
+                + " mls_sentinel_lab_flag, lastupdated) VALUES (?, 'Maternity', ?, 'ward.desk@kibuli.example.org',"
+                + " 'Y', 'N', now())", WARD, FACILITY);
+        jdbcTemplate.update("INSERT INTO clinlims.organization_type (id, short_name, description, lastupdated)"
+                + " VALUES (?, 'ogc1506 dept', 'ogc1506 dept', now())", WARD_TYPE);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)" + " VALUES (?, ?)", WARD,
+                WARD_TYPE);
+        long organizationRequester = TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID;
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.sample_requester (id, sample_id, requester_id, requester_type_id,"
+                        + " lastupdated) VALUES (?, 9301, ?, ?, now()), (?, 9301, ?, ?, now())",
+                FACILITY, FACILITY, organizationRequester, WARD, WARD, organizationRequester);
+        TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID = String.valueOf(WARD_TYPE);
+        NotificationLog source = outbox.enqueue(
+                new DeliveryRequest().setProduct(Product.ALERT).setRecipientType(NotificationRecipientType.FACILITY)
+                        .setRecipientDisplayName("Kibuli Clinic").setRecipientRefId(String.valueOf(FACILITY))
+                        .setSubject("Priority result").setMessage("A result needs your attention.")
+                        .setReferenceAccession("V1RPT0000009301").addChannel(NotificationChannel.EMAIL));
+        assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
+        return source;
+    }
+
+    /**
+     * OGC-1506 FR-B1: once report addresses are added, a resend of the skipped
+     * facility alert goes to each of them: the facility's and those of the order's
+     * ward, each once, every copy linked to the message it repeats.
+     */
+    @Test
+    public void aResendOfASkippedFacilityAlertGoesToEveryReportAddressOfTheFacilityAndTheOrdersWard() throws Exception {
+        NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'results@kibuli.example.org;"
+                + "lab.head@kibuli.example.org' WHERE id = ?", FACILITY);
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'maternity@kibuli.example.org;"
+                + "Results@kibuli.example.org' WHERE id = ?", WARD);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals("results@kibuli.example.org", again.getRecipientEmail());
+        assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
+        List<Map<String, Object>> copies = jdbcTemplate.queryForList("SELECT recipient_email, recipient_type,"
+                + " recipient_ref_id, recipient_display_name FROM clinlims.notification_log WHERE resent_from_id = ?"
+                + " ORDER BY id", source.getId());
+        assertEquals(
+                List.of("results@kibuli.example.org", "lab.head@kibuli.example.org", "maternity@kibuli.example.org"),
+                copies.stream().map(row -> row.get("recipient_email")).toList());
+        for (Map<String, Object> copy : copies) {
+            assertEquals("FACILITY", copy.get("recipient_type"));
+            assertEquals(String.valueOf(FACILITY), copy.get("recipient_ref_id"));
+            assertEquals("Kibuli Clinic", copy.get("recipient_display_name"));
+        }
+    }
+
+    /**
+     * A ward turned off since the alert is not reached by its resend: with no
+     * report address left on the facility itself, the resend is refused.
+     */
+    @Test
+    public void aResendLeavesOutTheReportAddressesOfAWardTurnedOff() throws Exception {
+        NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'maternity@kibuli.example.org',"
+                + " is_active = 'N' WHERE id = ?", WARD);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("an inactive ward is not a facility report address");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Kibuli Clinic still has no address for this channel. Add it, then resend.",
+                    expected.getMessage());
+        }
+        assertEquals("nothing is queued", 1, messageCount());
+    }
+
+    @Test
+    public void aResendToAFacilityThatStillHasNoReportAddressIsRefused_itsGeneralEmailIsNotUsed() throws Exception {
+        NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("a facility is reached only at its report addresses");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Kibuli Clinic still has no address for this channel. Add it, then resend.",
+                    expected.getMessage());
+        }
+        assertEquals("nothing is queued", 1, messageCount());
+    }
+
+    @Test
+    public void aResendToAnInactiveFacilityIsRefused() throws Exception {
+        NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'results@kibuli.example.org',"
+                + " is_active = 'N' WHERE id = ?", FACILITY);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("nothing goes to an inactive facility");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Kibuli Clinic is inactive. Set them back to active, then resend.", expected.getMessage());
+        }
+        assertEquals("nothing is queued", 1, messageCount());
+    }
+
+    /**
+     * A facility message that names no facility, such as an EQA follow-up to a
+     * typed address, keeps the address it was given.
+     */
+    @Test
+    public void aResendOfAFacilityMessageWithATypedAddressKeepsThatAddress() {
+        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.TRIGGER)
+                .setEventCode("EQA_FOLLOWUP").setRecipientType(NotificationRecipientType.FACILITY)
+                .setRecipientDisplayName("eqa@participant.example.org").setRecipientEmail("eqa@participant.example.org")
+                .setSubject("EQA follow-up").setMessage("Please review.").addChannel(NotificationChannel.EMAIL));
+        jdbcTemplate.update(
+                "UPDATE clinlims.notification_log_channel SET status = 'SKIPPED'" + " WHERE notification_log_id = ?",
+                source.getId());
+        jdbcTemplate.update("UPDATE clinlims.notification_log SET overall_status = 'SKIPPED' WHERE id = ?",
+                source.getId());
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals("eqa@participant.example.org", again.getRecipientEmail());
+        assertEquals(2, messageCount());
     }
 }
