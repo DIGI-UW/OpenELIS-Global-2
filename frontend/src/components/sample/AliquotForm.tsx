@@ -1,4 +1,12 @@
-import React, { useContext, useEffect, useRef, useState } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import "../Style.css";
 import { getFromOpenElisServer, postToOpenElisServer } from "../utils/Utils";
@@ -33,20 +41,122 @@ import {
   Checkmark,
 } from "@carbon/icons-react";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
-import { Formik, Field } from "formik";
+import { Formik, Field, type FieldProps } from "formik";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
-import { NotificationContext } from "../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
+
+interface UnitOfMeasure {
+  unitOfMeasureName?: string;
+  name?: string;
+  description?: string;
+}
+
+export interface SampleAnalysis {
+  id: string;
+  test?: {
+    name?: string;
+    localizedTestName?: { localizedValue?: string };
+  };
+  testSection?: {
+    testSectionName?: string;
+    localization?: { localizedValue?: string };
+  };
+  startedDate?: number | string;
+  startedDateForDisplay?: string;
+  statusId?: string;
+}
+
+export interface Aliquot {
+  id: string;
+  externalId: string;
+  quantity: number;
+  analyses?: SampleAnalysis[];
+}
+
+/**
+ * One entry of `sampleItems` in the `/rest/SampleItem` response. The server
+ * leaves out the fields that have no value.
+ */
+interface SampleItemResponse {
+  externalId?: string;
+  typeOfSample?: string;
+  collectionDate?: number | string;
+  collector?: string;
+  quantity?: number;
+  uom?: UnitOfMeasure;
+  unitOfMeasure?: UnitOfMeasure;
+  analysis?: SampleAnalysis[];
+}
+
+/** A sample item with the aliquoting state this screen keeps for it. */
+export interface AliquotSampleItem extends SampleItemResponse {
+  aliquots: Aliquot[];
+  showAliquoting?: boolean;
+  remainingQuantity?: number;
+}
+
+interface SampleSearchResponse {
+  accessionNumber: string;
+  sampleItems?: SampleItemResponse[];
+}
+
+export interface AliquotSampleData {
+  accessionNumber: string;
+  sampleItems: AliquotSampleItem[];
+}
+
+interface SearchBy {
+  type: string;
+  doRange: boolean;
+}
+
+interface SearchFormValues {
+  accessionNumber: string;
+}
+
+export interface SearchSampleFormProps {
+  resetVersion: number;
+  setParam?: (param: string) => void;
+  setSearchBy?: (searchBy: SearchBy) => void;
+  setSampleData?: (sampleData: AliquotSampleData) => void;
+}
+
+export interface SampleItemsDisplayProps {
+  sampleData: AliquotSampleData;
+  searchBy?: SearchBy;
+  extraParams?: string;
+  setSampleData: (sampleData: AliquotSampleData) => void;
+  onSaveSuccess: () => void;
+}
+
+// Carbon passes `onClick` on to the row without typing it, and its types ask
+// for an `aria-label` that this table does not set.
+const ClickableExpandRow = TableExpandRow as ComponentType<
+  Omit<ComponentProps<typeof TableExpandRow>, "aria-label"> & {
+    "aria-label"?: string;
+    onClick?: () => void;
+  }
+>;
 
 // An empty search: what the screen showed after reloading itself.
-const NO_SAMPLE = { sampleItems: [], accessionNumber: "" };
+const NO_SAMPLE: AliquotSampleData = { sampleItems: [], accessionNumber: "" };
+
+const toNumber = (value: number | string | undefined): number =>
+  parseFloat(String(value));
 
 function AliquotPage() {
-  const [sampleForm, setSampleForm] = useState(NO_SAMPLE);
+  const [sampleForm, setSampleForm] = useState<AliquotSampleData>(NO_SAMPLE);
   const [searchResetVersion, setSearchResetVersion] = useState(0);
-  const [searchBy, setSearchBy] = useState({ type: "", doRange: false });
+  const [searchBy, setSearchBy] = useState<SearchBy>({
+    type: "",
+    doRange: false,
+  });
   const [param, setParam] = useState("&accessionNumber=");
 
-  const setSampleData = (sampleData) => {
+  const setSampleData = (sampleData: AliquotSampleData) => {
     setSampleForm(sampleData);
   };
 
@@ -74,26 +184,27 @@ function AliquotPage() {
   );
 }
 
-export function SearchSampleForm(props) {
+export function SearchSampleForm(props: SearchSampleFormProps) {
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
   const [loading, setLoading] = useState(false);
-  const [searchFormValues, setSearchFormValues] = useState({
+  const [searchFormValues, setSearchFormValues] = useState<SearchFormValues>({
     accessionNumber: "",
   });
   const previousResetVersion = useRef(props.resetVersion);
   const intl = useIntl();
 
-  const querySearch = (values) => {
+  const querySearch = (values: SearchFormValues) => {
     setLoading(true);
 
-    let accessionNumber = values.accessionNumber;
-    let searchEndPoint = "/rest/SampleItem?accessionNumber=" + accessionNumber;
+    const accessionNumber = values.accessionNumber;
+    const searchEndPoint =
+      "/rest/SampleItem?accessionNumber=" + accessionNumber;
 
-    getFromOpenElisServer(searchEndPoint, setSampleData);
+    getFromOpenElisServer<SampleSearchResponse>(searchEndPoint, setSampleData);
   };
 
-  const setSampleData = (sampleData) => {
+  const setSampleData = (sampleData: SampleSearchResponse | undefined) => {
     if (
       sampleData &&
       sampleData.sampleItems &&
@@ -123,16 +234,16 @@ export function SearchSampleForm(props) {
     }
   };
 
-  const handleSubmit = (values) => {
+  const handleSubmit = (values: SearchFormValues) => {
     querySearch(values);
   };
 
   useEffect(() => {
-    let accessionNumber = new URLSearchParams(window.location.search).get(
+    const accessionNumber = new URLSearchParams(window.location.search).get(
       "accessionNumber",
     );
     if (accessionNumber) {
-      let searchValues = {
+      const searchValues = {
         ...searchFormValues,
         accessionNumber: accessionNumber,
       };
@@ -168,17 +279,20 @@ export function SearchSampleForm(props) {
                 </Column>
                 <Column lg={6} md={4} sm={4}>
                   <Field name="accessionNumber">
-                    {({ field }) => (
+                    {({ field }: FieldProps<string>) => (
                       <CustomLabNumberInput
                         placeholder="Enter Accession No."
                         name={field.name}
                         id={field.name}
                         data-cy="enterAccession"
-                        value={values[field.name]}
+                        value={values.accessionNumber}
                         labelText={
                           <FormattedMessage id="search.label.accession" />
                         }
-                        onChange={(e, rawValue) => {
+                        onChange={(
+                          _e: ChangeEvent<HTMLInputElement>,
+                          rawValue?: string,
+                        ) => {
                           setFieldValue(field.name, rawValue);
                         }}
                       />
@@ -204,29 +318,32 @@ export function SearchSampleForm(props) {
   );
 }
 
-export function SampleItemsDisplay(props) {
-  const { setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+export function SampleItemsDisplay(props: SampleItemsDisplayProps) {
+  const { setNotificationVisible, addNotification } = useContext(
+    NotificationContext,
+  ) as NotificationContextValue;
   const intl = useIntl();
-  const [expandedRows, setExpandedRows] = useState({});
+  const [expandedRows, setExpandedRows] = useState<Record<number, boolean>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Track selected values for each dropdown to prevent auto-selection
-  const [selectedAliquotValues, setSelectedAliquotValues] = useState({});
+  const [selectedAliquotValues, setSelectedAliquotValues] = useState<
+    Record<string, string>
+  >({});
 
-  const toggleRowExpansion = (rowId) => {
+  const toggleRowExpansion = (rowId: number) => {
     setExpandedRows((prev) => ({
       ...prev,
       [rowId]: !prev[rowId],
     }));
   };
 
-  const formatDate = (timestamp) => {
+  const formatDate = (timestamp: number | string | undefined) => {
     if (!timestamp) return "";
     const date = new Date(timestamp);
     return date.toLocaleDateString();
   };
 
-  const getUomDisplay = (sampleItem) => {
+  const getUomDisplay = (sampleItem: AliquotSampleItem) => {
     // Check both uom and unitOfMeasure for backward compatibility
     if (sampleItem.uom) {
       return (
@@ -245,49 +362,46 @@ export function SampleItemsDisplay(props) {
     return "";
   };
 
-  const getExternalId = (sampleItem) => {
+  const getExternalId = (sampleItem: AliquotSampleItem) => {
     return sampleItem.externalId || "";
   };
 
   // A tube with no recorded quantity gives the aliquots nothing to be split
   // from or balanced against, so what is typed for them is what is saved.
-  const hasRecordedQuantity = (sampleItem) =>
-    sampleItem.quantity !== null &&
-    sampleItem.quantity !== undefined &&
-    sampleItem.quantity !== "" &&
-    !Number.isNaN(parseFloat(sampleItem.quantity));
+  const hasRecordedQuantity = (sampleItem: AliquotSampleItem) =>
+    !Number.isNaN(toNumber(sampleItem.quantity));
 
-  const calculateAllocatedQuantity = (sampleItem) =>
+  const calculateAllocatedQuantity = (sampleItem: AliquotSampleItem) =>
     sampleItem.aliquots.reduce(
-      (total, aliquot) => total + (parseFloat(aliquot.quantity) || 0),
+      (total, aliquot) => total + (toNumber(aliquot.quantity) || 0),
       0,
     );
 
-  const calculateRemainingQuantity = (sampleItem) => {
+  const calculateRemainingQuantity = (sampleItem: AliquotSampleItem) => {
     const totalAliquotQuantity = calculateAllocatedQuantity(sampleItem);
 
     const remaining =
-      (parseFloat(sampleItem.quantity) || 0) - totalAliquotQuantity;
+      (toNumber(sampleItem.quantity) || 0) - totalAliquotQuantity;
     // Prevent negative remaining quantity
     return Math.max(0, remaining);
   };
 
-  const isQuantityBalanced = (sampleItem) => {
+  const isQuantityBalanced = (sampleItem: AliquotSampleItem) => {
     if (!hasRecordedQuantity(sampleItem)) {
       return true;
     }
     const totalAliquotQuantity = sampleItem.aliquots.reduce(
       (total, aliquot) => {
-        return total + (parseFloat(aliquot.quantity) || 0);
+        return total + (toNumber(aliquot.quantity) || 0);
       },
       0,
     );
 
-    const originalQuantity = parseFloat(sampleItem.quantity) || 0;
+    const originalQuantity = toNumber(sampleItem.quantity) || 0;
     return Math.abs(totalAliquotQuantity - originalQuantity) < 0.01; // Allow for floating point precision
   };
 
-  const areAllTestsAssigned = (sampleItem) => {
+  const areAllTestsAssigned = (sampleItem: AliquotSampleItem) => {
     if (!sampleItem.analysis || sampleItem.analysis.length === 0) {
       return true; // No tests to assign
     }
@@ -302,7 +416,7 @@ export function SampleItemsDisplay(props) {
     return totalAnalysesInAliquots === sampleItem.analysis.length;
   };
 
-  const toggleAliquoting = (sampleItemIndex) => {
+  const toggleAliquoting = (sampleItemIndex: number) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     updatedSampleItems[sampleItemIndex].showAliquoting =
       !updatedSampleItems[sampleItemIndex].showAliquoting;
@@ -313,7 +427,7 @@ export function SampleItemsDisplay(props) {
     });
   };
 
-  const addAliquot = (sampleItemIndex) => {
+  const addAliquot = (sampleItemIndex: number) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     const sampleItem = updatedSampleItems[sampleItemIndex];
     const externalId = getExternalId(sampleItem);
@@ -324,7 +438,7 @@ export function SampleItemsDisplay(props) {
       ? `${externalId}.${aliquotNumber}`
       : `aliquot-${Date.now()}`;
 
-    const newAliquot = {
+    const newAliquot: Aliquot = {
       id: aliquotId,
       externalId: aliquotId,
       quantity: 0,
@@ -339,7 +453,7 @@ export function SampleItemsDisplay(props) {
     });
   };
 
-  const removeAliquot = (sampleItemIndex, aliquotIndex) => {
+  const removeAliquot = (sampleItemIndex: number, aliquotIndex: number) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     const sampleItem = updatedSampleItems[sampleItemIndex];
     const aliquots = [...sampleItem.aliquots];
@@ -348,7 +462,7 @@ export function SampleItemsDisplay(props) {
     const aliquotToRemove = aliquots[aliquotIndex];
     if (aliquotToRemove.analyses && aliquotToRemove.analyses.length > 0) {
       sampleItem.analysis = [
-        ...sampleItem.analysis,
+        ...(sampleItem.analysis ?? []),
         ...aliquotToRemove.analyses,
       ];
     }
@@ -362,18 +476,22 @@ export function SampleItemsDisplay(props) {
     });
   };
 
-  const updateAliquotQuantity = (sampleItemIndex, aliquotIndex, quantity) => {
+  const updateAliquotQuantity = (
+    sampleItemIndex: number,
+    aliquotIndex: number,
+    quantity: number | string,
+  ) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     const sampleItem = updatedSampleItems[sampleItemIndex];
     const aliquot = sampleItem.aliquots[aliquotIndex];
 
-    const newQuantity = Math.max(0, parseFloat(quantity) || 0); // Prevent negative quantities
+    const newQuantity = Math.max(0, toNumber(quantity) || 0); // Prevent negative quantities
 
     // Calculate current total excluding this aliquot
     const currentTotalExcludingThis = sampleItem.aliquots.reduce(
       (total, alt, idx) => {
         if (idx !== aliquotIndex) {
-          return total + (parseFloat(alt.quantity) || 0);
+          return total + (toNumber(alt.quantity) || 0);
         }
         return total;
       },
@@ -382,7 +500,7 @@ export function SampleItemsDisplay(props) {
 
     // Calculate maximum allowed for this aliquot
     const maxAllowed = hasRecordedQuantity(sampleItem)
-      ? parseFloat(sampleItem.quantity) - currentTotalExcludingThis
+      ? toNumber(sampleItem.quantity) - currentTotalExcludingThis
       : Infinity;
 
     // Ensure aliquot quantity doesn't exceed available quantity
@@ -397,9 +515,9 @@ export function SampleItemsDisplay(props) {
   };
 
   const moveAnalysisToAliquot = (
-    sampleItemIndex,
-    analysisIndex,
-    aliquotIndex,
+    sampleItemIndex: number,
+    analysisIndex: number,
+    aliquotIndex: number,
   ) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     const sampleItem = updatedSampleItems[sampleItemIndex];
@@ -436,9 +554,9 @@ export function SampleItemsDisplay(props) {
   };
 
   const moveAnalysisFromAliquot = (
-    sampleItemIndex,
-    aliquotIndex,
-    analysisIndex,
+    sampleItemIndex: number,
+    aliquotIndex: number,
+    analysisIndex: number,
   ) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
     const sampleItem = updatedSampleItems[sampleItemIndex];
@@ -467,7 +585,11 @@ export function SampleItemsDisplay(props) {
     });
   };
 
-  const handleAliquotSelectChange = (sampleItemIndex, analysisIndex, value) => {
+  const handleAliquotSelectChange = (
+    sampleItemIndex: number,
+    analysisIndex: number,
+    value: string,
+  ) => {
     const dropdownKey = `${sampleItemIndex}-${analysisIndex}`;
     setSelectedAliquotValues((prev) => ({
       ...prev,
@@ -486,7 +608,7 @@ export function SampleItemsDisplay(props) {
 
     try {
       // Validate all sample items before saving
-      const validationErrors = [];
+      const validationErrors: string[] = [];
 
       props.sampleData.sampleItems.forEach((sampleItem, _index) => {
         if (sampleItem.aliquots.length > 0) {
@@ -537,13 +659,15 @@ export function SampleItemsDisplay(props) {
         sampleItems:
           props.sampleData.sampleItems
             ?.filter((item) =>
-              item.aliquots?.some((aliquot) => aliquot?.analyses?.length > 0),
+              item.aliquots?.some(
+                (aliquot) => (aliquot.analyses?.length ?? 0) > 0,
+              ),
             )
             .map((item) => ({
               externalId: item.externalId,
               aliquots:
                 item.aliquots
-                  ?.filter((aliquot) => aliquot?.analyses?.length > 0)
+                  ?.filter((aliquot) => (aliquot.analyses?.length ?? 0) > 0)
                   .map((aliquot) => ({
                     externalId: aliquot.externalId,
                     quantity: aliquot.quantity,
@@ -570,7 +694,7 @@ export function SampleItemsDisplay(props) {
     }
   };
 
-  const handlePost = (status) => {
+  const handlePost = (status: number) => {
     setIsSubmitting(false);
 
     if (status === 200) {
@@ -648,7 +772,7 @@ export function SampleItemsDisplay(props) {
 
                 return (
                   <React.Fragment key={index}>
-                    <TableExpandRow
+                    <ClickableExpandRow
                       onClick={() => toggleRowExpansion(index)}
                       onExpand={(event) => {
                         event.stopPropagation();
@@ -774,7 +898,7 @@ export function SampleItemsDisplay(props) {
                             : intl.formatMessage({ id: "show.aliquoting" })}
                         </Button>
                       </TableCell>
-                    </TableExpandRow>
+                    </ClickableExpandRow>
                     {expandedRows[index] && (
                       <TableExpandedRow colSpan={headers.length + 1}>
                         <div style={{ padding: "1rem" }}>
@@ -1149,7 +1273,7 @@ export function SampleItemsDisplay(props) {
                 type="button"
                 onClick={handleSaveAliquoting}
                 disabled={isSubmitting}
-                renderIcon={isSubmitting ? InlineLoading : null}
+                renderIcon={isSubmitting ? InlineLoading : undefined}
               >
                 {isSubmitting ? (
                   <FormattedMessage id="saving" />

@@ -20,6 +20,7 @@ import jakarta.validation.constraints.Pattern;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.validator.constraints.URL;
@@ -47,6 +48,11 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
 
     @Email
     private String email;
+
+    private String reportEmail;
+
+    @Pattern(regexp = ValidationHelper.PHONE_REGEX)
+    private String reportPhone;
 
     @Pattern(regexp = ValidationHelper.ID_REGEX)
     private String id;
@@ -160,6 +166,36 @@ public class Organization extends EnumValueItemImpl implements SimpleBaseEntity<
 
     public void setEmail(String email) {
         this.email = email;
+    }
+
+    /**
+     * OGC-1506 FR-B1: the report email addresses as stored, separated by ";";
+     * separate from the general {@link #getEmail() email}.
+     */
+    public String getReportEmail() {
+        return reportEmail;
+    }
+
+    public void setReportEmail(String reportEmail) {
+        this.reportEmail = reportEmail;
+    }
+
+    /** The report email addresses, one per entry; empty when none is set. */
+    @JsonIgnore
+    public List<String> getReportEmailList() {
+        return ReportEmails.parse(reportEmail);
+    }
+
+    /**
+     * OGC-1506 FR-B1: the number told by SMS or WhatsApp that reports are ready;
+     * separate from the general {@link #getPhone() phone}. A ward has none.
+     */
+    public String getReportPhone() {
+        return reportPhone;
+    }
+
+    public void setReportPhone(String reportPhone) {
+        this.reportPhone = reportPhone;
     }
 
     @Override
