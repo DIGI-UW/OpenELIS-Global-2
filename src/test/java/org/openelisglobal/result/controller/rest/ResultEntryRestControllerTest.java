@@ -49,6 +49,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.openelisglobal.referral.fhir.service.FhirReferralServiceImpl;
 import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.result.action.util.ResultsPaging;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.service.RunQcService;
@@ -2166,7 +2167,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         String caseId = releasedCaseLinkedTo("1");
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
         try {
@@ -2204,7 +2205,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
         try {
