@@ -301,4 +301,19 @@ public class ResultLimitServiceTest extends BaseWebContextSensitiveTest {
 
         Assert.assertEquals(expected, resultLimitService.getDisplayAgeRange(limit, " to "));
     }
+
+    @Test
+    public void getDisplayAgeRange_shouldHandleRoundedMonthBoundaries() {
+        String day = MessageUtil.getContextualMessage("abbreviation.day.single");
+        String month = MessageUtil.getContextualMessage("abbreviation.month.single");
+        String year = MessageUtil.getContextualMessage("abbreviation.year.single");
+        String expected = "0" + day + "/11" + month + "/0" + year + " to 25" + day + "/11" + month + "/0" + year;
+
+        for (double minAge : new double[] { 334.58, 334.58333 }) {
+            ResultLimit limit = new ResultLimit();
+            limit.setMinAge(minAge);
+            limit.setMaxAge(360);
+            Assert.assertEquals(expected, resultLimitService.getDisplayAgeRange(limit, " to "));
+        }
+    }
 }
