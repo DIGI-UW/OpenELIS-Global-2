@@ -2,6 +2,7 @@ package org.openelisglobal.notification.service.sender;
 
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.delivery.service.DeliveryOutboxService;
+import org.openelisglobal.delivery.service.DeliveryRecipient;
 import org.openelisglobal.delivery.service.DeliveryRequest;
 import org.openelisglobal.notification.valueholder.EmailNotification;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
@@ -44,25 +45,28 @@ public class AsyncNotificationDispatcher {
      */
     public void dispatch(RemoteNotification notification, String ruleName, String accession,
             NotificationRecipientType recipientType, String recipientName, String sysUserId) {
-        dispatch(notification, ruleName, accession, recipientType, recipientName, sysUserId, null);
+        dispatch(notification, ruleName, accession, new DeliveryRecipient(recipientType, recipientName, null, null),
+                sysUserId);
     }
 
     /**
      * As
-     * {@link #dispatch(RemoteNotification, String, String, NotificationRecipientType, String, String)};
-     * a skip reason writes the row as Skipped with that reason instead of queuing
-     * it.
+     * {@link #dispatch(RemoteNotification, String, String, NotificationRecipientType, String, String)},
+     * for the recipient given: its kind, the name Sent Messages shows, the record a
+     * resend goes back to, and a skip reason that writes the row as Skipped instead
+     * of queuing it.
      */
     public void dispatch(RemoteNotification notification, String ruleName, String accession,
-            NotificationRecipientType recipientType, String recipientName, String sysUserId, String skipReason) {
+            DeliveryRecipient recipient, String sysUserId) {
         if (notification == null) {
             return;
         }
+        DeliveryRecipient to = recipient == null ? DeliveryRecipient.typedAddress() : recipient;
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT")
                 .setRuleName(ruleName).setReferenceAccession(accession)
-                .setRecipientType(recipientType == null ? NotificationRecipientType.TYPED_ADDRESS : recipientType)
-                .setSubject(notification.getSubject()).setMessage(notification.getMessage()).setSentByUserId(sysUserId)
-                .setSkipReason(skipReason);
+                .setRecipientType(to.type() == null ? NotificationRecipientType.TYPED_ADDRESS : to.type())
+                .setRecipientRefId(to.refId()).setSubject(notification.getSubject())
+                .setMessage(notification.getMessage()).setSentByUserId(sysUserId).setSkipReason(to.skipReason());
         if (notification instanceof EmailNotification email) {
             request.setRecipientEmail(email.getRecipientEmailAddress())
                     .setRecipientDisplayName(email.getRecipientEmailAddress()).addChannel(NotificationChannel.EMAIL);
@@ -76,8 +80,8 @@ public class AsyncNotificationDispatcher {
         } else {
             return;
         }
-        if (recipientName != null && !recipientName.isBlank()) {
-            request.setRecipientDisplayName(recipientName.trim());
+        if (to.name() != null && !to.name().isBlank()) {
+            request.setRecipientDisplayName(to.name().trim());
         }
         try {
             outbox.enqueue(request);

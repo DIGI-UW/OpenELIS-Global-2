@@ -64,6 +64,7 @@ interface ProviderRecord {
   fhirUuid: string;
   person: ProviderPerson;
   active: boolean;
+  deactivated?: boolean;
 }
 
 interface ProviderMenuResponse {
@@ -84,6 +85,15 @@ interface ProviderTableRow {
   fax?: string;
   email?: string;
 }
+
+/**
+ * A provider counts as active unless they were turned off. TB order entry and
+ * non-conformity save providers without the flag, which the server reads as
+ * `active: false` but sends as `deactivated: false`: they are still alerted, so
+ * showing them as "No" would turn them off on the next save.
+ */
+const isActiveFlag = (provider: ProviderRecord): boolean =>
+  provider.deactivated === undefined ? provider.active : !provider.deactivated;
 
 interface YesNoOption {
   id: "yes" | "no";
@@ -231,7 +241,7 @@ function ProviderMenu() {
           titleCode: item.person.titleCode,
           lastName: item.person.lastName,
           firstName: item.person.firstName,
-          active: item.active,
+          active: isActiveFlag(item),
           telephone: item.person.workPhone,
           fax: item.person.fax,
           email: item.person.email,

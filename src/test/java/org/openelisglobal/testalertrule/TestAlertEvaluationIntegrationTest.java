@@ -262,6 +262,79 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                 "PATIENT|ada@example.org|null|Okafor, Ada"), recipients());
     }
 
+    /**
+     * The clinician's phone, however it is spaced, is not texted a second time when
+     * the rule's typed number already reaches it.
+     */
+    @Test
+    public void finalValidation_sendsTheClinicianNoSecondTextToANumberTheRuleAlreadyReaches() {
+        clinician(null, "256-700-000-111");
+        updateRule(rule -> {
+            rule.setNotifyEmail(false);
+            rule.setNotifySms(true);
+            rule.setNotifyCustomPhone("+256 700 000 111");
+            rule.setNotifyOrderingPhysician(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|null|+256 700 000 111|+256 700 000 111"), recipients());
+    }
+
+    /**
+     * FR-F4: the patient is texted at their primary phone, else their mobile, the
+     * number a resend of the message would use.
+     */
+    @Test
+    public void finalValidation_textsThePatientAtTheirPrimaryPhoneBeforeTheirMobile() {
+        patient(null);
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444',"
+                + " cell_phone = '+256 700 000 555' WHERE id = ?", PATIENT);
+        updateRule(rule -> {
+            rule.setNotifyEmail(false);
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("PATIENT|null|+256700000444|Okafor, Ada"), recipients());
+    }
+
+    /**
+     * FR-A12: each row names the provider, patient or list member it is for, so a
+     * resend reaches the same one after the order names someone else. A typed
+     * address has no record behind it.
+     */
+    @Test
+    public void finalValidation_eachRowNamesTheRecordItIsFor() {
+        clinician("dr.clinician@example.org", null);
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
+                + " VALUES (?, 'Okafor', 'Ada', 'ada@example.org', NOW())", PATIENT);
+        jdbcTemplate.update("INSERT INTO clinlims.patient (id, person_id, lastupdated) VALUES (?, ?, NOW())", PATIENT,
+                PATIENT);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = ? WHERE id = ?", PATIENT, CLINICIAN);
+        DistributionList officials = list(LIST_PREFIX + " officials", true);
+        member(officials, "Officer One", "one@example.org", null, true);
+        String memberId = jdbcTemplate.queryForObject(
+                "SELECT id FROM clinlims.distribution_list_member WHERE list_id = ?", String.class, officials.getId());
+        updateRule(rule -> {
+            rule.setNotifyOrderingPhysician(true);
+            rule.setNotifyPatient(true);
+            rule.setDistributionListIds(new LinkedHashSet<>(List.of(officials.getId())));
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        Set<String> rows = jdbcTemplate
+                .queryForList("SELECT recipient_type, recipient_ref_id FROM clinlims.notification_log"
+                        + " WHERE product = 'ALERT' AND rule_name = ?", RULE)
+                .stream().map(row -> row.get("recipient_type") + "|" + row.get("recipient_ref_id"))
+                .collect(Collectors.toSet());
+        assertEquals(Set.of("TYPED_ADDRESS|null", "ORDERING_PROVIDER|" + CLINICIAN, "PATIENT|" + PATIENT,
+                "DISTRIBUTION_LIST|" + memberId), rows);
+    }
+
     @Test
     public void finalValidation_anOrderWithNoProvider_queuesNothingForTheClinician() {
         updateRule(rule -> {

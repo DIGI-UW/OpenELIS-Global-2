@@ -43,6 +43,7 @@ const providers = (lastNames) => ({
     id: String(index + 1),
     fhirUuid: `uuid-${index + 1}`,
     active: true,
+    deactivated: false,
     person: {
       lastName,
       firstName: "Ada",
@@ -108,6 +109,7 @@ describe("ProviderMenu", () => {
   it("shows whether a provider is active as Yes or No, not true or false (OGC-556)", async () => {
     onServer = providers(["Lovelace", "Hopper"]);
     onServer.providers[1].active = false;
+    onServer.providers[1].deactivated = true;
     renderScreen();
 
     const active = await screen.findByText("Lovelace");
@@ -366,6 +368,33 @@ describe("ProviderMenu", () => {
       expect(
         within(modal).getByRole("button", { name: "Update" }),
       ).toBeDisabled();
+    });
+
+    it("treats a provider stored without the active flag as active, and keeps them active on save", async () => {
+      onServer = providers(["Lovelace"]);
+      onServer.providers[0].active = false;
+      onServer.providers[0].deactivated = false;
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) => callback({ status: 200 }),
+      );
+      renderScreen();
+      const row = (await screen.findByText("Lovelace")).closest("tr");
+      expect(
+        within(row).getByRole("cell", { name: "Yes" }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+      await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+      const modal = document.querySelector(".cds--modal.is-visible");
+      await userEvent.click(
+        within(modal).getByRole("button", { name: "Update" }),
+      );
+
+      await waitFor(() =>
+        expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+      );
+      const [, body] = postToOpenElisServerFullResponse.mock.calls[0];
+      expect(JSON.parse(body).active).toBe(true);
     });
 
     it("says the save failed when the server cannot be reached", async () => {

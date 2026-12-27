@@ -54,6 +54,9 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
 
     private static final String ADMIN = "1";
     private static final int CLINICIAN = 9390;
+    private static final int OTHER_CLINICIAN = 9391;
+    private static final String LIST = "ogc1506-resend-list";
+    private static final String MEMBER = "ogc1506-resend-member";
 
     @Autowired
     private DeliveryOutboxService outbox;
@@ -140,9 +143,13 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
-        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = NULL WHERE provider_id = ?", CLINICIAN);
-        jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = ?", CLINICIAN);
-        jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = ?", CLINICIAN);
+        for (int provider : new int[] { CLINICIAN, OTHER_CLINICIAN }) {
+            jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = NULL WHERE provider_id = ?", provider);
+            jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = ?", provider);
+            jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = ?", provider);
+        }
+        jdbcTemplate.update("DELETE FROM clinlims.distribution_list_member WHERE id = ?", MEMBER);
+        jdbcTemplate.update("DELETE FROM clinlims.distribution_list WHERE id = ?", LIST);
     }
 
     private DeliveryRequest emailTo(String address, String accession) {
@@ -527,10 +534,11 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
     private NotificationLog skippedNoticeToMaryKila() throws Exception {
         executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
         jdbcTemplate.update("UPDATE clinlims.person SET email = NULL WHERE id = 9301");
-        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.NOTICE)
-                .setEventCode("READY_NOTICE").setRecipientType(NotificationRecipientType.PATIENT)
-                .setRecipientDisplayName("Kila, Mary").setSubject("Results ready").setMessage("Your results are ready.")
-                .setReferenceAccession("V1RPT0000009301").addChannel(NotificationChannel.EMAIL));
+        NotificationLog source = outbox
+                .enqueue(new DeliveryRequest().setProduct(Product.NOTICE).setEventCode("READY_NOTICE")
+                        .setRecipientType(NotificationRecipientType.PATIENT).setRecipientDisplayName("Kila, Mary")
+                        .setRecipientRefId("9301").setSubject("Results ready").setMessage("Your results are ready.")
+                        .setReferenceAccession("V1RPT0000009301").addChannel(NotificationChannel.EMAIL));
         assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
         return source;
     }
@@ -572,21 +580,38 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
      * the clinician was turned off in Provider Management.
      */
     private NotificationLog alertSkippedForATurnedOffClinician() throws Exception {
+        return alertSkippedForATurnedOffClinician(String.valueOf(CLINICIAN));
+    }
+
+    /**
+     * As {@link #alertSkippedForATurnedOffClinician()}, the row naming the provider
+     * by this id; null writes it as rows were written before the recipient was
+     * kept.
+     */
+    private NotificationLog alertSkippedForATurnedOffClinician(String recipientRefId) throws Exception {
         executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
-        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
-                + " VALUES (?, 'Tumusiime', 'Grace', 'grace.t@example.org', NOW())", CLINICIAN);
-        jdbcTemplate.update(
-                "INSERT INTO clinlims.provider (id, person_id, active, lastupdated) VALUES (?, ?, false, NOW())",
-                CLINICIAN, CLINICIAN);
+        addProvider(CLINICIAN, "Tumusiime", "Grace", "grace.t@example.org", false);
         jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = ? WHERE id = 9301", CLINICIAN);
         NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT)
                 .setRecipientType(NotificationRecipientType.ORDERING_PROVIDER)
                 .setRecipientDisplayName("Tumusiime, Grace").setRecipientEmail("grace.t@example.org")
-                .setSubject("Priority result").setMessage("A result needs your attention.")
-                .setReferenceAccession("V1RPT0000009301").setSkipReason("Recipient is inactive")
-                .addChannel(NotificationChannel.EMAIL));
+                .setRecipientRefId(recipientRefId).setSubject("Priority result")
+                .setMessage("A result needs your attention.").setReferenceAccession("V1RPT0000009301")
+                .setSkipReason("Recipient is inactive").addChannel(NotificationChannel.EMAIL));
         assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
         return source;
+    }
+
+    private void addProvider(int id, String lastName, String firstName, String email, boolean active) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
+                + " VALUES (?, ?, ?, ?, NOW())", id, lastName, firstName, email);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.provider (id, person_id, active, lastupdated) VALUES (?, ?, ?, NOW())", id, id,
+                active);
+    }
+
+    private int messageCount() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log", Integer.class);
     }
 
     /**
@@ -604,8 +629,7 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         } catch (IllegalArgumentException expected) {
             assertEquals("Tumusiime, Grace is inactive. Set them back to active, then resend.", expected.getMessage());
         }
-        assertEquals("nothing is queued", Integer.valueOf(1),
-                jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log", Integer.class));
+        assertEquals("nothing is queued", 1, messageCount());
     }
 
     @Test
@@ -618,5 +642,136 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
         assertEquals("grace.t@example.org", again.getRecipientEmail());
         assertEquals(source.getId(), again.getResentFromId());
+        assertEquals("the resend is for the same clinician", String.valueOf(CLINICIAN), again.getRecipientRefId());
+    }
+
+    /**
+     * FR-A12: a resend goes to the recipient the message was for. Once the order
+     * names another provider, the turned-off clinician the alert was for is still
+     * refused, by name.
+     */
+    @Test
+    public void aResendFollowsTheClinicianTheMessageWasForAfterTheOrderNamesAnother() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician();
+        assertEquals("the row names its clinician", String.valueOf(CLINICIAN), jdbcTemplate.queryForObject(
+                "SELECT recipient_ref_id FROM clinlims.notification_log WHERE id = ?", String.class, source.getId()));
+        addProvider(OTHER_CLINICIAN, "Okello", "Sam", "sam.o@example.org", true);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = ? WHERE id = 9301", OTHER_CLINICIAN);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("the clinician the alert was for is still turned off");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Tumusiime, Grace is inactive. Set them back to active, then resend.", expected.getMessage());
+        }
+        assertEquals("nothing is queued", 1, messageCount());
+    }
+
+    @Test
+    public void aResendForAnActiveClinicianIsNotRefusedForTheOneTheOrderNamesNow() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician();
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = true WHERE id = ?", CLINICIAN);
+        addProvider(OTHER_CLINICIAN, "Okello", "Sam", "sam.o@example.org", false);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET provider_id = ? WHERE id = 9301", OTHER_CLINICIAN);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
+        assertEquals("grace.t@example.org", again.getRecipientEmail());
+        assertEquals("Tumusiime, Grace", again.getRecipientDisplayName());
+    }
+
+    /**
+     * A skipped message was never sent, so its resend goes to the address the
+     * clinician has now, corrected while they were turned off.
+     */
+    @Test
+    public void aResendOfASkippedAlertGoesToTheAddressTheClinicianHasNow() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician();
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = true WHERE id = ?", CLINICIAN);
+        jdbcTemplate.update("UPDATE clinlims.person SET email = 'grace.new@example.org' WHERE id = ?", CLINICIAN);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals("grace.new@example.org", again.getRecipientEmail());
+    }
+
+    /**
+     * A row written before the recipient was kept falls back to the provider the
+     * order names.
+     */
+    @Test
+    public void anOlderRowWithNoRecipientIdIsCheckedAgainstTheOrdersProvider() throws Exception {
+        NotificationLog source = alertSkippedForATurnedOffClinician(null);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("the order's provider is turned off");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Tumusiime, Grace is inactive. Set them back to active, then resend.", expected.getMessage());
+        }
+    }
+
+    /** An alert that failed for Jane Achieng, a member of an alert list. */
+    private NotificationLog alertFailedForAListMember() {
+        jdbcTemplate.update("INSERT INTO clinlims.distribution_list (id, name, is_active, last_updated)"
+                + " VALUES (?, 'District rapid response', true, NOW())", LIST);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.distribution_list_member (id, list_id, name, email, is_active,"
+                        + " last_updated) VALUES (?, ?, 'Achieng, Jane', 'jane.a@example.org', true, NOW())",
+                MEMBER, LIST);
+        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT)
+                .setRecipientType(NotificationRecipientType.DISTRIBUTION_LIST).setRecipientDisplayName("Achieng, Jane")
+                .setRecipientEmail("jane.a@example.org").setRecipientRefId(MEMBER).setSubject("Priority result")
+                .setMessage("A result needs your attention.").addChannel(NotificationChannel.EMAIL));
+        jdbcTemplate.update(
+                "UPDATE clinlims.notification_log_channel SET status = 'FAILED'" + " WHERE notification_log_id = ?",
+                source.getId());
+        jdbcTemplate.update("UPDATE clinlims.notification_log SET overall_status = 'FAILED' WHERE id = ?",
+                source.getId());
+        return source;
+    }
+
+    /**
+     * FR-B7: inactive members, and members of an inactive list, receive nothing.
+     */
+    @Test
+    public void aResendToAListMemberTurnedOffIsRefused() {
+        NotificationLog source = alertFailedForAListMember();
+        jdbcTemplate.update("UPDATE clinlims.distribution_list_member SET is_active = false WHERE id = ?", MEMBER);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("nothing goes to a member who is turned off");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Achieng, Jane is inactive. Set them back to active, then resend.", expected.getMessage());
+        }
+        assertEquals(1, messageCount());
+    }
+
+    @Test
+    public void aResendToAMemberOfAListTurnedOffIsRefusedNamingTheList() {
+        NotificationLog source = alertFailedForAListMember();
+        jdbcTemplate.update("UPDATE clinlims.distribution_list SET is_active = false WHERE id = ?", LIST);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("nothing goes to the members of a list that is turned off");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Achieng, Jane is on the distribution list District rapid response, which is inactive."
+                    + " Turn the list back on, then resend.", expected.getMessage());
+        }
+        assertEquals(1, messageCount());
+    }
+
+    @Test
+    public void aResendToAnActiveListMemberIsQueued() {
+        NotificationLog source = alertFailedForAListMember();
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
+        assertEquals("jane.a@example.org", again.getRecipientEmail());
+        assertEquals(MEMBER, again.getRecipientRefId());
     }
 }
