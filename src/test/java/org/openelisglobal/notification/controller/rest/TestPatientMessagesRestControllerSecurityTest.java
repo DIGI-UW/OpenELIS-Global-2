@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -59,20 +60,21 @@ public class TestPatientMessagesRestControllerSecurityTest extends SecuritySlice
 
     @Test
     public void save_withoutAuthentication_returns401() throws Exception {
-        mockMvc.perform(put(PATH).contentType(MediaType.APPLICATION_JSON).content(BODY))
+        mockMvc.perform(put(PATH).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void save_receptionRole_returns403() throws Exception {
-        mockMvc.perform(put(PATH).with(user("reception").roles("RECEPTION")).contentType(MediaType.APPLICATION_JSON)
-                .content(BODY)).andExpect(status().isForbidden());
+        mockMvc.perform(put(PATH).with(user("reception").roles("RECEPTION")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
     }
 
     @Test
     public void save_admin_returns200() throws Exception {
-        mockMvc.perform(put(PATH).with(user("admin").roles("ADMIN")).contentType(MediaType.APPLICATION_JSON)
-                .content(BODY).sessionAttr(IActionConstants.USER_SESSION_DATA, adminSessionData()))
+        mockMvc.perform(
+                put(PATH).with(user("admin").roles("ADMIN")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                        .content(BODY).sessionAttr(IActionConstants.USER_SESSION_DATA, adminSessionData()))
                 .andExpect(status().isOk());
     }
 
@@ -89,8 +91,7 @@ public class TestPatientMessagesRestControllerSecurityTest extends SecuritySlice
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
