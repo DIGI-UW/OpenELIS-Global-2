@@ -1,5 +1,7 @@
 package org.openelisglobal.delivery.service;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.ObjectNotFoundException;
@@ -111,15 +113,36 @@ public class RecipientAddressServiceImpl implements RecipientAddressService {
     }
 
     /**
-     * The patient the message was for; for a row written before that was kept, the
-     * order's patient.
+     * The patient the message was for, or the patient that record was merged into;
+     * for a row written before that was kept, the order's patient.
      */
     private Patient patientOf(NotificationLog message) {
         if (!GenericValidator.isBlankOrNull(message.getRecipientRefId())) {
-            return find(() -> patientService.get(message.getRecipientRefId()));
+            return survivorOf(find(() -> patientService.get(message.getRecipientRefId())));
         }
         Sample sample = orderOf(message);
         return sample == null ? null : sampleHumanService.getPatientForSample(sample);
+    }
+
+    /**
+     * The patient a record now lives on. A merge keeps the merged-away record and
+     * points it at the surviving one without re-pointing records merged into it
+     * earlier, so each merge is followed in turn; a broken or circular chain stops
+     * at the last record found.
+     */
+    private Patient survivorOf(Patient patient) {
+        Set<String> seen = new HashSet<>();
+        Patient current = patient;
+        while (current != null && Boolean.TRUE.equals(current.getIsMerged())
+                && !GenericValidator.isBlankOrNull(current.getMergedIntoPatientId()) && seen.add(current.getId())) {
+            String survivorId = current.getMergedIntoPatientId();
+            Patient survivor = find(() -> patientService.get(survivorId));
+            if (survivor == null) {
+                return current;
+            }
+            current = survivor;
+        }
+        return current;
     }
 
     private DistributionListMember memberOf(NotificationLog message) {

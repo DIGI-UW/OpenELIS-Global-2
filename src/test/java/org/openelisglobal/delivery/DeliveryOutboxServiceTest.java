@@ -57,6 +57,8 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
     private static final int OTHER_CLINICIAN = 9391;
     private static final String LIST = "ogc1506-resend-list";
     private static final String MEMBER = "ogc1506-resend-member";
+    private static final int SURVIVOR = 9392;
+    private static final int LATER_SURVIVOR = 9393;
 
     @Autowired
     private DeliveryOutboxService outbox;
@@ -150,6 +152,12 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         }
         jdbcTemplate.update("DELETE FROM clinlims.distribution_list_member WHERE id = ?", MEMBER);
         jdbcTemplate.update("DELETE FROM clinlims.distribution_list WHERE id = ?", LIST);
+        jdbcTemplate.update("UPDATE clinlims.patient SET is_merged = false, merged_into_patient_id = NULL,"
+                + " merge_date = NULL WHERE merged_into_patient_id IN (?, ?)", SURVIVOR, LATER_SURVIVOR);
+        for (int patient : new int[] { SURVIVOR, LATER_SURVIVOR }) {
+            jdbcTemplate.update("DELETE FROM clinlims.patient WHERE id = ?", patient);
+            jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = ?", patient);
+        }
     }
 
     private DeliveryRequest emailTo(String address, String accession) {
@@ -558,6 +566,52 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertEquals("mary.kila@example.org", again.getRecipientEmail());
         assertEquals(ChannelStatus.QUEUED, channel(again, NotificationChannel.EMAIL).getStatus());
         assertEquals(source.getId(), again.getResentFromId());
+    }
+
+    private void addPatient(int id, String email) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
+                + " VALUES (?, 'Kila', 'Mary', ?, now())", id, email);
+        jdbcTemplate.update("INSERT INTO clinlims.patient (id, person_id, gender, is_merged, lastupdated)"
+                + " VALUES (?, ?, 'F', false, now())", id, id);
+    }
+
+    private void merge(int mergedAway, int survivor) {
+        jdbcTemplate.update("UPDATE clinlims.patient SET is_merged = true, merged_into_patient_id = ?,"
+                + " merge_date = now() WHERE id = ?", survivor, mergedAway);
+    }
+
+    /**
+     * A patient merge keeps the merged-away record and points it at the one that
+     * survives, so a notice skipped for the merged-away record goes to the
+     * surviving patient's address.
+     */
+    @Test
+    public void aResendOfASkippedNoticeAfterAPatientMergeGoesToTheSurvivingPatient() throws Exception {
+        NotificationLog source = skippedNoticeToMaryKila();
+        addPatient(SURVIVOR, "mary.kila.merged@example.org");
+        merge(9301, SURVIVOR);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals("mary.kila.merged@example.org", again.getRecipientEmail());
+        assertEquals(ChannelStatus.QUEUED, channel(again, NotificationChannel.EMAIL).getStatus());
+    }
+
+    /**
+     * A merge does not re-point records merged earlier, so the resend follows each
+     * merge in turn to the patient that survives the last one.
+     */
+    @Test
+    public void aResendAfterTwoMergesGoesToThePatientThatSurvivesTheLast() throws Exception {
+        NotificationLog source = skippedNoticeToMaryKila();
+        addPatient(SURVIVOR, null);
+        addPatient(LATER_SURVIVOR, "mary.kila.last@example.org");
+        merge(9301, SURVIVOR);
+        merge(SURVIVOR, LATER_SURVIVOR);
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals("mary.kila.last@example.org", again.getRecipientEmail());
     }
 
     @Test
