@@ -10,6 +10,7 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.validator.CustomDateValidator.DateRelation;
 import org.openelisglobal.common.validator.ValidationHelper;
+import org.openelisglobal.orderentry.form.PatientMessageChoice;
 import org.openelisglobal.patient.action.bean.PatientSearch;
 import org.openelisglobal.sample.bean.SampleEditItem;
 import org.openelisglobal.sample.bean.SampleOrderItem;
@@ -125,6 +126,20 @@ public class SampleEditForm extends BaseForm {
     private List<String> patientSMSNotificationTestIds;
     private List<String> providerEmailNotificationTestIds;
     private List<String> providerSMSNotificationTestIds;
+
+    /**
+     * OGC-1506 FR-F1: the patient's agreement to messages, per test of the order,
+     * from the order's patient messages block. Null leaves the order's choices as
+     * they are; the order read back carries them.
+     */
+    @Valid
+    private List<PatientMessageChoice> patientMessageChoices;
+
+    /**
+     * Whether the order's patient has a phone number or an email that a message can
+     * go to, so the patient messages block can warn when there is none.
+     */
+    private boolean patientHasContact;
 
     public SampleEditForm() {
         setFormName("SampleEditForm");
@@ -400,6 +415,22 @@ public class SampleEditForm extends BaseForm {
 
     public void setProviderEmailNotificationTestIds(List<String> providerEmailNotificationTestIds) {
         this.providerEmailNotificationTestIds = providerEmailNotificationTestIds;
+    }
+
+    public boolean isPatientHasContact() {
+        return patientHasContact;
+    }
+
+    public void setPatientHasContact(boolean patientHasContact) {
+        this.patientHasContact = patientHasContact;
+    }
+
+    public List<PatientMessageChoice> getPatientMessageChoices() {
+        return patientMessageChoices;
+    }
+
+    public void setPatientMessageChoices(List<PatientMessageChoice> patientMessageChoices) {
+        this.patientMessageChoices = patientMessageChoices;
     }
 
     public List<String> getProviderSMSNotificationTestIds() {

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="079-order-patient-messages" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists tableName="order_patient_message"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1506 FR-F1: whether the patient agreed to messages from the lab about each test of an order, by SMS and by email, ticked at order entry. One row per order and test shown, ticked or not, so an order whose patient agreed to nothing is recorded too. Every tick and untick is kept with who did it and when, for the order history.</comment>
+  <createSequence sequenceName="order_patient_message_seq" startValue="1" incrementBy="1"/>
+  <createTable tableName="order_patient_message">
+   <column name="id" type="INTEGER">
+    <constraints primaryKey="true" primaryKeyName="order_patient_message_pk"/>
+   </column>
+   <column name="sample_id" type="NUMERIC(10)">
+    <constraints nullable="false" foreignKeyName="order_patient_message_sample_fk"
+     references="sample(id)" deleteCascade="true"/>
+   </column>
+   <column name="test_id" type="NUMERIC(10)">
+    <constraints nullable="false" foreignKeyName="order_patient_message_test_fk" references="test(id)"/>
+   </column>
+   <column name="sms" type="BOOLEAN" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="email" type="BOOLEAN" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="sys_user_id" type="NUMERIC(10)"/>
+   <column name="last_updated" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <addUniqueConstraint tableName="order_patient_message" columnNames="sample_id, test_id"
+   constraintName="order_patient_message_uniq"/>
+  <createSequence sequenceName="order_patient_message_event_seq" startValue="1" incrementBy="1"/>
+  <createTable tableName="order_patient_message_event">
+   <column name="id" type="INTEGER">
+    <constraints primaryKey="true" primaryKeyName="order_patient_message_event_pk"/>
+   </column>
+   <column name="sample_id" type="NUMERIC(10)">
+    <constraints nullable="false" foreignKeyName="order_patient_message_event_sample_fk"
+     references="sample(id)" deleteCascade="true"/>
+   </column>
+   <column name="test_id" type="NUMERIC(10)">
+    <constraints nullable="false" foreignKeyName="order_patient_message_event_test_fk" references="test(id)"/>
+   </column>
+   <column name="channel" type="VARCHAR(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="ticked" type="BOOLEAN">
+    <constraints nullable="false"/>
+   </column>
+   <column name="sys_user_id" type="NUMERIC(10)"/>
+   <column name="last_updated" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <sql>ALTER TABLE order_patient_message_event ADD CONSTRAINT order_patient_message_event_channel_chk CHECK (channel IN ('SMS', 'EMAIL'))</sql>
+  <createIndex tableName="order_patient_message_event" indexName="idx_order_patient_message_event_sample">
+   <column name="sample_id"/>
+  </createIndex>
+  <rollback>
+   <dropTable tableName="order_patient_message_event"/>
+   <dropSequence sequenceName="order_patient_message_event_seq"/>
+   <dropTable tableName="order_patient_message"/>
+   <dropSequence sequenceName="order_patient_message_seq"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

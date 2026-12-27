@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
@@ -37,6 +38,8 @@ import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.N
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.notification.valueholder.PatientResultsViewNotificationPayload;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.orderentry.form.PatientMessageChoice;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.valueholder.Provider;
@@ -68,6 +71,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * order that still counts (not canceled, not rejected) is released. A test with
  * its own template, or a laboratory-wide template that names the test or its
  * result, keeps its own message per released test.
+ *
+ * <p>
+ * An order saved with its patient message boxes (OGC-1506 FR-F1) sends the
+ * patient only what those boxes agreed to: the ready notice on each channel
+ * ticked for any of its tests, and no message per test. An order saved before
+ * the boxes existed still follows its earlier settings.
  */
 @Service
 public class TestNotificationServiceImpl implements TestNotificationService {
@@ -105,6 +114,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private IStatusService statusService;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
 
     @Value("${org.openelisglobal.ozeki.active:false}")
     private Boolean ozekiActive;
@@ -210,7 +221,9 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * whatever the number of results it holds. A patient or provider with no
      * address on file gets a Skipped row that says so; an order with no patient or
      * no provider gets none. Additional contacts of an option still get each test's
-     * message, ready notice or not.
+     * message, ready notice or not. A patient whose order has its own patient
+     * message boxes gets no message per test: the boxes agree to the ready notice
+     * only.
      */
     private void notifyForTest(String analysisId) {
         Analysis analysis = analysisService.get(analysisId);
@@ -226,6 +239,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             return;
         }
         ReleasedTest released = new ReleasedTest(analysis, results);
+        boolean patientFollowsOrderBoxes = !orderPatientMessageService.storedChoices(released.sample().getId())
+                .isEmpty();
         for (NotificationMethod method : NotificationMethod.values()) {
             if (!systemEnabledForMethod(method)) {
                 continue;
@@ -238,7 +253,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 }
                 NotificationPayloadTemplate template = findTemplate(option);
                 try {
-                    if (isReadyNotice(template)) {
+                    if (isReadyNotice(template)
+                            || (patientFollowsOrderBoxes && NotificationPersonType.PATIENT.equals(personType))) {
                         sendToAdditionalContacts(channelOf(method), option, testPayload(template, released),
                                 released.sample());
                     } else {
@@ -350,10 +366,14 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
         NotificationPayloadTemplate readyNotice = notificationPayloadTemplateService
                 .getSystemDefaultPayloadTemplateForType(NotificationPayloadType.TEST_RESULT);
+        Map<String, PatientMessageChoice> patientChoices = orderPatientMessageService.storedChoices(sampleId);
         for (NotificationPersonType personType : NotificationPersonType.values()) {
             NotificationRecipientType recipientType = recipientTypeOf(personType);
             for (NotificationMethod method : NotificationMethod.values()) {
-                if (!systemEnabledForMethod(method) || !anyAsksForReadyNotice(counted, method, personType)) {
+                boolean asked = NotificationPersonType.PATIENT.equals(personType) && !patientChoices.isEmpty()
+                        ? anyTickedFor(counted, method, patientChoices)
+                        : anyAsksForReadyNotice(counted, method, personType);
+                if (!systemEnabledForMethod(method) || !asked) {
                     continue;
                 }
                 OrderRecipient recipient = recipientOf(sample, recipientType);
@@ -374,6 +394,21 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                         addressOf(recipient.person(), recipientType, channel), payload, sample);
             }
         }
+    }
+
+    /**
+     * Whether the patient's box for this channel is ticked for any counted test.
+     */
+    private static boolean anyTickedFor(List<Analysis> counted, NotificationMethod method,
+            Map<String, PatientMessageChoice> patientChoices) {
+        for (Analysis analysis : counted) {
+            PatientMessageChoice choice = analysis.getTest() == null ? null
+                    : patientChoices.get(analysis.getTest().getId());
+            if (choice != null && (NotificationMethod.SMS.equals(method) ? choice.isSms() : choice.isEmail())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean anyAsksForReadyNotice(List<Analysis> counted, NotificationMethod method,

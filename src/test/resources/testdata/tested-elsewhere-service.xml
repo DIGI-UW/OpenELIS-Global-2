@@ -20,7 +20,7 @@
 
     <panel id="987700" name="TEW Test Panel"
         description="Panel with test 987701" is_active="Y"
-        name_localization_id="1" lastupdated="2026-10-01 12:00:00" />
+        name_localization_id="987700" lastupdated="2026-10-01 12:00:00" />
     <panel_item id="987700" panel_id="987700" test_id="987701"
         sort_order="1" lastupdated="2026-10-01 12:00:00" />
 
@@ -32,7 +32,7 @@
         lastupdated="2026-10-01 12:00:00" />
 
     <sample_type_request id="987700" sample_id="987700"
-        type_of_sample_id="1" requested_tests="987700"
+        type_of_sample_id="987700" requested_tests="987700"
         requested_panels="987700" />
 
     <sample_item id="987700" samp_id="987700" sort_order="1"
