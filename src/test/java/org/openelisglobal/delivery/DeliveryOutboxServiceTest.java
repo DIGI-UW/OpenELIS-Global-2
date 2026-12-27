@@ -905,6 +905,26 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         }
     }
 
+    /**
+     * A ward turned off since the alert is not reached by its resend: with no
+     * report address left on the facility itself, the resend is refused.
+     */
+    @Test
+    public void aResendLeavesOutTheReportAddressesOfAWardTurnedOff() throws Exception {
+        NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'maternity@kibuli.example.org',"
+                + " is_active = 'N' WHERE id = ?", WARD);
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("an inactive ward is not a facility report address");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Kibuli Clinic still has no address for this channel. Add it, then resend.",
+                    expected.getMessage());
+        }
+        assertEquals("nothing is queued", 1, messageCount());
+    }
+
     @Test
     public void aResendToAFacilityThatStillHasNoReportAddressIsRefused_itsGeneralEmailIsNotUsed() throws Exception {
         NotificationLog source = alertSkippedForAFacilityWithNoReportAddress();

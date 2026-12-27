@@ -12610,7 +12610,7 @@
   "admin.locations.delivery.emails.invalid": "Enter a valid email address",
   "admin.locations.delivery.emails.helper": "Alerts and reports for this organization go to these addresses, not to its general email.",
   "admin.locations.delivery.number": "Report SMS or WhatsApp number",
-  "admin.locations.delivery.number.helper": "Used to say reports are ready. Reports are attached only to email.",
+  "admin.locations.delivery.number.helper": "Alerts and report-ready notices for this organization go to this number. Reports are attached only to email.",
   "admin.locations.delivery.ward.emails": "Report email",
   "admin.locations.delivery.ward.facilityOnly": "Facility addresses only",
   "admin.locations.delivery.ward.helper": "Reports for this ward go to these addresses and to the facility's.",

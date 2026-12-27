@@ -708,8 +708,19 @@ public class LocationsRestControllerTest extends BaseWebContextSensitiveTest {
                 .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.fieldErrors.reportPhone")
                         .value("Enter a phone number: digits, with an optional leading +"));
+
+        edit.put("reportPhone", "+256 700 333 444 5555");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportPhone")
+                        .value("Report SMS or WhatsApp number can be at most 20 characters"));
         assertEquals(null, stored("report_email", "4"));
         assertEquals(null, stored("report_phone", "4"));
+
+        edit.put("reportPhone", "+256 700 333 444 555");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isOk());
+        assertEquals("+256 700 333 444 555", stored("report_phone", "4"));
     }
 
     /**

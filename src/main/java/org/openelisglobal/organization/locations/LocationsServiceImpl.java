@@ -88,6 +88,7 @@ public class LocationsServiceImpl implements LocationsService {
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Pattern REPORT_PHONE = Pattern.compile("^\\+?[0-9 ()./-]{6,20}$");
+    private static final int REPORT_PHONE_LENGTH = 20;
     private static final int MAX_REPORT_EMAILS_LENGTH = 2000;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final int DEFAULT_PAGE_SIZE = 25;
@@ -1111,10 +1112,15 @@ public class LocationsServiceImpl implements LocationsService {
     /**
      * OGC-1506 FR-B1: the report SMS or WhatsApp number, or null when blank: digits
      * with spaces, dashes, dots or brackets and an optional leading "+", at least
-     * six digits.
+     * six digits and no longer than the column's 20 characters.
      */
     private static String reportPhone(String phone, Map<String, String> errors) {
         String value = blankToNull(phone);
+        if (value != null && value.length() > REPORT_PHONE_LENGTH) {
+            errors.put("reportPhone",
+                    "Report SMS or WhatsApp number can be at most " + REPORT_PHONE_LENGTH + " characters");
+            return null;
+        }
         if (value != null && (!REPORT_PHONE.matcher(value).matches() || value.replaceAll("\\D", "").length() < 6)) {
             errors.put("reportPhone", "Enter a phone number: digits, with an optional leading +");
             return null;

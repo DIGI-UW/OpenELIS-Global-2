@@ -45,16 +45,16 @@ public final class RecipientAddresses {
     /**
      * OGC-1506 FR-B1: where a message to the order's facility goes by email: the
      * facility's report email addresses, then those of the order's ward when the
-     * ward is one of the facility's (FR-N6, added rather than replacing), each
-     * once. Never the facility's general email.
+     * ward is one of the facility's and still active (FR-N6, added rather than
+     * replacing), each once. Never the facility's general email.
      */
     public static List<String> facilityEmails(Organization facility, Organization ward) {
         if (facility == null) {
             return List.of();
         }
         List<String> addresses = new ArrayList<>(facility.getReportEmailList());
-        if (ward != null && ward.getOrganization() != null && facility.getId() != null
-                && facility.getId().equals(ward.getOrganization().getId())) {
+        if (ward != null && !"N".equals(ward.getIsActive()) && ward.getOrganization() != null
+                && facility.getId() != null && facility.getId().equals(ward.getOrganization().getId())) {
             addresses.addAll(ward.getReportEmailList());
         }
         return ReportEmails.distinct(addresses);

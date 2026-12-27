@@ -401,6 +401,22 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                 channelRows("FACILITY").stream().noneMatch(row -> row.contains("|SKIPPED|")));
     }
 
+    /**
+     * A ward turned off after the order was entered no longer gets the facility's
+     * alerts; the facility still does.
+     */
+    @Test
+    public void finalValidation_leavesOutTheReportAddressesOfAnInactiveWard() {
+        facility("results@kibuli.example.org", null, "maternity@kibuli.example.org", true);
+        jdbcTemplate.update("UPDATE clinlims.organization SET is_active = 'N' WHERE id = ?", WARD);
+        updateRule(rule -> rule.setNotifyReferringFacility(true));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "FACILITY|results@kibuli.example.org|null|" + FACILITY_NAME), recipients());
+    }
+
     @Test
     public void finalValidation_alertsNoFacilityWhenTheRuleDoesNotNameIt() {
         facility("results@kibuli.example.org", "+256 700 000 222", null, true);
