@@ -10,6 +10,7 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
 import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -223,5 +224,39 @@ public class TestNotificationConfigServiceImpl extends AuditableBaseObjectServic
         TestNotificationConfig savedConfig = saveTestNotificationConfigActiveStatuses(config, sysUserId);
         config.setId(savedConfig.getId());
         updatePayloadTemplatesMessageAndSubject(config, sysUserId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PatientMessages getPatientMessages(String testId) {
+        return getTestNotificationConfigForTestId(testId).map(TestNotificationConfig::getPatientMessages)
+                .orElse(PatientMessages.ON_REQUEST);
+    }
+
+    /**
+     * A test with no settings row gets one with the four channels the Test
+     * Notification page writes, each turned off: the setting turns no message on,
+     * and later reads of the channels find them stored rather than adding them.
+     */
+    @Override
+    @Transactional
+    public PatientMessages savePatientMessages(String testId, PatientMessages patientMessages, String sysUserId) {
+        TestNotificationConfig config = getTestNotificationConfigForTestId(testId).orElse(null);
+        if (config == null) {
+            config = new TestNotificationConfig();
+            config.setTest(testService.get(testId));
+            config.getPatientEmail().setActive(false);
+            config.getPatientSMS().setActive(false);
+            config.getProviderEmail().setActive(false);
+            config.getProviderSMS().setActive(false);
+            config.setPatientMessages(patientMessages);
+            config.setSysUserId(sysUserId);
+            insert(config);
+        } else {
+            config.setPatientMessages(patientMessages);
+            config.setSysUserId(sysUserId);
+            update(config);
+        }
+        return config.getPatientMessages();
     }
 }

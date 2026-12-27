@@ -21,6 +21,7 @@ import {
   getFromOpenElisServer,
   putToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
+import PatientMessagesSetting from "./PatientMessagesSetting";
 import AlertRuleModal, { messagesThePatient } from "./AlertRuleModal";
 import StaleSaveNotice, {
   isStaleConflict,
@@ -294,6 +295,7 @@ const AlertsSection = ({ testId }) => {
 
   return (
     <Stack gap={6} data-testid="alerts-section">
+      <PatientMessagesSetting key={testId} testId={testId} />
       {stale && (
         <StaleSaveNotice
           testId="alerts-stale-save"
