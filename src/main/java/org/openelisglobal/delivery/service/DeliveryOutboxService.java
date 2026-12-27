@@ -28,7 +28,9 @@ public interface DeliveryOutboxService {
             String gatewayMessageId);
 
     /**
-     * Queues the same content again to the same recipient, linked to the source.
+     * Queues the same content again to the same recipient, linked to the source. A
+     * message with no text, such as the patient's Skipped row of an alert rule with
+     * no instruction to the patient, is refused: there is nothing to resend.
      */
     NotificationLog resend(Long sourceLogId, String sysUserId);
 

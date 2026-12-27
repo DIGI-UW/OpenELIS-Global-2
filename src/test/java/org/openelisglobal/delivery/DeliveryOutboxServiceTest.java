@@ -392,6 +392,28 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertFalse("a resend names who asked for it", detail.isAutomatic());
     }
 
+    /**
+     * A row written with no text, such as the patient's Skipped row of an alert
+     * rule with no instruction to the patient, has nothing to resend.
+     */
+    @Test
+    public void resendRefusesAMessageWithNoText() {
+        NotificationLog source = outbox
+                .enqueue(new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT").setRuleName("Cholera")
+                        .setRecipientType(NotificationRecipientType.PATIENT).setRecipientDisplayName("Okafor, Ada")
+                        .setRecipientPhone("+67570000002").setSkipReason("No instruction to the patient on this rule")
+                        .setReferenceAccession("ACC-NOTEXT").addChannel(NotificationChannel.SMS));
+        assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("a message with no text has nothing to resend");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("This message has no text, so there is nothing to resend.", expected.getMessage());
+        }
+        assertEquals(1, outbox.list(new DeliveryQueueSearch(), 1, 10).getTotal());
+    }
+
     @Test
     public void theListFiltersByProductStatusChannelLabNumberAndRecipientAndPages() {
         for (int i = 0; i < 3; i++) {

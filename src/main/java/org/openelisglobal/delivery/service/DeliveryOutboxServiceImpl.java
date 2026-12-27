@@ -151,6 +151,9 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         if (source.getOverallStatus() == OverallStatus.QUEUED) {
             throw new IllegalArgumentException("Resend rejected: message " + sourceLogId + " is still queued");
         }
+        if (GenericValidator.isBlankOrNull(source.getRenderedMessage())) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("delivery.resend.noText"));
+        }
         String turnedOff = recipientAddressService.turnedOffReason(source);
         if (turnedOff != null) {
             throw new IllegalArgumentException(turnedOff);

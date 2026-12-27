@@ -141,4 +141,6 @@
   <include relativeToChangelogFile="true" file="075-notification-log-recipient-ref.xml"/>
   <!-- OGC-1506 FR-B1: an organization's report email addresses and report number, seeded from its general email -->
   <include relativeToChangelogFile="true" file="076-organization-report-addresses.xml"/>
+  <!-- OGC-1506 FR-E2: an alert rule's instruction to the patient -->
+  <include relativeToChangelogFile="true" file="077-alert-rule-patient-instruction.xml"/>
 </databaseChangeLog>

@@ -118,6 +118,47 @@ describe("AlertsSection", () => {
     );
   });
 
+  /**
+   * OGC-1506 FR-E2: a rule saved before rules had an instruction to the patient
+   * is not turned back on to message the patient without one.
+   */
+  it("asks for an instruction to the patient before turning such a rule on", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    getFromOpenElisServer.mockImplementation((url, cb) =>
+      cb([
+        {
+          ...RULES[1],
+          id: "rule-3",
+          name: "Patient Email",
+          notifyPatient: true,
+          patientInstruction: null,
+          version: "7",
+        },
+      ]),
+    );
+    renderSection();
+    showInactive();
+    const row = await screen.findByTestId("alert-row-rule-3");
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: messages["label.testCatalog.alerts.turnOn"],
+      }),
+    );
+
+    expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        messages["label.testCatalog.alerts.instructionNeededToTurnOn"].replace(
+          "{name}",
+          "Patient Email",
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(scrolled).toHaveBeenCalledWith({ block: "center" });
+    scrolled.mockRestore();
+  });
+
   it("does not call a disabled rule Enabled beside its switch", async () => {
     getFromOpenElisServer.mockImplementation((url, cb) => cb(RULES));
     renderSection();
