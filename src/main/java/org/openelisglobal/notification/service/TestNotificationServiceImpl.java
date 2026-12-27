@@ -239,8 +239,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             return;
         }
         ReleasedTest released = new ReleasedTest(analysis, results);
-        boolean patientFollowsOrderBoxes = !orderPatientMessageService.storedChoices(released.sample().getId())
-                .isEmpty();
+        boolean patientFollowsOrderBoxes = orderPatientMessageService.followsBoxes(released.sample().getId());
         for (NotificationMethod method : NotificationMethod.values()) {
             if (!systemEnabledForMethod(method)) {
                 continue;
@@ -366,12 +365,16 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
         NotificationPayloadTemplate readyNotice = notificationPayloadTemplateService
                 .getSystemDefaultPayloadTemplateForType(NotificationPayloadType.TEST_RESULT);
-        Map<String, PatientMessageChoice> patientChoices = orderPatientMessageService.storedChoices(sampleId);
+        boolean patientFollowsBoxes = orderPatientMessageService.followsBoxes(sampleId);
+        Map<String, PatientMessageChoice> patientChoices = patientFollowsBoxes
+                ? orderPatientMessageService.storedChoices(sampleId)
+                : Map.of();
         for (NotificationPersonType personType : NotificationPersonType.values()) {
             NotificationRecipientType recipientType = recipientTypeOf(personType);
+            boolean byPatientBoxes = patientFollowsBoxes && NotificationPersonType.PATIENT.equals(personType);
+            NotificationPayloadTemplate notice = byPatientBoxes ? patientReadyNotice(readyNotice) : readyNotice;
             for (NotificationMethod method : NotificationMethod.values()) {
-                boolean asked = NotificationPersonType.PATIENT.equals(personType) && !patientChoices.isEmpty()
-                        ? anyTickedFor(counted, method, patientChoices)
+                boolean asked = byPatientBoxes ? anyTickedFor(counted, method, patientChoices)
                         : anyAsksForReadyNotice(counted, method, personType);
                 if (!systemEnabledForMethod(method) || !asked) {
                     continue;
@@ -389,11 +392,30 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                     continue;
                 }
                 NotificationPayload payload = new PatientResultsViewNotificationPayload("", "", "", "", "", "",
-                        labName(), readyNotice);
+                        labName(), notice);
                 queueTo(channel, READY_NOTICE_EVENT, recipientType, recipient,
                         addressOf(recipient.person(), recipientType, channel), payload, sample);
             }
         }
+    }
+
+    /**
+     * The ready notice the patient's ticked boxes send: the laboratory-wide
+     * template, or the shipped notice text in the site's language when that
+     * template is missing or names a test, a result or a password, which a notice
+     * for the whole order has no value for.
+     */
+    private NotificationPayloadTemplate patientReadyNotice(NotificationPayloadTemplate readyNotice) {
+        if (isReadyNotice(readyNotice)) {
+            return readyNotice;
+        }
+        DefaultPayloadTemplates.Default shipped = DefaultPayloadTemplates.forSite(NotificationPayloadType.TEST_RESULT,
+                configurationProperties);
+        NotificationPayloadTemplate notice = new NotificationPayloadTemplate();
+        notice.setType(NotificationPayloadType.TEST_RESULT);
+        notice.setSubjectTemplate(shipped.getSubject());
+        notice.setMessageTemplate(shipped.getMessage());
+        return notice;
     }
 
     /**

@@ -51,6 +51,24 @@ describe("the order's tests for its patient messages", () => {
     ]);
   });
 
+  it("keeps the tests of an order not yet collected (OGC-1506 FR-F1)", () => {
+    expect(
+      testsOfModifiedOrder(
+        {
+          existingTests: [],
+          testsAwaitingCollection: [
+            { id: "7", value: "Creatinine" },
+            { id: "5", value: "Amylase" },
+          ],
+        },
+        [{ tests: [{ id: "5", name: "Amylase" }] }],
+      ),
+    ).toEqual([
+      { id: "7", name: "Creatinine" },
+      { id: "5", name: "Amylase" },
+    ]);
+  });
+
   it("ignores entries without a test id", () => {
     expect(distinctTests([{ name: "nothing" }, null])).toEqual([]);
   });
@@ -134,5 +152,14 @@ describe("whether an order asks about patient messages", () => {
     expect(patientHasContact({ email: "mary@example.org" })).toBe(true);
     expect(patientHasContact({ primaryPhone: " ", email: "" })).toBe(false);
     expect(patientHasContact(undefined)).toBe(false);
+  });
+
+  it("counts the mobile or work number the sender falls back to", () => {
+    expect(patientHasContact({ primaryPhone: "", otherPhone: true })).toBe(
+      true,
+    );
+    expect(patientHasContact({ primaryPhone: "", otherPhone: false })).toBe(
+      false,
+    );
   });
 });

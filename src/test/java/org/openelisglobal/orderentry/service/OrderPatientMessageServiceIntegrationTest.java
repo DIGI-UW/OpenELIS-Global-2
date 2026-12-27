@@ -23,6 +23,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
 import org.openelisglobal.audittrail.action.workers.AuditTrailViewWorker;
+import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.notification.service.AnalysisNotificationConfigService;
 import org.openelisglobal.notification.service.TestNotificationConfigService;
 import org.openelisglobal.notification.valueholder.AnalysisNotificationConfig;
@@ -81,6 +82,66 @@ public class OrderPatientMessageServiceIntegrationTest extends BaseWebContextSen
     private void cleanRows() {
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message_event WHERE sample_id = 987710");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message WHERE sample_id = 987710");
+        jdbcTemplate.update("DELETE FROM clinlims.order_patient_message_asked WHERE sample_id = 987710");
+    }
+
+    private static TestNotificationConfig emailsThePatient() {
+        TestNotificationConfig laboratory = new TestNotificationConfig();
+        laboratory.getOptionFor(NotificationNature.RESULT_VALIDATION, NotificationMethod.EMAIL,
+                NotificationPersonType.PATIENT).setActive(true);
+        return laboratory;
+    }
+
+    @Test
+    public void anOrderSavedWithTheBlockBeforeItHadATestFollowsItsEmptyBoxes() {
+        Mockito.when(testNotificationConfigService.getTestNotificationConfigForTestId(REQUESTED))
+                .thenReturn(Optional.of(emailsThePatient()));
+        Mockito.when(testNotificationConfigService.getTestNotificationConfigForTestId(ANALYZED))
+                .thenReturn(Optional.of(emailsThePatient()));
+
+        service.saveChoices(SAMPLE_ID, List.of(), USER);
+
+        assertTrue(rows().isEmpty());
+        assertEquals("1",
+                jdbcTemplate.queryForObject(
+                        "SELECT sys_user_id::text FROM clinlims.order_patient_message_asked WHERE sample_id = 987710",
+                        String.class));
+        assertTrue(service.followsBoxes(SAMPLE_ID));
+        assertTrue("A test's laboratory setting does not tick a box nobody ticked",
+                service.choicesFor(SAMPLE_ID).isEmpty());
+    }
+
+    @Test
+    public void anOrderSavedWithoutTheBlockStillFollowsTheEarlierSettings() {
+        service.saveChoices(SAMPLE_ID, null, USER);
+
+        assertFalse(service.followsBoxes(SAMPLE_ID));
+        assertEquals(Integer.valueOf(0),
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*)::int FROM clinlims.order_patient_message_asked WHERE sample_id = 987710",
+                        Integer.class));
+    }
+
+    @Test
+    public void aSecondSaveKeepsOneMark() {
+        service.saveChoices(SAMPLE_ID, List.of(), USER);
+
+        service.saveChoices(SAMPLE_ID, List.of(choice(REQUESTED, true, false)), USER);
+
+        assertEquals(Integer.valueOf(1),
+                jdbcTemplate.queryForObject(
+                        "SELECT count(*)::int FROM clinlims.order_patient_message_asked WHERE sample_id = 987710",
+                        Integer.class));
+        assertEquals(1, service.choicesFor(SAMPLE_ID).size());
+    }
+
+    @Test
+    public void theTestsAwaitingCollectionAreTheRequestedOnesWithNoAnalysis() {
+        List<IdValuePair> awaiting = service.testsAwaitingCollection(SAMPLE_ID);
+
+        assertEquals(1, awaiting.size());
+        assertEquals(REQUESTED, awaiting.get(0).getId());
+        assertEquals("OPM Requested Test", awaiting.get(0).getValue());
     }
 
     private static PatientMessageChoice choice(String testId, boolean sms, boolean email) {

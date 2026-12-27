@@ -3,6 +3,7 @@ import { test, expect } from "../../../helpers/test-base";
 import { csrfToken } from "../../../helpers/api-session";
 import { chooseCarbonOption } from "../../../helpers/carbon-select";
 import {
+  SeededPatient,
   seedOrderForPatient,
   seedPatient,
 } from "../../../helpers/seed-patient-order";
@@ -23,6 +24,8 @@ import {
  * tick and untick is listed in the order's audit trail with the user who made
  * it. A patient who ticked nothing gets no notice; a ticked box gets the
  * patient one "results ready" notice once the order's results are released.
+ * The ticks belong to the patient they were made for, so a change of patient
+ * clears them, and Modify Order lists the tests of an order not yet collected.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -85,6 +88,24 @@ async function enterNewPatient(page: Page, nationalId: string) {
     .locator("#create_patient_gender label")
     .filter({ hasText: "Female" })
     .click();
+}
+
+async function selectPatient(page: Page, patient: SeededPatient) {
+  const search = page.getByTestId("order-patient-search");
+  await search
+    .getByRole("textbox", { name: "Last Name" })
+    .fill(patient.lastName);
+  await search.getByRole("button", { name: "Search", exact: true }).click();
+  const row = search
+    .locator('[data-cy^="patient-result-row-"]')
+    .filter({ hasText: patient.nationalId });
+  await expect(row).toBeVisible({ timeout: NAV_TIMEOUT });
+  await row.locator("label").first().click();
+  await expect(
+    page
+      .getByTestId("patient-search-section")
+      .getByText(`ID: ${patient.nationalId}`),
+  ).toBeVisible({ timeout: NAV_TIMEOUT });
 }
 
 /** Picks Serum and its first test; returns the test's name. */
@@ -307,6 +328,42 @@ test.describe("The patient's message boxes on the order (OGC-1506 FR-F1)", () =>
       await expect(untick).toHaveCount(1, { timeout: NAV_TIMEOUT });
       await expect(untick).toContainText(testName);
       await expect(untick).toContainText("Email");
+    });
+  });
+
+  test("a change of patient clears the ticks, and Modify Order lists an order not yet collected", async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const first = await seedPatient(page);
+    const second = await seedPatient(page);
+    const sent = recordChoicesSent(page, SAVE_ENDPOINT);
+    const labNo = await openEnterOrder(page);
+    await selectPatient(page, first);
+    const testName = await chooseSerumWithOneTest(page);
+
+    await test.step("a tick for one patient goes when the order changes to another", async () => {
+      await toggle(page, "SMS", testName, true);
+      await page
+        .getByTestId("patient-search-section")
+        .locator(".selected-entity-card")
+        .getByText("Clear", { exact: true })
+        .click();
+      await selectPatient(page, second);
+      await expect(box(page, "SMS", testName)).not.toBeChecked({
+        timeout: UI_TIMEOUT,
+      });
+      await toggle(page, "email", testName, true);
+      await saveWith(page, SAVE_ENDPOINT, "Save and exit");
+      expect(sent.at(-1)).toEqual([
+        expect.objectContaining({ sms: false, email: true }),
+      ]);
+    });
+
+    await test.step("Modify Order lists the order's test before collection, with its tick", async () => {
+      await openModifyOrder(page, labNo);
+      await expect(box(page, "email", testName)).toBeChecked();
+      await expect(box(page, "SMS", testName)).not.toBeChecked();
     });
   });
 

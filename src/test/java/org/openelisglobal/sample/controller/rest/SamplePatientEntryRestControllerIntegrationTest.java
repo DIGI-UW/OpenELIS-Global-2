@@ -569,6 +569,56 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         save(orderEntryOnly(labNo), 200);
 
         assertEquals(List.of(), patientMessageRows(sampleIdFor(labNo)));
+        assertFalse(markedAsMadeWithTheBlock(sampleIdFor(labNo)));
+    }
+
+    /**
+     * OGC-1506 FR-F1: an order Enter Order saves before it has a test is marked as
+     * made with the patient messages block, so a test added later follows the
+     * patient's boxes, not its earlier settings.
+     */
+    @Test
+    public void post_orderEntryOnly_withNoTestYet_marksTheOrderAsMadeWithTheBlock() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.put("orderEntryOnly", true);
+        order.put("sampleXML", emptySampleManifest());
+        order.putArray("patientMessageChoices");
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals(List.of(), patientMessageRows(sampleId));
+        assertTrue(markedAsMadeWithTheBlock(sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Modify Order lists the tests of an order entered but not yet
+     * collected, so their boxes can be changed there too.
+     */
+    @Test
+    public void modifyOrder_listsTheTestsOfAnOrderNotYetCollectedAndSavesTheirBoxes() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        save(orderEntryOnly(labNo), 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.existingTests").isEmpty())
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].id").value("1"))
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].value").isNotEmpty()).andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        edit.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", true);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
     }
 
     @Test
@@ -1056,6 +1106,13 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     private void clearPatientMessages() {
         jdbc.update("DELETE FROM clinlims.order_patient_message_event");
         jdbc.update("DELETE FROM clinlims.order_patient_message");
+        jdbc.update("DELETE FROM clinlims.order_patient_message_asked");
+    }
+
+    private boolean markedAsMadeWithTheBlock(String sampleId) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.order_patient_message_asked WHERE sample_id = ?::numeric", Integer.class,
+                sampleId) == 1;
     }
 
     private List<String> patientMessageRows(String sampleId) {

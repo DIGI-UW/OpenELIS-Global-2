@@ -1,6 +1,6 @@
 package org.openelisglobal.orderentry.service;
 
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
@@ -31,7 +31,21 @@ public class OrderTests {
     private PanelItemService panelItemService;
 
     public Set<String> testIdsOf(String sampleId) {
-        Set<String> testIds = new HashSet<>();
+        Set<String> testIds = requestedTestIdsOf(sampleId);
+        for (Analysis analysis : analysisService.getAnalysesBySampleId(sampleId)) {
+            if (analysis.getTest() != null) {
+                testIds.add(analysis.getTest().getId());
+            }
+        }
+        return testIds;
+    }
+
+    /**
+     * The tests requested at Enter Order, directly or as members of a requested
+     * panel, in the order they were requested.
+     */
+    public Set<String> requestedTestIdsOf(String sampleId) {
+        Set<String> testIds = new LinkedHashSet<>();
         for (SampleTypeRequest request : sampleTypeRequestService.getRequestsBySampleId(sampleId)) {
             addCsv(testIds, request.getRequestedTests());
             if (!GenericValidator.isBlankOrNull(request.getRequestedPanels())) {
@@ -45,11 +59,6 @@ public class OrderTests {
                         }
                     }
                 }
-            }
-        }
-        for (Analysis analysis : analysisService.getAnalysesBySampleId(sampleId)) {
-            if (analysis.getTest() != null) {
-                testIds.add(analysis.getTest().getId());
             }
         }
         return testIds;

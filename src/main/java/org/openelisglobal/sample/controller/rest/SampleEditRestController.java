@@ -163,6 +163,7 @@ public class SampleEditRestController extends BaseSampleEntryController {
                 setAddableSampleTypes(form, request);
                 setSampleOrderInfo(form, sample);
                 form.setPatientMessageChoices(orderPatientMessageService.choicesFor(sample.getId()));
+                form.setTestsAwaitingCollection(orderPatientMessageService.testsAwaitingCollection(sample.getId()));
                 form.setSampleLastupdated(StaleSaveGuard.token(sample.getLastupdated()));
                 form.setAbleToCancelResults(hasResults(currentTestList, allowedToCancelResults));
                 form.setMaxAccessionNumber(

@@ -438,6 +438,22 @@ describe("AddOrder — the patient's message boxes on Modify Order (OGC-1506 FR-
       screen.queryByTestId("patient-messages-section"),
     ).not.toBeInTheDocument();
   });
+
+  test("lists the tests of an order entered but not yet collected", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder({
+        existingTests: [],
+        possibleTests: [],
+        testsAwaitingCollection: [{ id: "5", value: "Amylase" }],
+      }),
+      samples: [],
+    });
+
+    const block = screen.getByTestId("patient-messages-section");
+    expect(within(block).getByText("Amylase")).toBeInTheDocument();
+    expect(screen.getByLabelText("Patient SMS, Amylase")).toBeChecked();
+  });
 });
 
 // ---------------------------------------------------------------------------

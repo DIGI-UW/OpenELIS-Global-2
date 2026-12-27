@@ -26,14 +26,18 @@ export const testsOfSamples = (samples = []) =>
 
 /**
  * The tests Modify Order keeps or adds: those already on the order and not
- * being canceled, those added to an existing sample, and those of the new
- * samples.
+ * being canceled, those requested at Enter Order and not yet collected, those
+ * added to an existing sample, and those of the new samples.
  */
 export const testsOfModifiedOrder = (orderFormValues = {}, samples = []) =>
   distinctTests([
     ...(orderFormValues.existingTests || [])
       .filter((test) => !test.canceled)
       .map((test) => ({ id: test.testId, name: test.testName })),
+    ...(orderFormValues.testsAwaitingCollection || []).map((test) => ({
+      id: test.id,
+      name: test.value,
+    })),
     ...(orderFormValues.possibleTests || [])
       .filter((test) => test.add)
       .map((test) => ({ id: test.testId, name: test.testName })),
@@ -86,9 +90,14 @@ export const asksPatientMessages = (orderData, workflowType) =>
     orderData?.patientProperties?.nationalId,
   );
 
-/** Whether the patient on the form has a phone number or an email. */
+/**
+ * Whether the patient on the form has a phone number or an email, counting
+ * the mobile or work number on file (`otherPhone` from the patient details)
+ * that the sender texts when the primary phone is blank.
+ */
 export const patientHasContact = (patientProperties = {}) =>
   Boolean(
     String(patientProperties?.primaryPhone ?? "").trim() ||
-    String(patientProperties?.email ?? "").trim(),
+    String(patientProperties?.email ?? "").trim() ||
+    patientProperties?.otherPhone === true,
   );

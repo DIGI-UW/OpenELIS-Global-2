@@ -68,4 +68,25 @@
    <dropSequence sequenceName="order_patient_message_seq"/>
   </rollback>
  </changeSet>
+ <changeSet id="079-order-patient-message-asked" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists tableName="order_patient_message_asked"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1506 FR-F1: marks an order made with the patient messages block, even before it has a test, so a test added later follows the patient's boxes rather than the test's earlier message settings.</comment>
+  <createTable tableName="order_patient_message_asked">
+   <column name="sample_id" type="NUMERIC(10)">
+    <constraints primaryKey="true" primaryKeyName="order_patient_message_asked_pk"
+     foreignKeyName="order_patient_message_asked_sample_fk" references="sample(id)" deleteCascade="true"/>
+   </column>
+   <column name="sys_user_id" type="NUMERIC(10)"/>
+   <column name="last_updated" type="TIMESTAMP WITH TIME ZONE" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <rollback>
+   <dropTable tableName="order_patient_message_asked"/>
+  </rollback>
+ </changeSet>
 </databaseChangeLog>

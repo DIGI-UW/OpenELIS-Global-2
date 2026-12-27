@@ -14,16 +14,19 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.AnalysisNotificationConfigService;
 import org.openelisglobal.notification.service.TestNotificationConfigService;
 import org.openelisglobal.notification.valueholder.NotificationConfig;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.orderentry.dao.OrderPatientMessageAskedDAO;
 import org.openelisglobal.orderentry.dao.OrderPatientMessageDAO;
 import org.openelisglobal.orderentry.dao.OrderPatientMessageEventDAO;
 import org.openelisglobal.orderentry.form.PatientMessageChoice;
 import org.openelisglobal.orderentry.valueholder.OrderPatientMessage;
+import org.openelisglobal.orderentry.valueholder.OrderPatientMessageAsked;
 import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent;
 import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent.Channel;
 import org.openelisglobal.systemuser.service.SystemUserService;
@@ -42,6 +45,9 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
 
     @Autowired
     private OrderPatientMessageEventDAO eventDAO;
+
+    @Autowired
+    private OrderPatientMessageAskedDAO askedDAO;
 
     @Autowired
     private OrderTests orderTests;
@@ -67,12 +73,48 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
         if (!GenericValidator.isInt(sampleId)) {
             return new ArrayList<>();
         }
+        Integer sample = Integer.valueOf(sampleId);
         List<PatientMessageChoice> choices = new ArrayList<>();
-        for (OrderPatientMessage row : messageDAO.forSample(Integer.valueOf(sampleId))) {
+        for (OrderPatientMessage row : messageDAO.forSample(sample)) {
             String testId = String.valueOf(row.getTestId());
             choices.add(new PatientMessageChoice(testId, testName(testId), row.isSms(), row.isEmail()));
         }
-        return choices.isEmpty() ? earlierChoices(sampleId) : choices;
+        return choices.isEmpty() && !isMarked(sample) ? earlierChoices(sampleId) : choices;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean followsBoxes(String sampleId) {
+        if (!GenericValidator.isInt(sampleId)) {
+            return false;
+        }
+        Integer sample = Integer.valueOf(sampleId);
+        return isMarked(sample) || !messageDAO.forSample(sample).isEmpty();
+    }
+
+    private boolean isMarked(Integer sample) {
+        return askedDAO.get(sample).isPresent();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<IdValuePair> testsAwaitingCollection(String sampleId) {
+        List<IdValuePair> tests = new ArrayList<>();
+        if (!GenericValidator.isInt(sampleId)) {
+            return tests;
+        }
+        Set<String> analysed = new HashSet<>();
+        for (Analysis analysis : analysisService.getAnalysesBySampleId(sampleId)) {
+            if (analysis.getTest() != null) {
+                analysed.add(analysis.getTest().getId());
+            }
+        }
+        for (String testId : orderTests.requestedTestIdsOf(sampleId)) {
+            if (!analysed.contains(testId)) {
+                tests.add(new IdValuePair(testId, testName(testId)));
+            }
+        }
+        return tests;
     }
 
     /**
@@ -129,13 +171,20 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
             return;
         }
         Integer sample = Integer.valueOf(sampleId);
+        Integer user = GenericValidator.isInt(sysUserId) ? Integer.valueOf(sysUserId) : null;
         messageDAO.lockOrder(sample);
+        if (!isMarked(sample)) {
+            OrderPatientMessageAsked asked = new OrderPatientMessageAsked();
+            asked.setId(sample);
+            asked.setRecordedById(user);
+            asked.setSysUserId(sysUserId);
+            askedDAO.insert(asked);
+        }
         Set<String> onOrder = orderTests.testIdsOf(sampleId);
         Map<Integer, OrderPatientMessage> stored = new HashMap<>();
         for (OrderPatientMessage row : messageDAO.forSample(sample)) {
             stored.put(row.getTestId(), row);
         }
-        Integer user = GenericValidator.isInt(sysUserId) ? Integer.valueOf(sysUserId) : null;
         Set<Integer> seen = new HashSet<>();
         for (PatientMessageChoice choice : choices) {
             if (choice == null || choice.getTestId() == null || !GenericValidator.isInt(choice.getTestId().trim())) {

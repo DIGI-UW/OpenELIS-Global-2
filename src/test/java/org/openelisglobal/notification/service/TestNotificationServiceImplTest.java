@@ -111,6 +111,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         jdbcTemplate.update("DELETE FROM clinlims.provider WHERE id = 9391");
         jdbcTemplate.update("DELETE FROM clinlims.person WHERE id = 9391");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message WHERE sample_id = 9301");
+        jdbcTemplate.update("DELETE FROM clinlims.order_patient_message_asked WHERE sample_id = 9301");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
@@ -547,6 +548,60 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         List<Map<String, Object>> rows = providerRows();
         assertEquals(1, rows.size());
         assertEquals(NotificationPayloadType.TEST_RESULT.name(), rows.get(0).get("event_code"));
+    }
+
+    /**
+     * Enter Order saved order 9301 with the patient messages block before it had a
+     * test, so no box row exists.
+     */
+    private void madeWithTheBoxes() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.order_patient_message_asked (sample_id, last_updated)" + " VALUES (9301, now())");
+    }
+
+    @Test
+    public void anOrderMadeWithTheBoxesBeforeItHadATestSendsThePatientNothingTheTestsSettingsAsk() {
+        setUpEmail();
+        madeWithTheBoxes();
+        validateUrea();
+
+        release(GLUCOSE, CREATININE, "9302");
+
+        assertEquals("Glucose's earlier email box does not speak for a patient nobody asked", 0, noticeRows());
+    }
+
+    @Test
+    public void anOrderMadeWithTheBoxesSendsThePatientNoMessagePerTest() {
+        setUpEmail();
+        madeWithTheBoxes();
+        NotificationPayloadTemplate own = new NotificationPayloadTemplate();
+        own.setType(NotificationPayloadType.TEST_RESULT);
+        own.setSubjectTemplate("[testName] result");
+        own.setMessageTemplate("The [testName] result is [testResult].");
+        askForPatientEmail(GLUCOSE, own);
+
+        release(GLUCOSE);
+
+        assertEquals(0, noticeRows());
+    }
+
+    @Test
+    public void aTickedBoxSendsTheShippedNoticeWhenTheLabTemplateNamesATestOrResult() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName, "Kisumu Lab");
+        useLabWideTemplate("[testName] result", "Your [testName] result is [testResult].");
+        patientBoxes(GLUCOSE, false, true);
+        validateUrea();
+
+        release(GLUCOSE, CREATININE, "9302");
+
+        Map<String, Object> row = onlyNotice();
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, row.get("event_code"));
+        assertEquals("PATIENT", row.get("recipient_type"));
+        assertEquals("Kisumu Lab: your results are ready", row.get("rendered_subject"));
+        assertEquals("Kisumu Lab: your results are ready. Please contact your clinician or the laboratory.",
+                row.get("rendered_message"));
     }
 
     private void moveUreaTo(AnalysisStatus status) {

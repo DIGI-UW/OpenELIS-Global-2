@@ -141,6 +141,13 @@ public class SampleEditForm extends BaseForm {
      */
     private boolean patientHasContact;
 
+    /**
+     * OGC-1506 FR-F1: the tests requested at Enter Order that have no analysis yet,
+     * so the patient messages block of an order not yet collected lists them.
+     * Read-only: a save ignores it.
+     */
+    private List<IdValuePair> testsAwaitingCollection;
+
     public SampleEditForm() {
         setFormName("SampleEditForm");
     }
@@ -431,6 +438,14 @@ public class SampleEditForm extends BaseForm {
 
     public void setPatientMessageChoices(List<PatientMessageChoice> patientMessageChoices) {
         this.patientMessageChoices = patientMessageChoices;
+    }
+
+    public List<IdValuePair> getTestsAwaitingCollection() {
+        return testsAwaitingCollection;
+    }
+
+    public void setTestsAwaitingCollection(List<IdValuePair> testsAwaitingCollection) {
+        this.testsAwaitingCollection = testsAwaitingCollection;
     }
 
     public List<String> getProviderSMSNotificationTestIds() {
