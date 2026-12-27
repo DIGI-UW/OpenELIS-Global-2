@@ -61,13 +61,11 @@ const BarcodeScannerBar = ({ onOrderLoaded, className = "" }) => {
           type: "success",
           message: intl.formatMessage({ id: "barcode.scan.success" }),
         });
+        setInputValue("");
 
         if (onOrderLoaded) {
           onOrderLoaded(result, true);
         }
-
-        // Clear input after successful scan
-        setInputValue("");
       } catch {
         if (!mountedRef.current) {
           return;

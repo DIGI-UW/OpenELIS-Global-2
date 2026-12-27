@@ -34,6 +34,16 @@ public class AsyncNotificationDispatcher {
      */
     public void dispatch(RemoteNotification notification, String ruleName, String accession,
             NotificationRecipientType recipientType, String sysUserId) {
+        dispatch(notification, ruleName, accession, recipientType, null, sysUserId);
+    }
+
+    /**
+     * As
+     * {@link #dispatch(RemoteNotification, String, String, NotificationRecipientType, String)},
+     * naming the recipient in Sent Messages; a blank name shows the address.
+     */
+    public void dispatch(RemoteNotification notification, String ruleName, String accession,
+            NotificationRecipientType recipientType, String recipientName, String sysUserId) {
         if (notification == null) {
             return;
         }
@@ -53,6 +63,9 @@ public class AsyncNotificationDispatcher {
                     .addChannel(NotificationChannel.WHATSAPP);
         } else {
             return;
+        }
+        if (recipientName != null && !recipientName.isBlank()) {
+            request.setRecipientDisplayName(recipientName.trim());
         }
         try {
             outbox.enqueue(request);

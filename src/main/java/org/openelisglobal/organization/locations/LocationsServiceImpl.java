@@ -724,13 +724,13 @@ public class LocationsServiceImpl implements LocationsService {
     public SaveResult save(SaveRequest request, String sysUserId, String actor) {
         Map<String, OrganizationType> types = organizationTypeService.getAllOrganizationTypes().stream()
                 .collect(Collectors.toMap(OrganizationType::getId, t -> t, (a, b) -> a, LinkedHashMap::new));
-        Checked checked = checked(request, types, new ArrayList<>());
+        List<String> warnings = new ArrayList<>();
+        Checked checked = checked(request, types, LocationsImportContext.writingRows() ? null : warnings);
         Organization organization = checked.organization();
         boolean isNew = checked.isNew();
         String kind = checked.kind();
         List<String> typeIds = checked.typeIds();
         List<Identifier> identifiers = checked.identifiers();
-        List<String> warnings = checked.warnings();
 
         Map<String, String> before = snapshot(organization, types);
         if (!isNew) {
@@ -1224,11 +1224,12 @@ public class LocationsServiceImpl implements LocationsService {
     /**
      * Only the pickers built from organizations are rebuilt; a full
      * {@code refreshLists()} reloads every catalog and made a save take ten
-     * seconds.
+     * seconds. While an import writes its rows they are rebuilt once, after the
+     * last row (OGC-1805).
      */
-    private static void refreshDisplayLists() {
+    static void refreshDisplayLists() {
         DisplayListService lists = DisplayListService.getInstance();
-        if (lists != null) {
+        if (lists != null && !LocationsImportContext.writingRows()) {
             lists.refreshList(DisplayListService.ListType.SAMPLE_PATIENT_REFERRING_CLINIC);
             lists.refreshList(DisplayListService.ListType.REFERRAL_ORGANIZATIONS);
         }

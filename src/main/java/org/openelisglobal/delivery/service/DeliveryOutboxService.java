@@ -8,6 +8,7 @@ import org.openelisglobal.delivery.dto.SentMessageDTO;
 import org.openelisglobal.delivery.dto.SentMessagesPageDTO;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationLog;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 
 /**
  * The persistent outbox: every message is written as a Sent Messages row before
@@ -45,4 +46,19 @@ public interface DeliveryOutboxService {
      * product can decide not to queue what could never be sent.
      */
     boolean isChannelSetUp(NotificationChannel channel);
+
+    /**
+     * Holds the caller's transaction on one lab number until it ends, so a message
+     * meant to go once for that lab number is checked and queued by one save at a
+     * time.
+     */
+    void lockReference(String referenceAccession);
+
+    /**
+     * Whether a message with this product and event was already queued for this lab
+     * number, to this kind of recipient, on this channel. A row that was skipped or
+     * failed counts: it was the one attempt.
+     */
+    boolean hasQueued(NotificationLog.Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel);
 }

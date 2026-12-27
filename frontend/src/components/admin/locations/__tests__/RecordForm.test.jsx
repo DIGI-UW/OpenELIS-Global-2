@@ -458,11 +458,34 @@ describe("RecordForm (OGC-1363)", () => {
     expect(api.updateOrganization).not.toHaveBeenCalled();
   });
 
-  it("saves a new record without a code when the pre-filled Code row is left blank (OGC-1420 5b)", async () => {
+  it("saves a new facility without a code when the pre-filled Code row is left blank (OGC-1420 5b)", async () => {
     api.createOrganization.mockResolvedValue({
       detail: detail(),
       warnings: [],
     });
+    wrap(
+      <RecordForm
+        isNew
+        kind="facility"
+        lists={LISTS}
+        onCancel={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("Identifiers *")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Name/), {
+      target: { value: "No code clinic" },
+    });
+    fireEvent.click(
+      screen.getByRole("combobox", { name: /Organization type/ }),
+    );
+    fireEvent.click(await screen.findByText("referring clinic"));
+    fireEvent.click(screen.getByTestId("locations-save"));
+    await waitFor(() => expect(api.createOrganization).toHaveBeenCalled());
+    expect(api.createOrganization.mock.calls[0][0].identifiers).toEqual([]);
+  });
+
+  it("marks a sampling site's code as required and asks for it before calling the server (OGC-1805)", () => {
     wrap(
       <RecordForm
         isNew
@@ -472,12 +495,23 @@ describe("RecordForm (OGC-1363)", () => {
         onSaved={vi.fn()}
       />,
     );
+    expect(screen.getByText("Identifiers *")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/^Name/), {
       target: { value: "No code trap" },
     });
     fireEvent.click(screen.getByTestId("locations-save"));
-    await waitFor(() => expect(api.createOrganization).toHaveBeenCalled());
-    expect(api.createOrganization.mock.calls[0][0].identifiers).toEqual([]);
+
+    expect(notify).toHaveBeenCalledWith(
+      "Not saved yet. Check: Identifiers.",
+      "error",
+      null,
+      "record-new",
+    );
+    expect(
+      screen.getByText("A sampling site needs a code"),
+    ).toBeInTheDocument();
+    expect(document.getElementById("identifier-value-new-0")).toHaveFocus();
+    expect(api.createOrganization).not.toHaveBeenCalled();
   });
 
   it("does not drop wards typed but not saved when the record is saved (OGC-1420 5e)", async () => {

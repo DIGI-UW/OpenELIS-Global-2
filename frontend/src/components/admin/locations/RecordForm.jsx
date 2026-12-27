@@ -373,6 +373,13 @@ const RecordForm = ({
       isReferral && !form.referral.approvalStatus
         ? intl.formatMessage({ id: "error.locations.referral.status" })
         : null,
+    identifiers:
+      kind === "site" &&
+      !form.identifiers.some(
+        (identifier) => identifier.reporting && (identifier.value || "").trim(),
+      )
+        ? intl.formatMessage({ id: "error.locations.site.codeRequired" })
+        : null,
   };
   const errorFor = (field) =>
     (tried && localErrors[field]) || fieldErrors[field] || null;
@@ -714,9 +721,9 @@ const RecordForm = ({
       </FormGroup>
 
       <FormGroup
-        legendText={intl.formatMessage({
+        legendText={`${intl.formatMessage({
           id: "label.locations.section.identifiers",
-        })}
+        })}${kind === "site" ? " *" : ""}`}
         id={sectionId("identifiers")}
       >
         <Table

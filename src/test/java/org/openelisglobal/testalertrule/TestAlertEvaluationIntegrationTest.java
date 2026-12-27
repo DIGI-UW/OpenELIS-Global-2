@@ -5,8 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -15,6 +18,10 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.distributionlist.service.DistributionListMemberService;
+import org.openelisglobal.distributionlist.service.DistributionListService;
+import org.openelisglobal.distributionlist.valueholder.DistributionList;
+import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
@@ -33,6 +40,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     private static final String RULE = "AlertEvalIT Rule";
     private static final String USER = "1";
     private static final String DICTIONARY_ID = "990001";
+    private static final String LIST_PREFIX = "AlertEvalIT list";
 
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
@@ -54,6 +62,12 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
 
     @Autowired
     private IStatusService statusService;
+
+    @Autowired
+    private DistributionListService distributionListService;
+
+    @Autowired
+    private DistributionListMemberService distributionListMemberService;
 
     @Before
     public void loadFixture() throws Exception {
@@ -83,6 +97,11 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel WHERE notification_log_id IN"
                 + " (SELECT id FROM clinlims.notification_log WHERE rule_name = ?)", RULE);
         jdbcTemplate.update("DELETE FROM clinlims.notification_log WHERE rule_name = ?", RULE);
+        jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule_distribution_list WHERE rule_id IN"
+                + " (SELECT id FROM clinlims.test_alert_rule WHERE name = ?)", RULE);
+        jdbcTemplate.update("DELETE FROM clinlims.distribution_list_member WHERE list_id IN"
+                + " (SELECT id FROM clinlims.distribution_list WHERE name LIKE ?)", LIST_PREFIX + "%");
+        jdbcTemplate.update("DELETE FROM clinlims.distribution_list WHERE name LIKE ?", LIST_PREFIX + "%");
         jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name = ?", RULE);
         jdbcTemplate.update("DELETE FROM clinlims.dictionary WHERE id = ?", Integer.valueOf(DICTIONARY_ID));
         jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 5 WHERE status_id = 7");
@@ -110,6 +129,63 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         assertTrue(String.valueOf(alerts.get(0).get("rendered_message")).contains("90.0"));
         assertEquals("officer@example.org", alerts.get(0).get("recipient_email"));
         assertEquals("12345", alerts.get(0).get("reference_accession"));
+    }
+
+    /**
+     * OGC-1506 FR-B7: a rule's distribution lists receive its alert on each channel
+     * it ticks, but only their active members of the lists that are active, and an
+     * address the rule already reaches gets one copy: an email in any case, a phone
+     * number however it is spaced or punctuated.
+     */
+    @Test
+    public void finalValidation_alertsTheActiveMembersOfTheRulesActiveLists_oncePerAddress() {
+        DistributionList officials = list(LIST_PREFIX + " officials", true);
+        member(officials, "Officer One", "one@example.org", "+256 700 000001", true);
+        member(officials, "Officer Gone", "gone@example.org", "+256700000002", false);
+        member(officials, "Officer Typed", "OFFICER@example.org", null, true);
+        member(officials, "Officer Same Phone", null, "+256 (700) 000-001", true);
+        DistributionList retired = list(LIST_PREFIX + " retired", false);
+        member(retired, "Retired List Member", "retired@example.org", "+256700000003", true);
+        TestAlertRule rule = alertRuleService.getByTestId("1").stream().filter(r -> RULE.equals(r.getName()))
+                .findFirst().orElseThrow();
+        rule.setNotifySms(true);
+        rule.setDistributionListIds(new LinkedHashSet<>(List.of(officials.getId(), retired.getId())));
+        rule.setSysUserId(USER);
+        alertRuleService.update(rule);
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        List<Map<String, Object>> sent = jdbcTemplate.queryForList("SELECT recipient_email, recipient_phone,"
+                + " recipient_type, recipient_display_name FROM clinlims.notification_log"
+                + " WHERE product = 'ALERT' AND rule_name = ?", RULE);
+        Set<String> rows = sent.stream()
+                .map(row -> row.get("recipient_type") + "|" + row.get("recipient_email") + "|"
+                        + row.get("recipient_phone") + "|" + row.get("recipient_display_name"))
+                .collect(Collectors.toSet());
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org",
+                "DISTRIBUTION_LIST|one@example.org|null|Officer One",
+                "DISTRIBUTION_LIST|null|+256 700 000001|Officer One"), rows);
+        assertEquals(3, sent.size());
+    }
+
+    private DistributionList list(String name, boolean active) {
+        DistributionList list = new DistributionList();
+        list.setName(name);
+        list.setActive(active);
+        list.setSysUserId(USER);
+        distributionListService.insert(list);
+        return list;
+    }
+
+    private void member(DistributionList list, String name, String email, String phone, boolean active) {
+        DistributionListMember member = new DistributionListMember();
+        member.setListId(list.getId());
+        member.setName(name);
+        member.setEmail(email);
+        member.setPhone(phone);
+        member.setActive(active);
+        member.setSysUserId(USER);
+        distributionListMemberService.insert(member);
     }
 
     @Test

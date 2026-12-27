@@ -519,4 +519,47 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         NotificationLog everything = outbox.resend(source.getId(), ADMIN);
         assertEquals(2, everything.getChannels().size());
     }
+
+    private NotificationLog skippedNoticeToMaryKila() throws Exception {
+        executeDataSetWithStateManagement("testdata/patient-report-v1.xml");
+        jdbcTemplate.update("UPDATE clinlims.person SET email = NULL WHERE id = 9301");
+        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.NOTICE)
+                .setEventCode("READY_NOTICE").setRecipientType(NotificationRecipientType.PATIENT)
+                .setRecipientDisplayName("Kila, Mary").setSubject("Results ready").setMessage("Your results are ready.")
+                .setReferenceAccession("V1RPT0000009301").addChannel(NotificationChannel.EMAIL));
+        assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
+        return source;
+    }
+
+    /**
+     * FR-A12: a notice skipped for want of an address goes to the address the
+     * patient has on file once the lab adds it.
+     */
+    @Test
+    public void aResendOfASkippedNoticeGoesToTheAddressThePatientHasNow() throws Exception {
+        NotificationLog source = skippedNoticeToMaryKila();
+        jdbcTemplate.update("UPDATE clinlims.person SET email = 'mary.kila@example.org' WHERE id = 9301");
+
+        NotificationLog again = outbox.resend(source.getId(), ADMIN);
+
+        assertEquals(OverallStatus.QUEUED, again.getOverallStatus());
+        assertEquals("mary.kila@example.org", again.getRecipientEmail());
+        assertEquals(ChannelStatus.QUEUED, channel(again, NotificationChannel.EMAIL).getStatus());
+        assertEquals(source.getId(), again.getResentFromId());
+    }
+
+    @Test
+    public void aResendForAPatientWhoStillHasNoAddressIsRefusedWithTheReason() throws Exception {
+        NotificationLog source = skippedNoticeToMaryKila();
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("nothing can be sent while the patient has no email");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Kila, Mary still has no address for this channel. Add it, then resend.",
+                    expected.getMessage());
+        }
+        assertEquals("no second Skipped row is written", Integer.valueOf(1),
+                jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.notification_log", Integer.class));
+    }
 }

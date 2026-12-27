@@ -613,7 +613,9 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         final Map<String, List<Organization>> byKindName = new HashMap<>();
         final Map<String, NameWords> nameWords = new HashMap<>();
         final Map<Integer, List<String>> formerNames;
+        final Map<String, List<Organization>> byFormerName = new HashMap<>();
         final Set<String> closed;
+        private Map<String, List<RenameCandidate>> renameCandidates;
 
         Catalogue() {
             for (OrganizationType type : organizationTypeService.getAllOrganizationTypes()) {
@@ -646,11 +648,45 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 }
             }
             formerNames = changeService.formerNames();
+            for (Organization organization : all) {
+                Integer numericId = organization.getId().matches("\\d+") ? Integer.valueOf(organization.getId()) : null;
+                for (String former : formerNames.getOrDefault(numericId, List.of())) {
+                    List<Organization> owners = byFormerName.computeIfAbsent(norm(former), k -> new ArrayList<>());
+                    if (!owners.contains(organization)) {
+                        owners.add(organization);
+                    }
+                }
+            }
             closed = new HashSet<>();
         }
 
         OrganizationType type(String name) {
             return typesByName.get(norm(name));
+        }
+
+        /**
+         * OGC-1805: the active records of a kind under a place, in catalogue order,
+         * each with its name worked out once for the file rather than once for every
+         * new row compared with it.
+         */
+        List<RenameCandidate> renameCandidates(String kind, String parentId) {
+            if (renameCandidates == null) {
+                renameCandidates = new HashMap<>();
+                for (Organization organization : all) {
+                    if (!"Y".equals(organization.getIsActive())) {
+                        continue;
+                    }
+                    Organization parent = realParent(organization);
+                    String name = norm(organization.getOrganizationName());
+                    renameCandidates
+                            .computeIfAbsent(LocationsServiceImpl.kindOf(organization) + "|"
+                                    + (parent == null ? "" : parent.getId()), k -> new ArrayList<>())
+                            .add(new RenameCandidate(organization, name, nameWords.computeIfAbsent(name, NameWords::of),
+                                    organization.getOrganizationTypes().stream().map(OrganizationType::getId)
+                                            .collect(Collectors.toSet())));
+                }
+            }
+            return renameCandidates.getOrDefault(kind + "|" + parentId, List.of());
         }
 
         List<Organization> byIdentifier(String label, String value) {
@@ -659,13 +695,8 @@ public class LocationsImportServiceImpl implements LocationsImportService {
 
         List<Organization> byName(String kind, String name) {
             List<Organization> found = new ArrayList<>(byKindName.getOrDefault(kind + "|" + norm(name), List.of()));
-            String wanted = norm(name);
-            for (Organization organization : all) {
-                if (!kind.equals(LocationsServiceImpl.kindOf(organization)) || found.contains(organization)) {
-                    continue;
-                }
-                Integer numericId = organization.getId().matches("\\d+") ? Integer.valueOf(organization.getId()) : null;
-                if (formerNames.getOrDefault(numericId, List.of()).stream().anyMatch(f -> norm(f).equals(wanted))) {
+            for (Organization organization : byFormerName.getOrDefault(norm(name), List.of())) {
+                if (kind.equals(LocationsServiceImpl.kindOf(organization)) && !found.contains(organization)) {
                     found.add(organization);
                 }
             }
@@ -761,24 +792,13 @@ public class LocationsImportServiceImpl implements LocationsImportService {
 
         boolean apply = !transaction.isDryRun();
         if (apply) {
-            for (ParsedRow row : parsed) {
-                if (!written(row)) {
-                    continue;
-                }
-                try {
-                    transaction.run(() -> {
-                        write(row, options, actor);
-                        return null;
-                    });
-                } catch (RuntimeException e) {
-                    row.reject = rejectReason(e);
-                    row.outcome = LocationsImportApi.OUTCOME_REJECTED;
-                }
-            }
-        }
-        if (apply) {
-            linkSupervisors(inFileOrder, transaction, actor);
-            rememberDecisions(parsed, options, transaction);
+            LocationsImportContext.writingRows(() -> {
+                writeRows(parsed, transaction, options, actor);
+                linkSupervisors(inFileOrder, transaction, actor);
+                rememberDecisions(parsed, options, transaction);
+                return null;
+            });
+            LocationsServiceImpl.refreshDisplayLists();
         }
         List<PlanRow> planRows = new ArrayList<>();
         Map<String, Integer> counts = new LinkedHashMap<>();
@@ -810,6 +830,23 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         counts.put("deactivated", deactivations.size());
         return new Plan(ImportRunContext.getRunId(), options.mode(), scope(options, typeNames, wardParents, catalogue),
                 counts, planRows, deactivations, 0, List.of(), ignoredColumns(rows));
+    }
+
+    private void writeRows(List<ParsedRow> parsed, RowTransactionRunner transaction, Options options, String actor) {
+        for (ParsedRow row : parsed) {
+            if (!written(row)) {
+                continue;
+            }
+            try {
+                transaction.run(() -> {
+                    write(row, options, actor);
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                row.reject = rejectReason(e);
+                row.outcome = LocationsImportApi.OUTCOME_REJECTED;
+            }
+        }
     }
 
     private static String actorUser() {
@@ -1348,38 +1385,36 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return out;
     }
 
+    /**
+     * Offers a new row whose name is close to a stored record's as a possible
+     * rename. A row answered "Add as new" is left new: the preview asked about it
+     * as an ambiguous match, never as a rename, so Apply follows that answer
+     * (OGC-1805).
+     */
     private void checkRename(ParsedRow row, Catalogue catalogue, Options options, Set<String> matchedIds) {
         String rename = options.renameFor(row.csv.lineNumber());
-        if (LocationsImportApi.RENAME_DIFFERENT.equals(rename)) {
+        Decision decision = options.decisionFor(row.csv.lineNumber());
+        if (LocationsImportApi.RENAME_DIFFERENT.equals(rename)
+                || decision != null && LocationsImportApi.CHOICE_NEW.equals(decision.choice())) {
             return;
         }
         String wanted = norm(row.name);
         NameWords wantedWords = catalogue.nameWords.computeIfAbsent(wanted, NameWords::of);
+        String rowParentId = row.parent != null ? row.parent.getId() : row.pendingArea != null ? "pending" : "";
+        boolean anyType = row.types.isEmpty() || LocationsApi.KIND_WARD.equals(row.kind)
+                || LocationsApi.KIND_SITE.equals(row.kind);
+        Set<String> wantedTypes = row.types.stream().map(OrganizationType::getId).collect(Collectors.toSet());
         Organization best = null;
         double bestScore = 0;
-        for (Organization candidate : catalogue.all) {
-            if (!row.kind.equals(LocationsServiceImpl.kindOf(candidate)) || matchedIds.contains(candidate.getId())
-                    || !"Y".equals(candidate.getIsActive())) {
+        for (RenameCandidate candidate : catalogue.renameCandidates(row.kind, rowParentId)) {
+            if (matchedIds.contains(candidate.organization().getId())
+                    || (!anyType && candidate.typeIds().stream().noneMatch(wantedTypes::contains))
+                    || candidate.name().equals(wanted)) {
                 continue;
             }
-            if (!sharesAType(candidate, row) && !LocationsApi.KIND_WARD.equals(row.kind)
-                    && !LocationsApi.KIND_SITE.equals(row.kind)) {
-                continue;
-            }
-            Organization parent = realParent(candidate);
-            String parentId = parent == null ? "" : parent.getId();
-            String rowParentId = row.parent != null ? row.parent.getId() : row.pendingArea != null ? "pending" : "";
-            if (!parentId.equals(rowParentId)) {
-                continue;
-            }
-            String other = norm(candidate.getOrganizationName());
-            if (other.equals(wanted)) {
-                continue;
-            }
-            double score = renameScore(wanted, wantedWords, other,
-                    catalogue.nameWords.computeIfAbsent(other, NameWords::of));
+            double score = renameScore(wanted, wantedWords, candidate.name(), candidate.words());
             if (score > bestScore) {
-                best = candidate;
+                best = candidate.organization();
                 bestScore = score;
             }
         }
@@ -1401,6 +1436,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             "laboratory", "lab", "hc", "aid", "post", "sub", "district", "provincial", "general", "medical", "the",
             "of", "and", "de", "du", "des", "la", "le", "sante", "santé", "poste", "dispensary", "dispensaire",
             "centro", "salud", "hôpital", "hopital", "clinique");
+
+    /** A stored record a new row may rename, with its normalized name and words. */
+    private record RenameCandidate(Organization organization, String name, NameWords words, Set<String> typeIds) {
+    }
 
     /** A name's words, split into the distinctive ones and the generic ones. */
     record NameWords(Set<String> distinctive, Set<String> generic) {
@@ -1427,8 +1466,12 @@ public class LocationsImportServiceImpl implements LocationsImportService {
      */
     static double renameScore(String a, NameWords wordsA, String b, NameWords wordsB) {
         int longer = Math.max(1, Math.max(a.length(), b.length()));
-        double spelling = (double) Math.abs(a.length() - b.length()) / longer > 0.15 ? 0
-                : 1 - (double) levenshtein(a, b) / longer;
+        double spelling = 0;
+        if ((double) Math.abs(a.length() - b.length()) / longer <= 0.15) {
+            int limit = (int) Math.ceil(0.15 * longer) + 1;
+            int distance = levenshtein(a, b, limit);
+            spelling = distance > limit ? 0 : 1 - (double) distance / longer;
+        }
         Set<String> distinctiveA = wordsA.distinctive();
         Set<String> distinctiveB = wordsB.distinctive();
         if (!distinctiveA.isEmpty() && distinctiveA.equals(distinctiveB)) {
@@ -1441,17 +1484,43 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return spelling >= 0.85 ? spelling : 0;
     }
 
-    private static int levenshtein(String a, String b) {
+    /**
+     * The edit distance between two names when it is at most {@code limit}, else
+     * {@code limit + 1}. Only the cells within {@code limit} of the diagonal can
+     * stay at or under it, so only those are worked out, and the work stops once a
+     * whole row is over it (OGC-1805: a preview compares each new row with every
+     * stored record of its kind and place). A name further off than the limit
+     * scores under the spelling threshold whatever its exact distance.
+     */
+    private static int levenshtein(String a, String b, int limit) {
+        int over = limit + 1;
+        if (Math.abs(a.length() - b.length()) > limit) {
+            return over;
+        }
         int[] previous = new int[b.length() + 1];
         int[] current = new int[b.length() + 1];
         for (int j = 0; j <= b.length(); j++) {
-            previous[j] = j;
+            previous[j] = Math.min(j, over);
         }
         for (int i = 1; i <= a.length(); i++) {
-            current[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
+            int from = Math.max(1, i - limit);
+            int to = Math.min(b.length(), i + limit);
+            current[0] = Math.min(i, over);
+            if (from > 1) {
+                current[from - 1] = over;
+            }
+            int rowLeast = from == 1 ? current[0] : over;
+            for (int j = from; j <= to; j++) {
                 int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+                int cell = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+                current[j] = Math.min(cell, over);
+                rowLeast = Math.min(rowLeast, current[j]);
+            }
+            if (to < b.length()) {
+                current[to + 1] = over;
+            }
+            if (rowLeast > limit) {
+                return over;
             }
             int[] swap = previous;
             previous = current;

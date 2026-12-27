@@ -2,14 +2,19 @@ package org.openelisglobal.notification.service;
 
 import java.util.Locale;
 import java.util.Map;
+import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 
 /**
  * Factory-default subject and message per {@link NotificationPayloadType}: what
  * {@code Reset to Default} restores in the admin template editor and what a
- * fresh database is seeded with. None of them names the patient (FR-D1). The
- * English text lives here; every shipped language carries its own under
+ * fresh database is seeded with. None of them names the patient (FR-D1), and
+ * the patient notice ({@code TEST_RESULT}) names neither the test nor its
+ * result, only the laboratory (FR-F2, OGC-1503). The English text lives here;
+ * every shipped language carries its own under
  * {@code notification.template.<TYPE>.subject|message} in the message bundles,
  * which {@link #forType(NotificationPayloadType, Locale)} reads (FR-A15).
  */
@@ -54,8 +59,8 @@ public final class DefaultPayloadTemplates {
             new Default("Resampling required: Lab #[labNumber]",
                     "Sample [labNumber] requires re-collection. Reason: [reason]. A replacement order has been"
                             + " created (Lab #[newLabNumber]); please collect and submit a fresh sample."),
-            NotificationPayloadType.TEST_RESULT, new Default("[testName] results ready",
-                    "[testName] results are ready. Please contact your clinician or the laboratory."));
+            NotificationPayloadType.TEST_RESULT, new Default("[labName]: your results are ready",
+                    "[labName]: your results are ready. Please contact your clinician or the laboratory."));
 
     private DefaultPayloadTemplates() {
     }
@@ -80,6 +85,17 @@ public final class DefaultPayloadTemplates {
         boolean hasSubject = subject != null && !subject.equals(subjectKey);
         boolean hasMessage = message != null && !message.equals(messageKey);
         return new Default(hasSubject ? subject : english.getSubject(), hasMessage ? message : english.getMessage());
+    }
+
+    /** The default in the site's language (its default language locale). */
+    public static Default forSite(NotificationPayloadType type, ConfigurationProperties properties) {
+        return forType(type, siteLocale(properties));
+    }
+
+    /** The site's default language, English when none is set. */
+    public static Locale siteLocale(ConfigurationProperties properties) {
+        String tag = properties == null ? null : properties.getPropertyValue(Property.DEFAULT_LANG_LOCALE);
+        return GenericValidator.isBlankOrNull(tag) ? Locale.ENGLISH : Locale.forLanguageTag(tag);
     }
 
     public static boolean hasDefault(NotificationPayloadType type) {
