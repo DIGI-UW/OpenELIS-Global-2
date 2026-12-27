@@ -3,6 +3,7 @@ package org.openelisglobal.containertype.controller.rest;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyZeroInteractions;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -60,6 +61,12 @@ public class ContainerTypeRestControllerSecurityTest extends SecuritySliceMockMv
     }
 
     @Test
+    public void postingWithoutACsrfTokenIsRefused() throws Exception {
+        mockMvc.perform(post(URL + "/1/activate").with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());
+        verifyZeroInteractions(containerTypeService);
+    }
+
+    @Test
     public void anAdministratorReachesTheService() throws Exception {
         mockMvc.perform(get(URL).with(user("admin").roles("ADMIN"))).andExpect(status().isOk());
 
@@ -67,9 +74,10 @@ public class ContainerTypeRestControllerSecurityTest extends SecuritySliceMockMv
     }
 
     private static List<MockHttpServletRequestBuilder> everyEndpoint() {
-        return List.of(get(URL), post(URL).contentType(MediaType.APPLICATION_JSON).content("{}"),
-                put(URL + "/1").contentType(MediaType.APPLICATION_JSON).content("{}"), get(URL + "/1/usage"),
-                post(URL + "/1/activate"), post(URL + "/1/deactivate"));
+        return List.of(get(URL), post(URL).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"),
+                put(URL + "/1").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"),
+                get(URL + "/1/usage"), post(URL + "/1/activate").with(csrf()),
+                post(URL + "/1/deactivate").with(csrf()));
     }
 
     @Configuration
@@ -79,8 +87,7 @@ public class ContainerTypeRestControllerSecurityTest extends SecuritySliceMockMv
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
