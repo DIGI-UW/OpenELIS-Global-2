@@ -43,6 +43,7 @@ const providers = (lastNames) => ({
     id: String(index + 1),
     fhirUuid: `uuid-${index + 1}`,
     active: true,
+    deactivated: false,
     person: {
       lastName,
       firstName: "Ada",
@@ -59,6 +60,7 @@ const providers = (lastNames) => ({
 describe("ProviderMenu", () => {
   let reload;
   let onServer;
+  let addNotification;
 
   const renderScreen = () =>
     render(
@@ -75,7 +77,7 @@ describe("ProviderMenu", () => {
                 value={{
                   notificationVisible: false,
                   setNotificationVisible: vi.fn(),
-                  addNotification: vi.fn(),
+                  addNotification,
                 }}
               >
                 <ProviderMenu />
@@ -96,6 +98,7 @@ describe("ProviderMenu", () => {
         : callback(undefined),
     );
     postToOpenElisServerFullResponse.mockReset();
+    addNotification = vi.fn();
     reload = vi.fn();
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -106,6 +109,7 @@ describe("ProviderMenu", () => {
   it("shows whether a provider is active as Yes or No, not true or false (OGC-556)", async () => {
     onServer = providers(["Lovelace", "Hopper"]);
     onServer.providers[1].active = false;
+    onServer.providers[1].deactivated = true;
     renderScreen();
 
     const active = await screen.findByText("Lovelace");
@@ -310,5 +314,157 @@ describe("ProviderMenu", () => {
         });
       },
     );
+  });
+
+  /**
+   * OGC-1506 FR-B6: the provider record holds the clinician's alert address,
+   * so the form must take real names and must not save a nameless provider.
+   */
+  describe("provider names", () => {
+    const openAdd = async () => {
+      renderScreen();
+      await waitFor(() =>
+        expect(screen.getByText("Lovelace")).toBeInTheDocument(),
+      );
+      await userEvent.click(
+        screen
+          .getAllByRole("button", { name: "Add" })
+          .find((button) => !button.closest(".cds--modal")),
+      );
+      return document.querySelector(".cds--modal.is-visible");
+    };
+
+    it("keeps names with accents, apostrophes and hyphens as typed", async () => {
+      const modal = await openAdd();
+
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerLastName"]),
+        "N'Diaye-Kéïta",
+      );
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerFirstName"]),
+        "Hélène",
+      );
+
+      expect(
+        within(modal).getByLabelText(messages["provider.providerLastName"]),
+      ).toHaveValue("N'Diaye-Kéïta");
+      expect(
+        within(modal).getByLabelText(messages["provider.providerFirstName"]),
+      ).toHaveValue("Hélène");
+    });
+
+    it("adds a provider only once both names are filled", async () => {
+      const modal = await openAdd();
+      const add = within(modal).getByRole("button", { name: "Add" });
+
+      expect(add).toBeDisabled();
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerFirstName"]),
+        "Ada",
+      );
+      expect(add).toBeDisabled();
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerLastName"]),
+        "Lovelace",
+      );
+      expect(add).toBeEnabled();
+    });
+
+    it("keeps the form usable when the phone check cannot be reached", async () => {
+      const modal = await openAdd();
+      const phone = modal.querySelector("#telephone");
+
+      await userEvent.type(phone, "+256 700 000 222");
+      await userEvent.tab();
+
+      await waitFor(() =>
+        expect(
+          getFromOpenElisServer.mock.calls.some(([url]) =>
+            url.startsWith("/rest/PhoneNumberValidationProvider"),
+          ),
+        ).toBe(true),
+      );
+      expect(
+        document.querySelector(".cds--modal.is-visible"),
+      ).toBeInTheDocument();
+      expect(phone).toHaveValue("+256 700 000 222");
+      expect(phone).not.toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("opens a provider stored without a first name, phone or fax, and waits for the name", async () => {
+      onServer = providers(["Lovelace"]);
+      delete onServer.providers[0].person.firstName;
+      delete onServer.providers[0].person.workPhone;
+      delete onServer.providers[0].person.fax;
+      renderScreen();
+      await waitFor(() =>
+        expect(screen.getByText("Lovelace")).toBeInTheDocument(),
+      );
+
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+      await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+
+      const modal = document.querySelector(".cds--modal.is-visible");
+      expect(modal).toBeInTheDocument();
+      expect(modal.querySelector("#updateFirstName")).toHaveValue("");
+      expect(modal.querySelector("#updateTelephone")).toHaveValue("");
+      expect(
+        within(modal).getByRole("button", { name: "Update" }),
+      ).toBeDisabled();
+    });
+
+    it("treats a provider stored without the active flag as active, and keeps them active on save", async () => {
+      onServer = providers(["Lovelace"]);
+      onServer.providers[0].active = false;
+      onServer.providers[0].deactivated = false;
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) => callback({ status: 200 }),
+      );
+      renderScreen();
+      const row = (await screen.findByText("Lovelace")).closest("tr");
+      expect(
+        within(row).getByRole("cell", { name: "Yes" }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getAllByLabelText("Select row")[0]);
+      await userEvent.click(screen.getByRole("button", { name: "Modify" }));
+      const modal = document.querySelector(".cds--modal.is-visible");
+      await userEvent.click(
+        within(modal).getByRole("button", { name: "Update" }),
+      );
+
+      await waitFor(() =>
+        expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+      );
+      const [, body] = postToOpenElisServerFullResponse.mock.calls[0];
+      expect(JSON.parse(body).active).toBe(true);
+    });
+
+    it("says the save failed when the server cannot be reached", async () => {
+      postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) => callback(undefined),
+      );
+      const modal = await openAdd();
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerLastName"]),
+        "Lovelace",
+      );
+      await userEvent.type(
+        within(modal).getByLabelText(messages["provider.providerFirstName"]),
+        "Ada",
+      );
+
+      await userEvent.click(within(modal).getByRole("button", { name: "Add" }));
+
+      await waitFor(() =>
+        expect(addNotification).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: "error",
+            message: messages["server.error.msg"],
+          }),
+        ),
+      );
+    });
   });
 });

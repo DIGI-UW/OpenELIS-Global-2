@@ -51,6 +51,11 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_PAGE_SIZE = 200;
+    /**
+     * Recipients whose address is read from their record, not typed on the message.
+     */
+    private static final Set<NotificationRecipientType> ADDRESSES_ON_FILE = Set.of(NotificationRecipientType.PATIENT,
+            NotificationRecipientType.ORDERING_PROVIDER, NotificationRecipientType.DISTRIBUTION_LIST);
 
     @Autowired
     private DeliveryQueueDAO queueDAO;
@@ -95,7 +100,10 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         for (NotificationChannel channel : request.getChannels()) {
             NotificationLogChannel row = new NotificationLogChannel(channel, ChannelStatus.QUEUED, null, 0, now);
             String address = addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel);
-            if (GenericValidator.isBlankOrNull(address)) {
+            if (!GenericValidator.isBlankOrNull(request.getSkipReason())) {
+                row.setStatus(ChannelStatus.SKIPPED);
+                row.setErrorMessage(request.getSkipReason());
+            } else if (GenericValidator.isBlankOrNull(address)) {
                 row.setStatus(ChannelStatus.SKIPPED);
                 row.setErrorMessage(MessageUtil.getMessage("delivery.skip.noAddress", channelName(channel)));
             } else if (!channelReady(senders, channel)) {
@@ -143,11 +151,16 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         if (source.getOverallStatus() == OverallStatus.QUEUED) {
             throw new IllegalArgumentException("Resend rejected: message " + sourceLogId + " is still queued");
         }
+        String turnedOff = recipientAddressService.turnedOffReason(source);
+        if (turnedOff != null) {
+            throw new IllegalArgumentException(turnedOff);
+        }
         DeliveryRequest request = new DeliveryRequest().setProduct(source.getProduct())
                 .setEventCode(source.getEventCode()).setRecipientType(source.getRecipientType())
                 .setRecipientDisplayName(source.getRecipientDisplayName()).setRecipientEmail(source.getRecipientEmail())
-                .setRecipientPhone(source.getRecipientPhone()).setSubject(source.getRenderedSubject())
-                .setMessage(source.getRenderedMessage()).setReferenceAccession(source.getReferenceAccession())
+                .setRecipientPhone(source.getRecipientPhone()).setRecipientRefId(source.getRecipientRefId())
+                .setSubject(source.getRenderedSubject()).setMessage(source.getRenderedMessage())
+                .setReferenceAccession(source.getReferenceAccession())
                 .setReferenceWorkflow(source.getReferenceWorkflow()).setRuleName(source.getRuleName())
                 .setReportVersionId(source.getReportVersionId()).setReportFormat(source.getReportFormat())
                 .setTemplateExternalId(source.getTemplateExternalId())
@@ -158,24 +171,28 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         for (NotificationLogChannel channel : source.getChannels()) {
             if (!anyFailed || channel.getStatus() != ChannelStatus.SUCCESS) {
                 request.addChannel(channel.getChannel());
-                addressSkippedChannel(source, request, channel.getChannel());
+                addressSkippedChannel(source, request, channel);
             }
         }
         return enqueue(request);
     }
 
     /**
-     * A channel the message had no address for goes to the address the patient or
-     * provider has on file now. With still none, the resend is refused with the
-     * reason rather than written as another Skipped row.
+     * A channel that was skipped, so never sent, goes to the address the same
+     * patient, provider or list member has on file now: one added since the message
+     * had none, or one corrected while the recipient was turned off. A typed
+     * address keeps the address it had. With no address on file the resend is
+     * refused with the reason rather than written as another Skipped row.
      */
-    private void addressSkippedChannel(NotificationLog source, DeliveryRequest request, NotificationChannel channel) {
-        if (!GenericValidator
-                .isBlankOrNull(addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel))) {
+    private void addressSkippedChannel(NotificationLog source, DeliveryRequest request, NotificationLogChannel row) {
+        NotificationChannel channel = row.getChannel();
+        String stored = addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel);
+        boolean useCurrent = row.getStatus() == ChannelStatus.SKIPPED
+                && ADDRESSES_ON_FILE.contains(source.getRecipientType());
+        if (!GenericValidator.isBlankOrNull(stored) && !useCurrent) {
             return;
         }
-        String current = recipientAddressService.currentAddress(source.getReferenceAccession(),
-                source.getRecipientType(), channel);
+        String current = recipientAddressService.currentAddress(source, channel);
         if (GenericValidator.isBlankOrNull(current)) {
             throw new IllegalArgumentException(GenericValidator.isBlankOrNull(source.getRecipientDisplayName())
                     ? MessageUtil.getMessage("delivery.resend.noAddress.unnamed")
@@ -202,6 +219,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         log.setRecipientDisplayName(request.getRecipientDisplayName());
         log.setRecipientEmail(request.getRecipientEmail());
         log.setRecipientPhone(request.getRecipientPhone());
+        log.setRecipientRefId(request.getRecipientRefId());
         log.setReferenceAccession(request.getReferenceAccession());
         log.setReferenceWorkflow(request.getReferenceWorkflow());
         log.setRenderedSubject(request.getSubject());

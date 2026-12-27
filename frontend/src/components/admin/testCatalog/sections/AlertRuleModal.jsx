@@ -457,6 +457,9 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
             labelText={intl.formatMessage({
               id: "label.testCatalog.alerts.recipient.facility",
             })}
+            helperText={intl.formatMessage({
+              id: "label.testCatalog.alerts.recipient.facility.helper",
+            })}
             checked={!!form.notifyReferringFacility}
             onChange={(_e, { checked }) =>
               set("notifyReferringFacility", checked)
