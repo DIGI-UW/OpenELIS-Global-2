@@ -7,8 +7,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
@@ -75,6 +82,11 @@ public class TestPatientMessagesRestControllerIntegrationTest extends BaseWebCon
     }
 
     private void cleanup() {
+        cleanupConfigOnly();
+        jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
+    }
+
+    private void cleanupConfigOnly() {
         List<Integer> options = jdbc.queryForList(
                 "SELECT notification_config_option_id FROM clinlims.test_notification_config_config_option"
                         + " WHERE test_notification_config_id IN"
@@ -86,7 +98,6 @@ public class TestPatientMessagesRestControllerIntegrationTest extends BaseWebCon
         for (Integer option : options) {
             jdbc.update("DELETE FROM clinlims.notification_config_option WHERE id = ?", option);
         }
-        jdbc.update("DELETE FROM clinlims.test WHERE id = ?", TEST_ID);
     }
 
     private String path() {
@@ -190,6 +201,85 @@ public class TestPatientMessagesRestControllerIntegrationTest extends BaseWebCon
         mvc.perform(put(path()).contentType(MediaType.APPLICATION_JSON).content("{}").session(session))
                 .andExpect(status().isBadRequest());
         assertEquals(0, rows());
+    }
+
+    /**
+     * Two first saves for the same test at once, repeated so the race shows: each
+     * succeeds and the test keeps one row, as the lock on the test makes the second
+     * wait and then update the first one's row.
+     */
+    @Test
+    public void twoFirstSavesAtOnceBothSucceedOnOneRow() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            cleanupConfigOnly();
+            List<Object> outcomes = atOnce(
+                    () -> configService.savePatientMessages(String.valueOf(TEST_ID),
+                            TestNotificationConfig.PatientMessages.BY_DEFAULT, "1"),
+                    () -> configService.savePatientMessages(String.valueOf(TEST_ID),
+                            TestNotificationConfig.PatientMessages.NOTICE_ONLY, "1"));
+            assertEquals("round " + round, 2, outcomes.size());
+            assertEquals("round " + round, 1, rows());
+            assertEquals("round " + round, 4, channelRows());
+        }
+    }
+
+    /**
+     * The Test Notification page's first save and this setting's first save at once
+     * leave one row holding both: the page's channel and the setting.
+     */
+    @Test
+    public void aFirstSaveFromEachPageAtOnceKeepsBothOnOneRow() throws Exception {
+        for (int round = 0; round < 5; round++) {
+            cleanupConfigOnly();
+            atOnce(() -> configService.savePatientMessages(String.valueOf(TEST_ID),
+                    TestNotificationConfig.PatientMessages.BY_DEFAULT, "1"), () -> {
+                        TestNotificationConfig fromPage = new TestNotificationConfig();
+                        fromPage.setTest(testService.get(String.valueOf(TEST_ID)));
+                        fromPage.getPatientEmail().setActive(false);
+                        fromPage.getPatientSMS().setActive(true);
+                        fromPage.getProviderEmail().setActive(false);
+                        fromPage.getProviderSMS().setActive(false);
+                        return configService.saveTestNotificationConfigActiveStatuses(fromPage, "1");
+                    });
+            assertEquals("round " + round, 1, rows());
+            TestNotificationConfig stored = configService.getTestNotificationConfigForTestId(String.valueOf(TEST_ID))
+                    .orElseThrow();
+            assertEquals("round " + round, TestNotificationConfig.PatientMessages.BY_DEFAULT,
+                    stored.getPatientMessages());
+            assertTrue("round " + round, stored.getPatientSMS().getActive());
+            assertEquals("round " + round, 4, channelRows());
+        }
+    }
+
+    private List<Object> atOnce(Callable<?> first, Callable<?> second) throws Exception {
+        ExecutorService pages = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch go = new CountDownLatch(1);
+        List<Future<?>> saves = new ArrayList<>();
+        for (Callable<?> save : List.of(first, second)) {
+            saves.add(pages.submit(() -> {
+                ready.countDown();
+                go.await();
+                return save.call();
+            }));
+        }
+        ready.await();
+        go.countDown();
+        List<Object> outcomes = new ArrayList<>();
+        try {
+            for (Future<?> save : saves) {
+                outcomes.add(save.get(60, TimeUnit.SECONDS));
+            }
+        } finally {
+            pages.shutdownNow();
+        }
+        return outcomes;
+    }
+
+    private int channelRows() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM clinlims.test_notification_config_config_option j"
+                + " JOIN clinlims.test_notification_config c ON c.id = j.test_notification_config_id"
+                + " WHERE c.test_id = ?", Integer.class, TEST_ID);
     }
 
     @Test

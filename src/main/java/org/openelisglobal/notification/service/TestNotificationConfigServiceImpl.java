@@ -45,12 +45,17 @@ public class TestNotificationConfigServiceImpl extends AuditableBaseObjectServic
     /**
      * Saves which channels a test notifies on. A row without an id updates the
      * test's stored settings when it has some, so a page that was not reloaded
-     * after a save does not add a second row for the same test.
+     * after a save does not add a second row for the same test. The lock on the
+     * test makes a first save that runs alongside another wait for it, then update
+     * the row it wrote.
      */
     @Override
     @Transactional
     public TestNotificationConfig saveTestNotificationConfigActiveStatuses(
             TestNotificationConfig targetTestNotificationConfig, String sysUserId) {
+        if (targetTestNotificationConfig.getId() == null) {
+            baseDAO.lockTest(targetTestNotificationConfig.getTest().getId());
+        }
         TestNotificationConfig oldConfig = targetTestNotificationConfig.getId() != null
                 ? get(targetTestNotificationConfig.getId())
                 : getTestNotificationConfigForTestId(targetTestNotificationConfig.getTest().getId()).orElse(null);
@@ -236,11 +241,14 @@ public class TestNotificationConfigServiceImpl extends AuditableBaseObjectServic
     /**
      * A test with no settings row gets one with the four channels the Test
      * Notification page writes, each turned off: the setting turns no message on,
-     * and later reads of the channels find them stored rather than adding them.
+     * and later reads of the channels find them stored rather than adding them. The
+     * lock on the test makes a first save that runs alongside another wait for it,
+     * then update the row it wrote.
      */
     @Override
     @Transactional
     public PatientMessages savePatientMessages(String testId, PatientMessages patientMessages, String sysUserId) {
+        baseDAO.lockTest(testId);
         TestNotificationConfig config = getTestNotificationConfigForTestId(testId).orElse(null);
         if (config == null) {
             config = new TestNotificationConfig();
