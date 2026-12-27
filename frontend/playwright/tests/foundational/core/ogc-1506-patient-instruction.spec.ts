@@ -176,15 +176,25 @@ test.describe("The patient's instruction on an alert rule (OGC-1506 FR-E2)", () 
           posted += 1;
         }
       });
+      const instructionError = editor.getByText(
+        "Enter the instruction to the patient, or untick Patient.",
+      );
       await editor.getByRole("button", { name: "Save" }).click();
-      await expect(
-        editor
-          .getByText("Enter the instruction to the patient, or untick Patient.")
-          .first(),
-      ).toBeVisible({ timeout: UI_TIMEOUT });
+      await expect(instructionError.first()).toBeVisible({
+        timeout: UI_TIMEOUT,
+      });
       expect(posted, "a rule without an instruction is not sent").toBe(0);
 
+      await editor.locator('label[for="recipient-patient"]').click();
+      await expect(instructionError).toHaveCount(0);
+      await editor.locator('label[for="recipient-patient"]').click();
+      await editor.getByRole("button", { name: "Save" }).click();
+      await expect(instructionError.first()).toBeVisible({
+        timeout: UI_TIMEOUT,
+      });
+
       await instruction.fill(INSTRUCTION);
+      await expect(instructionError).toHaveCount(0);
       const saved = page.waitForResponse(
         (res) =>
           res.url().includes(`/rest/test-catalog/${testId}/alerts`) &&

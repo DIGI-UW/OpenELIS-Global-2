@@ -359,6 +359,32 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         assertEquals("Test alert: TB",
                 externalAlerts().stream().filter(row -> "officer@example.org".equals(row.get("recipient_email")))
                         .findFirst().orElseThrow().get("rendered_subject"));
+        assertEquals(Set.of("ALERT_PATIENT_INSTRUCTION"), eventCodes("PATIENT"));
+        assertEquals(Set.of("ALERT"), eventCodes("TYPED_ADDRESS"));
+    }
+
+    /**
+     * A patient with no first name is not greeted by an empty one: the text names
+     * only the laboratory and the email drops its greeting line.
+     */
+    @Test
+    public void finalValidation_greetsNoOneWhenThePatientHasNoFirstName() {
+        patient("ada@example.org");
+        jdbcTemplate.update(
+                "UPDATE clinlims.person SET first_name = NULL, primary_phone = '+256 700 000 444'" + " WHERE id = ?",
+                PATIENT);
+        labContact("0800 100 200");
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        String lab = DefaultPayloadTemplates.labName(ConfigurationProperties.getInstance());
+        assertEquals(Map.of("EMAIL", lab + ": a message for you|" + INSTRUCTION + "\n\nQuestions: 0800 100 200", "SMS",
+                lab + ": " + INSTRUCTION + " Questions: 0800 100 200"), patientMessages());
     }
 
     @Test
@@ -596,7 +622,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                 + " VALUES (?, 1, ?, NOW())", CLINICIAN, CLINICIAN);
     }
 
-    /** The order's patient, Ada Okafor, with the email given and no phone. */
+    /** The lab contact set under delivery settings. */
     private void labContact(String contact) {
         ensureSiteInformation("delivery.labContact", null);
         jdbcTemplate.update("UPDATE clinlims.site_information SET value = ? WHERE name = 'delivery.labContact'",
@@ -619,6 +645,15 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                                 : row.get("rendered_subject") + "|" + row.get("rendered_message")));
     }
 
+    /** The event codes of the rule's rows to the recipient type given. */
+    private Set<String> eventCodes(String recipientType) {
+        return Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT event_code FROM clinlims.notification_log WHERE product = 'ALERT' AND rule_name = ?"
+                        + " AND recipient_type = ?",
+                String.class, RULE, recipientType));
+    }
+
+    /** The order's patient, Ada Okafor, with the email given and no phone. */
     private void patient(String email) {
         jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, lastupdated)"
                 + " VALUES (?, 'Okafor', 'Ada', ?, NOW())", PATIENT, email);

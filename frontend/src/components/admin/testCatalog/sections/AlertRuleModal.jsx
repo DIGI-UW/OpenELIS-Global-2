@@ -63,6 +63,11 @@ export const messagesThePatient = (rule) =>
   !!rule.notifyPatient &&
   (!!rule.notifySms || !!rule.notifyEmail);
 
+/** Whether the rule would message the patient without an instruction. */
+const lacksInstruction = (rule) =>
+  messagesThePatient(rule) &&
+  !(rule.patientInstruction && rule.patientInstruction.trim());
+
 /**
  * Carbon's Modal closes on any Escape, caught on the document before an open
  * menu inside the modal sees the key, so Escape pressed to close the list or
@@ -176,8 +181,23 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     }));
   const selectedListIds = form.distributionListIds || [];
 
-  const set = (field, value) =>
+  const instructionRequired = intl.formatMessage({
+    id: "label.testCatalog.alerts.instructionRequired",
+  });
+
+  /**
+   * Changes one field. A refused save's instruction error goes once the
+   * change leaves the rule needing no instruction: the patient or both
+   * channels unticked, or the instruction typed. Another error shown since
+   * stays.
+   */
+  const set = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if (instructionMissing && !lacksInstruction({ ...form, [field]: value })) {
+      setInstructionMissing(false);
+      setError((current) => (current === instructionRequired ? null : current));
+    }
+  };
 
   const handleSubmit = () => {
     if (!form.name || !form.name.trim()) {
@@ -195,16 +215,9 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       );
       return;
     }
-    if (
-      messagesThePatient(form) &&
-      !(form.patientInstruction && form.patientInstruction.trim())
-    ) {
+    if (lacksInstruction(form)) {
       setInstructionMissing(true);
-      setError(
-        intl.formatMessage({
-          id: "label.testCatalog.alerts.instructionRequired",
-        }),
-      );
+      setError(instructionRequired);
       return;
     }
     setInstructionMissing(false);
@@ -494,15 +507,8 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
               enableCounter
               maxCount={500}
               invalid={instructionMissing}
-              invalidText={intl.formatMessage({
-                id: "label.testCatalog.alerts.instructionRequired",
-              })}
-              onChange={(e) => {
-                set("patientInstruction", e.target.value);
-                if (e.target.value.trim()) {
-                  setInstructionMissing(false);
-                }
-              }}
+              invalidText={instructionRequired}
+              onChange={(e) => set("patientInstruction", e.target.value)}
             />
           )}
           <Checkbox

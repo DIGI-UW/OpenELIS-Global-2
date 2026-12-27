@@ -30,7 +30,9 @@ public interface DeliveryOutboxService {
     /**
      * Queues the same content again to the same recipient, linked to the source. A
      * message with no text, such as the patient's Skipped row of an alert rule with
-     * no instruction to the patient, is refused: there is nothing to resend.
+     * no instruction to the patient, is refused: there is nothing to resend. So is
+     * an alert row to a patient written before patients were sent the rule's
+     * instruction: its text is the staff alert, which names the test and result.
      */
     NotificationLog resend(Long sourceLogId, String sysUserId);
 

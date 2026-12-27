@@ -154,6 +154,10 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         if (GenericValidator.isBlankOrNull(source.getRenderedMessage())) {
             throw new IllegalArgumentException(MessageUtil.getMessage("delivery.resend.noText"));
         }
+        if (source.getProduct() == Product.ALERT && source.getRecipientType() == NotificationRecipientType.PATIENT
+                && DeliveryRequest.ALERT_EVENT.equals(source.getEventCode())) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("delivery.resend.staffAlertToPatient"));
+        }
         String turnedOff = recipientAddressService.turnedOffReason(source);
         if (turnedOff != null) {
             throw new IllegalArgumentException(turnedOff);

@@ -100,6 +100,58 @@ describe("AlertRuleModal instruction to the patient", () => {
     expect(instructionField()).toHaveAttribute("aria-invalid", "true");
   });
 
+  const refuseForAMissingInstruction = () => {
+    renderModal();
+    nameRule();
+    tick("label.testCatalog.alerts.channel.email");
+    tick("label.testCatalog.alerts.recipient.patient");
+    save();
+    expect(
+      screen.getAllByText(
+        messages["label.testCatalog.alerts.instructionRequired"],
+      ).length,
+    ).toBeGreaterThan(0);
+  };
+
+  it("drops the instruction error once the patient is unticked", () => {
+    refuseForAMissingInstruction();
+
+    tick("label.testCatalog.alerts.recipient.patient");
+
+    expect(
+      screen.queryAllByText(
+        messages["label.testCatalog.alerts.instructionRequired"],
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("drops the instruction error once the instruction is typed", () => {
+    refuseForAMissingInstruction();
+
+    fireEvent.change(instructionField(), { target: { value: INSTRUCTION } });
+
+    expect(
+      screen.queryAllByText(
+        messages["label.testCatalog.alerts.instructionRequired"],
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("keeps a later error that is not about the instruction", () => {
+    refuseForAMissingInstruction();
+    fireEvent.change(
+      screen.getByLabelText(messages["label.testCatalog.alerts.field.name"]),
+      { target: { value: "" } },
+    );
+    save();
+
+    tick("label.testCatalog.alerts.recipient.patient");
+
+    expect(
+      screen.getByText(messages["label.testCatalog.alerts.nameRequired"]),
+    ).toBeInTheDocument();
+  });
+
   it("saves the instruction typed for the patient", () => {
     renderModal();
     nameRule();
