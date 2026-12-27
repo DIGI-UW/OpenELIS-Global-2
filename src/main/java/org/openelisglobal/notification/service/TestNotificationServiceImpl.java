@@ -259,13 +259,13 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         NotificationPayload payload = testPayload(template, released);
         NotificationChannel channel = channelOf(method);
         NotificationRecipientType recipientType = recipientTypeOf(personType);
-        Person person = recipientOf(sample, recipientType);
-        if (person == null) {
+        OrderRecipient recipient = recipientOf(sample, recipientType);
+        if (recipient == null) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "sendTestNotice",
                     "can't send " + method + " to the " + recipientType + " as the order names none");
         } else {
-            queueTo(channel, NotificationPayloadType.TEST_RESULT.name(), recipientType, person,
-                    addressOf(person, recipientType, channel), payload, sample);
+            queueTo(channel, NotificationPayloadType.TEST_RESULT.name(), recipientType, recipient,
+                    addressOf(recipient.person(), recipientType, channel), payload, sample);
         }
         sendToAdditionalContacts(channel, option, payload, sample);
     }
@@ -294,15 +294,27 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     }
 
     /**
-     * The order's patient or ordering provider, as a person; null when it has none.
+     * The order's patient or ordering provider; null when it has none. A provider
+     * turned off in Provider Management is still named, with the reason nothing is
+     * sent to them (FR-A9).
      */
-    private Person recipientOf(Sample sample, NotificationRecipientType recipientType) {
+    private OrderRecipient recipientOf(Sample sample, NotificationRecipientType recipientType) {
         if (NotificationRecipientType.PATIENT.equals(recipientType)) {
             Patient patient = sampleHumanService.getPatientForSample(sample);
-            return patient == null ? null : patient.getPerson();
+            return patient == null ? null : new OrderRecipient(patient.getPerson(), patient.getId(), null);
         }
         Provider provider = sampleHumanService.getProviderForSample(sample);
-        return provider == null ? null : provider.getPerson();
+        return provider == null ? null
+                : new OrderRecipient(provider.getPerson(), provider.getId(),
+                        provider.wasDeactivated() ? MessageUtil.getMessage("delivery.skip.inactive") : null);
+    }
+
+    /**
+     * The order's patient or provider a notice is for: their person record, their
+     * id so a resend reaches the same one (FR-A12), and why nothing is sent to them
+     * when they are turned off.
+     */
+    private record OrderRecipient(Person person, String id, String skipReason) {
     }
 
     private static String addressOf(Person person, NotificationRecipientType recipientType,
@@ -344,8 +356,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 if (!systemEnabledForMethod(method) || !anyAsksForReadyNotice(counted, method, personType)) {
                     continue;
                 }
-                Person person = recipientOf(sample, recipientType);
-                if (person == null) {
+                OrderRecipient recipient = recipientOf(sample, recipientType);
+                if (recipient == null) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "notifyIfOrderReady",
                             "can't send the ready notice to the " + recipientType + " as the order names none");
                     continue;
@@ -358,8 +370,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 }
                 NotificationPayload payload = new PatientResultsViewNotificationPayload("", "", "", "", "", "",
                         labName(), readyNotice);
-                queueTo(channel, READY_NOTICE_EVENT, recipientType, person, addressOf(person, recipientType, channel),
-                        payload, sample);
+                queueTo(channel, READY_NOTICE_EVENT, recipientType, recipient,
+                        addressOf(recipient.person(), recipientType, channel), payload, sample);
             }
         }
     }
@@ -429,23 +441,22 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * set, so the notice never opens with an empty name.
      */
     private String labName() {
-        String siteName = configurationProperties.getPropertyValue(Property.SiteName);
-        return GenericValidator.isBlankOrNull(siteName) ? MessageUtil.getMessage("notification.template.labName.unset",
-                DefaultPayloadTemplates.siteLocale(configurationProperties)) : siteName;
+        return DefaultPayloadTemplates.labName(configurationProperties);
     }
 
     /**
      * One Sent Messages row per recipient and channel; the delivery worker sends
-     * it, retries it and records every attempt. A blank address makes the row
-     * Skipped, with the reason.
+     * it, retries it and records every attempt. A blank address, or a recipient
+     * turned off, makes the row Skipped, with the reason. A typed address has no
+     * recipient record.
      */
     private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
-            Person receiver, String address, NotificationPayload payload, Sample sample) {
-        String displayName = receiver == null ? address
-                : (receiver.getLastName() == null ? "" : receiver.getLastName() + ", ")
-                        + (receiver.getFirstName() == null ? "" : receiver.getFirstName());
+            OrderRecipient receiver, String address, NotificationPayload payload, Sample sample) {
+        String displayName = receiver == null ? address : RecipientAddresses.displayName(receiver.person());
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.NOTICE).setEventCode(eventCode)
                 .setRecipientType(recipientType).setRecipientDisplayName(displayName)
+                .setRecipientRefId(receiver == null ? null : receiver.id())
+                .setSkipReason(receiver == null ? null : receiver.skipReason())
                 .setRecipientEmail(NotificationChannel.EMAIL.equals(channel) ? address : null)
                 .setRecipientPhone(NotificationChannel.SMS.equals(channel) ? address : null)
                 .setSubject(payload.getSubject()).setMessage(payload.getMessage())

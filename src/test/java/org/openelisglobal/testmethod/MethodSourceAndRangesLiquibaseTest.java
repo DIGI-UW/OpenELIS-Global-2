@@ -29,7 +29,7 @@ import org.testcontainers.utility.MountableFile;
 @IsolatedDatabase
 public class MethodSourceAndRangesLiquibaseTest {
 
-    private static final String CHANGE_LOG = "liquibase/3.6.x.x/074-method-source-and-ranges.xml";
+    private static final String CHANGE_LOG = "liquibase/3.6.x.x/079-method-source-and-ranges.xml";
 
     private static final int CHANGE_SETS = 6;
 
@@ -50,10 +50,13 @@ public class MethodSourceAndRangesLiquibaseTest {
         changelog("liquibase/3.5.x.x/039-test-method-links.xml").update(new Contexts("test"));
         changelog("liquibase/3.5.x.x/044-test-method-indexes.xml").update(new Contexts("test"));
 
+        // 3.3.x.x/011 adds this on a real database.
+        execute("CREATE EXTENSION IF NOT EXISTS unaccent");
         execute("UPDATE clinlims.method SET code = 'PCR_OLD' WHERE id = 31");
         execute("INSERT INTO clinlims.method (id, name, description, code) VALUES (900, 'Taken', 'd', 'STAIN')");
         execute("INSERT INTO clinlims.method (id, name, description) VALUES (901, '?', 'd'), (902, '!', 'd'),"
-                + " (903, 'Rapid (blood) test A', 'd')");
+                + " (903, 'Rapid (blood) test A', 'd'), (906, 'Méthode cinétique', 'd'), (907, 'électrophorèse', 'd'),"
+                + " (908, 'Œdème', 'd')");
         testId = text("SELECT min(id) FROM clinlims.test");
         execute("INSERT INTO clinlims.test_method (id, test_id, method_id, effective_date) VALUES ('link', " + testId
                 + ", 31, '2026-01-01')");
@@ -92,6 +95,9 @@ public class MethodSourceAndRangesLiquibaseTest {
         assertEquals("METHOD", codeOf(901));
         assertEquals("METHOD-2", codeOf(902));
         assertEquals("cut to 16 without a hyphen at the end", "RAPID-BLOOD-TEST", codeOf(903));
+        assertEquals("an accented letter keeps its base letter", "METHODE-CINETIQU", codeOf(906));
+        assertEquals("ELECTROPHORESE", codeOf(907));
+        assertEquals("OEDEME", codeOf(908));
         assertEquals("0", text(
                 "SELECT count(*) FROM clinlims.method WHERE id NOT IN (31, 900)" + " AND code !~ '^[A-Z0-9-]{2,16}$'"));
         refused("23502", "INSERT INTO clinlims.method (id, name, description) VALUES (904, 'No code', 'd')");

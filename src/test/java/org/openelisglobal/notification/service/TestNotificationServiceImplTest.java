@@ -177,7 +177,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
 
     private List<Map<String, Object>> providerRows() {
         return jdbcTemplate.queryForList("SELECT l.event_code, l.recipient_email, l.recipient_display_name,"
-                + " l.overall_status, c.error_message FROM clinlims.notification_log l"
+                + " l.recipient_ref_id, l.overall_status, c.error_message FROM clinlims.notification_log l"
                 + " JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id"
                 + " WHERE l.product = 'NOTICE' AND l.recipient_type = 'ORDERING_PROVIDER'");
     }
@@ -390,7 +390,59 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, rows.get(0).get("event_code"));
         assertEquals(PROVIDER_EMAIL, rows.get(0).get("recipient_email"));
         assertEquals("Okot, James", rows.get(0).get("recipient_display_name"));
+        assertEquals("the row names the provider, so a resend reaches them", "9391",
+                rows.get(0).get("recipient_ref_id"));
         assertEquals("one provider notice and one patient notice", 2, noticeRows());
+        assertEquals("the patient's row names the patient", "9301",
+                jdbcTemplate.queryForObject(
+                        "SELECT recipient_ref_id FROM clinlims.notification_log WHERE recipient_type = 'PATIENT'",
+                        String.class));
+    }
+
+    /**
+     * FR-A9: a provider turned off in Provider Management gets a Skipped notice
+     * that says why, as their alerts are.
+     */
+    @Test
+    public void aProviderTurnedOffGetsASkippedReadyNoticeThatSaysWhy() {
+        setUpEmail();
+        orderedByDrOkot(PROVIDER_EMAIL);
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = false WHERE id = 9391");
+        askForProviderEmail(GLUCOSE);
+        validateUrea();
+
+        release(GLUCOSE, "9302");
+
+        List<Map<String, Object>> rows = providerRows();
+        assertEquals(1, rows.size());
+        assertEquals(TestNotificationServiceImpl.READY_NOTICE_EVENT, rows.get(0).get("event_code"));
+        assertEquals("SKIPPED", rows.get(0).get("overall_status"));
+        assertEquals("Recipient is inactive", rows.get(0).get("error_message"));
+        assertEquals("Okot, James", rows.get(0).get("recipient_display_name"));
+    }
+
+    @Test
+    public void aProviderTurnedOffGetsASkippedTestNoticeToo() {
+        setUpEmail();
+        orderedByDrOkot(PROVIDER_EMAIL);
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = false WHERE id = 9391");
+        NotificationPayloadTemplate own = new NotificationPayloadTemplate();
+        own.setType(NotificationPayloadType.TEST_RESULT);
+        own.setSubjectTemplate("[testName] result");
+        own.setMessageTemplate("The [testName] result is [testResult].");
+        NotificationConfigOption provider = analysisNotificationConfigService
+                .getAnalysisNotificationConfigForAnalysisId(GLUCOSE).get()
+                .getOptionFor(NotificationNature.RESULT_VALIDATION, NotificationMethod.EMAIL,
+                        NotificationPersonType.PROVIDER);
+        provider.setActive(true);
+        provider.setPayloadTemplate(own);
+
+        release(GLUCOSE);
+
+        List<Map<String, Object>> rows = providerRows();
+        assertEquals(1, rows.size());
+        assertEquals("SKIPPED", rows.get(0).get("overall_status"));
+        assertEquals("Recipient is inactive", rows.get(0).get("error_message"));
     }
 
     @Test
