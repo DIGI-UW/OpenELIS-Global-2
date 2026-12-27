@@ -79,13 +79,15 @@ type IdValue = { id: string; value: string };
 export interface OrderSeed {
   sampleTypeId?: string;
   testIds?: string[];
+  /** The order's priority, as the Add Order form sends it; ROUTINE when left out. */
+  priority?: "ROUTINE" | "STAT" | "ASAP" | "TIMED";
 }
 
 /** A new order on an existing patient; returns its lab number. */
 export async function seedOrderForPatient(
   page: Page,
   patient: SeededPatient,
-  { sampleTypeId = "2", testIds = ["4"] }: OrderSeed = {},
+  { sampleTypeId = "2", testIds = ["4"], priority = "ROUTINE" }: OrderSeed = {},
 ): Promise<string> {
   const headers = { "X-CSRF-Token": await csrfToken(page) };
   const entry = await page.request.get(`${API}/SamplePatientEntry`);
@@ -144,7 +146,7 @@ export async function seedOrderForPatient(
         receivedDateForDisplay: form.currentDate,
         receivedTime: "09:00",
         nextVisitDate: "",
-        priority: "ROUTINE",
+        priority,
         referringSiteId: site!.id,
         providerId: provider!.id,
         providerPersonId: provider!.id,
