@@ -139,4 +139,6 @@
   <include relativeToChangelogFile="true" file="074-order-site-contact.xml"/>
   <!-- OGC-1506 FR-A12: a message records whom it was for, so a resend reaches the same recipient -->
   <include relativeToChangelogFile="true" file="075-notification-log-recipient-ref.xml"/>
+  <!-- OGC-1506 FR-B1: an organization's report email addresses and report number, seeded from its general email -->
+  <include relativeToChangelogFile="true" file="076-organization-report-addresses.xml"/>
 </databaseChangeLog>
