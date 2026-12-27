@@ -35,7 +35,7 @@ const StatisticsReport = () => {
   const [selectedTimeFrames, setSelectedTimeFrames] = useState([]);
   const [selectedYear, setSelectedYear] = useState({
     value: labNow().getFullYear(),
-    label: labNow().getFullYear(),
+    label: labNow().getFullYear().toString(),
   });
 
   const [, setLoading] = useState(false);
