@@ -22,6 +22,7 @@ import {
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { useHistory, useLocation, useParams } from "react-router-dom";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getComplianceTagType,
   getComplianceLabelKey,
@@ -36,6 +37,7 @@ import "./InstrumentDetailModal.css";
 
 const InstrumentDetailPage = () => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const history = useHistory();
   const location = useLocation();
   const { instrumentId } = useParams();
@@ -232,7 +234,7 @@ const InstrumentDetailPage = () => {
                   </Tag>
                 </div>
                 <div className="instrument-detail-analyte-card__time">
-                  {formatTimestamp(analyte.lastRunTime, intl)}
+                  {formatTimestamp(analyte.lastRunTime, pattern)}
                 </div>
                 {analyte.lastRunId && (
                   <div className="instrument-detail-analyte-card__time">

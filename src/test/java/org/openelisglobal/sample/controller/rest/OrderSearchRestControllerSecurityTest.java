@@ -22,6 +22,7 @@ import org.junit.Test;
 import org.openelisglobal.address.service.AddressPartService;
 import org.openelisglobal.address.service.PersonAddressService;
 import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.containertype.service.ContainerTypeService;
@@ -238,6 +239,11 @@ public class OrderSearchRestControllerSecurityTest extends SecuritySliceMockMvcT
         @Bean
         FhirTransformService fhirTransformService() {
             return mock(FhirTransformService.class);
+        }
+
+        @Bean
+        ClinicalFindingService clinicalFindingService() {
+            return mock(ClinicalFindingService.class);
         }
 
         @Bean

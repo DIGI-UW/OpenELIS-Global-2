@@ -54,12 +54,28 @@ public class AnalyzerFhirImportControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
         actor = new UserSessionData();
         actor.setSytemUserId(47);
+        org.springframework.security.core.context.SecurityContextHolder.getContext()
+                .setAuthentication(new org.openelisglobal.security.AnalyzerBridgeAuthenticationToken("verified-pin"));
+    }
+
+    @org.junit.After
+    public void clearAuthentication() {
+        org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    public void noCertificateCannotSubmit() throws Exception {
+        clearAuthentication();
+        mockMvc.perform(
+                post("/analyzer/fhir").contentType(MediaType.APPLICATION_JSON).content(Files.readString(FIXTURE)))
+                .andExpect(status().isUnauthorized());
+        verifyZeroInteractions(importService);
     }
 
     @Test
     public void normalizedBundleDelegatesToTheOwningService() throws Exception {
         // Parsing creates a new Bundle; its contents are checked after delegation below.
-        when(importService.importBundle(any(Bundle.class), eq("47")))
+        when(importService.importBundle(any(Bundle.class), eq("47"), eq("verified-pin")))
                 .thenReturn(new AnalyzerNormalizedResultImportSummary("receipt-7", "42", 1, 0, 0));
 
         mockMvc.perform(post("/analyzer/fhir").requestAttr(IActionConstants.USER_SESSION_DATA, actor).contentType("application/fhir+json")
@@ -69,7 +85,7 @@ public class AnalyzerFhirImportControllerTest {
                 .andExpect(jsonPath("$.resultsStaged").value(1)).andExpect(jsonPath("$.resultsHeld").value(0));
 
         ArgumentCaptor<Bundle> received = ArgumentCaptor.forClass(Bundle.class);
-        verify(importService).importBundle(received.capture(), eq("47"));
+        verify(importService).importBundle(received.capture(), eq("47"), eq("verified-pin"));
         Bundle bundle = received.getValue();
         assertEquals("known-astm-001", bundle.getIdentifier().getValue());
         org.hl7.fhir.r4.model.Observation observation = (org.hl7.fhir.r4.model.Observation) bundle.getEntry().get(2).getResource();
@@ -80,7 +96,7 @@ public class AnalyzerFhirImportControllerTest {
     @Test
     public void unknownConnectionReturnsVisibleUnprocessableContractError() throws Exception {
         // Any parsed Bundle triggers this domain error; this test covers HTTP error translation.
-        when(importService.importBundle(any(Bundle.class), eq("47")))
+        when(importService.importBundle(any(Bundle.class), eq("47"), eq("verified-pin")))
                 .thenThrow(new AnalyzerNormalizedResultImportException(
                         "analyzer.fhirImport.error.unknownConnection", "Connection is not configured"));
 
