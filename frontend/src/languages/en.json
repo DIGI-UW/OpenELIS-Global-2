@@ -6986,6 +6986,7 @@
   "label.testCatalog.alerts.recipient.physician": "Ordering Provider",
   "label.testCatalog.alerts.recipient.patient": "Patient",
   "label.testCatalog.alerts.recipient.facility": "Referring Facility",
+  "label.testCatalog.alerts.recipient.facility.helper": "Not sent yet. Facilities receive alerts at their report addresses, which cannot be set yet.",
   "label.testCatalog.alerts.recipient.customPhone": "Custom phone",
   "label.testCatalog.alerts.recipient.customEmail": "Custom email",
   "label.testCatalog.alerts.recipient.roleId": "Notify users with role",

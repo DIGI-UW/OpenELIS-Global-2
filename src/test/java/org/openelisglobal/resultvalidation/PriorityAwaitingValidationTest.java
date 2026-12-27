@@ -79,6 +79,7 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
     private static final String UNIT_RESULTS_USER = "9415";
     private static final String PRIORITY_PREFIX = "Priority result waiting for validation:";
     private static final int PATIENT = 9416;
+    private static final int CLINICIAN = 9417;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -232,6 +233,64 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
                 .session(session)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.resultList[0].analysisId").value("100"))
                 .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
+    /**
+     * OGC-1506 FR-E10: the ordering clinician is a recipient outside the
+     * laboratory, counted once the provider has an address on a channel the rule
+     * ticks.
+     */
+    @Test
+    public void aRuleThatEmailsTheOrderingClinician_raisesThePriorityAlertOnlyOnceTheClinicianHasAnEmail() {
+        rule("8", r -> r.setNotifyOrderingPhysician(true));
+        clinician(null, "+256700000003");
+
+        enter("102");
+        assertEquals("the rule emails and the clinician has only a phone", Map.of(), priorityAlerts());
+
+        jdbcTemplate.update("UPDATE clinlims.person SET email = 'dr.clinician@example.org' WHERE id = ?", CLINICIAN);
+        entityManager.clear();
+        enter("102");
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void aRuleThatTextsTheOrderingClinician_countsTheWorkPhoneTheProviderPageWrites() {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifySms(true);
+            r.setNotifyOrderingPhysician(true);
+        });
+        clinician(null, "+256700000003");
+
+        enter("102");
+
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void aClinicianTurnedOffInProviderManagement_raisesNoPriorityAlert() {
+        rule("8", r -> r.setNotifyOrderingPhysician(true));
+        clinician("dr.clinician@example.org", null);
+        jdbcTemplate.update("UPDATE clinlims.provider SET active = false WHERE id = ?", CLINICIAN);
+        entityManager.clear();
+
+        enter("102");
+
+        assertEquals(Map.of(), priorityAlerts());
+    }
+
+    @Test
+    public void theQueueMarksAResultARuleSendsOnlyToTheOrderingClinician() throws Exception {
+        rule("8", r -> r.setNotifyOrderingPhysician(true));
+        clinician("dr.clinician@example.org", null);
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("102"))
+                .andExpect(jsonPath("$.resultList[0].priorityAlert").value(true));
     }
 
     /**
@@ -416,6 +475,20 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
                 PATIENT);
         jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, patient_id, lastupdated)"
                 + " VALUES (?, 100, ?, NOW())", PATIENT, PATIENT);
+        entityManager.clear();
+    }
+
+    /**
+     * The order's provider, with the email and work phone given (either may be
+     * null).
+     */
+    private void clinician(String email, String workPhone) {
+        jdbcTemplate.update("INSERT INTO clinlims.person (id, last_name, first_name, email, work_phone, lastupdated)"
+                + " VALUES (?, 'Priority', 'Clinician', ?, ?, NOW())", CLINICIAN, email, workPhone);
+        jdbcTemplate.update("INSERT INTO clinlims.provider (id, person_id, lastupdated) VALUES (?, ?, NOW())",
+                CLINICIAN, CLINICIAN);
+        jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, provider_id, lastupdated)"
+                + " VALUES (?, 100, ?, NOW())", CLINICIAN, CLINICIAN);
         entityManager.clear();
     }
 

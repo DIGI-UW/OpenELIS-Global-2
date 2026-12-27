@@ -81,13 +81,20 @@ export interface OrderSeed {
   testIds?: string[];
   /** The order's priority, as the Add Order form sends it; ROUTINE when left out. */
   priority?: "ROUTINE" | "STAT" | "ASAP" | "TIMED";
+  /** The ordering provider as the Add Order form lists it ("Last, First"); Optimus Prime when left out. */
+  provider?: string;
 }
 
 /** A new order on an existing patient; returns its lab number. */
 export async function seedOrderForPatient(
   page: Page,
   patient: SeededPatient,
-  { sampleTypeId = "2", testIds = ["4"], priority = "ROUTINE" }: OrderSeed = {},
+  {
+    sampleTypeId = "2",
+    testIds = ["4"],
+    priority = "ROUTINE",
+    provider: providerName = "Prime, Optimus",
+  }: OrderSeed = {},
 ): Promise<string> {
   const headers = { "X-CSRF-Token": await csrfToken(page) };
   const entry = await page.request.get(`${API}/SamplePatientEntry`);
@@ -103,10 +110,10 @@ export async function seedOrderForPatient(
     (s) => s.value === "279 - CAMES MAN",
   );
   const provider = form.sampleOrderItems.providersList.find(
-    (p) => p.value === "Prime, Optimus",
+    (p) => p.value === providerName,
   );
   expect(site, "base referring site CAMES MAN").toBeTruthy();
-  expect(provider, "base provider Optimus Prime").toBeTruthy();
+  expect(provider, `provider ${providerName}`).toBeTruthy();
 
   const generated = await page.request.get(
     `${API}/SampleEntryGenerateScanProvider`,
