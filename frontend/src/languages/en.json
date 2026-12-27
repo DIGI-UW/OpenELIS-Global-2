@@ -6568,6 +6568,8 @@
   "select.start.date.referredTests": "Start Date (dd/mm/yyyy)",
   "select.timeFrame": "Select time frames you would like to generate the reports for",
   "select.timeFrame.Note": "NOTE: all dates and times are based on reception time. EG: a test received on Jan 31 at 11:59 pm and resulted Feb 1 at 9:30am would show as out of normal hours in January",
+  "select.timeFrame.normalHours": "Normal Work hours (reception time 9h-15h30)",
+  "select.timeFrame.outOfHours": "Out of Normal Work Hours (15h31-8h59)",
   "select.year.report": "Select the year you would like to generate the reports for",
   "selectListRenameEntry.selectList": "Select List Rename Entry",
   "selectListRenameEntry.selectListEdit": "Select List Rename Entry Edit",
