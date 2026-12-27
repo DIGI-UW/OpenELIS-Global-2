@@ -37,9 +37,11 @@ import org.openelisglobal.notification.valueholder.NotificationLog.Product;
 import org.openelisglobal.notification.valueholder.NotificationLogAttempt;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel.ChannelStatus;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,6 +51,11 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_PAGE_SIZE = 200;
+    /**
+     * Recipients whose address is read from their record, not typed on the message.
+     */
+    private static final Set<NotificationRecipientType> ADDRESSES_ON_FILE = Set.of(NotificationRecipientType.PATIENT,
+            NotificationRecipientType.ORDERING_PROVIDER, NotificationRecipientType.DISTRIBUTION_LIST);
 
     @Autowired
     private DeliveryQueueDAO queueDAO;
@@ -66,6 +73,9 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     private SystemUserService systemUserService;
     @Autowired
     private List<DeliverySender> senderBeans;
+    @Lazy
+    @Autowired
+    private RecipientAddressService recipientAddressService;
 
     /** The application's clock, for the times this service stamps on its rows. */
     private Clock clock = Clock.systemDefaultZone();
@@ -90,7 +100,10 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         for (NotificationChannel channel : request.getChannels()) {
             NotificationLogChannel row = new NotificationLogChannel(channel, ChannelStatus.QUEUED, null, 0, now);
             String address = addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel);
-            if (GenericValidator.isBlankOrNull(address)) {
+            if (!GenericValidator.isBlankOrNull(request.getSkipReason())) {
+                row.setStatus(ChannelStatus.SKIPPED);
+                row.setErrorMessage(request.getSkipReason());
+            } else if (GenericValidator.isBlankOrNull(address)) {
                 row.setStatus(ChannelStatus.SKIPPED);
                 row.setErrorMessage(MessageUtil.getMessage("delivery.skip.noAddress", channelName(channel)));
             } else if (!channelReady(senders, channel)) {
@@ -138,24 +151,81 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         if (source.getOverallStatus() == OverallStatus.QUEUED) {
             throw new IllegalArgumentException("Resend rejected: message " + sourceLogId + " is still queued");
         }
-        DeliveryRequest request = new DeliveryRequest().setProduct(source.getProduct())
-                .setEventCode(source.getEventCode()).setRecipientType(source.getRecipientType())
-                .setRecipientDisplayName(source.getRecipientDisplayName()).setRecipientEmail(source.getRecipientEmail())
-                .setRecipientPhone(source.getRecipientPhone()).setSubject(source.getRenderedSubject())
+        String turnedOff = recipientAddressService.turnedOffReason(source);
+        if (turnedOff != null) {
+            throw new IllegalArgumentException(turnedOff);
+        }
+        DeliveryRequest request = resendRequest(source, sysUserId);
+        boolean anyFailed = source.getChannels().stream()
+                .anyMatch(channel -> channel.getStatus() != ChannelStatus.SUCCESS);
+        List<String> moreEmails = new ArrayList<>();
+        for (NotificationLogChannel channel : source.getChannels()) {
+            if (!anyFailed || channel.getStatus() != ChannelStatus.SUCCESS) {
+                request.addChannel(channel.getChannel());
+                moreEmails.addAll(addressSkippedChannel(source, request, channel));
+            }
+        }
+        NotificationLog resent = enqueue(request);
+        for (String email : moreEmails) {
+            enqueue(resendRequest(source, sysUserId).addChannel(NotificationChannel.EMAIL).setRecipientEmail(email));
+        }
+        return resent;
+    }
+
+    /** A copy of the message, its addresses and its recipient, sent by the user. */
+    private DeliveryRequest resendRequest(NotificationLog source, String sysUserId) {
+        return new DeliveryRequest().setProduct(source.getProduct()).setEventCode(source.getEventCode())
+                .setRecipientType(source.getRecipientType()).setRecipientDisplayName(source.getRecipientDisplayName())
+                .setRecipientEmail(source.getRecipientEmail()).setRecipientPhone(source.getRecipientPhone())
+                .setRecipientRefId(source.getRecipientRefId()).setSubject(source.getRenderedSubject())
                 .setMessage(source.getRenderedMessage()).setReferenceAccession(source.getReferenceAccession())
                 .setReferenceWorkflow(source.getReferenceWorkflow()).setRuleName(source.getRuleName())
                 .setReportVersionId(source.getReportVersionId()).setReportFormat(source.getReportFormat())
                 .setTemplateExternalId(source.getTemplateExternalId())
                 .setTemplateVariables(parseVariables(source.getTemplateVariables())).setSentByUserId(sysUserId)
                 .setResentFromId(source.getId());
-        boolean anyFailed = source.getChannels().stream()
-                .anyMatch(channel -> channel.getStatus() != ChannelStatus.SUCCESS);
-        for (NotificationLogChannel channel : source.getChannels()) {
-            if (!anyFailed || channel.getStatus() != ChannelStatus.SUCCESS) {
-                request.addChannel(channel.getChannel());
-            }
+    }
+
+    /**
+     * A channel that was skipped, so never sent, goes to the address the same
+     * patient, provider, list member or facility has on file now: one added since
+     * the message had none, or one corrected while the recipient was turned off. A
+     * typed address keeps the address it had. With no address on file the resend is
+     * refused with the reason rather than written as another Skipped row. A
+     * facility with several report email addresses gets a copy at each (OGC-1506
+     * FR-B1): the request takes the first and the others are returned.
+     */
+    private List<String> addressSkippedChannel(NotificationLog source, DeliveryRequest request,
+            NotificationLogChannel row) {
+        NotificationChannel channel = row.getChannel();
+        String stored = addressFor(request.getRecipientEmail(), request.getRecipientPhone(), channel);
+        boolean useCurrent = row.getStatus() == ChannelStatus.SKIPPED && addressedOnFile(source);
+        if (!GenericValidator.isBlankOrNull(stored) && !useCurrent) {
+            return List.of();
         }
-        return enqueue(request);
+        List<String> current = recipientAddressService.currentAddresses(source, channel);
+        if (current.isEmpty()) {
+            throw new IllegalArgumentException(GenericValidator.isBlankOrNull(source.getRecipientDisplayName())
+                    ? MessageUtil.getMessage("delivery.resend.noAddress.unnamed")
+                    : MessageUtil.getMessage("delivery.resend.noAddress", source.getRecipientDisplayName()));
+        }
+        if (channel == NotificationChannel.EMAIL) {
+            request.setRecipientEmail(current.get(0));
+            return current.subList(1, current.size());
+        }
+        request.setRecipientPhone(current.get(0));
+        return List.of();
+    }
+
+    /**
+     * Whether the message's recipient keeps its addresses on file: a patient,
+     * provider or list member, or a facility an alert rule named (one an EQA
+     * follow-up typed the address for names no facility).
+     */
+    private static boolean addressedOnFile(NotificationLog source) {
+        return ADDRESSES_ON_FILE.contains(source.getRecipientType())
+                || (source.getRecipientType() == NotificationRecipientType.FACILITY
+                        && !GenericValidator.isBlankOrNull(source.getRecipientRefId()));
     }
 
     private NotificationLog rowFor(DeliveryRequest request) {
@@ -172,6 +242,7 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
         log.setRecipientDisplayName(request.getRecipientDisplayName());
         log.setRecipientEmail(request.getRecipientEmail());
         log.setRecipientPhone(request.getRecipientPhone());
+        log.setRecipientRefId(request.getRecipientRefId());
         log.setReferenceAccession(request.getReferenceAccession());
         log.setReferenceWorkflow(request.getReferenceWorkflow());
         log.setRenderedSubject(request.getSubject());
@@ -362,6 +433,19 @@ public class DeliveryOutboxServiceImpl implements DeliveryOutboxService {
     @Transactional(readOnly = true)
     public boolean isChannelSetUp(NotificationChannel channel) {
         return channelReady(senders(), channel);
+    }
+
+    @Override
+    @Transactional
+    public void lockReference(String referenceAccession) {
+        queueDAO.lockReference(referenceAccession);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasQueued(Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel) {
+        return queueDAO.exists(product, eventCode, referenceAccession, recipientType, channel);
     }
 
     static OverallStatus overall(Set<NotificationLogChannel> rows) {

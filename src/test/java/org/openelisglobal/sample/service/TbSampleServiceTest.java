@@ -725,6 +725,48 @@ public class TbSampleServiceTest extends BaseWebContextSensitiveTest {
         }
     }
 
+    /**
+     * OGC-1506 FR-B8: an address typed for one order belongs to the site it was
+     * typed for. A resave with the same site keeps it; one that moves the order to
+     * another site drops it, so the new site's own addresses apply.
+     */
+    @Test
+    public void persistTbData_resaveWithANewSite_dropsTheAddressTypedForTheFirstSite() {
+        Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, lastupdated)"
+                + " VALUES (101, 'Referring Site B', 'Y', now())");
+        typeAsReferringClinic(REFERRING_SITE_CODE);
+        typeAsReferringClinic("101");
+        try {
+            SampleTbEntryForm form = createBaseForm();
+            form.setSampleId(existingSample.getId());
+            assertTrue(tbSampleService.persistTbData(form, null));
+            jdbcTemplate.update("UPDATE clinlims.sample_requester SET contact_email = 'order.only@example.org'"
+                    + " WHERE sample_id = 900 AND requester_id = 100");
+
+            assertTrue(tbSampleService.persistTbData(form, null));
+            assertEquals("order.only@example.org", siteContactEmailOf("900"));
+
+            form.setReferringSiteCode("101");
+            assertTrue(tbSampleService.persistTbData(form, null));
+
+            assertEquals(List.of("organization:101", "provider:"), requesterRowsOf("900"));
+            assertEquals(null, siteContactEmailOf("900"));
+        } finally {
+            cleanFixtureSampleRows();
+            untypeOrganizations();
+            jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = 101");
+        }
+    }
+
+    private String siteContactEmailOf(String sampleId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT r.contact_email FROM clinlims.sample_requester r"
+                        + " JOIN clinlims.requester_type t ON t.id = r.requester_type_id"
+                        + " WHERE r.sample_id = ? AND t.requester_type = 'organization'",
+                String.class, Long.valueOf(sampleId));
+    }
+
     @Test
     public void persistTbData_resave_orderAuditTrailShowsTheSiteCollectionDateSpecimenAndRequesterChanges() {
         Sample existingSample = sampleService.getSampleByAccessionNumber(EXISTING_SAMPLE_ACCESSION_NUMBER);

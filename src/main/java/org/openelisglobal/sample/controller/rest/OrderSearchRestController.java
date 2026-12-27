@@ -34,6 +34,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.rest.provider.bean.PatientInfoBean;
@@ -147,6 +148,8 @@ public class OrderSearchRestController extends BaseRestController {
     private FhirTransformService fhirTransformService;
     @Autowired
     private SampleService sampleService;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -1463,9 +1466,9 @@ public class OrderSearchRestController extends BaseRestController {
             sampleOrderItems.put("referringSiteId", referringSite.getId());
             sampleOrderItems.put("referringSiteName", referringSite.getOrganizationName());
             sampleOrderItems.put("referringSiteCode", referringSite.getShortName());
-            sampleOrderItems.put("referringSitePhone", referringSite.getPhone());
-            sampleOrderItems.put("referringSiteFax", referringSite.getFax());
-            sampleOrderItems.put("referringSiteEmail", referringSite.getEmail());
+            sampleOrderItems.put("referringSitePhone", requesterService.getSitePhoneForOrder(referringSite));
+            sampleOrderItems.put("referringSiteFax", requesterService.getSiteFaxForOrder(referringSite));
+            sampleOrderItems.put("referringSiteEmail", requesterService.getSiteEmailForOrder(referringSite));
         }
 
         if (department != null) {
@@ -1609,6 +1612,7 @@ public class OrderSearchRestController extends BaseRestController {
         if (provisionalDiagnosis != null) {
             sampleOrderItems.put("provisionalClinicalDiagnosis", provisionalDiagnosis);
         }
+        sampleOrderItems.put("clinicalFindings", clinicalFindingService.getForSample(sampleId));
 
         // Priority (from sample entity if available)
         if (sample.getPriority() != null) {
