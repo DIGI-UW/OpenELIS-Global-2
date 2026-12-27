@@ -11,7 +11,6 @@ import static org.openelisglobal.reports.action.implementation.reportBeans.CSVCo
 import static org.openelisglobal.reports.action.implementation.reportBeans.CSVColumnBuilder.Strategy.SAMPLE_STATUS;
 
 import java.sql.Date;
-import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.services.StatusService;
 import org.openelisglobal.reports.action.implementation.Report.DateRange;
 
@@ -76,13 +75,7 @@ public abstract class CIColumnBuilder extends CSVColumnBuilder {
      * @return String starting "WHERE ..." joining patient, sample, organization
      */
     protected String buildWhereSamplePatienOrgSQL(Date lowDate, Date highDate) {
-        String projectFilter = "";
-        if (!GenericValidator.isBlankOrNull(projectStr)) {
-            if (!projectStr.trim().matches("\\d+")) {
-                throw new IllegalArgumentException("Invalid project ID: must be numeric");
-            }
-            projectFilter = " AND sp.proj_id = " + projectStr.trim();
-        }
+        String projectFilter = CIProjectFilter.build(projectStr);
         String WHERE_SAMPLE_PATIENT_ORG = " WHERE " + "\n pat.id = sh.patient_id " + "\n AND sh.samp_id = s.id "
                 + "\n AND s.collection_date >= '" + formatDateForDatabaseSql(lowDate) + "'"
                 + "\n AND s.collection_date <= '" + formatDateForDatabaseSql(highDate) + "'"
