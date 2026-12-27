@@ -143,6 +143,87 @@ describe("AlertRuleModal scope", () => {
     expect(screen.getByText("Saliva")).toBeInTheDocument();
   });
 
+  /**
+   * OGC-1506 FR-E9: rules are turned off, never deleted, so a rule can outlive
+   * its specimen's link to the test. Its edit names that specimen and lets it be
+   * re-scoped, even where one specimen would otherwise hide the picker.
+   */
+  it("names a specimen the test no longer runs on and lets the rule be re-scoped", async () => {
+    serve({
+      components: [{ id: "c-only", value: "Result" }],
+      sampleTypes: [{ id: "30", value: "Respiratory Swab" }],
+    });
+    putToOpenElisServerFullResponse.mockImplementation((url, body, cb) =>
+      cb({ status: 200, json: () => Promise.resolve({}) }),
+    );
+    renderModal({
+      id: "r1",
+      name: "Plasma rule",
+      triggerType: "ALL",
+      sampleTypeId: "44",
+      enabled: false,
+      version: "v1",
+    });
+
+    expect(
+      await screen.findByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    );
+    fireEvent.click(await screen.findByText("Any sample type"));
+    fireEvent.click(
+      screen.getByRole("button", { name: messages["button.save"] }),
+    );
+
+    expect(
+      JSON.parse(putToOpenElisServerFullResponse.mock.calls[0][1]).sampleTypeId,
+    ).toBeNull();
+  });
+
+  it("never calls a specimen gone when the specimens could not be read", async () => {
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/components")) cb([{ id: "c-only", value: "Result" }]);
+      else if (url.endsWith("/sample-types")) cb(undefined);
+      else cb([]);
+    });
+    renderModal({
+      id: "r1",
+      name: "Serum rule",
+      triggerType: "ALL",
+      sampleTypeId: "30",
+    });
+
+    await screen.findByDisplayValue("Serum rule");
+    expect(
+      screen.queryByText(
+        messages["label.testCatalog.alerts.scope.sampleTypeGone"],
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps a single-specimen test's form simple when the rule's specimen is still on it", async () => {
+    serve({
+      components: [{ id: "c-only", value: "Result" }],
+      sampleTypes: [{ id: "30", value: "Respiratory Swab" }],
+    });
+    renderModal({
+      id: "r1",
+      name: "Swab rule",
+      triggerType: "ALL",
+      sampleTypeId: "30",
+    });
+
+    await screen.findByDisplayValue("Swab rule");
+    expect(
+      screen.queryByText(messages["label.testCatalog.alerts.field.sampleType"]),
+    ).not.toBeInTheDocument();
+  });
+
   /** OGC-1463: an edit carries the rule's version; a stale one is refused in words. */
   it("sends the rule's version on edit and shows a stale refusal", async () => {
     serve({ components: [{ id: "c-only", value: "Result" }], sampleTypes: [] });

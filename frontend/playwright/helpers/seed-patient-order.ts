@@ -31,6 +31,8 @@ export interface PatientSeed {
   gender?: "M" | "F";
   /** In the server's display format; pick day == month to stay locale-proof. */
   birthDate?: string;
+  /** The patient's own email, where result notices are sent. */
+  email?: string;
 }
 
 export async function seedPatient(
@@ -57,6 +59,7 @@ export async function seedPatient(
       subjectNumber: "",
       gender: patient.gender,
       birthDateForDisplay: patient.birthDate,
+      ...(seed.email ? { email: seed.email } : {}),
       idDocuments: [],
       // PatientUtil#setSystemUserID fails without a contact person.
       patientContact: {
@@ -76,13 +79,28 @@ type IdValue = { id: string; value: string };
 export interface OrderSeed {
   sampleTypeId?: string;
   testIds?: string[];
+  /** The order's priority, as the Add Order form sends it; ROUTINE when left out. */
+  priority?: "ROUTINE" | "STAT" | "ASAP" | "TIMED";
+  /** The ordering provider as the Add Order form lists it ("Last, First"); Optimus Prime when left out. */
+  provider?: string;
+  /** The referring site's id; the base site CAMES MAN when left out. */
+  siteId?: string;
+  /** The ward of the referring site the order comes from; none when left out. */
+  wardId?: string;
 }
 
 /** A new order on an existing patient; returns its lab number. */
 export async function seedOrderForPatient(
   page: Page,
   patient: SeededPatient,
-  { sampleTypeId = "2", testIds = ["4"] }: OrderSeed = {},
+  {
+    sampleTypeId = "2",
+    testIds = ["4"],
+    priority = "ROUTINE",
+    provider: providerName = "Prime, Optimus",
+    siteId,
+    wardId = "",
+  }: OrderSeed = {},
 ): Promise<string> {
   const headers = { "X-CSRF-Token": await csrfToken(page) };
   const entry = await page.request.get(`${API}/SamplePatientEntry`);
@@ -94,14 +112,14 @@ export async function seedOrderForPatient(
       providersList: IdValue[];
     };
   };
-  const site = form.sampleOrderItems.referringSiteList.find(
-    (s) => s.value === "279 - CAMES MAN",
+  const site = form.sampleOrderItems.referringSiteList.find((s) =>
+    siteId ? s.id === siteId : s.value === "279 - CAMES MAN",
   );
   const provider = form.sampleOrderItems.providersList.find(
-    (p) => p.value === "Prime, Optimus",
+    (p) => p.value === providerName,
   );
-  expect(site, "base referring site CAMES MAN").toBeTruthy();
-  expect(provider, "base provider Optimus Prime").toBeTruthy();
+  expect(site, `referring site ${siteId ?? "CAMES MAN"}`).toBeTruthy();
+  expect(provider, `provider ${providerName}`).toBeTruthy();
 
   const generated = await page.request.get(
     `${API}/SampleEntryGenerateScanProvider`,
@@ -141,8 +159,9 @@ export async function seedOrderForPatient(
         receivedDateForDisplay: form.currentDate,
         receivedTime: "09:00",
         nextVisitDate: "",
-        priority: "ROUTINE",
+        priority,
         referringSiteId: site!.id,
+        referringSiteDepartmentId: wardId,
         providerId: provider!.id,
         providerPersonId: provider!.id,
         programId: "",

@@ -41,14 +41,19 @@ public class TestNotificationConfigServiceImpl extends AuditableBaseObjectServic
         return baseDAO.getTestNotificationConfigForTestId(testId);
     }
 
+    /**
+     * Saves which channels a test notifies on. A row without an id updates the
+     * test's stored settings when it has some, so a page that was not reloaded
+     * after a save does not add a second row for the same test.
+     */
     @Override
     @Transactional
     public TestNotificationConfig saveTestNotificationConfigActiveStatuses(
             TestNotificationConfig targetTestNotificationConfig, String sysUserId) {
-        TestNotificationConfig oldConfig;
-        if (targetTestNotificationConfig.getId() != null) {
-            oldConfig = get(targetTestNotificationConfig.getId());
-        } else {
+        TestNotificationConfig oldConfig = targetTestNotificationConfig.getId() != null
+                ? get(targetTestNotificationConfig.getId())
+                : getTestNotificationConfigForTestId(targetTestNotificationConfig.getTest().getId()).orElse(null);
+        if (oldConfig == null) {
             oldConfig = new TestNotificationConfig();
             oldConfig.setTest(testService.get(targetTestNotificationConfig.getTest().getId()));
             NotificationPayloadTemplate incoming = targetTestNotificationConfig.getDefaultPayloadTemplate();
@@ -73,11 +78,24 @@ public class TestNotificationConfigServiceImpl extends AuditableBaseObjectServic
         return save(oldConfig);
     }
 
+    private static boolean anyChannelActive(TestNotificationConfig config) {
+        return config.getPatientEmail().getActive() || config.getPatientSMS().getActive()
+                || config.getProviderEmail().getActive() || config.getProviderSMS().getActive();
+    }
+
+    /**
+     * Saves the Test Notification list. The list sends every test it shows; a test
+     * with no stored settings and no channel ticked is left without a row.
+     */
     @Override
     @Transactional
     public void saveTestNotificationConfigsActiveStatuses(List<TestNotificationConfig> targetTestNotificationConfigs,
             String sysUserId) {
         for (TestNotificationConfig targetTestNotificationConfig : targetTestNotificationConfigs) {
+            if (targetTestNotificationConfig.getId() == null && !anyChannelActive(targetTestNotificationConfig)
+                    && getTestNotificationConfigForTestId(targetTestNotificationConfig.getTest().getId()).isEmpty()) {
+                continue;
+            }
             saveTestNotificationConfigActiveStatuses(targetTestNotificationConfig, sysUserId);
         }
     }

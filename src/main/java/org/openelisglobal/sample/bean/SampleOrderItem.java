@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
+import org.openelisglobal.clinicalfinding.bean.ClinicalFindingSelection;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.IsoDateNormalizer;
@@ -184,13 +185,19 @@ public class SampleOrderItem implements Serializable {
     // org's own phone/fax/email, distinct from any Requestor contact person.
     @Pattern(regexp = ValidationHelper.PHONE_REGEX, groups = { SamplePatientEntryForm.SamplePatientEntry.class,
             SamplePatientEntryBatch.class, SampleEditForm.SampleEdit.class })
+    @Size(max = 20, groups = { SamplePatientEntryForm.SamplePatientEntry.class, SamplePatientEntryBatch.class,
+            SampleEditForm.SampleEdit.class })
     private String referringSitePhone;
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { SamplePatientEntryForm.SamplePatientEntry.class,
             SamplePatientEntryBatch.class, SampleEditForm.SampleEdit.class })
+    @Size(max = 20, groups = { SamplePatientEntryForm.SamplePatientEntry.class, SamplePatientEntryBatch.class,
+            SampleEditForm.SampleEdit.class })
     private String referringSiteFax;
 
     @Email(groups = { SamplePatientEntryForm.SamplePatientEntry.class, SamplePatientEntryBatch.class,
+            SampleEditForm.SampleEdit.class })
+    @Size(max = 255, groups = { SamplePatientEntryForm.SamplePatientEntry.class, SamplePatientEntryBatch.class,
             SampleEditForm.SampleEdit.class })
     private String referringSiteEmail;
 
@@ -287,6 +294,13 @@ public class SampleOrderItem implements Serializable {
     private String contactTracingIndexName;
 
     private String provisionalClinicalDiagnosis;
+
+    /**
+     * OGC-1686: the coded clinical findings on the order, in the order they were
+     * picked. Null when the save does not send them, which leaves the order's
+     * findings as they are; an empty list removes them.
+     */
+    private List<ClinicalFindingSelection> clinicalFindings;
     private String contactTracingIndexRecordNumber;
 
     private QuestionnaireResponse additionalQuestions;
@@ -418,6 +432,14 @@ public class SampleOrderItem implements Serializable {
 
     public void setProvisionalClinicalDiagnosis(String provisionalClinicalDiagnosis) {
         this.provisionalClinicalDiagnosis = provisionalClinicalDiagnosis;
+    }
+
+    public List<ClinicalFindingSelection> getClinicalFindings() {
+        return clinicalFindings;
+    }
+
+    public void setClinicalFindings(List<ClinicalFindingSelection> clinicalFindings) {
+        this.clinicalFindings = clinicalFindings;
     }
 
     public void setOrderType(String orderType) {
