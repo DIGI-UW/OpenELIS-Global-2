@@ -131,32 +131,32 @@ public class AnalyzerFhirImportControllerTest {
     @Test
     public void bodyAtTheLimitIsImported() throws Exception {
         byte[] fixture = Files.readAllBytes(FIXTURE);
-        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length);
         when(importService.importBundle(any(Bundle.class), eq("47"), eq("verified-pin")))
                 .thenReturn(new AnalyzerNormalizedResultImportSummary("receipt-8", "42", 1, 0, 0));
 
-        mockMvc.perform(post("/analyzer/fhir").requestAttr(IActionConstants.USER_SESSION_DATA, actor)
-                .contentType(MediaType.APPLICATION_JSON).content(fixture)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.receiptId").value("receipt-8"));
+        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(requestWith(fixture),
+                fixture.length);
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals("receipt-8", response.getBody().get("receiptId"));
     }
 
     @Test
     public void bodyOverTheLimitIsRefusedWithoutCallingTheDomainService() throws Exception {
         byte[] fixture = Files.readAllBytes(FIXTURE);
-        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length - 1);
 
-        mockMvc.perform(post("/analyzer/fhir").requestAttr(IActionConstants.USER_SESSION_DATA, actor)
-                .contentType(MediaType.APPLICATION_JSON).content(fixture)).andExpect(status().isPayloadTooLarge())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.errorKey").value("analyzer.fhirImport.error.payloadTooLarge"));
+        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(requestWith(fixture),
+                fixture.length - 1);
 
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
+        assertEquals(false, response.getBody().get("success"));
+        assertEquals("analyzer.fhirImport.error.payloadTooLarge", response.getBody().get("errorKey"));
         verifyZeroInteractions(importService);
     }
 
     @Test
     public void bodyWithoutContentLengthIsStillLimitedWhileReading() throws Exception {
         byte[] fixture = Files.readAllBytes(FIXTURE);
-        ReflectionTestUtils.setField(controller, "maxBodyBytes", fixture.length - 1);
         // A chunked request declares no length, so only the read itself can stop it.
         MockHttpServletRequest chunked = new MockHttpServletRequest("POST", "/analyzer/fhir") {
             @Override
@@ -166,7 +166,7 @@ public class AnalyzerFhirImportControllerTest {
         };
         chunked.setContent(fixture);
 
-        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(chunked);
+        ResponseEntity<Map<String, Object>> response = controller.importFhirBundle(chunked, fixture.length - 1);
 
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
         assertEquals("analyzer.fhirImport.error.payloadTooLarge", response.getBody().get("errorKey"));
@@ -175,11 +175,10 @@ public class AnalyzerFhirImportControllerTest {
 
     @Test
     public void declaredLengthOverTheLimitIsRefusedBeforeReading() throws Exception {
-        ReflectionTestUtils.setField(controller, "maxBodyBytes", 10);
         MockHttpServletRequest declared = new MockHttpServletRequest("POST", "/analyzer/fhir") {
             @Override
             public long getContentLengthLong() {
-                return 11;
+                return AnalyzerFhirImportController.MAX_BODY_BYTES + 1L;
             }
 
             @Override
@@ -192,5 +191,12 @@ public class AnalyzerFhirImportControllerTest {
 
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, response.getStatusCode());
         verifyZeroInteractions(importService);
+    }
+
+    private MockHttpServletRequest requestWith(byte[] body) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/analyzer/fhir");
+        request.setAttribute(IActionConstants.USER_SESSION_DATA, actor);
+        request.setContent(body);
+        return request;
     }
 }
