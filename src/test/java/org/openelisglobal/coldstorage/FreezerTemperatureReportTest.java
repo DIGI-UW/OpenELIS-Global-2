@@ -111,8 +111,8 @@ public class FreezerTemperatureReportTest extends BaseWebContextSensitiveTest {
 
             assertContains(lines, "Facility: Test Hospital");
         } finally {
-            org.springframework.test.util.ReflectionTestUtils.setField(freezerReportService,
-                    "siteInformationService", siteInformationService);
+            org.springframework.test.util.ReflectionTestUtils.setField(freezerReportService, "siteInformationService",
+                    siteInformationService);
         }
     }
 
