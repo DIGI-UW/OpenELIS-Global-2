@@ -33,6 +33,8 @@ export interface PatientSeed {
   birthDate?: string;
   /** The patient's own email, where result notices are sent. */
   email?: string;
+  /** The patient's own phone, where text messages are sent. */
+  primaryPhone?: string;
 }
 
 export async function seedPatient(
@@ -60,6 +62,7 @@ export async function seedPatient(
       gender: patient.gender,
       birthDateForDisplay: patient.birthDate,
       ...(seed.email ? { email: seed.email } : {}),
+      ...(seed.primaryPhone ? { primaryPhone: seed.primaryPhone } : {}),
       idDocuments: [],
       // PatientUtil#setSystemUserID fails without a contact person.
       patientContact: {

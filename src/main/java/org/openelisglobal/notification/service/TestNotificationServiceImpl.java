@@ -441,9 +441,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * set, so the notice never opens with an empty name.
      */
     private String labName() {
-        String siteName = configurationProperties.getPropertyValue(Property.SiteName);
-        return GenericValidator.isBlankOrNull(siteName) ? MessageUtil.getMessage("notification.template.labName.unset",
-                DefaultPayloadTemplates.siteLocale(configurationProperties)) : siteName;
+        return DefaultPayloadTemplates.labName(configurationProperties);
     }
 
     /**

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Stack,
   Button,
@@ -21,7 +21,7 @@ import {
   getFromOpenElisServer,
   putToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
-import AlertRuleModal from "./AlertRuleModal";
+import AlertRuleModal, { messagesThePatient } from "./AlertRuleModal";
 import StaleSaveNotice, {
   isStaleConflict,
 } from "../../../common/StaleSaveNotice";
@@ -49,6 +49,13 @@ const AlertsSection = ({ testId }) => {
   const [editing, setEditing] = useState(null);
   const [showInactive, setShowInactive] = useState(false);
   const [notification, setNotification] = useState(null);
+  const notificationRef = useRef(null);
+
+  useEffect(() => {
+    if (notification) {
+      notificationRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [notification]);
   const [stale, setStale] = useState(false);
 
   const load = useCallback(() => {
@@ -132,6 +139,19 @@ const AlertsSection = ({ testId }) => {
   };
 
   const toggleEnabled = (rule, checked) => {
+    if (
+      messagesThePatient({ ...rule, enabled: checked }) &&
+      !(rule.patientInstruction && rule.patientInstruction.trim())
+    ) {
+      setNotification({
+        kind: "error",
+        text: intl.formatMessage(
+          { id: "label.testCatalog.alerts.instructionNeededToTurnOn" },
+          { name: rule.name },
+        ),
+      });
+      return;
+    }
     putToOpenElisServerFullResponse(
       `/rest/test-catalog/${testId}/alerts/${rule.id}`,
       // explicit whitelist — rule comes from GET and carries server-managed
@@ -151,6 +171,7 @@ const AlertsSection = ({ testId }) => {
         notifyCustomEmail: rule.notifyCustomEmail,
         notifyRoleId: rule.notifyRoleId,
         acknowledgmentRequired: rule.acknowledgmentRequired,
+        patientInstruction: rule.patientInstruction ?? null,
         enabled: checked,
         version: rule.version,
       }),
@@ -282,14 +303,16 @@ const AlertsSection = ({ testId }) => {
           }}
         />
       )}
-      {notification && (
-        <InlineNotification
-          kind={notification.kind}
-          lowContrast
-          title={notification.text}
-          onCloseButtonClick={() => setNotification(null)}
-        />
-      )}
+      <div ref={notificationRef}>
+        {notification && (
+          <InlineNotification
+            kind={notification.kind}
+            lowContrast
+            title={notification.text}
+            onCloseButtonClick={() => setNotification(null)}
+          />
+        )}
+      </div>
 
       <div
         style={{
