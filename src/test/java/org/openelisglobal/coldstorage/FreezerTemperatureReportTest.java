@@ -22,7 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 public class FreezerTemperatureReportTest extends BaseWebContextSensitiveTest {
     @Autowired
-     private org.openelisglobal.siteinformation.service.SiteInformationService siteInformationService;
+    private org.openelisglobal.siteinformation.service.SiteInformationService siteInformationService;
 
     @Autowired
     private FreezerService freezerService;
@@ -115,6 +115,7 @@ public class FreezerTemperatureReportTest extends BaseWebContextSensitiveTest {
                     "siteInformationService", siteInformationService);
         }
     }
+
     private List<String> lines(byte[] pdf) throws Exception {
         return Arrays.asList(PdfText.of(pdf).split("\n"));
     }
