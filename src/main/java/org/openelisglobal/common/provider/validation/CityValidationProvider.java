@@ -23,7 +23,6 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.spring.util.SpringContext;
-import org.owasp.encoder.Encode;
 
 /**
  * @author benzd1 bugzilla 1765 changed to validate city only (combination of
@@ -49,7 +48,7 @@ public class CityValidationProvider extends BaseValidationProvider {
         String city = request.getParameter("id");
         String formField = request.getParameter("field");
         String result = validate(city);
-        ajaxServlet.sendData(Encode.forXmlContent(formField), result, request, response);
+        ajaxServlet.sendData(formField, result, request, response);
     }
 
     public String validate(String city) throws LIMSRuntimeException {

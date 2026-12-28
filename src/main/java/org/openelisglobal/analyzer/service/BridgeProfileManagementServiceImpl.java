@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,8 @@ import org.springframework.web.util.UriUtils;
 
 @Service
 public class BridgeProfileManagementServiceImpl implements BridgeProfileManagementService {
+
+    private static final Set<String> TEMPLATE_PROTOCOLS = Set.of("ASTM", "HL7", "FILE");
 
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
@@ -29,6 +32,16 @@ public class BridgeProfileManagementServiceImpl implements BridgeProfileManageme
     }
 
     @Override
+    public BridgeProfileManagementService remote(String bridgeId) {
+        try {
+            BridgeHttpClient client = bridgeHttpClient.remote(bridgeId);
+            return new BridgeProfileManagementServiceImpl(client, client.remoteUrl());
+        } catch (BridgePairingException e) {
+            throw new BridgeProfileManagementException(502, "Bridge is not paired", e);
+        }
+    }
+
+    @Override
     public JsonNode createDraft(String displayName, String actor) {
         ObjectNode request = actorRequest(actor);
         request.put("displayName", requireText(displayName, "Display name"));
@@ -38,6 +51,14 @@ public class BridgeProfileManagementServiceImpl implements BridgeProfileManageme
     @Override
     public JsonNode getDraft(String draftId) {
         return get(draftUrl(draftId));
+    }
+
+    @Override
+    public JsonNode getTemplate(String protocol) {
+        if (protocol == null || !TEMPLATE_PROTOCOLS.contains(protocol)) {
+            throw new BridgeProfileManagementException(400, "Protocol must be ASTM, HL7 or FILE");
+        }
+        return get(profilesUrl + "/templates/" + protocol);
     }
 
     @Override

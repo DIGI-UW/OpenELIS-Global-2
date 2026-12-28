@@ -47,7 +47,7 @@ public class CodeForOrganizationProvider extends BaseQueryProvider {
         String code = organization != null ? organization.getCode() : "";
         createXml(code, xml);
 
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private void createXml(String code, StringBuilder xml) {
