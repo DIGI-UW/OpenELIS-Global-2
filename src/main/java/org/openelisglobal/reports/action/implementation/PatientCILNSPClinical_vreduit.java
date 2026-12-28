@@ -299,6 +299,9 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         describeRelease(order, work);
         describeCorrection(order, work);
         numberByCultureReleases(order, work);
+        if (issueContext != null && order.getVersion() != null) {
+            issueContext.printedVersion = order.getVersion();
+        }
         return order;
     }
 
@@ -454,6 +457,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         private final String changeSummary;
         private final String replacedIssueTime;
         private final String issueTime;
+        private Integer printedVersion;
 
         public IssueContext(int version, boolean amended, String changeSummary, String replacedIssueTime) {
             this(version, amended, changeSummary, replacedIssueTime, null);
@@ -471,6 +475,10 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             this.changeSummary = changeSummary;
             this.replacedIssueTime = replacedIssueTime;
             this.issueTime = issueTime;
+        }
+
+        public int printedVersion() {
+            return printedVersion == null ? version : printedVersion;
         }
     }
 

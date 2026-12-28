@@ -738,8 +738,10 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         boolean amended = last.isPresent() && (last.get().isAmended() || amendedNow);
         String summary = last.isPresent() ? summary(comparison, last.get(), current) : null;
         String replaced = last.map(this::replacedIssueTime).orElse(null);
-        byte[] pdf = render(sample, sysUserId,
-                new PatientCILNSPClinical_vreduit.IssueContext(number, amended, summary, replaced, issueTime(now)));
+        var issueContext = new PatientCILNSPClinical_vreduit.IssueContext(number, amended, summary, replaced,
+                issueTime(now));
+        byte[] pdf = render(sample, sysUserId, issueContext);
+        number = Math.max(number, issueContext.printedVersion());
 
         ReportVersion version = new ReportVersion();
         version.setSampleId(sampleId);
