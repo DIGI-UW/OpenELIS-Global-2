@@ -2,6 +2,7 @@ package org.openelisglobal.notification.service;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.persistence.EntityManagerFactory;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -15,8 +16,10 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -31,7 +34,13 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  *
  * <p>
  * It listens to Hibernate's updates rather than to each workflow, because
- * several of them change a test's status without any event of their own.
+ * several of them change a test's status without any event of their own. A test
+ * that result validation releases in the same save is left out: its
+ * {@link ResultsValidatedEvent} reaches
+ * {@link TestNotificationService#notifyReleased}, which sends the patient's
+ * result before it checks the order, so the ready notice can count that result
+ * as sent (OGC-1506 FR-F3). Checking the order from here as well raced that
+ * send and could queue the notice first.
  */
 @Component
 public class AnalysisSettledListener implements PostUpdateEventListener {
@@ -39,6 +48,11 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
     private static final long serialVersionUID = 1L;
 
     private static final String STATUS_PROPERTY = "statusId";
+
+    private static final String UNKNOWN_STATUS_ID = "-1";
+
+    private static final List<AnalysisStatus> SETTLED = List.of(AnalysisStatus.Finalized, AnalysisStatus.Canceled,
+            AnalysisStatus.SampleRejected);
 
     @Autowired
     private transient EntityManagerFactory entityManagerFactory;
@@ -96,10 +110,18 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
         return -1;
     }
 
+    /**
+     * The ids of the statuses that settle a test. A status the database lacks
+     * resolves to "-1" and is left out, so one missing status cannot stop the
+     * others from being heard.
+     */
     private Set<String> settledStatusIds() {
-        return Set.of(statusService.getStatusID(AnalysisStatus.Finalized),
-                statusService.getStatusID(AnalysisStatus.Canceled),
-                statusService.getStatusID(AnalysisStatus.SampleRejected));
+        Set<String> ids = new HashSet<>();
+        for (AnalysisStatus status : SETTLED) {
+            ids.add(statusService.getStatusID(status));
+        }
+        ids.remove(UNKNOWN_STATUS_ID);
+        return ids;
     }
 
     /**
@@ -111,29 +133,55 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
             testNotificationService.notifyOrdersSettled(List.of(analysisId));
             return;
         }
-        for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
-            if (synchronization instanceof SettledTests settled) {
-                settled.analysisIds.add(analysisId);
-                return;
-            }
-        }
-        SettledTests settled = new SettledTests();
-        settled.analysisIds.add(analysisId);
-        TransactionSynchronizationManager.registerSynchronization(settled);
+        settledTests().analysisIds.add(analysisId);
     }
 
     /**
-     * The tests one transaction settled. A failure to hand them over is logged and
-     * never reaches the save, which has already committed.
+     * Notes the tests result validation released in this transaction, which the
+     * release itself takes to the ready notice. Published inside the validating
+     * save, it is heard on that save's thread, before the commit.
+     */
+    @EventListener
+    public void onResultsValidated(ResultsValidatedEvent event) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        SettledTests settled = settledTests();
+        for (Long analysisId : event.analysisIds()) {
+            settled.validatedIds.add(String.valueOf(analysisId));
+        }
+    }
+
+    private SettledTests settledTests() {
+        for (TransactionSynchronization synchronization : TransactionSynchronizationManager.getSynchronizations()) {
+            if (synchronization instanceof SettledTests settled) {
+                return settled;
+            }
+        }
+        SettledTests settled = new SettledTests();
+        TransactionSynchronizationManager.registerSynchronization(settled);
+        return settled;
+    }
+
+    /**
+     * The tests one transaction settled, less those its result validation released.
+     * A failure to hand them over is logged and never reaches the save, which has
+     * already committed.
      */
     private final class SettledTests implements TransactionSynchronization {
 
         private final Set<String> analysisIds = new LinkedHashSet<>();
 
+        private final Set<String> validatedIds = new HashSet<>();
+
         @Override
         public void afterCommit() {
+            List<String> handedOver = analysisIds.stream().filter(id -> !validatedIds.contains(id)).toList();
+            if (handedOver.isEmpty()) {
+                return;
+            }
             try {
-                testNotificationService.notifyOrdersSettled(List.copyOf(analysisIds));
+                testNotificationService.notifyOrdersSettled(handedOver);
             } catch (RuntimeException e) {
                 LogEvent.logError(AnalysisSettledListener.class.getSimpleName(), "afterCommit",
                         "could not hand analyses " + analysisIds + " to the ready notice");
