@@ -181,7 +181,8 @@ public class UnassignedSampleItemServiceImpl implements UnassignedSampleItemServ
                     collectionDate);
 
             // Get all referrals for this sample item
-            List<Referral> referrals = referralDAO.getReferralsBySampleItemId(sampleItemId);
+            List<Referral> referrals = referralDAO.getReferralsBySampleItemId(sampleItemId).stream()
+                    .filter(UnassignedSampleItemServiceImpl::stillNeedsTheSpecimen).toList();
 
             List<ReferralTestDTO> referralTests = new ArrayList<>();
             for (Referral referral : referrals) {
@@ -199,6 +200,11 @@ public class UnassignedSampleItemServiceImpl implements UnassignedSampleItemServ
         }
 
         return dtos;
+    }
+
+    static boolean stillNeedsTheSpecimen(Referral referral) {
+        return !Boolean.TRUE.equals(referral.getLostStatus())
+                && (referral.getStatus() == null || !referral.getStatus().isTerminal());
     }
 
     /**

@@ -34,10 +34,12 @@ import {
   getFromOpenElisServerV2,
   postToOpenElisServerJsonResponse,
   putToOpenElisServer,
+  putToOpenElisServerFullResponse,
   putToOpenElisServerJsonResponse,
 } from "../utils/Utils";
 import "./BoxDetails.css";
 import SampleAssignmentModal from "./SampleAssignmentModal";
+import { refusalMessage } from "./utils/refusalMessage";
 import ShipmentNavigation from "./ShipmentNavigation";
 import { generateLabelPDF, generateManifestPDF } from "./utils/pdfGenerator";
 
@@ -114,9 +116,7 @@ const BoxDetails = () => {
           addNotification({
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
-            message:
-              response.message ||
-              intl.formatMessage({ id: "shipment.error.addSample" }),
+            message: refusalMessage(intl, response, "shipment.error.addSample"),
           });
         } else {
           addNotification({
@@ -204,11 +204,11 @@ const BoxDetails = () => {
   };
 
   const handleSendBox = () => {
-    putToOpenElisServer(
+    putToOpenElisServerFullResponse(
       `/rest/shipping-box/${boxId}/state?newState=SENT`,
       null,
-      async (status) => {
-        if (status >= 200 && status < 300) {
+      async (response) => {
+        if (response?.ok) {
           addNotification({
             kind: "success",
             title: intl.formatMessage({ id: "notification.success" }),
@@ -232,11 +232,11 @@ const BoxDetails = () => {
           fetchBoxDetails();
           setShowSendModal(false);
         } else {
-          console.error("Error sending box:", status);
+          const body = await response?.json().catch(() => null);
           addNotification({
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
-            message: intl.formatMessage({ id: "shipment.error.sendBox" }),
+            message: refusalMessage(intl, body, "shipment.error.sendBox"),
           });
         }
       },

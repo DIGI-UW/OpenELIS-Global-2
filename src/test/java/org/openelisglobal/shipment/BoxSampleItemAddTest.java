@@ -58,6 +58,7 @@ public class BoxSampleItemAddTest extends BaseWebContextSensitiveTest {
     @Before
     public void init() throws Exception {
         executeDataSetWithStateManagement("testdata/referral.xml");
+        jdbcTemplate.update("UPDATE clinlims.referral SET organization_id = 1 WHERE id = 2");
         resyncSequence("clinlims.shipping_box_seq", "clinlims.shipping_box");
         resyncSequence("clinlims.box_sample_item_seq", "clinlims.box_sample_item");
         boxId = insertBox();

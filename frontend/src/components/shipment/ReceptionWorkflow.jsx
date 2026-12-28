@@ -19,6 +19,7 @@ import {
   Loading,
   Select,
   SelectItem,
+  InlineNotification,
 } from "@carbon/react";
 import {
   ArrowRight,
@@ -205,6 +206,9 @@ const ReceptionWorkflow = () => {
       }
 
       setBox(boxResponse);
+      if (boxResponse.inbound === false) {
+        return;
+      }
 
       // Fetch sample items in this box using new SampleItem-based API
       const samplesResponse = await getFromOpenElisServerV2(
@@ -784,7 +788,23 @@ const ReceptionWorkflow = () => {
         </div>
       )}
 
-      {box && !loading && (
+      {box && !loading && box.inbound === false && (
+        <Grid fullWidth className="reception-content">
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage(
+                { id: "shipment.error.receiveOwnBox" },
+                { boxId: box.boxId },
+              )}
+            />
+          </Column>
+        </Grid>
+      )}
+
+      {box && !loading && box.inbound !== false && (
         <Grid fullWidth className="reception-content">
           <Column lg={16} md={8} sm={4}>
             <div className="box-info-card">

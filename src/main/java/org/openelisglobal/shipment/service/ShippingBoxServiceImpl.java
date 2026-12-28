@@ -280,6 +280,10 @@ public class ShippingBoxServiceImpl implements ShippingBoxService {
                         + ". Allowed transitions: " + currentState.getAllowedTransitions());
             }
 
+            if (newState == BoxState.SENT) {
+                refuseIfTheBoxHoldsAClosedReferral(box);
+            }
+
             // OGC-807: cannot reconcile a box while any contained referral is still
             // awaiting its result (non-terminal, not lost).
             if (newState == BoxState.RECONCILED) {
@@ -338,6 +342,31 @@ public class ShippingBoxServiceImpl implements ShippingBoxService {
             logger.error("Error changing box state", e);
             throw new LIMSRuntimeException("Error changing box state", e);
         }
+    }
+
+    private void refuseIfTheBoxHoldsAClosedReferral(ShippingBox box) {
+        List<String> accessionNumbers = referralService.getReferralsByBoxId(box.getId()).stream()
+                .filter(referral -> !UnassignedSampleItemServiceImpl.stillNeedsTheSpecimen(referral))
+                .map(referral -> referral.getAnalysis().getSampleItem().getSample().getAccessionNumber()).distinct()
+                .toList();
+        if (!accessionNumbers.isEmpty()) {
+            String samples = String.join(", ", accessionNumbers);
+            throw new ShipmentRefusal(
+                    "Box " + box.getBoxId() + " holds referrals that no longer wait for a specimen: " + samples,
+                    "shipment.error.boxHoldsUnshippableReferral", Map.of("accessionNumbers", samples));
+        }
+    }
+
+    @Override
+    public ShippingBox receiveBox(Integer id, Integer systemUserId) {
+        ShippingBox box = shippingBoxDAO.get(id)
+                .orElseThrow(() -> new IllegalArgumentException("Box not found with ID: " + id));
+        if (!Boolean.TRUE.equals(box.getInbound())) {
+            throw new ShipmentRefusal(
+                    "Box " + box.getBoxId() + " was sent by this laboratory, so only its destination receives it",
+                    "shipment.error.receiveOwnBox", Map.of("boxId", box.getBoxId()));
+        }
+        return changeBoxState(id, BoxState.RECEIVED, systemUserId);
     }
 
     // Sending the box dispatches its DRAFT referrals (DRAFT -> REQUESTED) using the

@@ -16,6 +16,7 @@ import org.openelisglobal.shipment.form.ShippingBoxForm;
 import org.openelisglobal.shipment.service.BoxLabelPDFService;
 import org.openelisglobal.shipment.service.BoxSampleItemService;
 import org.openelisglobal.shipment.service.ManifestPDFService;
+import org.openelisglobal.shipment.service.ShipmentRefusal;
 import org.openelisglobal.shipment.service.ShippingBoxService;
 import org.openelisglobal.shipment.valueholder.BoxState;
 import org.openelisglobal.shipment.valueholder.ShippingBox;
@@ -541,10 +542,13 @@ public class ShippingBoxRestController extends BaseRestController {
             state = BoxState.valueOf(newState.toUpperCase());
             String userIdString = getSysUserId(request);
             Integer systemUserId = userIdString != null ? Integer.parseInt(userIdString) : null;
-            ShippingBox box = shippingBoxService.changeBoxState(id, state, systemUserId);
+            ShippingBox box = state == BoxState.RECEIVED ? shippingBoxService.receiveBox(id, systemUserId)
+                    : shippingBoxService.changeBoxState(id, state, systemUserId);
             ShippingBoxForm form = convertToForm(box);
 
             return ResponseEntity.ok(form);
+        } catch (ShipmentRefusal e) {
+            return ResponseEntity.badRequest().body(e.body());
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body("Invalid state: " + newState);
         } catch (IllegalStateException e) {

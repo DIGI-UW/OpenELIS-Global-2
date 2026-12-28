@@ -242,7 +242,7 @@ public class ReferralDAOImpl extends BaseDAOImpl<Referral, String> implements Re
         // referrals
         String sql = "FROM Referral r WHERE r.assignedBox IS NULL "
                 + "AND (r.lostStatus IS NULL OR r.lostStatus = false) "
-                + "AND r.status NOT IN ('CANCELLED', 'CANCELED')";
+                + "AND r.status NOT IN ('CANCELLED', 'CANCELED', 'COMPLETED', 'FINISHED', 'REJECTED')";
 
         try {
             Query<Referral> query = entityManager.unwrap(Session.class).createQuery(sql, Referral.class);
@@ -295,7 +295,7 @@ public class ReferralDAOImpl extends BaseDAOImpl<Referral, String> implements Re
                 + " s.collectionDate, si.sortOrder" + " FROM Referral r" + " JOIN r.analysis a"
                 + " JOIN a.sampleItem si" + " JOIN si.sample s" + " LEFT JOIN si.typeOfSample tos"
                 + " WHERE r.assignedBox IS NULL" + "   AND (r.lostStatus IS NULL OR r.lostStatus = false)"
-                + "   AND r.status NOT IN ('CANCELLED', 'CANCELED')"
+                + "   AND r.status NOT IN ('CANCELLED', 'CANCELED', 'COMPLETED', 'FINISHED', 'REJECTED')"
                 + "   AND (si.rejected IS NULL OR si.rejected = false)"
                 + "   AND (si.voided IS NULL OR si.voided = false)";
 
@@ -327,7 +327,7 @@ public class ReferralDAOImpl extends BaseDAOImpl<Referral, String> implements Re
                 + " s.collectionDate, si.sortOrder" + " FROM Referral r" + " JOIN r.analysis a"
                 + " JOIN a.sampleItem si" + " JOIN si.sample s" + " LEFT JOIN si.typeOfSample tos"
                 + " WHERE r.assignedBox IS NULL" + "   AND (r.lostStatus IS NULL OR r.lostStatus = false)"
-                + "   AND r.status NOT IN ('CANCELLED', 'CANCELED')"
+                + "   AND r.status NOT IN ('CANCELLED', 'CANCELED', 'COMPLETED', 'FINISHED', 'REJECTED')"
                 + "   AND (si.rejected IS NULL OR si.rejected = false)"
                 + "   AND (si.voided IS NULL OR si.voided = false)" + "   AND s.accessionNumber LIKE :accessionNumber";
 

@@ -8,6 +8,7 @@ import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.shipment.dto.SampleItemDTO;
 import org.openelisglobal.shipment.form.BoxSampleItemForm;
 import org.openelisglobal.shipment.service.BoxSampleItemService;
+import org.openelisglobal.shipment.service.ShipmentRefusal;
 import org.openelisglobal.shipment.valueholder.BoxSampleItem;
 import org.openelisglobal.shipment.valueholder.ReceptionStatus;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -222,6 +223,8 @@ public class BoxSampleRestController extends BaseRestController {
             SampleItemDTO responseDTO = convertBoxSampleItemToDTO(boxSampleItem);
 
             return ResponseEntity.status(HttpStatus.CREATED).body(responseDTO);
+        } catch (ShipmentRefusal e) {
+            return ResponseEntity.badRequest().body(e.body());
         } catch (IllegalStateException e) {
             return ResponseEntity.badRequest().body(java.util.Collections.singletonMap("error", e.getMessage()));
         } catch (Exception e) {

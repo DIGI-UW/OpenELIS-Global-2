@@ -248,8 +248,38 @@ const BoxCreation = () => {
     tests: item.referralTests ? item.referralTests.map((t) => t.testName) : [],
   });
 
+  const refuseIfReferredElsewhere = (item) => {
+    if (
+      !selectedFacility ||
+      !item.destinationFacilityId ||
+      String(item.destinationFacilityId) === String(selectedFacility.id)
+    ) {
+      return false;
+    }
+    const referralLab =
+      facilities.find(
+        (lab) => String(lab.id) === String(item.destinationFacilityId),
+      )?.value || item.referralTests?.[0]?.organizationName;
+    addNotification({
+      kind: "error",
+      title: intl.formatMessage({ id: "notification.error" }),
+      message: intl.formatMessage(
+        { id: "shipment.error.referralDestinationMismatch" },
+        {
+          accessionNumber: item.accessionNumber,
+          referralLab,
+          boxLab: selectedFacility.value,
+        },
+      ),
+    });
+    return true;
+  };
+
   // Add a single resolved sample item, with dedup + capacity checks
   const addResolvedSample = (item) => {
+    if (refuseIfReferredElsewhere(item)) {
+      return;
+    }
     const sampleToAdd = buildSampleToAdd(item);
 
     if (
@@ -383,7 +413,8 @@ const BoxCreation = () => {
     const toAdd = searchResults.filter(
       (item) =>
         selectedResultIds.includes(item.sampleItemId) &&
-        !addedSamples.some((s) => s.accessionNumber === item.accessionNumber),
+        !addedSamples.some((s) => s.accessionNumber === item.accessionNumber) &&
+        !refuseIfReferredElsewhere(item),
     );
 
     if (toAdd.length === 0) {
