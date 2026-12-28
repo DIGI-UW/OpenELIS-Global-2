@@ -14,7 +14,6 @@ import org.openelisglobal.microbiology.form.MicroCaseOrderDetailRequestForm;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivity;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivityType;
 import org.openelisglobal.microbiology.valueholder.MicroCaseOrderDetail;
-import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,21 +30,24 @@ public class MicroCaseOrderDetailServiceImpl implements MicroCaseOrderDetailServ
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
     private final MicrobiologyReferenceService referenceService;
+    private final MicroCulturePurposeService purposes;
     private final ObjectMapper objectMapper;
 
     @Autowired
     public MicroCaseOrderDetailServiceImpl(MicroCaseOrderDetailDAO orderDetailDAO, MicroCaseDAO caseDAO,
-            MicroCaseActivityDAO activityDAO, MicrobiologyReferenceService referenceService) {
-        this(orderDetailDAO, caseDAO, activityDAO, referenceService, new ObjectMapper());
+            MicroCaseActivityDAO activityDAO, MicrobiologyReferenceService referenceService,
+            MicroCulturePurposeService purposes) {
+        this(orderDetailDAO, caseDAO, activityDAO, referenceService, purposes, new ObjectMapper());
     }
 
     MicroCaseOrderDetailServiceImpl(MicroCaseOrderDetailDAO orderDetailDAO, MicroCaseDAO caseDAO,
             MicroCaseActivityDAO activityDAO, MicrobiologyReferenceService referenceService,
-            ObjectMapper objectMapper) {
+            MicroCulturePurposeService purposes, ObjectMapper objectMapper) {
         this.orderDetailDAO = orderDetailDAO;
         this.caseDAO = caseDAO;
         this.activityDAO = activityDAO;
         this.referenceService = referenceService;
+        this.purposes = purposes;
         this.objectMapper = objectMapper;
     }
 
@@ -73,7 +75,8 @@ public class MicroCaseOrderDetailServiceImpl implements MicroCaseOrderDetailServ
         detail.setCulturePurpose(previousPurpose);
         apply(detail, request, false);
         String purpose = detail.getCulturePurpose() == null ? previousPurpose : detail.getCulturePurpose();
-        microCase.setCulturePurpose(MicroCulturePurpose.validate(purpose, microCase.getSiteId() != null));
+        microCase.setCulturePurpose(Objects.equals(purpose, previousPurpose) ? previousPurpose
+                : purposes.validate(purpose, microCase.getSiteId() != null));
         caseDAO.update(microCase);
         detail.setCultureMethodId(microCase.getCultureMethodId());
 
@@ -122,15 +125,11 @@ public class MicroCaseOrderDetailServiceImpl implements MicroCaseOrderDetailServ
             }
             return null;
         }
-        try {
-            return switch (normalized) {
-            case "CLINICAL_DIAGNOSTIC" -> "DIAGNOSTIC";
-            case "ACTIVE_SCREENING" -> "SCREENING";
-            default -> MicroCulturePurpose.valueOf(normalized).name();
-            };
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("Unsupported culture purpose", exception);
-        }
+        return switch (normalized) {
+        case "CLINICAL_DIAGNOSTIC" -> "DIAGNOSTIC";
+        case "ACTIVE_SCREENING" -> "SCREENING";
+        default -> normalized;
+        };
     }
 
     private LocalDate parseAdmissionDate(String value, String patientOrigin) {

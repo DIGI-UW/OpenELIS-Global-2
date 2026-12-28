@@ -151,4 +151,5 @@
   <include relativeToChangelogFile="true" file="080-order-patient-message-include-result.xml"/>
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
+  <include relativeToChangelogFile="true" file="086-microbiology-culture-purpose-list.xml"/>
 </databaseChangeLog>

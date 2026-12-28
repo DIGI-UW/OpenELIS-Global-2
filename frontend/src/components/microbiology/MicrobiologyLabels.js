@@ -47,11 +47,28 @@ export const formatMicrobiologyActivityNote = (activity, intl) => {
   return activity?.note || "";
 };
 
-export const formatCulturePurpose = (intl, value) =>
-  intl.formatMessage({
-    id: ["CLINICAL_DIAGNOSTIC", "DIAGNOSTIC"].includes(value)
-      ? "microbiology.culturePurpose.clinical"
-      : ["ACTIVE_SCREENING", "SCREENING"].includes(value)
-        ? "microbiology.culturePurpose.screening"
-        : "microbiology.culturePurpose.unspecified",
-  });
+export const formatCulturePurpose = (intl, value, purposes = []) => {
+  if (["CLINICAL_DIAGNOSTIC", "DIAGNOSTIC"].includes(value)) {
+    return intl.formatMessage({ id: "microbiology.culturePurpose.clinical" });
+  }
+  if (["ACTIVE_SCREENING", "SCREENING"].includes(value)) {
+    return intl.formatMessage({ id: "microbiology.culturePurpose.screening" });
+  }
+  if (!value) {
+    return intl.formatMessage({
+      id: "microbiology.culturePurpose.unspecified",
+    });
+  }
+  return culturePurposeLabel(intl, value, purposes);
+};
+
+export const culturePurposeLabel = (intl, value, purposes = []) => {
+  const purpose = purposes.find((option) => option.code === value);
+  const key = purpose
+    ? purpose.displayKey
+    : `microbiology.case.purpose.${value}`;
+  if (key && intl.messages[key]) {
+    return intl.formatMessage({ id: key });
+  }
+  return purpose?.displayName || value;
+};

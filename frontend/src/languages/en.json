@@ -14309,6 +14309,7 @@
   "microbiology.case.purpose.POST_CLEANING_CHECK": "Post-cleaning check",
   "microbiology.case.purpose.OUTBREAK_INVESTIGATION": "Outbreak investigation",
   "microbiology.case.purpose.COMPLAINT": "Complaint",
+  "microbiology.case.purpose.CONFIRMATORY_TESTING": "Confirmatory testing",
   "microbiology.case.subject": "Patient or site",
   "microbiology.program.reportingTrack": "Reporting track",
   "microbiology.whonet.includeEnvironmental": "Include environmental isolates",

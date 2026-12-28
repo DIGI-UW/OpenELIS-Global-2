@@ -29,6 +29,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
     @org.springframework.beans.factory.annotation.Autowired
     private MicroReceivedIsolateService receivedIsolates;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.sample.service.SampleService orders;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCulturePurposeService purposes;
     private final MicroCaseDAO cases;
     private final MicroCaseRequestDAO requests;
     private final MicroCaseAnalysisDAO links;
@@ -277,8 +281,18 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
         if (orderProgram != null && orderProgram.getProgram().isShowOnMicroCase()) {
             created.setProgramId(orderProgram.getProgram().getId());
         }
+        if (siteId == null && referredIsolate(order, typeId)
+                && purposes.options(false).contains(MicroCulturePurposeService.CONFIRMATORY_TESTING)) {
+            created.setCulturePurpose(MicroCulturePurposeService.CONFIRMATORY_TESTING);
+        }
         cases.insert(created);
         return created;
+    }
+
+    private boolean referredIsolate(Sample order, String typeId) {
+        var type = sampleTypes.get(typeId);
+        return type != null && type.isMicrobiologyIsolate() && orders.getOrganizationRequester(order,
+                org.openelisglobal.common.services.TableIdService.getInstance().REFERRING_ORG_TYPE_ID) != null;
     }
 
     public List<MicroCaseRoutingRule.Candidate> candidates(String orderId) {

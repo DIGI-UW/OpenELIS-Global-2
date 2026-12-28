@@ -27,7 +27,7 @@ public class MicroCaseContextServiceTest {
     private final TestSectionService units = mock(TestSectionService.class);
     private final MicroCaseContextService service = new MicroCaseContextService(cases, authorization, activities,
             samples, sites, mock(org.openelisglobal.common.services.TableIdService.class), units,
-            mock(org.openelisglobal.program.service.ProgramService.class));
+            mock(org.openelisglobal.program.service.ProgramService.class), SeededCulturePurposeDAO.service());
     private MicroCase first;
     private MicroCase second;
     private Sample order;
