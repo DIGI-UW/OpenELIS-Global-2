@@ -317,4 +317,14 @@ public class MicroIsolate extends BaseObject<String> {
     public void setMismatchAcknowledgedAt(Timestamp value) {
         mismatchAcknowledgedAt = value;
     }
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "identification_lab_id")
+    private String identificationLabId;
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "identification_lab_number")
+    private String identificationLabNumber;
 }

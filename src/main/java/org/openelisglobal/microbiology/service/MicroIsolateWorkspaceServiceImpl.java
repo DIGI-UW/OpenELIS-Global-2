@@ -244,10 +244,21 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             var sources = cultures.getSources(caseId);
             if (received(i, sources) && senderCarrier(i, isolates.getWorkspace(caseId), sources).isEmpty())
                 bad("SENDER_REQUIRED");
-            identification.updateIdentification(isolateId, r.organismId, null, parseSignificance(r.significance),
+            var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+            var before = new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber());
+            var updated = identification.updateIdentification(isolateId, r.organismId, null,
+                    parseSignificance(r.significance),
                     "FINAL".equals(r.identificationStatus) ? MicroIsolateIdentificationStatus.CONFIRMED
                             : MicroIsolateIdentificationStatus.PRELIMINARY,
                     method, r.confidence, r.reason, r.identifiedAt, actor);
+            if (!before.equals(lab)) {
+                updated.setIdentificationLabId(lab.performingLabId());
+                updated.setIdentificationLabNumber(lab.referenceLabNumber());
+                isolates.update(updated);
+                audit(caseId, "PERFORMING_LAB_CHANGED", null,
+                        JSON.valueToTree(Map.of("isolateId", isolateId, "before", before, "after", lab)).toString(),
+                        actor);
+            }
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
         case "received-origin" -> {

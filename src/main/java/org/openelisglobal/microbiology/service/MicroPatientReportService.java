@@ -136,10 +136,12 @@ public class MicroPatientReportService {
             form.validatedResults += values.size();
         }
         for (var row : cultures.getRows(caseId))
-            if (row.getOutcome() != null && row.getOutcomeAt() != null)
+            if (row.getOutcome() != null && row.getOutcomeAt() != null) {
+                var lab = lab(row.getPerformingLabId(), row.getReferenceLabNumber());
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
-                        MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+                        lab == null ? MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt()) : null, lab));
+            }
         var release = amendments.getByCaseId(caseId).stream()
                 .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
                 .reduce((earlier, later) -> later).map(MicroCaseAmendment::getId).orElse(null);
@@ -173,9 +175,14 @@ public class MicroPatientReportService {
                 form.notes.add(new MicroPatientReportForm.Note(astNotPerformed.get(isolate.getId()).statement(), null,
                         null, "AST", isolate.getId(), true));
             form.validatedResults += rows.size();
+            var astLabs = rows.stream().map(MicroPatientReportForm.Susceptibility::runId).distinct()
+                    .map(runId -> runs.get(runId).orElseThrow())
+                    .map(run -> lab(run.getPerformingLabId(), run.getReferenceLabNumber())).filter(Objects::nonNull)
+                    .distinct().toList();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
-                    choices.getValidatedAntibioticIds(isolate.getId()).size()));
+                    choices.getValidatedAntibioticIds(isolate.getId()).size(),
+                    lab(isolate.getIdentificationLabId(), isolate.getIdentificationLabNumber()), astLabs));
         }
         form.classification = dst.evaluate(caseId).classification;
         form.notes.addAll(0,
@@ -301,5 +308,13 @@ public class MicroPatientReportService {
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException("REPORT_SNAPSHOT_INVALID", e);
         }
+    }
+
+    private MicroPatientReportForm.Lab lab(String labId, String number) {
+        if (labId == null)
+            return null;
+        var organization = organizations.getOrganizationById(labId);
+        return new MicroPatientReportForm.Lab(organization == null ? labId : organization.getOrganizationName(),
+                number);
     }
 }
