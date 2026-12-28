@@ -34,7 +34,6 @@ import org.openelisglobal.referral.action.beanitems.ReferralDisplayItem;
 import org.openelisglobal.referral.dao.ReferralDAO;
 import org.openelisglobal.referral.dao.ReferralStatusHistoryDAO;
 import org.openelisglobal.referral.fhir.service.FhirReferralService;
-import org.openelisglobal.referral.fhir.service.TestNotFullyConfiguredException;
 import org.openelisglobal.referral.form.ReferredOutTestsForm;
 import org.openelisglobal.referral.form.ReferredOutTestsForm.ReferDateType;
 import org.openelisglobal.referral.valueholder.Referral;
@@ -126,6 +125,18 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
     @Transactional(readOnly = true)
     public Referral getReferralById(String referralId) {
         return getBaseObjectDAO().getReferralById(referralId);
+    }
+
+    @Override
+    @Transactional
+    public void markFhirSendPending(String referralId, boolean pending) {
+        getBaseObjectDAO().setFhirSendPending(referralId, pending);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getReferralIdsAwaitingFhirSend(int maxResults) {
+        return getBaseObjectDAO().getReferralIdsAwaitingFhirSend(maxResults);
     }
 
     @Override
@@ -285,9 +296,9 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
         return referralItem;
     }
 
-    private String getAppropriateResultValue(List<Result> results) {
+    String getAppropriateResultValue(List<Result> results) {
         Result result = results.get(0);
-        if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(result.getResultType())) {
+        if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(result.getResultType())) {
             if (!GenericValidator.isBlankOrNull(result.getValue()) && !"0".equals(result.getValue())) {
                 Dictionary dictionary = dictionaryService.get(result.getValue());
                 if (dictionary != null) {
@@ -298,10 +309,10 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
             StringBuilder multiResult = new StringBuilder();
 
             for (Result subResult : results) {
-                if (!GenericValidator.isBlankOrNull(result.getValue()) && !"0".equals(result.getValue())) {
+                if (!GenericValidator.isBlankOrNull(subResult.getValue()) && !"0".equals(subResult.getValue())) {
                     Dictionary dictionary = dictionaryService.get(subResult.getValue());
 
-                    if (dictionary.getId() != null) {
+                    if (dictionary != null && dictionary.getId() != null) {
                         multiResult.append(dictionary.getLocalizedName());
                         multiResult.append(", ");
                     }
@@ -741,25 +752,15 @@ public class ReferralServiceImpl extends AuditableBaseObjectServiceImpl<Referral
 
     /**
      * S-14 / OGC-624: DRAFT → DISPATCHED is the moment the receiving lab needs a
-     * FHIR Task + ServiceRequest for this referral. Best-effort, mirrors the
-     * try/catch shape in {@code ReferralSetServiceImpl.updateReferralSets}: a
-     * FHIR-store outage logs an error but does NOT roll back the DB transition,
-     * since the SUBCONTRACT_DISPATCHED notification (queued right after) and the
-     * audit-history row are already committed, and rolling back would strand the
-     * operator with no recovery path.
+     * FHIR Task + ServiceRequest for this referral. Best-effort: a FHIR-store
+     * outage does NOT roll back the DB transition, since the SUBCONTRACT_DISPATCHED
+     * notification (queued right after) and the audit-history row are already
+     * committed, and rolling back would strand the operator with no recovery path.
+     * The referral is kept as not sent instead, listed as such on Reference Lab
+     * Results and sent again once the store answers (OGC-1802).
      */
     private void pushReferralToFhirStore(Referral referral) {
-        try {
-            fhirReferralService.referAnalysisesToOrganization(referral);
-        } catch (TestNotFullyConfiguredException e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "pushReferralToFhirStore",
-                    "unable to automatically refer a test that does not have a loinc code set for referral "
-                            + referral.getId());
-        } catch (FhirLocalPersistingException e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "pushReferralToFhirStore",
-                    "FHIR store unavailable while dispatching referral " + referral.getId());
-            LogEvent.logError(e);
-        }
+        fhirReferralService.sendReferral(referral);
     }
 
     /**
