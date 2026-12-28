@@ -1,6 +1,8 @@
 package org.openelisglobal.testreflex.service;
 
+import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -280,9 +282,42 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         if (reflexRule.getId() == null) {
             processReflexRule(reflexRule);
             reflexRuleDAO.insert(reflexRule);
-        } else {
-            processReflexRule(reflexRule);
-            reflexRuleDAO.update(reflexRule);
+            return;
+        }
+        ReflexRule stored = reflexRuleDAO.get(reflexRule.getId()).orElse(null);
+        if (stored == null || !sameVersion(reflexRule.getLastupdated(), stored.getLastupdated())) {
+            throw changedSinceRead(reflexRule.getRuleName());
+        }
+        clearTestReflexes(stored.getConditions());
+        processReflexRule(reflexRule);
+        reflexRuleDAO.update(reflexRule);
+    }
+
+    /**
+     * Whether a copy read at {@code read} is the stored version, to the millisecond
+     * the page receives it in.
+     */
+    private static boolean sameVersion(Timestamp read, Timestamp stored) {
+        return read != null && stored != null && read.getTime() == stored.getTime();
+    }
+
+    private static ReflexRuleViolation changedSinceRead(String ruleName) {
+        return new ReflexRuleViolation(CHANGED_SINCE_READ, Map.of("name", ruleName == null ? "" : ruleName.trim()));
+    }
+
+    /**
+     * Deletes the reflex rows written for the conditions, so none of them fires
+     * until the rule writes its rows again.
+     */
+    private void clearTestReflexes(Collection<ReflexRuleCondition> conditions) {
+        if (conditions == null) {
+            return;
+        }
+        for (ReflexRuleCondition condition : conditions) {
+            if (condition.getId() != null && condition.getTestAnalyteId() != null) {
+                baseObjectDAO.getTestReflexsByTestAnalyteId(condition.getTestAnalyteId().toString())
+                        .forEach(baseObjectDAO::delete);
+            }
         }
     }
 
@@ -295,16 +330,16 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     @Override
     @Transactional()
     public boolean deactivateReflexRule(String id) {
+        return deactivateReflexRule(id, null);
+    }
+
+    @Override
+    @Transactional()
+    public boolean deactivateReflexRule(String id, Timestamp readVersion) {
         Optional<ReflexRule> rule = reflexRuleDAO.get(Integer.valueOf(id));
         if (rule.isPresent()) {
-            // clear all the existing reflex tests
-            for (ReflexRuleCondition condition : rule.get().getConditions()) {
-                if (condition.getId() != null && condition.getTestAnalyteId() != null) {
-                    List<TestReflex> reflexes = baseObjectDAO
-                            .getTestReflexsByTestAnalyteId(condition.getTestAnalyteId().toString());
-                    reflexes.forEach(r -> baseObjectDAO.delete(r));
-                }
-            }
+            checkReadVersion(rule.get(), readVersion);
+            clearTestReflexes(rule.get().getConditions());
             rule.get().setActive(false);
             reflexRuleDAO.update(rule.get());
             return true;
@@ -315,15 +350,28 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     @Override
     @Transactional()
     public boolean activateReflexRule(String id) {
+        return activateReflexRule(id, null);
+    }
+
+    @Override
+    @Transactional()
+    public boolean activateReflexRule(String id, Timestamp readVersion) {
         Optional<ReflexRule> rule = reflexRuleDAO.get(Integer.valueOf(id));
         if (rule.isPresent()) {
             ReflexRule loaded = rule.get();
+            checkReadVersion(loaded, readVersion);
             loaded.setActive(true);
             processReflexRule(loaded);
             reflexRuleDAO.update(loaded);
             return true;
         }
         return false;
+    }
+
+    private static void checkReadVersion(ReflexRule stored, Timestamp readVersion) {
+        if (readVersion != null && !sameVersion(readVersion, stored.getLastupdated())) {
+            throw changedSinceRead(stored.getRuleName());
+        }
     }
 
     private void processReflexRule(ReflexRule rule) {
@@ -340,14 +388,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             rule.setAnalyteId(Integer.valueOf(analyte.getId()));
         }
 
-        // clear all the existing reflex tests
-        for (ReflexRuleCondition condition : rule.getConditions()) {
-            if (condition.getId() != null && condition.getTestAnalyteId() != null) {
-                List<TestReflex> reflexes = baseObjectDAO
-                        .getTestReflexsByTestAnalyteId(condition.getTestAnalyteId().toString());
-                reflexes.forEach(r -> baseObjectDAO.delete(r));
-            }
-        }
+        clearTestReflexes(rule.getConditions());
 
         for (ReflexRuleCondition condition : rule.getConditions()) {
             // A condition may only name a component of the test it triggers on;

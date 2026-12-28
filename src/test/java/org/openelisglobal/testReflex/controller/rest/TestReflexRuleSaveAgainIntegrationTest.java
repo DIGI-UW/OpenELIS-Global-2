@@ -8,7 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.List;
 import java.util.UUID;
 import org.junit.After;
 import org.junit.Before;
@@ -22,6 +24,8 @@ import org.springframework.test.web.servlet.ResultActions;
  * reloading the page. The save answers with the rule's id, so a rule made on
  * the page can be switched and saved again as itself; a copy of the rule read
  * before another save is refused with a reason instead of a bare server error.
+ * A switch from such a copy is refused too, and a save names a stored rule at
+ * its stored version or makes none.
  */
 public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -57,8 +61,10 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     public void cleanup() {
         jdbcTemplate.update("DELETE FROM clinlims.test_reflex WHERE test_id IN (?, ?) OR add_test_id IN (?, ?)",
                 TRIGGER, ADDED, TRIGGER, ADDED);
-        jdbcTemplate.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id IN"
-                + " (SELECT id FROM clinlims.reflex_rule WHERE rule_name = ?)", NAME);
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id IN"
+                        + " (SELECT id FROM clinlims.reflex_rule WHERE rule_name = ?) OR test_id = ?",
+                NAME, String.valueOf(TRIGGER));
         jdbcTemplate.update("DELETE FROM clinlims.reflex_rule_action WHERE reflex_rule_id IN"
                 + " (SELECT id FROM clinlims.reflex_rule WHERE rule_name = ?)", NAME);
         jdbcTemplate.update("DELETE FROM clinlims.reflex_rule WHERE rule_name = ?", NAME);
@@ -113,6 +119,105 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
 
         save(readBefore).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
+    }
+
+    @Test
+    public void aSwitchFromACopyReadBeforeASaveIsRefusedAndLeavesTheRuleOn() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        JsonNode readBefore = read(storedId());
+        save(readBefore.toString()).andExpect(status().isOk());
+
+        switchRule("deactivate", readBefore.get("lastupdated").asLong()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"))
+                .andExpect(jsonPath("$.messageArgs.name").value(NAME));
+
+        assertEquals(Boolean.TRUE, active());
+    }
+
+    @Test
+    public void aSwitchFromTheStoredVersionGoesThroughAndItsCopySavesAgain() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        assertEquals(Boolean.FALSE, active());
+        switchRule("activate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        assertEquals(Boolean.TRUE, active());
+
+        save(read(storedId()).toString()).andExpect(status().isOk());
+    }
+
+    @Test
+    public void aSaveWithAnIdButNoVersionIsRefusedAndMakesNoSecondRule() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        ObjectNode copy = (ObjectNode) read(storedId());
+        copy.remove("lastupdated");
+
+        save(copy.toString()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
+
+        assertEquals(1, rulesNamed());
+    }
+
+    @Test
+    public void aSaveNamingNoStoredRuleIsRefusedAndMakesNoRule() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        rule.put("id", 965999);
+        rule.put("lastupdated", 1798447626532L);
+
+        save(rule.toString()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
+
+        assertEquals(0, rulesNamed());
+    }
+
+    /**
+     * A condition taken off a rule leaves no reflex row behind: "above 5" removed
+     * from a rule that keeps "above 800000" no longer adds the test for 500.
+     */
+    @Test
+    public void aConditionTakenOffTheRuleStopsFiring() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ObjectNode second = ((ObjectNode) rule.get("conditions").get(0)).deepCopy();
+        second.put("value", "800000");
+        ((ArrayNode) rule.get("conditions")).add(second);
+        save(rule.toString()).andExpect(status().isOk());
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+
+        ObjectNode stored = (ObjectNode) read(storedId());
+        ArrayNode kept = json.createArrayNode();
+        stored.get("conditions").forEach(condition -> {
+            if (!condition.get("value").asText().startsWith("5")) {
+                kept.add(condition);
+            }
+        });
+        assertEquals(1, kept.size());
+        stored.set("conditions", kept);
+        save(stored.toString()).andExpect(status().isOk());
+
+        assertEquals(List.of("800000.0"), reflexValues());
+    }
+
+    private ResultActions switchRule(String action, long readVersion) throws Exception {
+        return mockMvc.perform(post("/rest/" + action + "-reflexrule/" + storedId())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"lastupdated\":" + readVersion + "}"));
+    }
+
+    private Boolean active() {
+        return jdbcTemplate.queryForObject("SELECT active FROM clinlims.reflex_rule WHERE id = ?", Boolean.class,
+                storedId());
+    }
+
+    private int rulesNamed() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.reflex_rule WHERE rule_name = ?",
+                Integer.class, NAME);
+    }
+
+    /** The values the rule's reflex rows fire on, lowest first. */
+    private List<String> reflexValues() {
+        return jdbcTemplate.queryForList(
+                "SELECT non_dictionary_value FROM clinlims.test_reflex WHERE test_id = ?"
+                        + " AND add_test_id = ? ORDER BY CAST(non_dictionary_value AS numeric)",
+                String.class, TRIGGER, ADDED);
     }
 
     private ResultActions save(String rule) throws Exception {

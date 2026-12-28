@@ -4,6 +4,7 @@ import static org.openelisglobal.testreflex.service.TestReflexServiceImpl.CHANGE
 
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,8 +53,9 @@ public class TestReflexRuleRestController {
     /**
      * Saves a rule and answers with its id, so the page can switch and save a rule
      * it made as that rule (OGC-1821). A copy of the rule read before another save
-     * or switch of it is refused with 409 and {@code reflex.error.changedSinceRead}
-     * instead of a bare server error.
+     * or switch of it, or one with an id but no version or naming no stored rule,
+     * is refused with 409 and {@code reflex.error.changedSinceRead} instead of a
+     * bare server error or a second copy of the rule.
      */
     @PostMapping(value = "reflexrule", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -66,6 +68,8 @@ public class TestReflexRuleRestController {
         }
         try {
             reflexService.saveOrUpdateReflexRule(reflexRule);
+        } catch (ReflexRuleViolation violation) {
+            return refusal(HttpStatus.CONFLICT, violation);
         } catch (RuntimeException e) {
             if (!changedSinceRead(e)) {
                 throw e;
@@ -96,20 +100,35 @@ public class TestReflexRuleRestController {
         return ResponseEntity.status(status).body(body);
     }
 
+    /**
+     * Switches a rule off. The page sends the version it read the rule at, as
+     * {@code {"lastupdated": ...}}; a rule saved or switched since then is refused
+     * with 409 and {@code reflex.error.changedSinceRead} (OGC-1821). A switch sent
+     * with no version is not checked.
+     */
     @PostMapping(value = "deactivate-reflexrule/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Void> deactivateReflexRule(@PathVariable String id) {
-        return setReflexRuleActive(id, false);
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> deactivateReflexRule(@PathVariable String id,
+            @RequestBody(required = false) ReflexRule read) {
+        return setReflexRuleActive(id, false, read);
     }
 
+    /** Switches a rule on, checked as a switch off is. */
     @PostMapping(value = "activate-reflexrule/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<Void> activateReflexRule(@PathVariable String id) {
-        return setReflexRuleActive(id, true);
+    @ResponseBody
+    public ResponseEntity<Map<String, Object>> activateReflexRule(@PathVariable String id,
+            @RequestBody(required = false) ReflexRule read) {
+        return setReflexRuleActive(id, true, read);
     }
 
-    private ResponseEntity<Void> setReflexRuleActive(String id, boolean active) {
+    private ResponseEntity<Map<String, Object>> setReflexRuleActive(String id, boolean active, ReflexRule read) {
+        Timestamp readVersion = read == null ? null : read.getLastupdated();
         try {
-            boolean updated = active ? reflexService.activateReflexRule(id) : reflexService.deactivateReflexRule(id);
+            boolean updated = active ? reflexService.activateReflexRule(id, readVersion)
+                    : reflexService.deactivateReflexRule(id, readVersion);
             return updated ? ResponseEntity.ok().build() : ResponseEntity.status(HttpStatus.NOT_FOUND).build();
+        } catch (ReflexRuleViolation violation) {
+            return refusal(HttpStatus.CONFLICT, violation);
         } catch (RuntimeException e) {
             logger.error("Failed to set Active={} on reflex rule {}", active, id, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

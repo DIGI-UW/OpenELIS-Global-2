@@ -23,7 +23,6 @@ import AutoComplete from "../../common/AutoComplete";
 import RuleBuilderFormValues from "../../formModel/innitialValues/RuleBuilderFormValues";
 import {
   getFromOpenElisServer,
-  postToOpenElisServer,
   postToOpenElisServerFullResponse,
   resolveApiErrorMessage,
 } from "../../utils/Utils";
@@ -119,7 +118,7 @@ const withStoredCopy = (rule, stored) => {
 const bodyOf = async (response) => {
   try {
     return await response.clone().json();
-  } catch (e) {
+  } catch {
     return null;
   }
 };
@@ -602,7 +601,10 @@ function ReflexRule() {
    * as the list is when the answer comes; it wrote back the whole list as it
    * was at the click, losing a rule added while the request was out. Saves
    * and switches wait until the switched rule's stored copy is in, so none
-   * of them names the version the switch replaced.
+   * of them names the version the switch replaced. The switch names the
+   * version the page read, so a rule changed elsewhere since is refused with
+   * the reason rather than switched: taking the newer version for the page's
+   * older conditions would let the next save overwrite that change.
    */
   const toggleRule = (e, index) => {
     const rule = ruleList[index];
@@ -617,20 +619,25 @@ function ReflexRule() {
       const endpoint = e
         ? "/rest/activate-reflexrule/" + rule.id
         : "/rest/deactivate-reflexrule/" + rule.id;
-      postToOpenElisServer(endpoint, {}, (status) => {
-        if (status == 200) {
-          takeStoredCopy(index, rule.id, releaseSubmit);
-        } else {
-          releaseSubmit();
-          setActive(!e);
-          setNotificationVisible(true);
-          addNotification({
-            kind: NotificationKinds.error,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({ id: "save.error.msg" }),
-          });
-        }
-      });
+      postToOpenElisServerFullResponse(
+        endpoint,
+        JSON.stringify({ lastupdated: rule.lastupdated }),
+        async (response) => {
+          if (response?.status === 200) {
+            takeStoredCopy(index, rule.id, releaseSubmit);
+          } else {
+            const body = await bodyOf(response);
+            releaseSubmit();
+            setActive(!e);
+            setNotificationVisible(true);
+            addNotification({
+              kind: NotificationKinds.error,
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: resolveApiErrorMessage(intl, body, "save.error.msg"),
+            });
+          }
+        },
+      );
     }
   };
 
@@ -650,19 +657,25 @@ function ReflexRule() {
    * Tells how a save went. A saved rule whose card is off the page when the
    * answer comes still says it was saved, and takes its stored copy before
    * Submit and the switches are offered again, so the next save or switch
-   * names the rule as stored. A refusal says what the server gave as the
-   * reason (a duplicate or switched-off name, a condition left unfinished, a
-   * rule changed since the page loaded it); every refusal read "Duplicate
-   * Calculation Name or Error while saving".
+   * names the rule as stored. A new rule takes the id the save answered at
+   * once, so its switch works even when the stored copy cannot be read. A
+   * refusal says what the server gave as the reason (a duplicate or
+   * switched-off name, a condition left unfinished, a rule changed since the
+   * page loaded it); every refusal read "Duplicate Calculation Name or Error
+   * while saving".
    */
   const handleSubmited = async (response, index) => {
     if (response?.status === 200) {
       const saved = await bodyOf(response);
-      takeStoredCopy(
-        index,
-        saved?.id ?? ruleListRef.current[index]?.id,
-        releaseSubmit,
-      );
+      const id = saved?.id ?? ruleListRef.current[index]?.id;
+      if (id != null && componentMounted.current) {
+        setRuleList((current) =>
+          current.map((rule, place) =>
+            place === index && rule.id == null ? { ...rule, id } : rule,
+          ),
+        );
+      }
+      takeStoredCopy(index, id, releaseSubmit);
       setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.success,

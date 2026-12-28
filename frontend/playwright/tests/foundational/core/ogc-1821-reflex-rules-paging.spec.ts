@@ -34,6 +34,11 @@ const STAMP = Date.now().toString().slice(-8);
 const SCREEN = `PW1821 screen ${STAMP}`;
 const TARGET = `PW1821 target ${STAMP}`;
 const FIRING_RULE = `PW1821 fires ${STAMP}`;
+const SCREEN_TWO = `PW1821 screen two ${STAMP}`;
+const TARGET_TWO = `PW1821 target two ${STAMP}`;
+const TWO_CONDITIONS = `PW1821 two conditions ${STAMP}`;
+const CHANGED_ELSEWHERE = (name: string) =>
+  `The rule "${name}" was changed after this page loaded it. Reload the page, then make your change again.`;
 const ruleName = (n: number) =>
   `PW1821 paging rule ${String(n).padStart(2, "0")}`;
 
@@ -324,6 +329,7 @@ async function pickSampleType(
   page: Page,
   card: ReturnType<typeof ruleCards>,
   field: "conditionSample" | "reflexSample",
+  row = 0,
 ) {
   const tests = page.waitForResponse((r) =>
     r
@@ -331,9 +337,80 @@ async function pickSampleType(
       .includes(`/rest/test-display-beans?sampleType=${SERUM_SAMPLE_TYPE_ID}`),
   );
   await card
-    .locator(`select[id$="_0_${field}"]`)
+    .locator(`select[id$="_${row}_${field}"]`)
     .selectOption(SERUM_SAMPLE_TYPE_ID);
   await tests;
+}
+
+/** Fills one condition row: a select-list test equal to one of its options. */
+async function fillCondition(
+  page: Page,
+  card: ReturnType<typeof ruleCards>,
+  row: number,
+  testName: string,
+  option: string,
+) {
+  await pickSampleType(page, card, "conditionSample", row);
+  await card.locator(`input[id$="_${row}_conditionTestId"]`).fill(testName);
+  await card
+    .locator("ul.suggestions li", { hasText: testName })
+    .first()
+    .click();
+  await card.locator(`select[id$="_${row}_relation"]`).selectOption("EQUALS");
+  await card
+    .locator(`select[id$="_${row}_value"]`)
+    .selectOption({ label: option });
+}
+
+/** Fills the first action row with the test the rule adds. */
+async function fillAction(
+  page: Page,
+  card: ReturnType<typeof ruleCards>,
+  testName: string,
+) {
+  await pickSampleType(page, card, "reflexSample");
+  await card.locator('input[id$="_0_reflexTestId"]').fill(testName);
+  await card
+    .locator("ul.suggestions li", { hasText: testName })
+    .first()
+    .click();
+}
+
+const resultRow = (page: Page, testName: string) =>
+  page.getByRole("main").getByRole("row").filter({ hasText: testName });
+
+/**
+ * Orders the test on a new serum sample and saves the option as its result
+ * at results entry, then opens the order's results again so the tests the
+ * save added are listed.
+ */
+async function enterResult(page: Page, testName: string, option: string) {
+  const accession = await createSampleOrder(page, {
+    labNo: "",
+    receivedDate: "",
+    receivedTime: "",
+    sampleTypeId: SERUM_SAMPLE_TYPE_ID,
+    testIds: testIds[testName],
+  });
+  const results = `/Results?accessionNumber=${encodeURIComponent(accession)}`;
+  await page.goto(results, { waitUntil: "domcontentloaded" });
+  const row = resultRow(page, testName).first();
+  await expect(row).toBeVisible({ timeout: NAV_TIMEOUT });
+  await row
+    .locator('select[id^="unifiedResultValue-"]')
+    .selectOption({ label: option });
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes("/rest/results-entry/analysis/") &&
+      r.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  await row.getByRole("button", { name: /^save$/i }).click();
+  expect((await saved).status()).toBe(200);
+  await page.goto(results, { waitUntil: "domcontentloaded" });
+  await expect(resultRow(page, testName).first()).toBeVisible({
+    timeout: NAV_TIMEOUT,
+  });
 }
 
 /** Saves a found card and waits for the answer, which is returned. */
@@ -377,6 +454,8 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
       await seedRules(page);
       await createSelectTest(page, SCREEN, ["Positive", "Negative"]);
       await createSelectTest(page, TARGET, ["Reactive", "Non-reactive"]);
+      await createSelectTest(page, SCREEN_TWO, ["Positive", "Negative"]);
+      await createSelectTest(page, TARGET_TWO, ["Reactive", "Non-reactive"]);
     });
   });
 
@@ -505,12 +584,63 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
 
     expect(response.status()).toBe(409);
     await expect(
-      page
-        .getByText(
-          `The rule "${ruleName(SEEDED - 2)}" was changed after this page loaded it. Reload the page, then make your change again.`,
-        )
-        .first(),
+      page.getByText(CHANGED_ELSEWHERE(ruleName(SEEDED - 2))).first(),
     ).toBeVisible({ timeout: UI_TIMEOUT });
+  });
+
+  test("a switch of a rule changed since the page loaded it says why and leaves the rule as stored", async ({
+    page,
+  }) => {
+    const target = await ruleNamed(page, ruleName(SEEDED - 3));
+    expect(target.active).toBe(false);
+    await openRules(page);
+    await searchBox(page).fill(ruleName(SEEDED - 3));
+    const card = ruleCards(page).first();
+    await saveElsewhere(page, target.id);
+
+    const refused = await switchCard(
+      page,
+      card,
+      `/rest/activate-reflexrule/${target.id}`,
+    );
+
+    expect(refused.status()).toBe(409);
+    await expect(
+      page.getByText(CHANGED_ELSEWHERE(ruleName(SEEDED - 3))).first(),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+    await expect(card.getByRole("switch")).not.toBeChecked();
+    expect((await ruleNamed(page, ruleName(SEEDED - 3))).active).toBe(false);
+  });
+
+  test("a condition taken off a rule stops firing, and the condition kept still fires", async ({
+    page,
+  }) => {
+    test.setTimeout(NAV_TIMEOUT * 6);
+    await openRules(page);
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = ruleCards(page).last();
+    await card.getByRole("textbox", { name: "Rule Name" }).fill(TWO_CONDITIONS);
+    await card.getByRole("button", { name: "View Rule" }).click();
+    await card.locator('select[id$="_overall"]').selectOption("ANY");
+    await fillCondition(page, card, 0, SCREEN_TWO, "Positive");
+    await card.getByRole("button", { name: "Add Condition" }).click();
+    await fillCondition(page, card, 1, SCREEN_TWO, "Negative");
+    await fillAction(page, card, TARGET_TWO);
+    expect((await submitCard(page, card)).response.status()).toBe(200);
+    expect((await ruleNamed(page, TWO_CONDITIONS)).conditions).toHaveLength(2);
+
+    await card.getByRole("button", { name: "Remove Condition" }).nth(1).click();
+    await expect(card.locator('select[id$="_1_value"]')).toHaveCount(0);
+    expect((await submitCard(page, card)).response.status()).toBe(200);
+    expect((await ruleNamed(page, TWO_CONDITIONS)).conditions).toHaveLength(1);
+
+    await enterResult(page, SCREEN_TWO, "Positive");
+    await expect(resultRow(page, TARGET_TWO)).toHaveCount(1, {
+      timeout: LONG_TIMEOUT,
+    });
+
+    await enterResult(page, SCREEN_TWO, "Negative");
+    await expect(resultRow(page, TARGET_TWO)).toHaveCount(0);
   });
 
   test("a refused save says why", async ({ page }) => {
@@ -558,22 +688,8 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     await card.getByRole("textbox", { name: "Rule Name" }).fill(FIRING_RULE);
     await card.getByRole("button", { name: "View Rule" }).click();
     await card.locator('select[id$="_overall"]').selectOption("ANY");
-    await pickSampleType(page, card, "conditionSample");
-    await card.locator('input[id$="_0_conditionTestId"]').fill(SCREEN);
-    await card
-      .locator("ul.suggestions li", { hasText: SCREEN })
-      .first()
-      .click();
-    await card.locator('select[id$="_0_relation"]').selectOption("EQUALS");
-    await card
-      .locator('select[id$="_0_value"]')
-      .selectOption({ label: "Positive" });
-    await pickSampleType(page, card, "reflexSample");
-    await card.locator('input[id$="_0_reflexTestId"]').fill(TARGET);
-    await card
-      .locator("ul.suggestions li", { hasText: TARGET })
-      .first()
-      .click();
+    await fillCondition(page, card, 0, SCREEN, "Positive");
+    await fillAction(page, card, TARGET);
     const { response } = await submitCard(page, card);
     expect(response.status()).toBe(200);
     const made = await ruleNamed(page, FIRING_RULE);

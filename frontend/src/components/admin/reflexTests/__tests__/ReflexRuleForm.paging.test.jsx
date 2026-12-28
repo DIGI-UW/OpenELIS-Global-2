@@ -33,6 +33,7 @@ const rules = () =>
     toggled: true,
     active: false,
     analyteId: null,
+    lastupdated: 1000 + i + 1,
     conditions: [
       {
         id: i + 1,
@@ -71,6 +72,7 @@ const testsOfSample = {
 const server = vi.hoisted(() => ({
   rules: null,
   stored: null,
+  failStored: false,
   holdStored: false,
   arriveStored: null,
   holdMap: false,
@@ -84,6 +86,9 @@ vi.mock("../../../utils/Utils", async () => ({
     .resolveApiErrorMessage,
   getFromOpenElisServer: vi.fn((url, callback) => {
     if (typeof callback !== "function") return;
+    if (url.startsWith("/rest/reflexrules?id=") && server.failStored) {
+      return callback(undefined);
+    }
     if (url.startsWith("/rest/reflexrules?id=") && server.stored) {
       const answer = () => callback([server.stored(url.split("=")[1])]);
       if (server.holdStored) {
@@ -178,11 +183,25 @@ const addRule = () =>
 const noMatch = (text) =>
   messages["reflex.search.noMatch"].replace("{search}", text);
 
+/** A server answer as the form reads it. */
+const response = (status, body) => ({
+  status,
+  clone: () => ({ json: async () => body }),
+});
+
+/** Every switch sent, with the body it carried. */
+const sentSwitches = () =>
+  vi
+    .mocked(postToOpenElisServerFullResponse)
+    .mock.calls.filter(([url]) => url.includes("activate-reflexrule/"))
+    .map(([url, body]) => ({ url, body: JSON.parse(body) }));
+
 describe("Reflex rules come a page at a time (OGC-1821)", () => {
   afterEach(() => {
     cleanup();
     server.rules = null;
     server.stored = null;
+    server.failStored = false;
     server.holdStored = false;
     server.arriveStored = null;
     server.holdMap = false;
@@ -367,11 +386,9 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
 
     await user.click(screen.getByRole("switch"));
 
-    expect(postToOpenElisServer).toHaveBeenCalledWith(
-      "/rest/activate-reflexrule/33",
-      {},
-      expect.any(Function),
-    );
+    expect(sentSwitches()).toEqual([
+      { url: "/rest/activate-reflexrule/33", body: { lastupdated: 1033 } },
+    ]);
   });
 
   test("saves the rule that was found, not the one in its place on the first page", async () => {
@@ -486,8 +503,8 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
   });
 
   test("turns back only the refused rule, keeping a rule added meanwhile", async () => {
-    let answer = () => {};
-    vi.mocked(postToOpenElisServer).mockImplementation(
+    let answer = async () => {};
+    vi.mocked(postToOpenElisServerFullResponse).mockImplementation(
       (_url, _body, callback) => {
         answer = callback;
       },
@@ -499,7 +516,7 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     expect(screen.getAllByRole("switch")[0]).toBeChecked();
     await user.click(addRule());
 
-    act(() => answer(500));
+    await act(() => answer(response(500, null)));
 
     expect(screen.getByText("41-46 of 46 items")).toBeInTheDocument();
     screen
@@ -514,21 +531,26 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     expect(screen.getAllByRole("switch")[0]).not.toBeChecked();
   });
 
-  /** Every save is accepted and answered with the saved rule's id. */
+  /**
+   * Every save is accepted and answered with the saved rule's id, and every
+   * switch is accepted.
+   */
   const savesAnswerWithId = (id) =>
     vi
       .mocked(postToOpenElisServerFullResponse)
-      .mockImplementation((_url, _body, callback) =>
-        callback({
-          status: 200,
-          clone: () => ({ json: async () => ({ id }) }),
-        }),
+      .mockImplementation((url, _body, callback) =>
+        callback(
+          url === "/rest/reflexrule"
+            ? response(200, { id })
+            : response(200, null),
+        ),
       );
 
   const sentRules = () =>
     vi
       .mocked(postToOpenElisServerFullResponse)
-      .mock.calls.map(([, body]) => JSON.parse(body));
+      .mock.calls.filter(([url]) => url === "/rest/reflexrule")
+      .map(([, body]) => JSON.parse(body));
 
   test("switches off a rule made with Add Rule once it is saved", async () => {
     savesAnswerWithId(46);
@@ -539,9 +561,6 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
       active: true,
       lastupdated: 2000,
     });
-    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
-      done(200),
-    );
     const user = userEvent.setup();
     renderForm();
     await screen.findByDisplayValue(name(1));
@@ -556,11 +575,31 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
 
     await user.click(screen.getAllByRole("switch")[5]);
 
-    expect(postToOpenElisServer).toHaveBeenCalledWith(
-      "/rest/deactivate-reflexrule/46",
-      {},
-      expect.any(Function),
+    expect(sentSwitches()).toEqual([
+      { url: "/rest/deactivate-reflexrule/46", body: { lastupdated: 2000 } },
+    ]);
+  });
+
+  test("switches a rule made with Add Rule when its stored copy cannot be read", async () => {
+    savesAnswerWithId(46);
+    server.failStored = true;
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    await user.click(addRule());
+    await user.type(
+      screen.getAllByLabelText(messages["rulebuilder.label.ruleName"])[5],
+      "Made here",
     );
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue("Made here").closest("form"));
+    });
+
+    await user.click(screen.getAllByRole("switch")[5]);
+
+    expect(sentSwitches()).toEqual([
+      { url: "/rest/deactivate-reflexrule/46", body: {} },
+    ]);
   });
 
   test("saves a rule again with the copy stored by its last save", async () => {
@@ -584,9 +623,6 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
   test("saves a rule after a switch with the copy the switch stored", async () => {
     savesAnswerWithId(1);
     server.stored = () => ({ ...rules()[0], active: true, lastupdated: 3000 });
-    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
-      done(200),
-    );
     const user = userEvent.setup();
     renderForm();
     await screen.findByDisplayValue(name(1));
@@ -671,9 +707,7 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
   test("holds Submit until a switched rule's stored copy is in", async () => {
     server.stored = () => ({ ...rules()[0], active: true, lastupdated: 3000 });
     server.holdStored = true;
-    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
-      done(200),
-    );
+    savesAnswerWithId(1);
     const user = userEvent.setup();
     renderForm();
     await screen.findByDisplayValue(name(1));
@@ -713,6 +747,41 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
           name(1),
         ),
       }),
+    );
+  });
+
+  test("says why a switch of a rule changed elsewhere is refused, and keeps the page's copy", async () => {
+    vi.mocked(postToOpenElisServerFullResponse).mockImplementation(
+      (_url, _body, callback) =>
+        callback(
+          response(409, {
+            messageKey: "reflex.error.changedSinceRead",
+            messageArgs: { name: name(1) },
+          }),
+        ),
+    );
+    server.stored = () => ({ ...rules()[0], lastupdated: 9000 });
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    vi.mocked(getFromOpenElisServer).mockClear();
+
+    await user.click(screen.getAllByRole("switch")[0]);
+
+    expect(notices.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: messages["reflex.error.changedSinceRead"].replace(
+          "{name}",
+          name(1),
+        ),
+      }),
+    );
+    expect(screen.getAllByRole("switch")[0]).not.toBeChecked();
+    expect(screen.getAllByRole("button", { name: "Submit" })[0]).toBeEnabled();
+    expect(getFromOpenElisServer).not.toHaveBeenCalledWith(
+      "/rest/reflexrules?id=1",
+      expect.any(Function),
     );
   });
 
