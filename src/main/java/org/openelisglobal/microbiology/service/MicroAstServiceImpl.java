@@ -458,6 +458,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setOverrideInterpretation(overrideInterpretation.name());
         reading.setOverrideReason(overrideReason.trim());
         reading.setOverrideRuleId(null);
+        reading.setOverrideRuleVersion(null);
         recordOverrideEvent(readingId, MicroAstOverrideAction.OVERRIDE, fromInterpretation,
                 overrideInterpretation.name(), overrideReason, performedBy, null);
         MicroAstReading updated = readingDAO.update(reading);
@@ -491,6 +492,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setOverrideInterpretation(null);
         reading.setOverrideReason(null);
         reading.setOverrideRuleId(null);
+        reading.setOverrideRuleVersion(null);
         MicroAstReading updated = readingDAO.update(reading);
         applyReportDefault(run, reading.getAntibioticId(), reading.getInterpretation());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy,
@@ -958,10 +960,11 @@ public class MicroAstServiceImpl implements MicroAstService {
                     String reason = "Expert rule no longer applies after re-identification";
                     recordOverrideEvent(reading.getId(), MicroAstOverrideAction.REVERT,
                             reading.getOverrideInterpretation(), reading.getInterpretation(), reason, performedBy,
-                            reading.getOverrideRuleId());
+                            reading.getOverrideRuleId(), reading.getOverrideRuleVersion());
                     reading.setOverrideInterpretation(null);
                     reading.setOverrideReason(null);
                     reading.setOverrideRuleId(null);
+                    reading.setOverrideRuleVersion(null);
                     readingDAO.update(reading);
                     recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy,
                             reason, "{\"readingId\":\"" + reading.getId() + "\"}");

@@ -10852,6 +10852,7 @@
   "microbiology.admin.astRules.history": "History",
   "microbiology.admin.astRules.historyFor": "History {antibiotic}",
   "microbiology.admin.astRules.historyTitle": "Change history",
+  "microbiology.admin.astRules.historyVersion": "Version {version}",
   "microbiology.admin.astRules.inactive": "Inactive",
   "microbiology.admin.astRules.interpretationError": "The interpretation rule could not be saved.",
   "microbiology.admin.astRules.interpretationRule": "Interpretation rule",

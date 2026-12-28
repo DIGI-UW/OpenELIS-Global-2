@@ -788,6 +788,12 @@ export default function AstRulesPage() {
           <Stack gap={5}>
             {history.entries.map((entry, index) => (
               <div key={entry.revision || index}>
+                <p>
+                  {intl.formatMessage(
+                    { id: "microbiology.admin.astRules.historyVersion" },
+                    { version: entry.revision },
+                  )}
+                </p>
                 <p>{labTimestamp(entry.changedAt)}</p>
                 <p>{entry.changedByName}</p>
                 {changes(entry).map((change) => (
