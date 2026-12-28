@@ -1,5 +1,6 @@
 package org.openelisglobal.test.controller.rest;
 
+import static org.junit.Assert.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -28,12 +29,15 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.test.form.BatchTestReassignmentForm;
 import org.openelisglobal.test.validator.BatchTestReassignmentFormValidator;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.Errors;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
 /**
@@ -114,6 +118,34 @@ public class BatchTestReassignmentRestControllerTest {
                 .andExpect(jsonPath("$.message").value("A record with this name already exists."));
 
         verify(fhirTransformService, never()).transformAnalysisByIds(any());
+    }
+
+    @Test
+    public void missingOptionalBucketListsAreAccepted() throws Exception {
+        save("{\"replace\":[]}").andExpect(status().isOk());
+    }
+
+    @Test
+    public void aNonArrayFieldValueIsRefusedWith400NamingTheField() throws Exception {
+        save("{\"replace\":123}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("validation"))
+                .andExpect(jsonPath("$.fieldErrors[*].field", CoreMatchers.hasItem("jsonWad")));
+    }
+
+    @Test
+    public void aNonObjectJsonPayloadIsRefusedWith400NamingTheField() throws Exception {
+        save("[]").andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("validation"))
+                .andExpect(jsonPath("$.fieldErrors[*].field", CoreMatchers.hasItem("jsonWad")));
+    }
+
+    @Test
+    public void nullJsonWadDoesNotThrowNullPointerException() {
+        BatchTestReassignmentForm form = new BatchTestReassignmentForm();
+        form.setJsonWad(null);
+        Errors errors = new BeanPropertyBindingResult(form, "form");
+
+        formValidator.validate(form, errors);
+
+        assertFalse(errors.hasErrors());
     }
 
     private ResultActions save(String jsonWad) throws Exception {

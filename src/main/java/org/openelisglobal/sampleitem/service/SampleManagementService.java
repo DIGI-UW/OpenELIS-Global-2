@@ -121,4 +121,22 @@ public interface SampleManagementService {
      *                                  completed)
      */
     CancelTestResponse cancelTest(CancelTestForm form, String sysUserId);
+
+    /**
+     * Retest a test on its sample item: cancels the analysis and orders the same
+     * test again on the same item, in one save. Nothing is left half done: when the
+     * repeat cannot be ordered the analysis stays as it was, and the order never
+     * looks complete between the two steps, so its ready notice waits for the
+     * repeat. An item whose volume is not recorded can be retested; one whose
+     * recorded volume is used up cannot.
+     *
+     * @param form      the analysis and its sample item
+     * @param sysUserId the system user ID for audit trail
+     * @return the result, whose analysis ID is the repeat's
+     * @throws IllegalArgumentException if the analysis is not found or is not on
+     *                                  the sample item
+     * @throws IllegalStateException    if the analysis cannot be cancelled or the
+     *                                  item's recorded volume is used up
+     */
+    CancelTestResponse retest(CancelTestForm form, String sysUserId);
 }

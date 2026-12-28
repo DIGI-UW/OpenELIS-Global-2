@@ -112,7 +112,7 @@ public class ResultsValidationRetroCIUtility {
     private static String CD4_COUNT_SORT_NUMBER;
 
     private ResultsLoadUtility resultsLoadUtility = SpringContext.getBean(ResultsLoadUtility.class);
-    private static List<String> notValidStatus = new ArrayList<>();
+    private List<String> notValidStatus = new ArrayList<>();
     private Map<String, String> testIdToUnits = new HashMap<>();
     private Map<String, Boolean> accessionToValidMap;
     private String totalTestName = "";
@@ -624,7 +624,7 @@ public class ResultsValidationRetroCIUtility {
             }
 
             if (!GenericValidator.isBlankOrNull(analysisResultItem.getStatusId())
-                    && !statusList.contains(Integer.parseInt(analysisResultItem.getStatusId()))) {
+                    && !statusList.contains(analysisResultItem.getStatusId())) {
                 readyForValidation = false;
             }
 

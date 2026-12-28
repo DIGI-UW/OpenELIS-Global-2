@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.hl7.fhir.r4.model.Annotation;
+import org.hl7.fhir.r4.model.CodeableConcept;
+import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Observation;
@@ -37,6 +39,7 @@ import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -194,6 +197,7 @@ public class ObservationTransformServiceImpl implements ObservationTransformServ
                 .resolveResultComponent(test.getId(), result);
         observation.setCode(terminologyTransformService.transformResultCodeableConcept(test, component,
                 sampleItem == null ? null : sampleItem.getTypeOfSampleId()));
+        addTestSectionCategory(observation, analysis, test);
         observation.addBasedOn(common.createReferenceFor(ResourceType.ServiceRequest, analysis.getFhirUuidAsString()));
         if (sampleItem != null) {
             observation.setSpecimen(common.createReferenceFor(ResourceType.Specimen, sampleItem.getFhirUuidAsString()));
@@ -236,5 +240,32 @@ public class ObservationTransformServiceImpl implements ObservationTransformServ
         }
 
         return observation;
+    }
+
+    private void addTestSectionCategory(Observation observation, Analysis analysis, Test test) {
+        TestSection testSection = analysis != null ? analysis.getTestSection() : null;
+        if (testSection == null) {
+            testSection = test != null ? test.getTestSection() : null;
+        }
+        if (testSection == null || GenericValidator.isBlankOrNull(testSection.getId())) {
+            return;
+        }
+
+        String sectionDisplay = testSection.getLocalization() != null ? testSection.getLocalization().getEnglish()
+                : null;
+        if (GenericValidator.isBlankOrNull(sectionDisplay)) {
+            sectionDisplay = testSection.getTestSectionName();
+        }
+        if (GenericValidator.isBlankOrNull(sectionDisplay)) {
+            sectionDisplay = null;
+        }
+
+        CodeableConcept category = new CodeableConcept();
+        category.addCoding(
+                new Coding(fhirConfig.getOeFhirSystem() + "/test_section", testSection.getId(), sectionDisplay));
+        if (!GenericValidator.isBlankOrNull(sectionDisplay)) {
+            category.setText(sectionDisplay);
+        }
+        observation.addCategory(category);
     }
 }

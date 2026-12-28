@@ -143,8 +143,19 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
         body.put("status", status.value());
 
         // Get all errors
-        Map<String, String> errors = ex.getBindingResult().getFieldErrors().stream()
-                .collect(Collectors.toMap(FieldError::getField, FieldError::getDefaultMessage));
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
+            String message = fieldError.getDefaultMessage() != null ? fieldError.getDefaultMessage() : "";
+            errors.merge(fieldError.getField(), message, (existing, replacement) -> {
+                if (existing.isEmpty()) {
+                    return replacement;
+                }
+                if (replacement.isEmpty() || existing.equals(replacement)) {
+                    return existing;
+                }
+                return existing + "; " + replacement;
+            });
+        }
 
         // Get all errors
         List<String> globalErrors = ex.getBindingResult().getGlobalErrors().stream().map(x -> x.getDefaultMessage())

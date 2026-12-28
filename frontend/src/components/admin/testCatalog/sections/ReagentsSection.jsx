@@ -458,11 +458,11 @@ const ReagentsSection = ({ testId }) => {
                               step={0.000001}
                               allowEmpty
                               value={e.quantityPerTest ?? ""}
-                              onChange={(ev) =>
+                              onChange={(ev, data) =>
                                 setEdit(
                                   link.id,
                                   "quantityPerTest",
-                                  ev.target.value,
+                                  data?.value ?? ev.target.value,
                                 )
                               }
                             />

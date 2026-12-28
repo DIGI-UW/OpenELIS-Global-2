@@ -7,7 +7,6 @@ import {
   Select,
   SelectItem,
   Tag,
-  TextArea,
   TextInput,
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -39,6 +38,7 @@ import ReferralAction, {
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore
 import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import MacroTextArea from "../../common/textMacro/MacroTextArea";
 import { FlagChip, accentClass } from "./flags";
 import { resultFlagFor } from "./resultFlagFor";
 import SampleKindTag from "../SampleKindTag";
@@ -56,7 +56,7 @@ import {
 } from "./sectionLayout";
 import { labNow } from "../../utils/labClock";
 import { ConfigurationContext } from "../../layout/Layout";
-import { methodOptions, useMethodChoices } from "./methodChoices";
+import { methodOptions, useTestMethodChoices } from "./methodChoices";
 
 /**
  * OGC-1021 (R2 of OGC-811) — the expanded row panel.
@@ -155,6 +155,12 @@ interface ExpandedPanelProps {
     field: "testMethod" | "analyzerId" | "eqaAnalystId",
     value: string,
   ) => void;
+  /**
+   * #2891: the user cleared this row's Method, so the test's default is no
+   * longer offered in its place. The page keeps it across a collapse, which
+   * unmounts the panel.
+   */
+  methodCleared?: boolean;
   onValueChange: (
     field: "resultValue" | "multiSelectResultValues",
     value: string,
@@ -191,6 +197,14 @@ interface ExpandedPanelProps {
   ) => void;
   /** OGC-1200: a control recorded on the row held or released it. */
   onRowHoldChange?: (waitingRun: WaitingRun | null) => void;
+  /**
+   * Called with true while a phrase code in the note or the interpretation
+   * waits for the phrases, then false; the row's saves wait meanwhile.
+   */
+  onPhrasePendingChange?: (
+    field: "note" | "interpretation",
+    pending: boolean,
+  ) => void;
 }
 
 const noteVisibilityTag = (noteType?: string) =>
@@ -231,6 +245,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   sectionLayout,
   onSectionLayoutChange,
   onFieldChange,
+  methodCleared = false,
   onValueChange,
   onNoteDraftChange,
   onDilutionDraftChange,
@@ -255,6 +270,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   onNceRejectReasonChange,
   onNceApplyDisposition,
   onRowHoldChange,
+  onPhrasePendingChange,
 }) => {
   const intl = useIntl();
   const { configurationProperties } = (useContext(ConfigurationContext) ||
@@ -263,12 +279,18 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
 
   const methodName =
     methods.find((m) => m.id === row.testMethod)?.value || row.testMethod || "";
-  const methodChoices = useMethodChoices(row.testId as string | undefined);
+  const { choices: methodChoices, defaultMethodId } = useTestMethodChoices(
+    row.testId as string | undefined,
+  );
   const methodsOffered = methodOptions(
     methodChoices,
     methods,
     row.testMethod as string | undefined,
   );
+  const [clearedMethodFor, setClearedMethodFor] = useState<string | null>(null);
+  const userClearedMethod = methodCleared || clearedMethodFor === rowKey;
+  const displayedMethod =
+    row.testMethod || (!userClearedMethod && editable && defaultMethodId) || "";
   const analyzerName =
     analyzers.find((a) => a.id === row.analyzerId)?.value ||
     row.analyzerId ||
@@ -430,10 +452,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
               <Select
                 id={`method-${rowKey}`}
                 noLabel
-                value={row.testMethod || ""}
-                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                  onFieldChange("testMethod", e.target.value)
-                }
+                value={displayedMethod}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                  setClearedMethodFor(e.target.value === "" ? rowKey : null);
+                  onFieldChange("testMethod", e.target.value);
+                }}
               >
                 <SelectItem text="" value="" />
                 {methodsOffered.map((m) => (
@@ -586,9 +609,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                   value="E"
                 />
               </RadioButtonGroup>
-              <TextArea
+              <MacroTextArea
                 id={`note-text-${rowKey}`}
-                labelText=""
+                context="RESULT_NOTE"
+                labelText={intl.formatMessage({ id: "label.results.notes" })}
+                hideLabel
                 rows={2}
                 placeholder={intl.formatMessage({
                   id: "label.results.note.placeholder",
@@ -596,6 +621,10 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                 value={noteDraft.text}
                 onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
                   onNoteDraftChange({ ...noteDraft, text: e.target.value })
+                }
+                onPendingChange={
+                  onPhrasePendingChange &&
+                  ((pending: boolean) => onPhrasePendingChange("note", pending))
                 }
               />
               {noteDraft.visibility === "E" && (
@@ -952,6 +981,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
             editable={editable}
             openOverride={sectionLayout["interpretation"]}
             onToggle={(open) => toggleSection("interpretation", open)}
+            onPendingChange={
+              onPhrasePendingChange &&
+              ((pending: boolean) =>
+                onPhrasePendingChange("interpretation", pending))
+            }
           />
         )}
 

@@ -47,12 +47,10 @@ import org.testcontainers.containers.PostgreSQLContainer;
 public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final Path DICTIONARY = Path.of("projects", "analyzer-harness", "dictionary");
-    private static final Path PROFILES = Path.of("tools", "openelis-analyzer-bridge", "src", "main", "resources",
+    // Exercise a paired Bridge checkout before its merged revision can be pinned.
+    private static final Path PROFILES = Path.of(
+            System.getProperty("analyzer.bridge.dir", "tools/openelis-analyzer-bridge"), "src", "main", "resources",
             "analyzer-profiles");
-    /** Each baseline profile; every one is revision 1. */
-    private static final List<String> BASELINE_PROFILES = List.of("cepheid-genexpert-astm.json",
-            "hain-fluorocycler-xt.json", "hain-fluorocycler-xt-madagascar.json", "thermo-quantstudio.json",
-            "mindray-bc5380.json");
     private static final Set<String> CATALOG_DOMAINS = Set.of("sample-types", "test-sections", "tests", "dictionaries",
             "result-components", "test-results", "result-limits", "answer-terminology");
 
@@ -88,8 +86,10 @@ public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTes
         loadHarnessDictionary();
 
         List<String> unbound = new ArrayList<>();
-        for (String profileFile : BASELINE_PROFILES) {
-            JsonNode declared = new ObjectMapper().readTree(PROFILES.resolve(profileFile).toFile());
+        for (Path file : shippedProfiles()) {
+            String profileFile = file.getFileName().toString();
+            JsonNode declared = new ObjectMapper().readTree(file.toFile());
+            placeSharedAnswers(declared);
             // The Bridge derives this field when serving the authored file. This test
             // checks dictionary binding, not fingerprint derivation, so supply API-shaped
             // fixture metadata without restoring stamps to the shipped profile files.
@@ -137,8 +137,8 @@ public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTes
     public void noTwoActiveTestsShareAnAnalyzerLoincOnASpecimenAndTheCovidReportFindsItsTest() throws Exception {
         loadHarnessDictionary();
         List<String> analyzerLoincs = new ArrayList<>();
-        for (String profileFile : BASELINE_PROFILES) {
-            new ObjectMapper().readTree(PROFILES.resolve(profileFile).toFile()).path("default_test_mappings")
+        for (Path file : shippedProfiles()) {
+            new ObjectMapper().readTree(file.toFile()).path("default_test_mappings")
                     .forEach(test -> analyzerLoincs.add(test.path("loinc").asText()));
         }
 
@@ -151,6 +151,43 @@ public class HarnessDictionaryIntegrationTest extends BaseWebContextSensitiveTes
                 String.class, (Object) analyzerLoincs.toArray(String[]::new));
         assertEquals(List.of(), shared);
         assertFalse(tests.getActiveTestsByLoinc(new String[] { "94547-7", "94500-6" }).isEmpty());
+    }
+
+    private static List<Path> shippedProfiles() throws IOException {
+        try (Stream<Path> files = Files.list(PROFILES)) {
+            List<Path> profiles = files.filter(file -> file.toString().endsWith(".json")).sorted().toList();
+            assertFalse("no shipped profiles in " + PROFILES, profiles.isEmpty());
+            return profiles;
+        }
+    }
+
+    /**
+     * A profile file may state an answer's codes and translations once, at its top.
+     * The Bridge places them on every test and component that lists the answer and
+     * has no entry of its own, and serves that to OpenELIS.
+     */
+    private static void placeSharedAnswers(JsonNode profile) {
+        for (JsonNode test : profile.path("default_test_mappings")) {
+            placeSharedAnswers(profile, (ObjectNode) test);
+            test.path("components").forEach(component -> placeSharedAnswers(profile, (ObjectNode) component));
+        }
+    }
+
+    private static void placeSharedAnswers(JsonNode profile, ObjectNode definition) {
+        placeShared(profile, definition, "value_codes", "values");
+        placeShared(profile, definition, "translations", "values");
+        placeShared(profile, definition, "translations", "run_failure_values");
+    }
+
+    private static void placeShared(JsonNode profile, ObjectNode definition, String entries, String answers) {
+        for (JsonNode answer : definition.path(answers)) {
+            JsonNode shared = profile.path(entries).path(answer.asText());
+            if (!shared.isMissingNode() && !definition.path(entries).has(answer.asText())) {
+                ObjectNode own = definition.has(entries) ? (ObjectNode) definition.get(entries)
+                        : definition.putObject(entries);
+                own.set(answer.asText(), shared);
+            }
+        }
     }
 
     private static String identity(String code, String subIdentity) {

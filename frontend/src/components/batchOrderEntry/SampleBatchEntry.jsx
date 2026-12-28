@@ -303,7 +303,11 @@ const SampleBatchEntry = (props) => {
   return (
     <>
       {notificationVisible && <AlertDialog />}
-      {loading && <Loading description="Loading Dasboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
       {!showSampleComponent && (
         <>

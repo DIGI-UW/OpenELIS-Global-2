@@ -126,6 +126,7 @@ const Validation = (props) => {
   const [bulkMode, setBulkMode] = useState("release");
   const [showWaiting, setShowWaiting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [notePendingRowIds, setNotePendingRowIds] = useState([]);
   const [bulkEsigEnabled, setBulkEsigEnabled] = useState(false);
   const [expandedRowIds, setExpandedRowIds] = useState([]);
   // OGC-1030 (FR-A4): auto-validated rows live behind a toggle, read-only.
@@ -461,6 +462,20 @@ const Validation = (props) => {
     jpSet(form, "resultList[" + rowId + "].noteContext", "VALIDATION");
   };
 
+  /**
+   * OGC-1684: a row whose note holds a phrase code waiting for the phrases
+   * keeps the bulk release waiting, so it never sends the code.
+   */
+  const handleRowNotePendingChange = (rowId, pending) => {
+    setNotePendingRowIds((ids) =>
+      pending
+        ? ids.includes(rowId)
+          ? ids
+          : [...ids, rowId]
+        : ids.filter((id) => id !== rowId),
+    );
+  };
+
   const toggleExpanded = (rowId) => {
     setExpandedRowIds((ids) =>
       ids.includes(rowId) ? ids.filter((id) => id !== rowId) : [...ids, rowId],
@@ -683,6 +698,19 @@ const Validation = (props) => {
               >
                 <Tag type="red" size="sm">
                   <FormattedMessage id="label.validation.review.qc.FAIL" />
+                </Tag>
+              </DefinitionTooltip>
+            )}
+            {row.priorityAlert && (
+              <DefinitionTooltip
+                definition={intl.formatMessage({
+                  id: "label.delivery.validation.priorityTag.tooltip",
+                })}
+                align="bottom"
+                openOnHover
+              >
+                <Tag type="magenta" size="sm" data-testid="priority-alert-tag">
+                  <FormattedMessage id="label.delivery.validation.priorityTag" />
                 </Tag>
               </DefinitionTooltip>
             )}
@@ -1082,6 +1110,7 @@ const Validation = (props) => {
                   }
                   disabled={
                     bulkBusy ||
+                    notePendingRowIds.length > 0 ||
                     bulkRows.length === 0 ||
                     (bulkMode === "release" && !qcAckSatisfied)
                   }
@@ -1230,6 +1259,7 @@ const Validation = (props) => {
                 },
                 onActionDone: handleRowActionDone,
                 onNoteChange: handleRowNoteChange,
+                onNotePendingChange: handleRowNotePendingChange,
                 onStale: handleStale,
                 onQcHold: handleQcHold,
               }}
