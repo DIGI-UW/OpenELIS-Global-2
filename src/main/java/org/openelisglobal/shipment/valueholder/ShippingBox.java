@@ -155,6 +155,10 @@ public class ShippingBox extends BaseObject<Integer> {
         return fhirUuid == null ? "" : fhirUuid.toString();
     }
 
+    public String getFhirResourceId() {
+        return getFhirUuidAsString();
+    }
+
     public Organization getDestinationFacility() {
         return destinationFacility;
     }

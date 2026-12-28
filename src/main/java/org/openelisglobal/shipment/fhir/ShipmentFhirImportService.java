@@ -215,6 +215,17 @@ public class ShipmentFhirImportService {
         }
     }
 
+    @Transactional
+    public ShipmentImportReport importDeliveries(List<SupplyDelivery> deliveries) {
+        int imported = 0;
+        for (SupplyDelivery delivery : deliveries) {
+            if (importSupplyDelivery(delivery)) {
+                imported++;
+            }
+        }
+        return new ShipmentImportReport(imported, List.of());
+    }
+
     /**
      * Import a single SupplyDelivery resource as a local ShippingBox. Skips if the
      * box already exists locally (matched by FHIR UUID or box ID).
