@@ -1634,6 +1634,16 @@ it("shows which indication each interpretation's breakpoint is for", async () =>
   );
   expect(await row("Ceftriaxone")).not.toHaveTextContent("(");
 });
+it("names no breakpoint indication for an overridden interpretation", async () => {
+  const data = workspace();
+  Object.assign(data.isolates[0].runs[0].readings[0], {
+    breakpointSiteOfInfection: "Intravenous",
+    overrideInterpretation: "RESISTANT",
+  });
+  show(data);
+
+  expect(await row("Ampicillin")).not.toHaveTextContent("(Intravenous)");
+});
 it("marks an agent with no reading as not tested, and Other needs a note", async () => {
   const service = show(withCycloserine());
   fireEvent.click(

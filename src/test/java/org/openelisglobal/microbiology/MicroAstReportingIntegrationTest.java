@@ -162,7 +162,12 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         rule.setSiteOfInfection("Intravenous");
         rules.update(rule);
         var run = start(isolate);
-        enter(run, "4");
+        var entered = enter(run, "4");
+        var overridden = rules.get(readings.get(entered.get(0).getId()).orElseThrow().getBreakpointRuleId())
+                .orElseThrow();
+        overridden.setSiteOfInfection("Intravenous");
+        rules.update(overridden);
+        ast.overrideReading(entered.get(0).getId(), MicroAstInterpretation.RESISTANT, "Local SOP", validator);
         ast.reviewRun(run.getId(), validator);
         em.flush();
         em.clear();
