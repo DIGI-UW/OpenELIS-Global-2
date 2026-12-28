@@ -32,7 +32,7 @@ public class MicroReportingRuleDAOImpl extends BaseDAOImpl<MicroReportingRule, S
     @Override
     @Transactional(readOnly = true)
     public Optional<MicroReportingRule> findBest(String antibioticId, String organismId, Set<String> organismGroups,
-            String sampleTypeId, String clinicalContext) {
+            String sampleTypeId, String clinicalContext, Set<String> locationIds) {
         Query<MicroReportingRule> query = entityManager.unwrap(Session.class).createQuery(
                 "from MicroReportingRule r where r.active = true and r.antibioticId = :antibioticId"
                         + " and (r.clinicalContext is null or r.clinicalContext = :clinicalContext)",
@@ -43,12 +43,16 @@ public class MicroReportingRuleDAOImpl extends BaseDAOImpl<MicroReportingRule, S
                 .comparingInt(
                         (MicroReportingRule r) -> r.getOrganismId() != null && r.getOrganismId().equals(organismId) ? 0
                                 : r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup()) ? 1 : 2)
+                .thenComparingInt(r -> r.getLocationIds().isEmpty() ? 1 : 0)
                 .thenComparingInt(r -> r.getSampleTypeIds().isEmpty() ? 1 : 0)
                 .thenComparingInt(r -> r.getClinicalContext() == null ? 1 : 0).thenComparing(MicroReportingRule::getId);
         return query.list().stream()
                 .filter(r -> r.getOrganismId() != null && r.getOrganismId().equals(organismId)
                         || r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup())
                         || r.getOrganismId() == null && r.getOrganismGroup() == null)
-                .filter(r -> r.getSampleTypeIds().isEmpty() || r.getSampleTypeIds().contains(sampleTypeId)).min(best);
+                .filter(r -> r.getSampleTypeIds().isEmpty() || r.getSampleTypeIds().contains(sampleTypeId))
+                .filter(r -> r.getLocationIds().isEmpty()
+                        || r.getLocationIds().stream().anyMatch(locationIds::contains))
+                .min(best);
     }
 }

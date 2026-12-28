@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+  <changeSet id="091-microbiology-reporting-rule-location" author="openelis">
+    <comment>OGC-1528: a reporting rule can be limited to orders from given requesting locations or wards; a rule with none applies everywhere.</comment>
+    <createTable schemaName="clinlims" tableName="micro_reporting_rule_location">
+      <column name="rule_id" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="organization_id" type="varchar(20)">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <addPrimaryKey schemaName="clinlims" tableName="micro_reporting_rule_location"
+        columnNames="rule_id,organization_id" constraintName="pk_micro_reporting_rule_location"/>
+    <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_reporting_rule_location"
+        baseColumnNames="rule_id" referencedTableSchemaName="clinlims" referencedTableName="micro_reporting_rule"
+        referencedColumnNames="id" constraintName="fk_micro_reporting_rule_location_rule" onDelete="CASCADE"/>
+  </changeSet>
+</databaseChangeLog>

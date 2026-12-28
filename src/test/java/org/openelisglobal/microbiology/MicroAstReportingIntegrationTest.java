@@ -1265,6 +1265,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         ward.setSysUserId(writer);
         organizationService.insert(ward);
         organizationService.linkOrganizationAndType(ward, typeId);
+        em.flush();
+        em.clear();
         return ward;
     }
 

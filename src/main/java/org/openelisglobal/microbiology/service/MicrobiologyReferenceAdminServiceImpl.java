@@ -66,6 +66,8 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private final MethodService methodService;
     private final TypeOfSampleService typeOfSampleService;
     private final MicroAstPanelAssignmentService panelAssignments;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
 
     public MicrobiologyReferenceAdminServiceImpl(MicroOrganismDAO organismDAO, MicroAntibioticDAO antibioticDAO,
             MicroAstPanelDAO panelDAO, MicroAstPanelAntibioticDAO panelAntibioticDAO,
@@ -590,6 +592,12 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         if ("specimen-types".equals(resource)) {
             return typeOfSampleService.getAllTypeOfSamplesSortOrdered().stream().filter(type -> type.getIsActive())
                     .map(type -> option(type.getId(), type.getLocalizedName(), type.getLocalAbbreviation())).toList();
+        }
+        if ("requesting-locations".equals(resource)) {
+            return organizationService
+                    .getOrganizationsByTypeName("organizationName", new String[] { "referring clinic", "dept" })
+                    .stream().filter(org -> "Y".equals(org.getIsActive()))
+                    .map(org -> option(org.getId(), org.getOrganizationName(), null)).toList();
         }
         if ("ast-panels".equals(resource)) {
             return panelDAO.search("", "ACTIVE", null, "name", 0, 1000).stream()

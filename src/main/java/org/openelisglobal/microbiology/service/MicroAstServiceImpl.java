@@ -102,6 +102,8 @@ public class MicroAstServiceImpl implements MicroAstService {
     @org.springframework.beans.factory.annotation.Autowired
     private MicroReportingRuleDAO reportingRuleDAO;
     @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseContextService caseContext;
+    @org.springframework.beans.factory.annotation.Autowired
     private MicroInterpretationRuleDAO interpretationRuleDAO;
 
     public MicroAstServiceImpl(MicroAstRunDAO runDAO, MicroAstReadingDAO readingDAO, MicroIsolateDAO isolateDAO,
@@ -1424,7 +1426,8 @@ public class MicroAstServiceImpl implements MicroAstService {
             sampleTypeId = sampleItem == null ? null : sampleItemService.getTypeOfSampleId(sampleItem);
         }
         return reportingRuleDAO.findBest(antibioticId, isolate.getOrganismId(), labGroups(organism), sampleTypeId,
-                run.getClinicalContext());
+                run.getClinicalContext(), microCase == null || microCase.getSampleId() == null ? Set.of()
+                        : caseContext.requestingLocationIds(microCase.getSampleId()));
     }
 
     @Override
@@ -1436,6 +1439,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         Set<String> organismGroups = labGroups(organism);
         String clinicalContext = MicroBreakpointClinicalContext.validate(request.clinicalContext);
         String sampleTypeId = trimToNull(request.sampleTypeId);
+        Set<String> locationIds = trimToNull(request.locationId) == null ? Set.of() : Set.of(request.locationId.trim());
         String defaultPanelId = MicroAstPanelAssignmentService.defaultPanelId(organism);
         MicroReportingRulePreviewResultForm result = new MicroReportingRulePreviewResultForm();
         result.defaultPanelName = defaultPanelId == null ? null
@@ -1460,7 +1464,7 @@ public class MicroAstServiceImpl implements MicroAstService {
                         row.expertRule = expertRuleReason(organism, antibioticId, row.antibioticName);
                     });
             var reportingRule = reportingRuleDAO.findBest(antibioticId, organismId, organismGroups, sampleTypeId,
-                    clinicalContext);
+                    clinicalContext, locationIds);
             row.reportBehavior = reportBehavior(reportingRule);
             if (reportingRule.isPresent()) {
                 MicroReportingRule rule = reportingRule.get();

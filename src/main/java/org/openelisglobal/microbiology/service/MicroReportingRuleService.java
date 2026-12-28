@@ -61,6 +61,8 @@ public class MicroReportingRuleService {
     private final MicroAstService astService;
     private final MicroGroupRuleConflictFinder conflicts;
     private final ObjectMapper json = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
 
     public MicroReportingRuleService(MicroReportingRuleDAO rules, MicroReportingRuleHistoryDAO history,
             MicroAntibioticDAO antibiotics, MicroOrganismDAO organisms, MicroInterpretationRuleDAO interpretationRules,
@@ -113,6 +115,15 @@ public class MicroReportingRuleService {
         Set<String> sampleTypeIds = form.sampleTypeIds == null ? new HashSet<>()
                 : form.sampleTypeIds.stream().map(this::trimToNull).filter(Objects::nonNull)
                         .collect(Collectors.toCollection(HashSet::new));
+        Set<String> locationIds = form.locationIds == null ? new HashSet<>()
+                : form.locationIds.stream().map(this::trimToNull).filter(Objects::nonNull)
+                        .collect(Collectors.toCollection(HashSet::new));
+        for (String locationId : locationIds) {
+            var location = organizationService.getOrganizationById(locationId);
+            if (location == null || !"Y".equals(location.getIsActive())) {
+                throw new IllegalArgumentException("REPORTING_RULE_LOCATION_INVALID");
+            }
+        }
         MicroReportingRule rule = form.id == null ? new MicroReportingRule()
                 : rules.get(form.id).orElseThrow(() -> new IllegalArgumentException("REPORTING_RULE_NOT_FOUND"));
         if (organismGroup != null && !organismGroup.equals(rule.getOrganismGroup())
@@ -131,6 +142,7 @@ public class MicroReportingRuleService {
         rule.setNote(note);
         rule.setNoteWhen(noteWhen);
         rule.setSampleTypeIds(sampleTypeIds);
+        rule.setLocationIds(locationIds);
         rule.setAddAutomatically(cascade && form.addAutomatically);
         rule.setActive(form.active == null || form.active);
         rule.setSysUserId(actor);
@@ -193,6 +205,10 @@ public class MicroReportingRuleService {
                 }
             }
             form.sampleTypeNames = sampleTypeNames;
+            form.locationNames = rule.getLocationIds().stream().map(organizationService::getOrganizationById)
+                    .filter(Objects::nonNull)
+                    .map(org.openelisglobal.organization.valueholder.Organization::getOrganizationName).sorted()
+                    .toList();
             return form;
         }).toList();
     }
@@ -296,6 +312,7 @@ public class MicroReportingRuleService {
         form.note = rule.getNote();
         form.noteWhen = rule.getNoteWhen();
         form.sampleTypeIds = new ArrayList<>(new TreeSet<>(rule.getSampleTypeIds()));
+        form.locationIds = new ArrayList<>(new TreeSet<>(rule.getLocationIds()));
         form.addAutomatically = rule.isAddAutomatically();
         form.active = rule.isActive();
         return form;
@@ -328,6 +345,9 @@ public class MicroReportingRuleService {
         values.put("organismId", rule.getOrganismId());
         values.put("organismGroup", rule.getOrganismGroup());
         values.put("sampleTypeIds", new TreeSet<>(rule.getSampleTypeIds()));
+        if (!rule.getLocationIds().isEmpty()) {
+            values.put("locationIds", new TreeSet<>(rule.getLocationIds()));
+        }
         values.put("clinicalContext", rule.getClinicalContext());
         values.put("reportBehavior", rule.getReportBehavior());
         values.put("cascadeCondition", rule.getCascadeCondition());
