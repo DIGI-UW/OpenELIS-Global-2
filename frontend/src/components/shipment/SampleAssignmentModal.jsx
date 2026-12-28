@@ -63,7 +63,15 @@ const SampleAssignmentModal = ({
 
       const response = await getFromOpenElisServerV2(url);
       if (response) {
-        setUnassignedSamples(response);
+        setUnassignedSamples(
+          response.filter(
+            (sample) =>
+              !destinationFacilityId ||
+              !sample.destinationFacilityId ||
+              String(sample.destinationFacilityId) ===
+                String(destinationFacilityId),
+          ),
+        );
       }
     } catch (error) {
       console.error("Error fetching unassigned samples:", error);
