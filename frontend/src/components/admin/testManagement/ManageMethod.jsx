@@ -135,7 +135,16 @@ function ManageMethod() {
     });
   };
 
-  const showTaken = (isCode) =>
+  /** The server says only that a name is taken, not which of the two. */
+  const isShown = (key) =>
+    allRows.some(
+      (method) =>
+        method.id !== editing &&
+        method[key].trim().toLowerCase() === form[key].trim().toLowerCase(),
+    );
+
+  const showTaken = (isCode) => {
+    const isFrench = !isShown("english") && isShown("french");
     setErrors(
       isCode
         ? {
@@ -144,11 +153,12 @@ function ManageMethod() {
             }),
           }
         : {
-            english: intl.formatMessage({
+            [isFrench ? "french" : "english"]: intl.formatMessage({
               id: "configuration.method.create.duplicate",
             }),
           },
     );
+  };
 
   const handleSaved = (res) => {
     setSaving(false);

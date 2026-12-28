@@ -27,6 +27,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.method.dao.MethodDAO;
 import org.openelisglobal.method.valueholder.Method;
+import org.openelisglobal.testmethod.valueholder.TestMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -174,6 +175,14 @@ public class MethodDAOImpl extends BaseDAOImpl<Method, String> implements Method
             counts.put((String) row[0], ((Number) row[1]).intValue());
         }
         return counts;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestMethod> getRemovedTestLinks(String methodId) {
+        return entityManager.unwrap(Session.class)
+                .createQuery("from TestMethod tm where tm.methodId = :methodId and tm.isActive = 'N'", TestMethod.class)
+                .setParameter("methodId", methodId).list();
     }
 
     @Override

@@ -18,6 +18,7 @@ import java.util.Map;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.method.valueholder.Method;
+import org.openelisglobal.testmethod.valueholder.TestMethod;
 
 /**
  * @author diane benz
@@ -42,6 +43,9 @@ public interface MethodDAO extends BaseDAO<Method, String> {
 
     Map<String, Integer> countLinkedTestsByMethod();
 
-    /** Deletes the links to a method that were already removed from their tests. */
+    /** The links to a method that were already removed from their tests. */
+    List<TestMethod> getRemovedTestLinks(String methodId);
+
+    /** Deletes what {@link #getRemovedTestLinks} returns. */
     void deleteRemovedTestLinks(String methodId);
 }

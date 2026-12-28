@@ -353,6 +353,9 @@
         <class>org.openelisglobal.labelpreset.valueholder.TestLabelConfig</class>
         <class>org.openelisglobal.labelpreset.valueholder.TestLabelPresetLink</class>
         <class>org.openelisglobal.labelpreset.valueholder.OrderLabelRequest</class>
+        <class>org.openelisglobal.orderentry.valueholder.OrderPatientMessage</class>
+        <class>org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent</class>
+        <class>org.openelisglobal.orderentry.valueholder.OrderPatientMessageAsked</class>
         <class>org.openelisglobal.orderentry.valueholder.OrderTestTestedElsewhere</class>
         <class>org.openelisglobal.orderentry.valueholder.PossibleMatchOverride</class>
 

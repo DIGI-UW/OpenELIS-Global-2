@@ -16,10 +16,10 @@ export const clearMethodChoices = (): void => choicesByTest.clear();
 
 /**
  * OGC-1614 — the methods a result of this test may record: the test's linked
- * active methods, A to Z, or every active method when none is linked, as the
- * server answers for the test. Loaded once per test while the Results page is
- * open; a failed request is not kept, so the row offers every method and the
- * next expand asks again.
+ * active methods and the manual method, A to Z, or every active method when none
+ * is linked, as the server answers for the test. Loaded once per test while the
+ * Results page is open; a failed request is not kept, so the row offers every
+ * method and the next expand asks again.
  */
 export const useMethodChoices = (
   testId: string | undefined,

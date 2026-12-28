@@ -11,6 +11,7 @@ import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.method.dao.MethodDAO;
 import org.openelisglobal.method.valueholder.Method;
+import org.openelisglobal.testmethod.valueholder.TestMethod;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
@@ -209,6 +210,9 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
         int usageCount = countUsage(methodId);
         if (usageCount > 0) {
             throw new MethodInUseException(usageCount);
+        }
+        for (TestMethod link : getBaseObjectDAO().getRemovedTestLinks(methodId)) {
+            auditTrailService.saveHistory(null, link, sysUserId, IActionConstants.AUDIT_TRAIL_DELETE, "TEST_METHOD");
         }
         getBaseObjectDAO().deleteRemovedTestLinks(methodId);
         method.setSysUserId(sysUserId);

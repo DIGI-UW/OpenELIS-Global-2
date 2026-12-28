@@ -1,6 +1,8 @@
 package org.openelisglobal.testconfiguration;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -8,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -145,6 +148,51 @@ public class MethodCatalogRestControllerTest extends BaseWebContextSensitiveTest
                 .queryForObject("SELECT count(*) FROM clinlims.localization WHERE id = ?", Integer.class, namesId));
         assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM clinlims.localization_value WHERE localization_id = ?", Integer.class, namesId));
+    }
+
+    /**
+     * The names have a row of their own; a rename is still the method's history.
+     */
+    @Test
+    public void aRenameIsRecordedWithTheOldNames() throws Exception {
+        send(post(CATALOG), "{\"nameEnglish\":\"Lamp assay\",\"nameFrench\":\"Lampe\",\"code\":\"LAMP-1\"}")
+                .andExpect(status().isCreated());
+        String id = idOf("LAMP-1");
+
+        send(patch(CATALOG + "/" + id), "{\"nameEnglish\":\"Growth\"}").andExpect(status().isOk());
+        send(patch(CATALOG + "/" + id), "{\"nameEnglish\":\"Growth\"}").andExpect(status().isOk());
+
+        List<String> changes = changesOf("METHOD", "U", "h.reference_id = CAST(? AS numeric)", id);
+        assertEquals("one row: the second save changed nothing", 1, changes.size());
+        assertTrue(changes.get(0), changes.get(0).contains("<nameEnglish>Lamp assay</nameEnglish>"));
+        assertFalse("the French name did not change", changes.get(0).contains("Lampe"));
+    }
+
+    /**
+     * A removed link goes with its method; its history names the test it was on.
+     */
+    @Test
+    public void deletingAMethodRecordsItsRemovedLinks() throws Exception {
+        send(post(CATALOG), "{\"nameEnglish\":\"Lamp assay\",\"code\":\"LAMP-1\"}").andExpect(status().isCreated());
+        String id = idOf("LAMP-1");
+        jdbcTemplate.update("INSERT INTO clinlims.test_method (id, test_id, method_id, effective_date, is_active)"
+                + " VALUES ('m3481-link', 10, CAST(? AS numeric), '2026-01-01', 'N')", id);
+
+        send(delete(CATALOG + "/" + id), "").andExpect(status().isNoContent());
+
+        List<String> changes = changesOf("TEST_METHOD", "D", "h.reference_key = ?", "m3481-link");
+        assertEquals(1, changes.size());
+        assertTrue(changes.get(0), changes.get(0).contains("<testId>10</testId>"));
+        assertTrue(changes.get(0), changes.get(0).contains("<methodId>" + id + "</methodId>"));
+        assertFalse("the link was already removed", changes.get(0).contains("<isActive>Y</isActive>"));
+    }
+
+    private List<String> changesOf(String table, String activity, String key, String value) {
+        return jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h"
+                        + " JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                        + " WHERE r.name = ? AND h.activity = ? AND " + key + " ORDER BY h.id",
+                String.class, table, activity, value);
     }
 
     /** Deleting a name row deletes the test that uses it, so a shared one stays. */

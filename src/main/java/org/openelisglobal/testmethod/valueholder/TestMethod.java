@@ -99,6 +99,13 @@ public class TestMethod extends EnumValueItemImpl {
         this.isActive = isActive;
     }
 
+    /**
+     * The audit trail also reads the superclass's own isActive, which is never set.
+     */
+    public String getIsActive_Audit() {
+        return isActive;
+    }
+
     public String getSource() {
         return source;
     }

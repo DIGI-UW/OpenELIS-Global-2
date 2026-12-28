@@ -82,6 +82,9 @@ public class MethodCreateController extends BaseController {
     @RequestMapping(value = "/MethodCreate", method = RequestMethod.POST)
     public ModelAndView postMethodCreate(HttpServletRequest request,
             @ModelAttribute("form") @Valid MethodCreateForm form, BindingResult result) {
+        if (!result.hasFieldErrors("methodCode") && isCodeTaken(form.getMethodCode())) {
+            result.rejectValue("methodCode", "errors.DuplicateRecord", new Object[] { form.getMethodCode() }, null);
+        }
         if (result.hasErrors()) {
             saveErrors(result);
             setupDisplayMethods(form);
@@ -117,6 +120,10 @@ public class MethodCreateController extends BaseController {
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS_INACTIVE);
 
         return findForward(FWD_SUCCESS_INSERT, form);
+    }
+
+    private boolean isCodeTaken(String code) {
+        return methodService.getAll().stream().anyMatch(method -> code.trim().equalsIgnoreCase(method.getCode()));
     }
 
     private Localization createLocalization(String french, String english, String currentUserId) {

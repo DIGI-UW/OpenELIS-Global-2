@@ -29,7 +29,7 @@ import org.testcontainers.utility.MountableFile;
 @IsolatedDatabase
 public class MethodSourceAndRangesLiquibaseTest {
 
-    private static final String CHANGE_LOG = "liquibase/3.6.x.x/079-method-source-and-ranges.xml";
+    private static final String CHANGE_LOG = "liquibase/3.6.x.x/081-method-source-and-ranges.xml";
 
     private static final int CHANGE_SETS = 6;
 
@@ -50,8 +50,6 @@ public class MethodSourceAndRangesLiquibaseTest {
         changelog("liquibase/3.5.x.x/039-test-method-links.xml").update(new Contexts("test"));
         changelog("liquibase/3.5.x.x/044-test-method-indexes.xml").update(new Contexts("test"));
 
-        // 3.3.x.x/011 adds this on a real database.
-        execute("CREATE EXTENSION IF NOT EXISTS unaccent");
         execute("UPDATE clinlims.method SET code = 'PCR_OLD' WHERE id = 31");
         execute("INSERT INTO clinlims.method (id, name, description, code) VALUES (900, 'Taken', 'd', 'STAIN')");
         execute("INSERT INTO clinlims.method (id, name, description) VALUES (901, '?', 'd'), (902, '!', 'd'),"

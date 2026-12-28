@@ -317,9 +317,9 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Returns the active methods linked to the given test, A to Z, plus the default
-     * method id. Falls back to every active method, A to Z (no default), if the
-     * test has no active links.
+     * Returns the active methods linked to the given test and the manual method, A
+     * to Z, plus the default method id. Falls back to every active method, A to Z
+     * (no default), if the test has no active links.
      */
     @GetMapping(value = "methods-for-test/{testId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody

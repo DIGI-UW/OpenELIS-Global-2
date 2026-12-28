@@ -3,6 +3,8 @@ package org.openelisglobal.testconfiguration.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import javax.sql.DataSource;
@@ -15,6 +17,8 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.method.service.MethodService;
+import org.openelisglobal.testconfiguration.controller.MethodCreateController;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -52,6 +56,10 @@ public class LegacyTestConfigurationRefusalIntegrationTest extends BaseWebContex
     @Autowired
     private MethodCreateRestController methodCreateRestController;
     @Autowired
+    private MethodCreateController methodCreateController;
+    @Autowired
+    private MethodService methodService;
+    @Autowired
     private MethodRenameEntryRestController methodRenameEntryRestController;
     @Autowired
     private TestSectionRenameEntryRestController testSectionRenameEntryRestController;
@@ -70,9 +78,10 @@ public class LegacyTestConfigurationRefusalIntegrationTest extends BaseWebContex
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.setMessageInterpolator(new ParameterMessageInterpolator());
         validator.afterPropertiesSet();
-        validatingMvc = MockMvcBuilders.standaloneSetup(target(uomCreateRestController),
-                target(methodCreateRestController), target(methodRenameEntryRestController),
-                target(testSectionRenameEntryRestController), target(testSectionOrderRestController))
+        validatingMvc = MockMvcBuilders
+                .standaloneSetup(target(uomCreateRestController), target(methodCreateRestController),
+                        target(methodRenameEntryRestController), target(testSectionRenameEntryRestController),
+                        target(testSectionOrderRestController), target(methodCreateController))
                 .setValidator(validator).build();
     }
 
@@ -138,6 +147,67 @@ public class LegacyTestConfigurationRefusalIntegrationTest extends BaseWebContex
                 jdbc.queryForObject("SELECT count(*) FROM clinlims.method WHERE name = ?", Integer.class, METHOD_NAME));
         assertEquals("REFUSAL-1",
                 jdbc.queryForObject("SELECT code FROM clinlims.method WHERE name = ?", String.class, METHOD_NAME));
+    }
+
+    /**
+     * #3481: a deleted method leaves its modules, and its name can be used again.
+     */
+    @Test
+    public void methodCreate_afterTheMethodWasDeleted_savesTheSameNameAgain() throws Exception {
+        ensureRole(RESULTS_ROLE_ID, Constants.ROLE_RESULTS);
+        ensureRole(VALIDATION_ROLE_ID, Constants.ROLE_VALIDATION);
+        String body = "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\"" + METHOD_NAME
+                + " FR\",\"methodCode\":\"%s\"}";
+        postJson("/rest/MethodCreate", String.format(body, "REFUSAL-1")).andExpect(status().isOk());
+        methodService.deleteUserMethod(jdbc.queryForObject(
+                "SELECT CAST(id AS varchar) FROM clinlims.method WHERE name = ?", String.class, METHOD_NAME), "1");
+
+        postJson("/rest/MethodCreate", String.format(body, "REFUSAL-2")).andExpect(status().isOk());
+
+        assertEquals("REFUSAL-2",
+                jdbc.queryForObject("SELECT code FROM clinlims.method WHERE name = ?", String.class, METHOD_NAME));
+        assertEquals("each module is still there once", Integer.valueOf(3), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.system_module WHERE name LIKE ?", Integer.class, "%:" + METHOD_NAME));
+    }
+
+    /** #3481: the shipped data holds some lab units' modules twice. */
+    @Test
+    public void methodCreate_withAModuleNameStoredTwice_isSaved() throws Exception {
+        ensureRole(RESULTS_ROLE_ID, Constants.ROLE_RESULTS);
+        ensureRole(VALIDATION_ROLE_ID, Constants.ROLE_VALIDATION);
+        for (int i = 0; i < 2; i++) {
+            jdbc.update(
+                    "INSERT INTO clinlims.system_module (id, name, description)"
+                            + " VALUES (nextval('clinlims.system_module_seq'), ?, 'LTCRIT')",
+                    "Workplan:" + METHOD_NAME);
+        }
+
+        postJson("/rest/MethodCreate", "{\"methodEnglishName\":\"" + METHOD_NAME + "\",\"methodFrenchName\":\""
+                + METHOD_NAME + " FR\",\"methodCode\":\"REFUSAL-1\"}").andExpect(status().isOk());
+    }
+
+    /** #3481: the older page saves the code too, and refuses one already taken. */
+    @Test
+    public void legacyMethodCreate_savesTheCode_andRefusesATakenOne() throws Exception {
+        ensureRole(RESULTS_ROLE_ID, Constants.ROLE_RESULTS);
+        ensureRole(VALIDATION_ROLE_ID, Constants.ROLE_VALIDATION);
+
+        postLegacyMethod(METHOD_NAME, "refusal-1").andExpect(redirectedUrl("/MethodCreate"));
+        assertEquals("REFUSAL-1",
+                jdbc.queryForObject("SELECT code FROM clinlims.method WHERE name = ?", String.class, METHOD_NAME));
+
+        String second = METHOD_NAME + " Two";
+        postLegacyMethod(second, "Refusal-1").andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrors("form", "methodCode"));
+        postLegacyMethod(second, "").andExpect(status().isOk())
+                .andExpect(model().attributeHasFieldErrors("form", "methodCode"));
+        assertEquals(Integer.valueOf(0),
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.method WHERE name = ?", Integer.class, second));
+    }
+
+    private ResultActions postLegacyMethod(String name, String code) throws Exception {
+        return validatingMvc.perform(post("/MethodCreate").param("methodEnglishName", name)
+                .param("methodFrenchName", name + " FR").param("methodCode", code).session(adminSession()));
     }
 
     /**

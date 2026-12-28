@@ -5,8 +5,10 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.openelisglobal.audittrail.dao.AuditTrailService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
+import org.openelisglobal.common.valueholder.BaseObject;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.method.valueholder.Method;
@@ -25,6 +27,9 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
 
     @Autowired
     private LocalizationService localizationService;
+
+    @Autowired
+    private AuditTrailService auditTrailService;
 
     @Override
     @Transactional(readOnly = true)
@@ -137,6 +142,7 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
         if (names == null) {
             throw new IllegalArgumentException("This method has no translated name to change");
         }
+        ShownNames before = new ShownNames(method.getId(), names);
         if (english != null) {
             names.setLocalizedValue("en", english);
         }
@@ -145,5 +151,36 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
         }
         names.setSysUserId(sysUserId);
         localizationService.update(names);
+        auditTrailService.saveHistory(new ShownNames(method.getId(), names), before, sysUserId,
+                IActionConstants.AUDIT_TRAIL_UPDATE, "METHOD");
+    }
+
+    /**
+     * What the audit trail compares for a rename. The names have a row of their
+     * own, so the method itself does not change.
+     */
+    private static class ShownNames extends BaseObject<String> {
+
+        private static final long serialVersionUID = 1L;
+
+        private String id;
+        private String nameEnglish;
+        private String nameFrench;
+
+        ShownNames(String id, Localization names) {
+            this.id = id;
+            nameEnglish = names.getLocalizedValue(Locale.ENGLISH);
+            nameFrench = names.getLocalizedValue(Locale.FRENCH);
+        }
+
+        @Override
+        public String getId() {
+            return id;
+        }
+
+        @Override
+        public void setId(String id) {
+            this.id = id;
+        }
     }
 }
