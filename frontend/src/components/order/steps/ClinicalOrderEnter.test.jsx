@@ -591,6 +591,9 @@ describe("ClinicalOrderEnter EQA pre-set", () => {
 
   it("sets the scheme and cycle of the panel My Cycles is receiving", async () => {
     currentLocation.search = "?eqa=true&cycleId=9";
+    configurationValue.configurationProperties = {
+      DEFAULT_DATE_LOCALE: "en-US",
+    };
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url === "/rest/eqa/my-programs?active=true") {
         callback([{ id: 12, programName: "Haematology" }]);
@@ -631,6 +634,42 @@ describe("ClinicalOrderEnter EQA pre-set", () => {
         .map((update) => update(untickedOrder))
         .some((next) => next.sampleOrderItems?.eqaCycleId),
     ).toBe(false);
+    getFromOpenElisServer.mockReset();
+  });
+
+  it("presets the cycle's deadline in the site's date format once the site settings arrive", async () => {
+    currentLocation.search = "?eqa=true&cycleId=9";
+    orderContextValue.seedOrderData.mockClear();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/eqa/my-programs?active=true") {
+        callback([{ id: 12, programName: "Haematology" }]);
+      } else if (url === "/rest/eqa/my-programs/12/open-cycles") {
+        callback([{ id: 9, deadline: "2026-12-27" }]);
+      }
+    });
+    const page = (
+      <IntlProvider locale="en" messages={messages}>
+        <ClinicalOrderEnter />
+      </IntlProvider>
+    );
+    const { rerender } = render(page);
+    configurationValue.configurationProperties = {
+      DEFAULT_DATE_LOCALE: "fr-FR",
+    };
+    rerender(page);
+
+    const eqaOrder = {
+      patientProperties: {},
+      sampleOrderItems: { isEQASample: true },
+    };
+    const deadlines = () =>
+      orderContextValue.seedOrderData.mock.calls
+        .map(([value]) => value)
+        .filter((value) => typeof value === "function")
+        .map((update) => update(eqaOrder).sampleOrderItems?.eqaDeadline)
+        .filter(Boolean);
+    await waitFor(() => expect(deadlines()).not.toEqual([]));
+    expect(deadlines()).toEqual(["27/12/2026"]);
     getFromOpenElisServer.mockReset();
   });
 
