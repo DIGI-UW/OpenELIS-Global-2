@@ -22,7 +22,13 @@ import {
   Search,
 } from "@carbon/react";
 import AutoComplete from "../../common/AutoComplete";
-import { placeOf, rowKey, withoutRow, withRowAt } from "../../utils/rowKey";
+import {
+  keepRowKey,
+  placeOf,
+  rowKey,
+  withoutRow,
+  withRowAt,
+} from "../../utils/rowKey";
 import { Add, Subtract, Save } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -105,6 +111,54 @@ interface TestComponent {
 }
 
 const RULE_PAGE_SIZES = [10, 20, 50];
+
+const sameText = (a, b) => String(a ?? "") === String(b ?? "");
+
+const bodyOf = async (response) => {
+  try {
+    return await response.clone().json();
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Gives each operation on the page the id of its stored copy, paired by what
+ * it says rather than by place. One the stored rule lacks keeps the id it had.
+ */
+const withStoredOperationIds = (operations, storedOperations) => {
+  const unpaired = [...(storedOperations || [])];
+  return (operations || []).map((operation) => {
+    const at = unpaired.findIndex(
+      (stored) =>
+        ["type", "value", "sampleId"].every((field) =>
+          sameText(operation[field], stored[field]),
+        ) &&
+        (!operation.componentId ||
+          !stored.componentId ||
+          sameText(operation.componentId, stored.componentId)),
+    );
+    if (at < 0) {
+      return operation;
+    }
+    const [stored] = unpaired.splice(at, 1);
+    return keepRowKey(operation, { ...operation, id: stored.id });
+  });
+};
+
+/**
+ * The rule on the page with what only the server knows taken from its stored
+ * copy (OGC-1821): the id a new rule was given, the version a save or switch
+ * must name, whether it is on, and the ids of its operations. What the page
+ * edits stays as the page has it.
+ */
+const withStoredCopy = (calculation, stored) => ({
+  ...calculation,
+  id: stored.id,
+  lastupdated: stored.lastupdated,
+  active: stored.active,
+  operations: withStoredOperationIds(calculation.operations, stored.operations),
+});
 
 const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   const componentMounted = useRef(true);
@@ -694,19 +748,65 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     return resolveApiErrorMessage(intl, body, fallbackId);
   };
 
+  /**
+   * Takes the stored copy of a rule after a save or a switch (OGC-1821), so
+   * the rule can be switched and saved again without reloading the page: a
+   * rule made here kept no id, so its switch sent nothing, and every rule kept
+   * the version it was loaded with, so its next save failed as stale and
+   * Submit was turned off after a save to hide it.
+   */
+  const takeStoredCopy = (index: number, id, done = () => {}) => {
+    if (id == null) {
+      done();
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/test-calculations?id=${encodeURIComponent(id)}`,
+      (stored) => {
+        if (componentMounted.current && Array.isArray(stored) && stored[0]) {
+          setCalculationList((current) =>
+            current.map((calculation, place) =>
+              place === index
+                ? withStoredCopy(calculation, stored[0])
+                : calculation,
+            ),
+          );
+        }
+        done();
+      },
+    );
+  };
+
+  const releaseSubmit = () => {
+    if (componentMounted.current) {
+      setIsSubmitting(false);
+    }
+  };
+
+  /**
+   * Tells how a save went. A new rule takes the id the save answered at once,
+   * so its switch works even when the stored copy cannot be read, and Submit
+   * and the switches wait until the stored copy is in, so the next save or
+   * switch names the rule as stored.
+   */
   const handleCalculationSubmited = async (
     response: Response | undefined,
     index: number,
   ) => {
-    setIsSubmitting(false);
     if (response?.status === 200) {
-      setNotificationVisible(true);
-      const element = document.getElementById(
-        "submit_" + index,
-      ) as HTMLInputElement | null;
-      if (element) {
-        element.disabled = true;
+      const saved = await bodyOf(response);
+      const id = saved?.id ?? calculationListRef.current[index]?.id;
+      if (id != null && componentMounted.current) {
+        setCalculationList((current) =>
+          current.map((calculation, place) =>
+            place === index && calculation.id == null
+              ? { ...calculation, id }
+              : calculation,
+          ),
+        );
       }
+      takeStoredCopy(index, id, releaseSubmit);
+      setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -717,6 +817,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
         response,
         "error.duplicate.calculationname",
       );
+      setIsSubmitting(false);
       setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
@@ -1053,32 +1154,47 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     insertOperation(index, operationIndex, value);
   };
 
+  /**
+   * Switches one rule. The switch names the version the page read, so a rule
+   * changed elsewhere since is refused with the reason rather than switched,
+   * and saves and switches wait until the switched rule's stored copy is in,
+   * so none of them names the version the switch replaced (OGC-1821). A
+   * refused switch turns back only that rule.
+   */
   const toggleCalculation = (e, index) => {
-    const list = [...calculationList];
-    const calculation = list[index];
-    list[index]["active"] = e;
-    setCalculationList(list);
+    const calculation = calculationList[index];
+    const setActive = (active) =>
+      setCalculationList((current) =>
+        current.map((rule, place) =>
+          place === index ? { ...rule, active } : rule,
+        ),
+      );
+    setActive(e);
 
     if (calculation.id != null) {
+      setIsSubmitting(true);
       const endpoint = e
         ? "/rest/activate-test-calculation/" + calculation.id
         : "/rest/deactivate-test-calculation/" + calculation.id;
-      postToOpenElisServerFullResponse(endpoint, "{}", async (response) => {
-        if (response?.status !== 200) {
+      postToOpenElisServerFullResponse(
+        endpoint,
+        JSON.stringify({ lastupdated: calculation.lastupdated }),
+        async (response) => {
+          if (response?.status === 200) {
+            takeStoredCopy(index, calculation.id, releaseSubmit);
+            return;
+          }
           const message = await refusalMessage(response, "save.error.msg");
-          setCalculationList((current) =>
-            current.map((rule, place) =>
-              place === index ? { ...rule, active: !e } : rule,
-            ),
-          );
+          releaseSubmit();
+          setActive(!e);
           setNotificationVisible(true);
           addNotification({
             kind: NotificationKinds.error,
             title: intl.formatMessage({ id: "notification.title" }),
             message,
           });
-        }
-      });
+        },
+      );
     }
   };
 
@@ -1144,6 +1260,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                     <div>
                       <Toggle
                         toggled={!!calculation.active}
+                        disabled={isSubmitting}
                         aria-label={intl.formatMessage({
                           id: "rulebuilder.label.toggleRule",
                         })}

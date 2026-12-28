@@ -183,9 +183,10 @@ async function createSelectTest(
   page: Page,
   name: string,
   options: string[],
+  resultType: "D" | "N" = "D",
 ): Promise<void> {
   const result = await page.evaluate(
-    async ({ catalog, name, sampleTypeId, options }) => {
+    async ({ catalog, name, sampleTypeId, options, resultType }) => {
       const headers = {
         "Content-Type": "application/json",
         "X-CSRF-Token": localStorage.getItem("CSRF") || "",
@@ -221,7 +222,7 @@ async function createSelectTest(
               code: "PRIMARY",
               label: name,
               displayOrder: 0,
-              resultType: "D",
+              resultType,
               isPrimary: true,
               showOnReport: true,
               interpretations: [],
@@ -246,7 +247,13 @@ async function createSelectTest(
         ? { testId }
         : { error: `activate ${activated.status}` };
     },
-    { catalog: CATALOG, name, sampleTypeId: SERUM_SAMPLE_TYPE_ID, options },
+    {
+      catalog: CATALOG,
+      name,
+      sampleTypeId: SERUM_SAMPLE_TYPE_ID,
+      options,
+      resultType,
+    },
   );
   expect(result.error, `${name} setup must succeed`).toBeUndefined();
   testIds[name] = result.testId as string;
@@ -991,6 +998,90 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     ).toBeVisible({ timeout: UI_TIMEOUT });
     await expect(card.getByRole("switch")).not.toBeChecked();
     expect((await ruleNamed(page, name)).active).toBe(false);
+  });
+
+  test("a calculation made with Add Rule switches and saves again without a reload", async ({
+    page,
+  }) => {
+    test.setTimeout(NAV_TIMEOUT * 3);
+    const finalTest = `PW1821 calc final ${STAMP}`;
+    const operandTest = `PW1821 calc operand ${STAMP}`;
+    const name = `PW1821 calc saves again ${STAMP}`;
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await createSelectTest(page, finalTest, [], "N");
+    await createSelectTest(page, operandTest, [], "N");
+    const loaded = page.waitForResponse((r) =>
+      r.url().includes("/rest/test-calculations"),
+    );
+    await page.goto("/MasterListsPage/calculatedValue", {
+      waitUntil: "domcontentloaded",
+    });
+    await loaded;
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = page.locator("div.rules").last();
+    const place = (
+      (await card.locator('input[id$="_name"]').getAttribute("id")) as string
+    ).split("_")[0];
+    await card.locator(`[id="${place}_name"]`).fill(name);
+    await card.locator(".cds--accordion__heading").first().click();
+    const pickTest = async (sample: string, box: string, testName: string) => {
+      const tests = page.waitForResponse((r) =>
+        r
+          .url()
+          .includes(
+            `/rest/test-display-beans?sampleType=${SERUM_SAMPLE_TYPE_ID}`,
+          ),
+      );
+      await card
+        .locator(`select[id="${sample}"]`)
+        .selectOption(SERUM_SAMPLE_TYPE_ID);
+      await tests;
+      await card.locator(`input[id="${box}"]`).fill(testName);
+      await card
+        .locator("ul.suggestions li", { hasText: testName })
+        .first()
+        .click();
+    };
+    await pickTest(`${place}_0_sample`, `${place}_0_testresult`, operandTest);
+    await pickTest(`${place}_sample`, `${place}_finalresult`, finalTest);
+    const submit = card.locator(`[id="submit_${place}"]`);
+    const submitCard = async () => {
+      const answered = page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/rest/test-calculation") &&
+          r.request().method() === "POST",
+      );
+      await submit.click();
+      const response = await answered;
+      await expect(submit).toBeEnabled({ timeout: UI_TIMEOUT });
+      return response;
+    };
+    const stored = async () =>
+      (
+        (await (
+          await page.request.get(`${API}/rest/test-calculations`)
+        ).json()) as Array<{ id: number; name: string; active: boolean }>
+      ).filter((calculation) => calculation.name === name);
+
+    const firstSave = await submitCard();
+    expect(firstSave.status()).toBe(200);
+    const id = (await firstSave.json()).id as number;
+    expect((await stored()).map((calculation) => calculation.id)).toEqual([id]);
+
+    const switched = await switchCard(
+      page,
+      card,
+      `/rest/deactivate-test-calculation/${id}`,
+    );
+    expect(switched.status()).toBe(200);
+    await expect(card.getByRole("switch")).not.toBeChecked();
+    expect((await stored())[0].active).toBe(false);
+
+    const secondSave = await submitCard();
+    expect(secondSave.status()).toBe(200);
+    const afterSecond = await stored();
+    expect(afterSecond).toHaveLength(1);
+    expect(afterSecond[0].active).toBe(false);
   });
 
   test("a rule made from Add Rule opens on the last page and fires at results entry", async ({

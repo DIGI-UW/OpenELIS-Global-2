@@ -3385,6 +3385,7 @@
   "reflex.search.placeholder": "Rule name or a test the rule uses",
   "calculation.error.destinationNotNumeric": "{component} does not report a number, so the rule must name the answer it writes there.",
   "calculation.error.notFound": "This rule no longer exists. Reload the page.",
+  "calculation.error.changedSinceRead": "The rule \"{name}\" was changed after this page loaded it. Reload the page, then make your change again.",
   "error.fetch.boxDetails": "Failed to fetch box details",
   "error.fetch.boxes": "Failed to fetch shipping boxes",
   "error.fetch.facilities": "Failed to fetch facilities",
