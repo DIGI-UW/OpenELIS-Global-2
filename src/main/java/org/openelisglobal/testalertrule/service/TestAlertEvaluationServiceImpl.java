@@ -26,16 +26,19 @@ import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.delivery.service.DeliveryRecipient;
+import org.openelisglobal.delivery.service.DeliverySettingsService;
 import org.openelisglobal.delivery.service.RecipientAddresses;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.notification.service.DefaultPayloadTemplates;
 import org.openelisglobal.notification.service.sender.AsyncNotificationDispatcher;
 import org.openelisglobal.notification.valueholder.EmailNotification;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
@@ -43,6 +46,7 @@ import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.notification.valueholder.RemoteNotification;
 import org.openelisglobal.notification.valueholder.SMSNotification;
 import org.openelisglobal.notifications.service.HeaderNotificationService;
+import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.valueholder.Provider;
@@ -54,6 +58,7 @@ import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.resultvalidation.util.ValidationSignals;
 import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.role.valueholder.Role;
+import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.systemuser.service.UserService;
@@ -63,6 +68,7 @@ import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -123,6 +129,13 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     @Autowired
     private AnalysisAnchorService analysisAnchorService;
+
+    @Lazy
+    @Autowired
+    private SampleService sampleService;
+
+    @Autowired
+    private DeliverySettingsService deliverySettingsService;
 
     @Override
     @Transactional
@@ -230,9 +243,9 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Whether validating a result the rule matches sends a message outside the
      * laboratory: a channel the rule ticks has someone to reach on it, the rule's
      * typed address for that channel, an active member of one of its active lists
-     * with an address for it, or the order's clinician (not turned off) or patient
-     * with an address for it. The facility counts once it can hold report addresses
-     * (FR-B1).
+     * with an address for it, or the order's clinician (not turned off), active
+     * facility (by its report addresses, FR-B1) or patient with an address for it,
+     * the patient only when the rule has an instruction for them (FR-E2).
      */
     private boolean sendsOutsideTheLab(TestAlertRule rule, Result result) {
         boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
@@ -248,7 +261,15 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 return true;
             }
         }
-        if (Boolean.TRUE.equals(rule.getNotifyPatient())) {
+        if (Boolean.TRUE.equals(rule.getNotifyReferringFacility())) {
+            OrderFacility facility = orderFacility(result);
+            if (facility != null && facility.active()
+                    && ((sms && notBlank(RecipientAddresses.facilityPhone(facility.facility())))
+                            || (email && !facility.emails().isEmpty()))) {
+                return true;
+            }
+        }
+        if (Boolean.TRUE.equals(rule.getNotifyPatient()) && notBlank(rule.getPatientInstruction())) {
             Patient patient = orderPatient(result);
             Person person = patient == null ? null : patient.getPerson();
             return (sms && notBlank(RecipientAddresses.patientAddress(person, NotificationChannel.SMS)))
@@ -259,15 +280,16 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     /**
      * {@link #sendsOutsideTheLab(TestAlertRule, Result)} for any result of the
-     * test: a rule that messages the clinician or the patient may, whoever they
-     * are.
+     * test: a rule that messages the clinician, the facility or the patient may,
+     * whoever they are; the patient only when the rule has an instruction for them.
      */
     private boolean mayReachOutsideTheLab(TestAlertRule rule) {
         boolean sms = Boolean.TRUE.equals(rule.getNotifySms());
         boolean email = Boolean.TRUE.equals(rule.getNotifyEmail());
-        return reachesItsTypedAddressesOrLists(rule, sms, email)
-                || ((sms || email) && (Boolean.TRUE.equals(rule.getNotifyPatient())
-                        || Boolean.TRUE.equals(rule.getNotifyOrderingPhysician())));
+        return reachesItsTypedAddressesOrLists(rule, sms, email) || ((sms || email)
+                && ((Boolean.TRUE.equals(rule.getNotifyPatient()) && notBlank(rule.getPatientInstruction()))
+                        || Boolean.TRUE.equals(rule.getNotifyOrderingPhysician())
+                        || Boolean.TRUE.equals(rule.getNotifyReferringFacility())));
     }
 
     private boolean reachesItsTypedAddressesOrLists(TestAlertRule rule, boolean sms, boolean email) {
@@ -575,25 +597,31 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     /**
      * Sends the rule's message on each channel it ticks: to its typed address, to
-     * the active members of its active distribution lists, to the order's clinician
-     * and to its patient, the clinician and the patient under their names. An
-     * address the typed address, the lists and the clinician share gets one message
-     * per channel: the typed address first, then the members in name order, then
-     * the clinician, so the first of them with the address is the one the log
-     * names. The patient's message is the patient's own (OGC-1506 FR-E2 makes it an
-     * instruction), so it is sent whoever else has the address.
+     * the active members of its active distribution lists, to the order's
+     * clinician, to its facility and to its patient, the clinician, the facility
+     * and the patient under their names. An address the typed address, the lists,
+     * the clinician and the facility share gets one message per channel: the typed
+     * address first, then the members in name order, then the clinician, then the
+     * facility, so the first of them with the address is the one the log names. The
+     * patient is sent the rule's instruction in the patient's own text (OGC-1506
+     * FR-E2), never the alert, so it is sent whoever else has the address; a rule
+     * with no instruction writes a Skipped row for the patient that says so.
      *
      * <p>
-     * Skipped is a status, not a silence (FR-A9): a clinician or patient with no
-     * address for a ticked channel, and a clinician turned off in Provider
-     * Management, get a Skipped row that says why. An order with no provider or no
-     * patient has no one to skip. The order's facility is reached once it can hold
-     * report addresses (FR-B1); until then the rule's facility tick sends nothing.
+     * The facility is reached at its report addresses (OGC-1506 FR-B1), never its
+     * general email or phone: each report email address of the facility and of the
+     * order's ward (FR-N6), and the facility's report number by SMS.
      *
      * <p>
-     * Each row records the provider, patient or list member it is for, so a resend
-     * reaches the same one (FR-A12). The patient is reached at their primary phone,
-     * else their mobile (FR-F4), as a resend would.
+     * Skipped is a status, not a silence (FR-A9): a clinician, facility or patient
+     * with no address for a ticked channel, a clinician turned off in Provider
+     * Management and an inactive facility get a Skipped row that says why. An order
+     * with no provider, facility or patient has no one to skip.
+     *
+     * <p>
+     * Each row records the provider, facility, patient or list member it is for, so
+     * a resend reaches the same one (FR-A12). The patient is reached at their
+     * primary phone, else their mobile (FR-F4), as a resend would.
      */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
         List<DistributionListMember> listMembers = listMembers(rule);
@@ -602,10 +630,18 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 : new DeliveryRecipient(NotificationRecipientType.ORDERING_PROVIDER,
                         RecipientAddresses.displayName(clinician.getPerson()), clinician.getId(),
                         clinician.wasDeactivated() ? MessageUtil.getMessage("delivery.skip.inactive") : null);
+        OrderFacility facility = Boolean.TRUE.equals(rule.getNotifyReferringFacility()) ? orderFacility(result) : null;
+        DeliveryRecipient facilityRecipient = facility == null ? null
+                : new DeliveryRecipient(NotificationRecipientType.FACILITY, facility.facility().getOrganizationName(),
+                        facility.facility().getId(),
+                        facility.active() ? null : MessageUtil.getMessage("delivery.skip.inactive"));
         Patient patient = Boolean.TRUE.equals(rule.getNotifyPatient()) ? orderPatient(result) : null;
         DeliveryRecipient patientRecipient = patient == null ? null
                 : new DeliveryRecipient(NotificationRecipientType.PATIENT,
-                        RecipientAddresses.displayName(patient.getPerson()), patient.getId(), null);
+                        RecipientAddresses.displayName(patient.getPerson()), patient.getId(),
+                        notBlank(rule.getPatientInstruction()) ? null
+                                : MessageUtil.getMessage("delivery.skip.noInstruction"));
+        PatientInstructionMessage patientMessage = patient == null ? null : patientMessage(rule, patient);
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
             Set<String> phones = new HashSet<>();
             if (notBlank(rule.getNotifyCustomPhone()) && phones.add(phoneKey(rule.getNotifyCustomPhone()))) {
@@ -622,9 +658,15 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                     sendSms(rule, result, phone, subject, message, clinicianRecipient);
                 }
             }
+            if (facility != null) {
+                String phone = RecipientAddresses.facilityPhone(facility.facility());
+                if (!notBlank(phone) || phones.add(phoneKey(phone))) {
+                    sendSms(rule, result, phone, subject, message, facilityRecipient);
+                }
+            }
             if (patient != null) {
                 sendSms(rule, result, RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS),
-                        subject, message, patientRecipient);
+                        patientMessage.emailSubject(), patientMessage.text(), patientRecipient);
             }
         }
         if (Boolean.TRUE.equals(rule.getNotifyEmail())) {
@@ -644,12 +686,43 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                     sendEmail(rule, result, email, subject, message, clinicianRecipient);
                 }
             }
+            if (facility != null) {
+                List<String> addresses = facility.emails();
+                if (addresses.isEmpty() || !facility.active()) {
+                    sendEmail(rule, result, addresses.isEmpty() ? null : addresses.get(0), subject, message,
+                            facilityRecipient);
+                } else {
+                    for (String address : addresses) {
+                        if (emails.add(addressKey(address))) {
+                            sendEmail(rule, result, address, subject, message, facilityRecipient);
+                        }
+                    }
+                }
+            }
             if (patient != null) {
                 sendEmail(rule, result,
-                        RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL), subject,
-                        message, patientRecipient);
+                        RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL),
+                        patientMessage.emailSubject(), patientMessage.emailBody(), patientRecipient);
             }
         }
+    }
+
+    /**
+     * The rule's instruction to the patient in the site's language, greeting the
+     * patient by first name and ending with the lab contact set under delivery
+     * settings, when there is one.
+     */
+    private PatientInstructionMessage patientMessage(TestAlertRule rule, Patient patient) {
+        ConfigurationProperties properties = ConfigurationProperties.getInstance();
+        String labContact = null;
+        try {
+            labContact = deliverySettingsService.get().getLabContact();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+        }
+        return new PatientInstructionMessage(DefaultPayloadTemplates.labName(properties),
+                patient.getPerson() == null ? null : patient.getPerson().getFirstName(), rule.getPatientInstruction(),
+                labContact, DefaultPayloadTemplates.siteLocale(properties));
     }
 
     private static DeliveryRecipient memberRecipient(DistributionListMember member) {
@@ -728,6 +801,34 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             LogEvent.logError(e);
             return null;
         }
+    }
+
+    /**
+     * The order's facility, the one its patient report names, with the report email
+     * addresses of it and of the order's ward; null when the order names none.
+     */
+    private OrderFacility orderFacility(Result result) {
+        try {
+            Sample sample = result.getAnalysis().getSampleItem().getSample();
+            Organization facility = sampleService.getOrganizationRequester(sample,
+                    TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+            if (facility == null) {
+                return null;
+            }
+            Organization ward = sampleService.getOrganizationRequester(sample,
+                    TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID);
+            return new OrderFacility(facility, RecipientAddresses.facilityEmails(facility, ward),
+                    !"N".equals(facility.getIsActive()));
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return null;
+        }
+    }
+
+    /**
+     * The order's facility, where it is reached by email, and whether it is active.
+     */
+    private record OrderFacility(Organization facility, List<String> emails, boolean active) {
     }
 
     /** The order's ordering provider; null when it names none. */
