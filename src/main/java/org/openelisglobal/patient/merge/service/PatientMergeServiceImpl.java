@@ -8,7 +8,11 @@ import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.valueholder.History;
@@ -300,6 +304,10 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         details.setLastName(patient.getPerson().getLastName());
         details.setGender(patient.getGender());
         details.setBirthDate(patient.getBirthDateForDisplay());
+        details.setNationalId(blankToNull(patient.getNationalId()));
+        details.setPhoneNumber(blankToNull(patientService.getPhone(patient)));
+        details.setEmail(blankToNull(patient.getPerson().getEmail()));
+        details.setAddress(addressLine(patient));
 
         // Populate actual identifiers from patient_identity table
         // Filter out internal system identifiers that shouldn't be displayed to users
@@ -535,6 +543,23 @@ public class PatientMergeServiceImpl implements PatientMergeService {
     /**
      * Maps internal identity type codes to user-friendly display names.
      */
+    /**
+     * The patient's address on one line: street, then the address parts patient
+     * entry keeps (village, commune, department), then city, state and country;
+     * null when nothing is recorded.
+     */
+    private String addressLine(Patient patient) {
+        Map<String, String> parts = patientService.getAddressComponents(patient);
+        String line = Stream.of("Street", "street", "village", "commune", "City", "department", "State", "Country")
+                .map(parts::get).filter(value -> !GenericValidator.isBlankOrNull(value)).map(String::trim).distinct()
+                .collect(Collectors.joining(", "));
+        return line.isEmpty() ? null : line;
+    }
+
+    private static String blankToNull(String value) {
+        return GenericValidator.isBlankOrNull(value) ? null : value.trim();
+    }
+
     private String getDisplayNameForIdentityType(String identityType) {
         if (identityType == null) {
             return "Unknown";

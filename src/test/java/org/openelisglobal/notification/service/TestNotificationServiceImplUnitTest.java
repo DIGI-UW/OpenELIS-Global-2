@@ -32,6 +32,7 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.valueholder.Provider;
@@ -76,6 +77,8 @@ public class TestNotificationServiceImplUnitTest {
     private IStatusService statusService;
     @Mock
     private PlatformTransactionManager transactionManager;
+    @Mock
+    private OrderPatientMessageService orderPatientMessageService;
 
     @InjectMocks
     private TestNotificationServiceImpl service;
