@@ -2342,14 +2342,39 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 .filter(r -> technique.equals(r.technique)).findFirst().orElseThrow();
     }
 
+    @Test
+    public void aCsvRowNamingATechniqueKeepsItAsTheRuleMethod() {
+        String standardId = standardFromCsv("WHO", "ETEST,,MIC,1,,,4,mg/L,true,",
+                "DISK_DIFFUSION,,ZONE,20,,,17,mm,true,30ug");
+
+        assertEquals(Set.of("ETEST", "DISK_DIFFUSION"), rules.getByStandardId(standardId).stream()
+                .map(MicroBreakpointRule::getMethod).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    public void anMgitRunReadsTheMgitCutOffLoadedBesideTheGeneralOne() {
+        String standardId = standardFromCsv("WHO", "MIC,,MIC,5,,,5,mg/L,false,", "MGIT,,MIC,1,,,1,mg/L,false,");
+        var run = startFromWorkspace("MGIT", standardId);
+
+        assertEquals("RESISTANT", ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("2"), writer)
+                .getInterpretation());
+    }
+
     private String criticalConcentrationOfFive(String publisher) {
+        return standardFromCsv(publisher, "MIC,,MIC,5,,,5,mg/L,false,");
+    }
+
+    private String standardFromCsv(String publisher, String... methodRows) {
         String version = "2024-" + UUID.randomUUID().toString().substring(0, 8);
-        breakpointImport.applyConfiguration("publisher,version,organism_or_group,antibiotic_whonet_code,method,"
+        String prefix = publisher + "," + version + "," + reference.organism().getDisplayName() + ","
+                + antibiotics.get(reference.antibiotic().getId()).orElseThrow().getWhonetCode() + ",";
+        StringBuilder csv = new StringBuilder("publisher,version,organism_or_group,antibiotic_whonet_code,method,"
                 + "specimen_type_id,breakpoint_type,susceptible_value,intermediate_lower_value,"
-                + "intermediate_upper_value,resistant_value,units,resistant_inclusive\n" + publisher + "," + version
-                + "," + reference.organism().getDisplayName() + ","
-                + antibiotics.get(reference.antibiotic().getId()).orElseThrow().getWhonetCode()
-                + ",MIC,,MIC,5,,,5,mg/L,false\n", writer);
+                + "intermediate_upper_value,resistant_value,units,resistant_inclusive,disk_content\n");
+        for (String row : methodRows) {
+            csv.append(prefix).append(row).append('\n');
+        }
+        breakpointImport.applyConfiguration(csv.toString(), writer);
         var standard = standards.findByAuthorityAndVersion(publisher, version).orElseThrow();
         standard.setIsActive("Y");
         standard.setLifecycleStatus("ACTIVE");

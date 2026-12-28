@@ -1141,6 +1141,40 @@ describe("microbiology reference administration", () => {
     expect(container.querySelector('input[type="file"]')).not.toBeNull();
   });
 
+  it("shows a strict MGIT critical concentration as above its cut-off", async () => {
+    getBreakpointStandard.mockResolvedValue({
+      id: "std-1",
+      authority: "WHO",
+      version: "2024",
+      lifecycleStatus: "LOADED",
+    });
+    getBreakpointRules.mockResolvedValue({
+      rows: [
+        {
+          id: "rule-1",
+          method: "MGIT",
+          breakpointType: "MIC",
+          organismName: "Mycobacterium tuberculosis",
+          antibioticName: "Isoniazid",
+          susceptibleValue: 0.1,
+          resistantValue: 0.1,
+          resistantInclusive: false,
+          seeded: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <BreakpointPage
+        standardId="std-1"
+        basePath="/MasterListsPage"
+        query={query}
+        setQuery={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("> 0.1")).toBeInTheDocument();
+  });
+
   it.each(["rule:rule-1", "rule:new"])(
     "keeps package rules read-only even with edit link %s",
     async (edit) => {
