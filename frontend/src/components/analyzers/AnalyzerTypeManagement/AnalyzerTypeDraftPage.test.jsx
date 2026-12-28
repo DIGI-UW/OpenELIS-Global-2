@@ -209,6 +209,22 @@ describe("AnalyzerTypeDraftPage", () => {
     );
   });
 
+  it("moves focus to the error when publishing fails", async () => {
+    publishAnalyzerTypeDraft.mockImplementation((_draftId, callback) =>
+      callback({ error: "Bridge refused to publish" }),
+    );
+    renderDraft("draft-duplicate");
+
+    const bar = await screen.findByTestId("analyzer-type-draft-actions");
+    const publish = within(bar).getByRole("button", { name: "Publish type" });
+    await waitFor(() => expect(publish).toBeEnabled());
+    await userEvent.click(publish);
+
+    const message = await within(bar).findByText("Bridge refused to publish");
+    expect(message.closest('[role="alert"]')).toHaveFocus();
+    expect(screen.getByTestId("analyzer-type-draft-actions")).toBeVisible();
+  });
+
   it("keeps Publish shut while control recognition has unsaved changes", async () => {
     renderDraft("draft-duplicate");
 

@@ -1,25 +1,17 @@
 package org.openelisglobal.orderentry.service;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
-import org.openelisglobal.analysis.service.AnalysisService;
-import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.orderentry.dao.OrderTestTestedElsewhereDAO;
 import org.openelisglobal.orderentry.valueholder.OrderTestTestedElsewhere;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
-import org.openelisglobal.panelitem.service.PanelItemService;
-import org.openelisglobal.panelitem.valueholder.PanelItem;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
-import org.openelisglobal.sampletyperequest.service.SampleTypeRequestService;
-import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,13 +28,7 @@ public class TestedElsewhereServiceImpl implements TestedElsewhereService {
     private SampleService sampleService;
 
     @Autowired
-    private SampleTypeRequestService sampleTypeRequestService;
-
-    @Autowired
-    private AnalysisService analysisService;
-
-    @Autowired
-    private PanelItemService panelItemService;
+    private OrderTests orderTests;
 
     @Autowired
     private OrganizationService organizationService;
@@ -63,7 +49,7 @@ public class TestedElsewhereServiceImpl implements TestedElsewhereService {
     public Map<String, Object> mark(String labNumber, String testId, String performingLabId, String reportedValue,
             String sysUserId) {
         Sample sample = requireOrder(labNumber);
-        if (!GenericValidator.isInt(testId) || !testsOnOrder(sample).contains(testId.trim())) {
+        if (!GenericValidator.isInt(testId) || !orderTests.testIdsOf(sample.getId()).contains(testId.trim())) {
             throw new OrderEntryRequestRefusedException("the test is not on this order");
         }
         Integer labId = null;
@@ -109,35 +95,6 @@ public class TestedElsewhereServiceImpl implements TestedElsewhereService {
         return existing.isPresent();
     }
 
-    /**
-     * The tests the order carries: those requested at Enter Order (directly or as
-     * members of a requested panel) and those that already have an analysis.
-     */
-    Set<String> testsOnOrder(Sample sample) {
-        Set<String> testIds = new HashSet<>();
-        for (SampleTypeRequest request : sampleTypeRequestService.getRequestsBySampleId(sample.getId())) {
-            addCsv(testIds, request.getRequestedTests());
-            if (!GenericValidator.isBlankOrNull(request.getRequestedPanels())) {
-                for (String panelId : request.getRequestedPanels().split(",")) {
-                    if (GenericValidator.isBlankOrNull(panelId)) {
-                        continue;
-                    }
-                    for (PanelItem item : panelItemService.getPanelItemsForPanel(panelId.trim())) {
-                        if (item.getTest() != null) {
-                            testIds.add(item.getTest().getId());
-                        }
-                    }
-                }
-            }
-        }
-        for (Analysis analysis : analysisService.getAnalysesBySampleId(sample.getId())) {
-            if (analysis.getTest() != null) {
-                testIds.add(analysis.getTest().getId());
-            }
-        }
-        return testIds;
-    }
-
     private Sample requireOrder(String labNumber) {
         Sample sample = GenericValidator.isBlankOrNull(labNumber) ? null
                 : sampleService.getSampleByAccessionNumber(labNumber.trim());
@@ -156,16 +113,5 @@ public class TestedElsewhereServiceImpl implements TestedElsewhereService {
         view.put("performingLabName", lab == null ? "" : lab.getOrganizationName());
         view.put("reportedValue", mark.getReportedValue() == null ? "" : mark.getReportedValue());
         return view;
-    }
-
-    private static void addCsv(Set<String> into, String csv) {
-        if (GenericValidator.isBlankOrNull(csv)) {
-            return;
-        }
-        for (String id : csv.split(",")) {
-            if (!GenericValidator.isBlankOrNull(id)) {
-                into.add(id.trim());
-            }
-        }
     }
 }
