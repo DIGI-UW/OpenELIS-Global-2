@@ -1623,6 +1623,17 @@ const withCycloserine = (agent = {}) => {
   return data;
 };
 const row = async (name) => (await screen.findByText(name)).closest("tr");
+it("shows which indication each interpretation's breakpoint is for", async () => {
+  const data = workspace();
+  data.isolates[0].runs[0].readings[0].breakpointSiteOfInfection =
+    "Intravenous";
+  show(data);
+
+  expect(await row("Ampicillin")).toHaveTextContent(
+    "Susceptible (Intravenous)",
+  );
+  expect(await row("Ceftriaxone")).not.toHaveTextContent("(");
+});
 it("marks an agent with no reading as not tested, and Other needs a note", async () => {
   const service = show(withCycloserine());
   fireEvent.click(
