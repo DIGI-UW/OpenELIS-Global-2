@@ -8,7 +8,8 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * OGC-556: the settings menus list a setting under a name, not its stored key,
  * with a yes/no value as True or False in the reader's language. Its edit page
  * keeps the server's French description while the catalogue's own description
- * is still English only; once Transifex translates it, the French text.
+ * is still English, whether missing from fr.json or copied there untranslated
+ * by a Transifex sync; once Transifex translates it, the French text.
  */
 
 const MENU = "/MasterListsPage/NonConformityConfigurationMenu";
@@ -21,8 +22,11 @@ const FRENCH = JSON.parse(
   ),
 ) as Record<string, string>;
 const FRENCH_NAME = FRENCH[`siteInformation.name.${SETTING}`];
+const CATALOGUE_DESCRIPTION = FRENCH[`siteInformation.description.${SETTING}`];
 const FRENCH_DESCRIPTION =
-  FRENCH[`siteInformation.description.${SETTING}`] ?? /Allumer va trier/;
+  CATALOGUE_DESCRIPTION && CATALOGUE_DESCRIPTION !== ENGLISH_DESCRIPTION
+    ? CATALOGUE_DESCRIPTION
+    : /Allumer va trier/;
 
 async function openSetting(page: Page, locale: string, modify: RegExp) {
   await page.addInitScript(
