@@ -348,7 +348,7 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void programWithoutMicrobiologyVisibilityDoesNotDefaultOntoCase() {
+    public void programHiddenFromMicrobiologyStillDefaultsOntoCase() {
         var hidden = program(false);
         var association = new org.openelisglobal.program.valueholder.ProgramSample();
         association.setProgram(hidden);
@@ -357,7 +357,7 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
         programSamples.insert(association);
         request(test.getId());
         routing.routeOrder(order, actor);
-        assertNull(cases.getByOrder(order.getId()).getFirst().getProgramId());
+        assertEquals(hidden.getId(), cases.getByOrder(order.getId()).getFirst().getProgramId());
         assertEquals(hidden.getId(), association.getProgram().getId());
     }
 
