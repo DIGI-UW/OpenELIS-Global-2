@@ -572,4 +572,158 @@ describe("RecordForm (OGC-1363)", () => {
       "referring clinic",
     );
   });
+
+  describe("Result delivery (OGC-1506 FR-B1)", () => {
+    const openHsi = async (overrides = {}) => {
+      api.getOrganization.mockResolvedValue(detail(overrides));
+      api.updateOrganization.mockResolvedValue({
+        detail: detail(),
+        warnings: [],
+      });
+      wrap(
+        <RecordForm
+          id="4"
+          kind="facility"
+          lists={LISTS}
+          onCancel={vi.fn()}
+          onSaved={vi.fn()}
+        />,
+      );
+      await screen.findByDisplayValue("Health Services Inc");
+    };
+    const addBox = () =>
+      screen.getByLabelText(messages["admin.locations.delivery.emails"]);
+    const savedBody = async () => {
+      fireEvent.click(screen.getByTestId("locations-save"));
+      await waitFor(() => expect(api.updateOrganization).toHaveBeenCalled());
+      return api.updateOrganization.mock.calls[0][1];
+    };
+
+    it("shows the stored report addresses and number apart from the general email", async () => {
+      await openHsi({
+        email: "front.desk@hsi.example.org",
+        reportEmails: ["results@hsi.example.org", "lab.head@hsi.example.org"],
+        reportPhone: "+256 700 000 111",
+      });
+
+      const section = screen.getByTestId("locations-delivery");
+      expect(section).toHaveTextContent(
+        messages["admin.locations.delivery.section"],
+      );
+      const tags = screen.getByTestId("locations-report-emails");
+      expect(tags).toHaveTextContent("results@hsi.example.org");
+      expect(tags).toHaveTextContent("lab.head@hsi.example.org");
+      expect(tags).not.toHaveTextContent("front.desk@hsi.example.org");
+      expect(
+        screen.getByLabelText(messages["admin.locations.delivery.number"]),
+      ).toHaveValue("+256 700 000 111");
+      expect(section).toHaveTextContent(
+        messages["admin.locations.delivery.number.helper"],
+      );
+    });
+
+    it("adds a typed address once, removes one, and sends the list and the number", async () => {
+      await openHsi({ reportEmails: ["results@hsi.example.org"] });
+
+      fireEvent.change(addBox(), {
+        target: { value: "lab.head@hsi.example.org" },
+      });
+      fireEvent.keyDown(addBox(), { key: "Enter" });
+      fireEvent.change(addBox(), {
+        target: { value: "RESULTS@hsi.example.org" },
+      });
+      fireEvent.click(screen.getByTestId("locations-report-email-add"));
+      expect(addBox()).toHaveValue("");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove results@hsi.example.org" }),
+      );
+      fireEvent.change(
+        screen.getByLabelText(messages["admin.locations.delivery.number"]),
+        { target: { value: "+256 700 000 222" } },
+      );
+
+      const body = await savedBody();
+      expect(body.reportEmails).toEqual(["lab.head@hsi.example.org"]);
+      expect(body.reportPhone).toBe("+256 700 000 222");
+    });
+
+    it("keeps an address left in the box when the record is saved", async () => {
+      await openHsi({ reportEmails: [] });
+
+      fireEvent.change(addBox(), {
+        target: { value: " results@hsi.example.org " },
+      });
+
+      const body = await savedBody();
+      expect(body.reportEmails).toEqual(["results@hsi.example.org"]);
+    });
+
+    it("refuses an address that is not an email, in the box and on save", async () => {
+      await openHsi({ reportEmails: [] });
+
+      fireEvent.change(addBox(), { target: { value: "results desk" } });
+      fireEvent.click(screen.getByTestId("locations-report-email-add"));
+      expect(
+        screen.getByText(messages["admin.locations.delivery.emails.invalid"]),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("locations-report-emails"),
+      ).toBeEmptyDOMElement();
+
+      fireEvent.click(screen.getByTestId("locations-save"));
+      expect(api.updateOrganization).not.toHaveBeenCalled();
+    });
+
+    it("shows the server's refusal of an address under the box", async () => {
+      api.getOrganization.mockResolvedValue(detail({ reportEmails: ["n/a"] }));
+      api.updateOrganization.mockRejectedValue(
+        Object.assign(new Error("The record was not saved"), {
+          status: 422,
+          fieldErrors: { reportEmails: "n/a is not a valid email address" },
+        }),
+      );
+      wrap(
+        <RecordForm
+          id="4"
+          kind="facility"
+          lists={LISTS}
+          onCancel={vi.fn()}
+          onSaved={vi.fn()}
+        />,
+      );
+      await screen.findByDisplayValue("Health Services Inc");
+      fireEvent.click(screen.getByTestId("locations-save"));
+      expect(
+        await screen.findByText("n/a is not a valid email address"),
+      ).toBeInTheDocument();
+    });
+
+    it("is not offered for a sampling site, which sends no report addresses", async () => {
+      api.createOrganization.mockResolvedValue({
+        detail: detail({ row: { ...detail().row, kind: "site" } }),
+        warnings: [],
+      });
+      wrap(
+        <RecordForm
+          isNew
+          kind="site"
+          lists={LISTS}
+          onCancel={vi.fn()}
+          onSaved={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId("locations-delivery")).toBeNull();
+      fireEvent.change(screen.getByLabelText(/^Name/), {
+        target: { value: "Bumbu light trap" },
+      });
+      fireEvent.change(screen.getByLabelText("Code Value"), {
+        target: { value: "VT-LAE-03" },
+      });
+      fireEvent.click(screen.getByTestId("locations-save"));
+      await waitFor(() => expect(api.createOrganization).toHaveBeenCalled());
+      const body = api.createOrganization.mock.calls[0][0];
+      expect(body.reportEmails).toBeNull();
+      expect(body.reportPhone).toBeNull();
+    });
+  });
 });
