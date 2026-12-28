@@ -79,6 +79,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroPatientReportService patientReports;
     @Autowired
+    private MicroAstWorkspaceService astWorkspace;
+    @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
     private MicroOrderRoutingService routing;
@@ -284,6 +286,27 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
                 .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
                 .noneMatch(text -> text != null && text.startsWith("Performed at")));
+    }
+
+    @Test
+    public void identificationAndAstDefaultToTheLaboratoryThatPerformedTheCultureAndIdentification() {
+        var lab = laboratory("QMRL");
+        var culture = culture("GROWTH");
+        culture.setPerformingLabId(lab.getId());
+        culture.setReferenceLabNumber("QM-1");
+        em.flush();
+        String id = pick(culture);
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-1"), reload().isolates.getLast().performingLab());
+
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        reload();
+
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"), reload().isolates.getLast().performingLab());
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"),
+                astWorkspace.get(c.getId(), writer).isolates.getFirst().performingLab());
     }
 
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {

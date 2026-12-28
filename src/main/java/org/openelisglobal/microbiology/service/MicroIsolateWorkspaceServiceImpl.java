@@ -111,7 +111,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
-                    validator && identified(i), validator && mismatch(i), version(i), history);
+                    validator && identified(i), validator && mismatch(i), version(i), history, null);
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());

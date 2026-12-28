@@ -486,3 +486,27 @@ it("names the laboratory that performed a test, and nothing for a test done here
   expect(await screen.findByText("Performed at QMRL")).toBeVisible();
   expect(screen.getAllByText(/^Performed at/)).toHaveLength(1);
 });
+it("names the laboratory that performed a culture, an identification and AST, without a referred culture's incubation", async () => {
+  const data = report();
+  data.cultures = [
+    {
+      id: "c9",
+      label: "QM-PLATE",
+      outcome: "NO_GROWTH",
+      incubationHours: null,
+      lab: { name: "QMRL", number: "QM-1" },
+    },
+  ];
+  data.isolates[0] = {
+    ...data.isolates[0],
+    identificationLab: { name: "QMRL", number: "QM-2" },
+    astLabs: [{ name: "QMRL", number: null }],
+  };
+  show(undefined, undefined, data);
+  expect(
+    await screen.findByText("Performed at QMRL, lab number QM-1"),
+  ).toBeVisible();
+  expect(screen.getByText("Performed at QMRL, lab number QM-2")).toBeVisible();
+  expect(screen.getByText("Performed at QMRL")).toBeVisible();
+  expect(screen.queryByText(/Incubation/)).toBeNull();
+});

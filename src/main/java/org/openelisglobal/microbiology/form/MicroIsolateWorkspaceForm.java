@@ -17,7 +17,8 @@ public class MicroIsolateWorkspaceForm {
             String sendingOrganizationId, String sendingOrganizationName, String originalSpecimenTypeId,
             String reportedOrganismId, String reportedOrganismText, boolean mismatch, String mismatchAcknowledgedBy,
             Timestamp mismatchAcknowledgedAt, boolean canIdentify, boolean canReidentify, boolean canAcknowledge,
-            String version, List<Identification> history) {
+            String version, List<Identification> history,
+            org.openelisglobal.microbiology.service.MicroPerformingLab performingLab) {
     }
 
     public record Identification(String id, String organismId, String organismName, String status, String method,

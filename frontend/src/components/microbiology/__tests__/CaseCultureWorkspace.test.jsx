@@ -1115,3 +1115,67 @@ it("Edit inoculated time shows a refused positive time inside the dialog", async
     ),
   ).toBeInTheDocument();
 });
+const referralLabs = { referralOrganizations: [{ id: "7", value: "QMRL" }] };
+it("a subculture of a culture done at a reference laboratory defaults to that laboratory", async () => {
+  const service = api([
+    { ...row, performingLabId: "7", referenceLabNumber: "QM-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await waitFor(() =>
+    expect(
+      dialog.getByLabelText(messages["microbiology.performingLab.label"]),
+    ).toHaveValue("7"),
+  );
+  expect(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  change(/^Bottle or plate identifier/, "SUB-1");
+  change(/^Medium lot/, "20");
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.inoculateCulture).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        parentId: "r1",
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+    ),
+  );
+});
+it("records a different performing laboratory for a culture", async () => {
+  const service = api();
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.action.performing-lab"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    dialog.getByLabelText(messages["microbiology.performingLab.label"]),
+    { target: { value: "7" } },
+  );
+  fireEvent.change(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+    { target: { value: "QM-9" } },
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.cultureAction).toHaveBeenCalledWith(
+      "c1",
+      "r1",
+      "performing-lab",
+      { performingLabId: "7", referenceLabNumber: "QM-9" },
+    ),
+  );
+});

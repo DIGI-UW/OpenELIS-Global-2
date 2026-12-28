@@ -19,7 +19,8 @@ public class MicroAstWorkspaceForm {
     }
 
     public record Isolate(String id, String label, String organism, String protocol, String defaultPanelId,
-            List<Option> panels, List<Assignment> assignments, List<MicroAstRunForm> runs, List<Choice> choices) {
+            List<Option> panels, List<Assignment> assignments, List<MicroAstRunForm> runs, List<Choice> choices,
+            org.openelisglobal.microbiology.service.MicroPerformingLab performingLab) {
     }
 
     public static class Action {

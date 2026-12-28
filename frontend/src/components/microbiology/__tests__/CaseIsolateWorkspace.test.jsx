@@ -643,3 +643,32 @@ it("keeps the isolate Save disabled and says why while the browser is offline", 
     onLine.mockRestore();
   }
 });
+it("an isolate from a culture done at a reference laboratory is identified at that laboratory by default", async () => {
+  const service = api([
+    {
+      ...isolate,
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [{ id: "7", value: "QMRL" }],
+  });
+  show(service);
+  const fields = await identify();
+  expect(
+    fields.getByLabelText(messages["microbiology.performingLab.label"]),
+  ).toHaveValue("7");
+  expect(
+    fields.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction.mock.calls.at(-1).at(-1)).toEqual(
+      expect.objectContaining({
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+    ),
+  );
+});
