@@ -34,7 +34,7 @@ const baseline = {
   labUnit: "Culture lab",
   labUnitId: "10",
   culturePurpose: "DIAGNOSTIC",
-  purposeOptions: ["DIAGNOSTIC", "SCREENING"],
+  purposes: [{ code: "DIAGNOSTIC" }, { code: "SCREENING" }],
   programs: [],
   samples: [],
   relatedCases: [],

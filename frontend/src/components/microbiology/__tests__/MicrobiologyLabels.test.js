@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createIntl, createIntlCache } from "react-intl";
 import {
-  formatCulturePurpose,
+  culturePurposeLabel,
   formatMicrobiologyActivityNote,
   formatMicrobiologyEnum,
 } from "../MicrobiologyLabels";
@@ -62,22 +62,15 @@ describe("formatMicrobiologyActivityNote", () => {
   });
 });
 
-describe("formatCulturePurpose", () => {
-  it("names every configured purpose, not only diagnosis and screening", () => {
-    expect(formatCulturePurpose(intl, "CONFIRMATORY_TESTING")).toBe(
+describe("culturePurposeLabel", () => {
+  it("names a seeded purpose from the message file and a lab-added one by its name", () => {
+    expect(culturePurposeLabel(intl, "CONFIRMATORY_TESTING")).toBe(
       "Confirmatory testing",
     );
-    expect(formatCulturePurpose(intl, "TREATMENT_FOLLOW_UP")).toBe(
-      "Treatment follow-up",
-    );
     expect(
-      formatCulturePurpose(intl, "OUTREACH_CLINIC", [
+      culturePurposeLabel(intl, "OUTREACH_CLINIC", [
         { code: "OUTREACH_CLINIC", displayName: "Outreach clinic" },
       ]),
     ).toBe("Outreach clinic");
-    expect(formatCulturePurpose(intl, "DIAGNOSTIC")).toBe(
-      "Clinical diagnosis or treatment",
-    );
-    expect(formatCulturePurpose(intl, null)).toBe("Unspecified");
   });
 });

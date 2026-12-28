@@ -71,9 +71,10 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
         var form = new MicroCaseShellForm();
         context.compile(c, form);
 
-        assertTrue(form.purposeOptions.contains("CONFIRMATORY_TESTING"));
-        assertTrue(form.purposeOptions.contains("OUTREACH_CLINIC"));
-        assertFalse(form.purposeOptions.contains("SCREENING"));
+        var codes = form.purposes.stream().map(MicroCulturePurposeOptionForm::code).toList();
+        assertTrue(codes.contains("CONFIRMATORY_TESTING"));
+        assertTrue(codes.contains("OUTREACH_CLINIC"));
+        assertFalse(codes.contains("SCREENING"));
         assertTrue(
                 form.purposes.contains(new MicroCulturePurposeOptionForm("OUTREACH_CLINIC", "Outreach clinic", null)));
         assertTrue(form.purposes.contains(new MicroCulturePurposeOptionForm("CONFIRMATORY_TESTING",
@@ -104,13 +105,12 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
                 Map.of("DIAGNOSTIC", "INCLUDE", "TREATMENT_FOLLOW_UP", "INCLUDE", "SCREENING", "SCREENING",
                         "SURVEY_OR_STUDY", "SURVEY", "EQA_PROFICIENCY", "EXCLUDE", "CONFIRMATORY_TESTING",
                         "INCLUDE_TAGGED", "OUTBREAK_INVESTIGATION", "INCLUDE"),
-                Map.of("DIAGNOSTIC", purposes.surveillanceUse("DIAGNOSTIC"), "TREATMENT_FOLLOW_UP",
-                        purposes.surveillanceUse("TREATMENT_FOLLOW_UP"), "SCREENING",
-                        purposes.surveillanceUse("SCREENING"), "SURVEY_OR_STUDY",
-                        purposes.surveillanceUse("SURVEY_OR_STUDY"), "EQA_PROFICIENCY",
-                        purposes.surveillanceUse("EQA_PROFICIENCY"), "CONFIRMATORY_TESTING",
-                        purposes.surveillanceUse("CONFIRMATORY_TESTING"), "OUTBREAK_INVESTIGATION",
-                        purposes.surveillanceUse("OUTBREAK_INVESTIGATION")));
+                purposes.surveillanceUses().entrySet().stream()
+                        .filter(use -> java.util.List
+                                .of("DIAGNOSTIC", "TREATMENT_FOLLOW_UP", "SCREENING", "SURVEY_OR_STUDY",
+                                        "EQA_PROFICIENCY", "CONFIRMATORY_TESTING", "OUTBREAK_INVESTIGATION")
+                                .contains(use.getKey()))
+                        .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue)));
     }
 
     private static MicroCaseContextRequestForm request(String purpose) {

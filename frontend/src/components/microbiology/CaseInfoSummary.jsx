@@ -39,7 +39,7 @@ export const CaseInfoCompactSummary = ({
       })}: ${formatMicrobiologyEnum(detail.patientOrigin, intl)}`,
     `${intl.formatMessage({
       id: "microbiology.culturePurpose.label",
-    })}: ${formatCulturePurpose(intl, detail.culturePurpose, detail.purposes)}`,
+    })}: ${formatCulturePurpose(intl, detail.culturePurpose)}`,
     requestingLocation &&
       `${intl.formatMessage({
         id: "microbiology.case.requestingLocation",
@@ -92,7 +92,7 @@ const CaseInfoSummary = ({
             </strong>
           </StructuredListCell>
           <StructuredListCell>
-            {formatCulturePurpose(intl, detail.culturePurpose, detail.purposes)}
+            {formatCulturePurpose(intl, detail.culturePurpose)}
           </StructuredListCell>
         </StructuredListRow>
         <StructuredListRow>

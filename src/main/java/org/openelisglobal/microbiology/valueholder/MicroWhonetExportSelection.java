@@ -103,10 +103,15 @@ public class MicroWhonetExportSelection implements Serializable {
     }
 
     public boolean includeEnvironmentalIsolates;
+    public boolean excludeTaggedPurposes;
     public List<String> surveyProgramIds = new ArrayList<>();
 
     public boolean isExcludeTaggedPurposes() {
-        return false;
+        return excludeTaggedPurposes;
+    }
+
+    public void setExcludeTaggedPurposes(boolean exclude) {
+        excludeTaggedPurposes = exclude;
     }
 
     public boolean isIncludeEnvironmentalIsolates() {

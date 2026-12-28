@@ -105,7 +105,7 @@ public class MicroCaseContextServiceTest {
         assertNull(form.gender);
         assertEquals("Ward surface", form.siteName);
         assertEquals("WARD", form.siteCode);
-        assertFalse(form.purposeOptions.contains("DIAGNOSTIC"));
+        assertFalse(form.purposes.stream().anyMatch(p -> "DIAGNOSTIC".equals(p.code())));
         var request = new MicroCaseContextRequestForm();
         request.culturePurpose = "DIAGNOSTIC";
         assertThrows(IllegalArgumentException.class, () -> service.update("a", request, "actor"));

@@ -29,8 +29,7 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   const environmental = detail.domain === "ENVIRONMENTAL";
-  const purposes =
-    detail.purposes || (detail.purposeOptions || []).map((code) => ({ code }));
+  const purposes = detail.purposes || [];
   const invalid =
     environmental &&
     replicates !== "" &&

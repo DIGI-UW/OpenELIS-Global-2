@@ -71,7 +71,6 @@ public class MicroCaseContextService {
             }
         }
         form.culturePurpose = c.getCulturePurpose();
-        form.purposeOptions = purposes.options(environmental);
         form.purposes = purposes.choices(environmental, c.getCulturePurpose());
         form.orderCaseCount = cases.getByOrder(c.getSampleId()).size();
         if (!environmental) {

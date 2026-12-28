@@ -129,7 +129,7 @@ public class MicroEnvironmentalWorkspaceIntegrationTest extends BaseWebContextSe
         assertEquals(site.getName(), shell.siteName);
         assertEquals("ROUTINE_MONITORING", shell.culturePurpose);
         assertNull(shell.patientId);
-        assertEquals(4, shell.purposeOptions.size());
+        assertEquals(4, shell.purposes.size());
     }
 
     @Test

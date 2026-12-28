@@ -41,12 +41,6 @@ public class MicroCulturePurposeService {
     }
 
     @Transactional(readOnly = true)
-    public String surveillanceUse(String code) {
-        return code == null ? "EXCLUDE"
-                : purposes.getByCode(code).map(MicroCulturePurposeEntry::getSurveillanceUse).orElse("EXCLUDE");
-    }
-
-    @Transactional(readOnly = true)
     public java.util.Map<String, String> surveillanceUses() {
         return purposes.getAll().stream().collect(java.util.stream.Collectors.toMap(MicroCulturePurposeEntry::getCode,
                 MicroCulturePurposeEntry::getSurveillanceUse));

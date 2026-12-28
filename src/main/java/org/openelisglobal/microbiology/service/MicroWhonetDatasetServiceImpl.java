@@ -287,6 +287,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 query.significance, query.includeScreening, query.includeUnspecified, query.dedupBasis,
                 query.dedupScope, query.excludeContaminants, query.profileSensitivity);
         exportSelection.setIncludeEnvironmentalIsolates(query.includeEnvironmentalIsolates);
+        exportSelection.setExcludeTaggedPurposes(query.excludeTaggedPurposes);
         exportSelection.setSurveyProgramIds(query.surveyProgramIds);
         return new MicroWhonetDataset(preview, exportRows, exportSelection);
     }
@@ -347,7 +348,8 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 MicroCulturePurpose.DIAGNOSTIC.name());
         int screeningPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
                 MicroCulturePurpose.SCREENING.name());
-        int unspecifiedPurposeCases = population.cases.size() - clinicalPurposeCases - screeningPurposeCases;
+        int unspecifiedPurposeCases = (int) population.cases.stream().map(c -> population.contextsByCase.get(c.getId()))
+                .filter(context -> context == null || !hasText(context.culturePurpose)).count();
         candidates = candidates.stream().filter(candidate -> inWhonet(query, uses, candidate.context.culturePurpose,
                 candidate.context.environmental, candidate.microCase.getProgramId())).toList();
         int afterCulturePurpose = candidates.size();
