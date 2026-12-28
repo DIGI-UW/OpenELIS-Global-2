@@ -152,4 +152,5 @@
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
   <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
+  <include relativeToChangelogFile="true" file="089-microbiology-referring-lab-results.xml"/>
 </databaseChangeLog>

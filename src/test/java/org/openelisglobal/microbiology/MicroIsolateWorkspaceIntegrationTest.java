@@ -93,6 +93,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @Autowired
+    private org.openelisglobal.microbiology.dao.MicroReferringAstResultDAO referringResults;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroReferringResultService referring;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private org.openelisglobal.referral.service.ReferralReasonService reasons;
@@ -1337,6 +1341,49 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         choice.setSortOrder(1);
         choice.setSysUserId(writer);
         return dictionaries.insert(choice);
+    }
+
+    @Test
+    public void theReferringLabsIdentificationAndAstAreReadBackApartFromTheLaboratorysOwn() {
+        existingReceivedCulture();
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+        lab.setMlsSentinelLabFlag("N");
+        lab.setIsActive("Y");
+        organizations.insert(lab);
+        var reference = fixtures.createReferenceData(method);
+        var isolate = isolates.getAllMatching("caseId", c.getId()).getFirst();
+        isolate.setReceivedFromOrganizationId(lab.getId());
+        isolate.setOriginalSpecimenTypeId(source.getTypeOfSampleId());
+        isolate.setReportedOrganismId(organismA);
+        isolate.setReportedIdentificationMethod("API 20E");
+        isolate.setReportedPerformer("J. Kila, provincial laboratory");
+        isolates.update(isolate);
+        var zone = new org.openelisglobal.microbiology.valueholder.MicroReferringAstResult();
+        zone.setIsolateId(isolate.getId());
+        zone.setAntibioticId(reference.antibiotic().getId());
+        zone.setMethod("DISK");
+        zone.setRawValue(new BigDecimal("14"));
+        zone.setInterpretation("RESISTANT");
+        zone.setStandard("CLSI 2024");
+        zone.setEnteredBy(writer);
+        zone.setEnteredAt(Timestamp.from(Instant.now()));
+        zone.setSysUserId(writer);
+        referringResults.insert(zone);
+        em.flush();
+        em.clear();
+
+        var read = referring.get(isolate.getId());
+
+        assertEquals(lab.getId(), read.sendingOrganizationId());
+        assertEquals(lab.getOrganizationName(), read.sendingOrganizationName());
+        assertEquals(organismA, read.reportedOrganismId());
+        assertEquals("API 20E", read.identificationMethod());
+        assertEquals("J. Kila, provincial laboratory", read.performer());
+        assertEquals(java.util.List.of(new org.openelisglobal.microbiology.form.MicroReferringResultForm.Agent(
+                reference.antibiotic().getId(), reference.antibiotic().getDisplayName(), "DISK",
+                new BigDecimal("14.0000"), "RESISTANT", "CLSI 2024")), read.agents());
+        assertNull(isolates.get(isolate.getId()).orElseThrow().getOrganismId());
     }
 
     private MicroCaseInoculation existingReceivedCulture() {

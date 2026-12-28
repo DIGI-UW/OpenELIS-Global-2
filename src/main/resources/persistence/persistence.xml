@@ -105,6 +105,7 @@
         <class>org.openelisglobal.microbiology.valueholder.MicroCultureProposal</class>
 
         <class>org.openelisglobal.microbiology.valueholder.MicroIsolate</class>
+        <class>org.openelisglobal.microbiology.valueholder.MicroReferringAstResult</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationEvent</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroAstRun</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic</class>
