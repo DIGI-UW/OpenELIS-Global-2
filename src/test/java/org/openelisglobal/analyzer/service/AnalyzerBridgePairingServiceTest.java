@@ -83,6 +83,57 @@ public class AnalyzerBridgePairingServiceTest {
     }
 
     @Test
+    public void twoBridgesHaveIndependentPinsClientsAndConnectionOwnership() throws Exception {
+        AnalyzerBridgePairingService pairing = service(CODE);
+        pairing.pairWithConfiguredCode();
+        String localPin = sha256(bridge.identity.certificate());
+        AtomicReference<AnalyzerBridgePairing> other = new AtomicReference<>();
+        org.mockito.Mockito.doAnswer(call -> {
+            other.set(call.getArgument(0));
+            return "2";
+        }).when(dao).insert(any());
+        when(dao.findRemote("2")).thenAnswer(call -> Optional.ofNullable(other.get()));
+        when(dao.findRemotes()).thenAnswer(call -> other.get() == null ? List.of() : List.of(other.get()));
+        try (FakeBridge second = new FakeBridge(CODE)) {
+            String remotePin = sha256(second.identity.certificate());
+            when(dao.findByFingerprint(remotePin)).thenAnswer(call -> Optional.ofNullable(other.get()));
+            assertThrows(BridgePairingException.class,
+                    () -> pairing.pairRemote(null, "Lab", second.url(), CODE, "0".repeat(64), "7"));
+            assertNull(second.pairedClient());
+            assertEquals("2", pairing.pairRemote(null, "Lab", second.url(), CODE, remotePin, "7").id());
+            assertTrue(pairing.isPairedBridge(second.identity.certificate()));
+            assertTrue(pairing.isPairedBridge(bridge.identity.certificate()));
+            assertTrue(pairing.ownsConnection(null, localPin));
+            assertTrue(pairing.ownsConnection("2", remotePin));
+            assertFalse(pairing.ownsConnection(null, remotePin));
+            assertFalse(pairing.ownsConnection("2", localPin));
+            BridgeHttpClient http = new BridgeHttpClient(pairing);
+            assertEquals(200, http.remote("2").get(second.url() + "/api/ping", java.time.Duration.ofSeconds(3)).status);
+            assertEquals(200, http.get(bridge.url() + "/api/ping", java.time.Duration.ofSeconds(3)).status);
+            assertEquals(AnalyzerBridgePairingService.PinCheck.MATCHES, pairing.remoteStatus("2").pinCheck());
+            assertThrows(BridgePairingException.class, () -> http.remote("999"));
+            assertThrows(BridgePairingException.class,
+                    () -> pairing.pairRemote(null, "Duplicate", second.url(), CODE, remotePin, "7"));
+            org.mockito.Mockito.doAnswer(call -> {
+                other.set(call.getArgument(0));
+                return other.get();
+            }).when(dao).update(any());
+            try (FakeBridge replacement = new FakeBridge(CODE)) {
+                String newPin = sha256(replacement.identity.certificate());
+                when(dao.findByFingerprint(remotePin)).thenReturn(Optional.empty());
+                when(dao.findByFingerprint(newPin)).thenAnswer(call -> Optional.ofNullable(other.get()));
+                assertEquals("2", pairing.pairRemote("2", "Lab", replacement.url(), CODE, newPin, "7").id());
+                assertFalse(pairing.ownsConnection("2", remotePin));
+                assertFalse(pairing.isPairedBridge(second.identity.certificate()));
+                assertTrue(pairing.ownsConnection("2", newPin));
+                assertEquals(200,
+                        http.remote("2").get(replacement.url() + "/api/ping", java.time.Duration.ofSeconds(3)).status);
+            }
+            assertEquals(localPin, pairing.getStatus().bridgeCertificateSha256());
+        }
+    }
+
+    @Test
     public void thePrivateKeyIsStoredEncrypted() throws Exception {
         service("").pair(CODE, sha256(bridge.identity.certificate()), "7");
 

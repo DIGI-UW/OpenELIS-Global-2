@@ -14,7 +14,7 @@ public class MicroPatientReportForm {
     public List<Note> notes = new ArrayList<>();
     public int validatedResults;
 
-    public record Test(String analysisId, String name, List<Value> values) {
+    public record Test(String analysisId, String name, List<Value> values, String performingLab) {
     }
 
     public record Value(String resultId, String componentId, String component, String value) {
