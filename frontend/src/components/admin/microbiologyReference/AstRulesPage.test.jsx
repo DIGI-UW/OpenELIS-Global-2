@@ -6,6 +6,7 @@ vi.mock("./api", () => ({
   saveReportingRuleSettings: vi.fn(),
   getReferenceOptions: vi.fn(),
   getInterpretationRules: vi.fn(),
+  getInterpretationRuleHistory: vi.fn(),
   saveInterpretationRule: vi.fn(),
   previewReportingRules: vi.fn(),
 }));
@@ -24,6 +25,7 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import {
+  getInterpretationRuleHistory,
   getInterpretationRules,
   getReferenceOptions,
   getReportingRuleHistory,
@@ -514,6 +516,33 @@ it("limits a rule note to 1,000 characters and counts them", async () => {
     "1000",
   );
   expect(within(dialog).getByText("0/1000")).toBeInTheDocument();
+});
+
+it("shows how an interpretation rule changed in its history", async () => {
+  getInterpretationRuleHistory.mockResolvedValue([
+    {
+      revision: 2,
+      changedAt: "2026-12-20T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before: '{"source":"EUCAST expected phenotypes","active":true}',
+      after: '{"source":"EUCAST expected phenotypes 2026","active":true}',
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", {
+    name: "Interpretation rules",
+  });
+  fireEvent.click(
+    within(table).getByRole("button", { name: "History Ampicillin" }),
+  );
+  expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
+  expect(getInterpretationRuleHistory).toHaveBeenCalledWith("i1");
+  const dialog = screen.getByRole("dialog");
+  expect(
+    within(dialog).getByText(/EUCAST expected phenotypes 2026/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Active/)).not.toBeInTheDocument();
 });
 
 it("lists interpretation rules on the same page", async () => {

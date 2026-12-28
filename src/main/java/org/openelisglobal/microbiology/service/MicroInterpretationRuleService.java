@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +12,10 @@ import org.openelisglobal.microbiology.dao.MicroInterpretationRuleDAO;
 import org.openelisglobal.microbiology.dao.MicroInterpretationRuleHistoryDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.form.MicroInterpretationRuleForm;
-import org.openelisglobal.microbiology.form.MicroInterpretationRuleHistoryForm;
+import org.openelisglobal.microbiology.form.MicroReportingRuleHistoryForm;
 import org.openelisglobal.microbiology.valueholder.MicroInterpretationRule;
 import org.openelisglobal.microbiology.valueholder.MicroInterpretationRuleHistory;
+import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,11 +26,13 @@ public class MicroInterpretationRuleService {
     private final MicroAntibioticDAO antibiotics;
     private final MicroOrganismDAO organisms;
     private final MicroInterpretationRuleHistoryDAO history;
+    private final SystemUserService systemUsers;
     private final ObjectMapper json = new ObjectMapper();
 
     public MicroInterpretationRuleService(MicroInterpretationRuleDAO rules, MicroAntibioticDAO antibiotics,
-            MicroOrganismDAO organisms, MicroInterpretationRuleHistoryDAO history) {
+            MicroOrganismDAO organisms, MicroInterpretationRuleHistoryDAO history, SystemUserService systemUsers) {
         this.history = history;
+        this.systemUsers = systemUsers;
         this.rules = rules;
         this.antibiotics = antibiotics;
         this.organisms = organisms;
@@ -89,11 +93,19 @@ public class MicroInterpretationRuleService {
         return rule;
     }
 
-    public List<MicroInterpretationRuleHistoryForm> getHistory(String ruleId) {
-        return history.getAllMatchingOrdered("ruleId", ruleId, "version", false).stream()
-                .map(entry -> new MicroInterpretationRuleHistoryForm(entry.getVersion(), entry.getChangedAt(),
-                        entry.getChangedBy(), entry.getBeforeValue(), entry.getAfterValue()))
-                .toList();
+    public List<MicroReportingRuleHistoryForm> getHistory(String ruleId) {
+        Map<String, String> userDisplayById = new HashMap<>();
+        return history.getAllMatchingOrdered("ruleId", ruleId, "version", true).stream().map(entry -> {
+            MicroReportingRuleHistoryForm form = new MicroReportingRuleHistoryForm();
+            form.revision = entry.getVersion();
+            form.changedAt = entry.getChangedAt();
+            form.changedBy = entry.getChangedBy();
+            form.changedByName = MicrobiologyUserDisplayResolver.resolve(systemUsers, entry.getChangedBy(),
+                    userDisplayById);
+            form.before = entry.getBeforeValue();
+            form.after = entry.getAfterValue();
+            return form;
+        }).toList();
     }
 
     public List<MicroInterpretationRuleForm> getRules() {

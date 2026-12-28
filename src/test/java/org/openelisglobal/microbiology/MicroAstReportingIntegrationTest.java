@@ -1586,10 +1586,10 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(Integer.valueOf(2), interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id))
                 .findFirst().orElseThrow().version);
         var history = interpretationRules.getHistory(rule.getId());
-        assertEquals(List.of(1, 2), history.stream().map(h -> h.version()).toList());
-        assertNull(history.get(0).beforeValue());
-        assertTrue(history.get(1).beforeValue().contains("EUCAST expected phenotypes\""));
-        assertTrue(history.get(1).afterValue().contains("EUCAST expected phenotypes 2026"));
+        assertEquals(List.of(2, 1), history.stream().map(h -> h.revision).toList());
+        assertNull(history.get(1).before);
+        assertTrue(history.get(0).before.contains("EUCAST expected phenotypes\""));
+        assertTrue(history.get(0).after.contains("EUCAST expected phenotypes 2026"));
     }
 
     @Test

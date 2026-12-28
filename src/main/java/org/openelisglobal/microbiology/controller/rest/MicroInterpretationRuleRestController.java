@@ -3,7 +3,7 @@ package org.openelisglobal.microbiology.controller.rest;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.openelisglobal.microbiology.form.MicroInterpretationRuleForm;
-import org.openelisglobal.microbiology.form.MicroInterpretationRuleHistoryForm;
+import org.openelisglobal.microbiology.form.MicroReportingRuleHistoryForm;
 import org.openelisglobal.microbiology.service.MicroInterpretationRuleService;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -24,7 +24,7 @@ public class MicroInterpretationRuleRestController extends MicrobiologyRestContr
     }
 
     @GetMapping("/{id}/history")
-    public List<MicroInterpretationRuleHistoryForm> history(@PathVariable String id) {
+    public List<MicroReportingRuleHistoryForm> history(@PathVariable String id) {
         return service.getHistory(id);
     }
 
