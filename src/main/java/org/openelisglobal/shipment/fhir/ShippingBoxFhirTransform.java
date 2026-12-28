@@ -455,11 +455,11 @@ public class ShippingBoxFhirTransform {
         if (box.getFhirUuid() == null) {
             return null;
         }
-        SupplyDelivery stored = fhirPersistanceService.getSupplyDeliveryByUuid(box.getFhirResourceId()).orElse(null);
+        SupplyDelivery stored = fhirPersistanceService.getSupplyDeliveryByUuid(box.getFhirUuidAsString()).orElse(null);
         if (stored == null) {
             return null;
         }
-        stored.setId(box.getFhirResourceId());
+        stored.setId(box.getFhirUuidAsString());
         stored.setStatus(mapBoxStateToFhirStatus(box.getState()));
         return stored;
     }

@@ -83,7 +83,8 @@ public class ShipmentReceptionServiceImpl implements ShipmentReceptionService {
             return results;
         }
 
-        SupplyDelivery delivery = fhirPersistanceService.getSupplyDeliveryByUuid(box.getFhirResourceId()).orElse(null);
+        SupplyDelivery delivery = fhirPersistanceService.getSupplyDeliveryByUuid(box.getFhirUuidAsString())
+                .orElse(null);
         if (delivery == null) {
             return results;
         }

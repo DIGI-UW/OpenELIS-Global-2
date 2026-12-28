@@ -149,8 +149,8 @@ public class ShipmentFhirImportService {
         boolean siteOrganizationMissing = getSiteOrganizationFhirUuid() == null;
         if (siteOrganizationMissing) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "importShipments",
-                    "site organization not configured — accepting all consignments (set siteOrganizationFhirUuid on"
-                            + " Shipment Settings to filter to this site)");
+                    "site organization not configured; consignments are matched to this site by"
+                            + " remote.source.identifier only (set siteOrganizationFhirUuid on Shipment Settings)");
         }
         int totalImported = 0;
         List<ShipmentImportReport.Failure> failures = new ArrayList<>();
@@ -251,12 +251,6 @@ public class ShipmentFhirImportService {
             // Extract box identifier
             String boxId = extractBoxId(delivery);
             String deliveryId = delivery.getIdElement().getIdPart();
-            if (boxId == null || boxId.isBlank()) {
-                throw new ShipmentRefusal("SupplyDelivery " + deliveryId + " has no box ID",
-                        "shipment.import.error.noBoxId", Map.of("deliveryId", String.valueOf(deliveryId)));
-            }
-            refuseWhatDoesNotFit(delivery, boxId);
-
             // Check if already imported — by FHIR UUID
             UUID fhirUuid = extractFhirUuid(delivery);
             if (fhirUuid != null) {
@@ -264,13 +258,6 @@ public class ShipmentFhirImportService {
                 if (existing != null) {
                     return false; // Already imported
                 }
-            }
-
-            // Check by box ID
-            ShippingBox existingByBoxId = shippingBoxDAO.findByBoxId(boxId);
-            if (existingByBoxId != null) {
-                throw new ShipmentRefusal("Box " + boxId + " already exists here", "shipment.import.error.boxIdTaken",
-                        Map.of("boxId", boxId));
             }
 
             // Staleness window. A consignment sent long ago whose status never
@@ -371,6 +358,18 @@ public class ShipmentFhirImportService {
                 }
             }
 
+            if (boxId == null || boxId.isBlank()) {
+                throw new ShipmentRefusal("SupplyDelivery " + deliveryId + " has no box ID",
+                        "shipment.import.error.noBoxId", Map.of("deliveryId", String.valueOf(deliveryId)));
+            }
+            refuseWhatDoesNotFit(delivery, boxId);
+
+            ShippingBox existingByBoxId = shippingBoxDAO.findByBoxId(boxId);
+            if (existingByBoxId != null) {
+                throw new ShipmentRefusal("Box " + boxId + " already exists here", "shipment.import.error.boxIdTaken",
+                        Map.of("boxId", boxId));
+            }
+
             // Resolve the destination organization by shared UUID, materializing it if
             // absent so no manual provisioning is needed. A sender that publishes no
             // UUID at all still has to land, so fall back to the name it put on the
@@ -408,7 +407,7 @@ public class ShipmentFhirImportService {
                     "Imported shipment box: " + boxId + " with state IN_TRANSIT");
 
             // Store the SupplyDelivery locally so reception can read its EXT_SPECIMEN refs.
-            persistSupplyDeliveryLocally(delivery);
+            persistSupplyDeliveryLocally(delivery, box);
 
             return true;
         } catch (RuntimeException e) {
@@ -575,8 +574,8 @@ public class ShipmentFhirImportService {
                 continue;
             }
             try {
-                SupplyDelivery delivery = ownStore.read().resource(SupplyDelivery.class).withId(box.getFhirResourceId())
-                        .execute();
+                SupplyDelivery delivery = ownStore.read().resource(SupplyDelivery.class)
+                        .withId(box.getFhirUuidAsString()).execute();
                 if (delivery.getStatus() != SupplyDeliveryStatus.COMPLETED) {
                     continue;
                 }
@@ -611,18 +610,17 @@ public class ShipmentFhirImportService {
     }
 
     /**
-     * Store the SupplyDelivery locally (PUT under its own id) so reception can read
-     * EXT_SPECIMEN.
+     * Store the SupplyDelivery locally (PUT under the box's UUID) so reception can
+     * read EXT_SPECIMEN.
      */
-    private void persistSupplyDeliveryLocally(SupplyDelivery delivery) {
+    private void persistSupplyDeliveryLocally(SupplyDelivery delivery, ShippingBox box) {
+        if (box.getFhirUuid() == null) {
+            return;
+        }
         try {
-            String id = delivery.getIdElement().getIdPart();
-            if (id == null || id.isBlank()) {
-                return;
-            }
-            Map<String, Resource> resources = new java.util.HashMap<>();
-            resources.put(id, delivery);
-            fhirPersistanceService.updateFhirResourcesInFhirStore(resources);
+            SupplyDelivery copy = delivery.copy();
+            copy.setId(box.getFhirUuidAsString());
+            fhirPersistanceService.updateFhirResourcesInFhirStore(Map.of(box.getFhirUuidAsString(), copy));
         } catch (Exception e) {
             LogEvent.logError(this.getClass().getSimpleName(), "persistSupplyDeliveryLocally",
                     "Could not persist SupplyDelivery to local store: " + e.getMessage());
@@ -652,7 +650,8 @@ public class ShipmentFhirImportService {
         try {
             return UUID.fromString(id);
         } catch (IllegalArgumentException e) {
-            return UUID.nameUUIDFromBytes(("SupplyDelivery/" + id).getBytes(StandardCharsets.UTF_8));
+            return UUID.nameUUIDFromBytes(
+                    delivery.getIdElement().toVersionless().getValue().getBytes(StandardCharsets.UTF_8));
         }
     }
 

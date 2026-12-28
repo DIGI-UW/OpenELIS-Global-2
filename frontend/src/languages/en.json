@@ -9054,7 +9054,7 @@
   "shipment.import.error.originTooLong": "Box {boxId} was not imported: its sender's name is longer than {max} characters.",
   "shipment.import.error.temperatureTooLong": "Box {boxId} was not imported: its temperature is longer than {max} characters.",
   "shipment.import.error.unexpected": "Box {boxId} could not be imported.",
-  "shipment.import.siteOrganizationMissing": "No Site Organization is set in Shipment Settings, so boxes addressed to any laboratory are imported.",
+  "shipment.import.siteOrganizationMissing": "No Site Organization is set in Shipment Settings, so this laboratory cannot tell which boxes are addressed to it. Set one to import only the boxes sent here.",
   "shipment.import.refused": "{count, plural, one {# consignment was not imported} other {# consignments were not imported}}",
   "shipment.reception.importError": "Error importing shipments from remote server",
   "shipment.reception.importFromFhir": "Import from FHIR",
