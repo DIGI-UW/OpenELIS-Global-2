@@ -37,6 +37,7 @@ import org.openelisglobal.common.services.historyservices.SampleHistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.patient.action.bean.PatientManagementBridge;
 import org.openelisglobal.patient.action.bean.PatientManagementInfo;
 import org.openelisglobal.patient.util.PatientUtil;
@@ -68,6 +69,8 @@ public class AuditTrailViewWorkerImpl implements AuditTrailViewWorker {
     protected ProgramSampleService programSampleService;
     @Autowired
     protected ObservationHistoryService observationHistoryService;
+    @Autowired
+    protected OrderPatientMessageService orderPatientMessageService;
 
     private String accessionNumber = null;
     private Sample sample;
@@ -98,7 +101,7 @@ public class AuditTrailViewWorkerImpl implements AuditTrailViewWorker {
             if (!addProgram().isEmpty()) {
                 items.addAll(addProgram());
             }
-
+            items.addAll(orderPatientMessageService.auditTrailItems(sample.getId()));
         }
 
         sortItemsByTime(items);
