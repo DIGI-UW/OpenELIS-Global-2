@@ -50,6 +50,18 @@ describe("AdminSideNav — Test Catalog Management entry", () => {
     expect(container.querySelector('a[href$="/AnalyzerTestName"]')).toBeNull();
   });
 
+  it("opens Distribution Lists from the Notifications group (OGC-1506 FR-B7)", () => {
+    const { container } = renderNav();
+
+    const link = container.querySelector(
+      'a[href$="/MasterListsPage/notificationTriggerConfig/lists"]',
+    );
+    expect(link).not.toBeNull();
+    expect(link).toHaveTextContent(
+      messages["sidenav.label.admin.notifications.lists"],
+    );
+  });
+
   it("builds every microbiology reference route from shared section config", () => {
     mockLocation = {
       pathname: "/MasterListsPage/MicrobiologyReference/organisms",

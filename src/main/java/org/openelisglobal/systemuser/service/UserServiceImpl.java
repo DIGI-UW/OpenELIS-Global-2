@@ -34,6 +34,7 @@ import org.openelisglobal.program.service.ProgramService;
 import org.openelisglobal.program.valueholder.Program;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.role.service.RoleService;
+import org.openelisglobal.role.valueholder.Role;
 import org.openelisglobal.systemuser.controller.UnifiedSystemUserController;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.beanItems.TestResultItem;
@@ -662,6 +663,38 @@ public class UserServiceImpl implements UserService {
         String roleId = roleService.getRoleByName(roleName).getId();
         List<IdValuePair> testSections = getUserTestSections(systemUserId, roleId);
         return testSections != null && !testSections.isEmpty() && testSections.size() == activeTestSections().size();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getActiveUserIdsWithRoleForLabUnit(String labUnitId, String roleName) {
+        Role role = roleService.getRoleByName(roleName);
+        Role admin = roleService.getRoleByName(Constants.ROLE_GLOBAL_ADMIN);
+        List<String> holders = userRoleService.getUserIdsForRole(roleName);
+        if (labUnitId == null || role == null || holders == null) {
+            return new ArrayList<>();
+        }
+        List<String> users = new ArrayList<>();
+        for (String userId : new LinkedHashSet<>(holders)) {
+            SystemUser user = systemUserService.getUserById(userId);
+            if (user == null || !"Y".equals(user.getIsActive())) {
+                continue;
+            }
+            boolean isAdmin = admin != null && userRoleService.getRoleIdsForUser(userId).contains(admin.getId());
+            if (isAdmin || holdsRoleForLabUnit(getUserLabUnitRoles(userId), role.getId(), labUnitId)) {
+                users.add(userId);
+            }
+        }
+        return users;
+    }
+
+    private static boolean holdsRoleForLabUnit(UserLabUnitRoles labUnitRoles, String roleId, String labUnitId) {
+        if (labUnitRoles == null || labUnitRoles.getLabUnitRoleMap() == null) {
+            return false;
+        }
+        return labUnitRoles.getLabUnitRoleMap().stream().anyMatch(
+                map -> map.getRoles() != null && map.getRoles().contains(roleId) && (labUnitId.equals(map.getLabUnit())
+                        || UnifiedSystemUserController.ALL_LAB_UNITS.equals(map.getLabUnit())));
     }
 
     @Override

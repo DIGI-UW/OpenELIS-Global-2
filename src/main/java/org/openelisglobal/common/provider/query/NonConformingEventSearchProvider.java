@@ -50,7 +50,7 @@ public class NonConformingEventSearchProvider extends BaseQueryProvider {
         } else {
             formatResults(searchResults, xml);
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     public void formatResults(List<NcEvent> results, StringBuilder xml) {
