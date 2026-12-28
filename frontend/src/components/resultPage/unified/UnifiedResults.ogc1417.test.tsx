@@ -47,7 +47,9 @@ vi.mock("../../common/CustomNotification", () => ({
 
 const { signed, nextSignature } = vi.hoisted(() => ({
   signed: vi.fn(),
-  nextSignature: { value: {} as { signatureId?: number } | null },
+  nextSignature: {
+    value: {} as Array<{ signingGrant?: string }> | object | null,
+  },
 }));
 
 /** Runs onBeforeSign first and signs only when it resolves, as the real button does. */
@@ -330,15 +332,18 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
     );
   });
 
-  it("sends the save under the signature just signed for it (OGC-1754)", async () => {
-    nextSignature.value = { signatureId: 4242 };
+  it("sends the save with the signing grant just given for it (OGC-1754, OGC-1766)", async () => {
+    nextSignature.value = [
+      { analysisId: 992, meaning: "AUTHORED", signingGrant: "grant-4242" },
+    ];
     await renderPage();
     answerSavesWith(SAVED);
     fireEvent.change(resultField(), { target: { value: "50" } });
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(saveRequests()).toHaveLength(1));
-    expect(savedPayload(0).signatureId).toBe(4242);
+    expect(savedPayload(0).signingGrant).toBe("grant-4242");
+    expect(savedPayload(0)).not.toHaveProperty("signatureId");
   });
 
   it("sends no signature with the save when electronic signatures are off", async () => {
@@ -350,10 +355,13 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
 
     await waitFor(() => expect(saveRequests()).toHaveLength(1));
     expect(savedPayload(0)).not.toHaveProperty("signatureId");
+    expect(savedPayload(0)).not.toHaveProperty("signingGrant");
   });
 
-  it("sends the save confirmed after a refusal under the same signature", async () => {
-    nextSignature.value = { signatureId: 4243 };
+  it("sends the save confirmed after a refusal with the same signing grant", async () => {
+    nextSignature.value = [
+      { analysisId: 992, meaning: "AUTHORED", signingGrant: "grant-4243" },
+    ];
     await renderPage();
     answerSavesWith(
       {
@@ -384,8 +392,8 @@ describe("OGC-1417 — critical and invalid results on the unified page", () => 
 
     await waitFor(() => expect(saveRequests()).toHaveLength(2));
     expect(signed).toHaveBeenCalledTimes(1);
-    expect(savedPayload(0).signatureId).toBe(4243);
-    expect(savedPayload(1).signatureId).toBe(4243);
+    expect(savedPayload(0).signingGrant).toBe("grant-4243");
+    expect(savedPayload(1).signingGrant).toBe("grant-4243");
   });
 
   it("asks for the critical acknowledgement of a value beyond the valid range too, even with the invalid alert off", async () => {

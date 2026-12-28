@@ -4,24 +4,36 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.analysisqaevent.service.AnalysisQaEventService;
 import org.openelisglobal.analysisqaevent.valueholder.AnalysisQaEvent;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.qaevent.valueholder.QaEvent;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public class AnalysisQaEventServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private AnalysisQaEventService analysisQaEventService;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    @Autowired
+    private DataSource dataSource;
 
     private List<AnalysisQaEvent> analysisQaEventList;
     private Map<String, Object> propertyValues;
@@ -213,5 +225,25 @@ public class AnalysisQaEventServiceTest extends BaseWebContextSensitiveTest {
         List<AnalysisQaEvent> delectedAnalysisQaEvent = analysisQaEventService.getAll();
         assertNotNull(delectedAnalysisQaEvent);
         assertEquals(0, delectedAnalysisQaEvent.size());
+    }
+
+    @Test
+    public void insert_ShouldGenerateIdAndPersistAnalysisAndQaEventJoinColumns() {
+        AnalysisQaEvent analysisQaEvent = new AnalysisQaEvent();
+        analysisQaEvent.setAnalysis(entityManager.getReference(Analysis.class, "201"));
+        analysisQaEvent.setQaEvent(entityManager.getReference(QaEvent.class, "101"));
+        analysisQaEvent.setCompletedDate(Date.valueOf("2025-07-01"));
+        analysisQaEvent.setSysUserId("1");
+
+        String id = analysisQaEventService.insert(analysisQaEvent);
+
+        assertNotNull(id);
+        assertTrue(Integer.parseInt(id) > 3);
+        AnalysisQaEvent reloaded = analysisQaEventService.get(id);
+        assertEquals("2025-07-01", new Date(reloaded.getCompletedDate().getTime()).toString());
+        Map<String, Object> row = new JdbcTemplate(dataSource).queryForMap(
+                "SELECT analysis_id, qa_event_id FROM clinlims.analysis_qaevent WHERE id = ?", Integer.parseInt(id));
+        assertEquals(201, ((Number) row.get("analysis_id")).intValue());
+        assertEquals(101, ((Number) row.get("qa_event_id")).intValue());
     }
 }

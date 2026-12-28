@@ -82,6 +82,10 @@
   justify-content: space-between;
 }
 
+.analyzer-setup__instrument-actions > :only-child {
+  margin-inline-start: auto;
+}
+
 .analyzer-setup__verify {
   display: grid;
   gap: spacing.$spacing-05;
@@ -307,6 +311,10 @@
   .analyzer-setup__instrument-actions {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .analyzer-setup__instrument-actions > :only-child {
+    margin-inline-start: 0;
   }
 
   .analyzer-setup__connect {

@@ -7,12 +7,6 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.action.bean.PatientSearch;
 import org.openelisglobal.patient.form.PatientEditByProjectForm;
-import org.openelisglobal.patient.saving.Accessioner;
-import org.openelisglobal.patient.saving.PatientEditUpdate;
-import org.openelisglobal.patient.saving.PatientEntry;
-import org.openelisglobal.patient.saving.PatientEntryAfterAnalyzer;
-import org.openelisglobal.patient.saving.PatientEntryAfterSampleEntry;
-import org.openelisglobal.patient.saving.PatientSecondEntry;
 import org.openelisglobal.patient.saving.RequestType;
 import org.openelisglobal.patient.validator.PatientEditByProjectFormValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -69,33 +63,9 @@ public class PatientEditByProjectController extends BasePatientEntryByProject {
             return findForward(FWD_FAIL_INSERT, form);
         }
 
-        String forward = FWD_FAIL_INSERT;
-
         String sysUserId = getSysUserId(request);
-        Accessioner accessioner;
         addAllPatientFormLists(form);
-        accessioner = new PatientEditUpdate(form, sysUserId, request);
-        if (accessioner.canAccession()) {
-            forward = handleSave(request, accessioner);
-        }
-
-        accessioner = new PatientSecondEntry(form, sysUserId, request);
-        if (accessioner.canAccession()) {
-            forward = handleSave(request, accessioner);
-        }
-
-        accessioner = new PatientEntry(form, sysUserId, request);
-        if (accessioner.canAccession()) {
-            forward = handleSave(request, accessioner);
-        }
-        accessioner = new PatientEntryAfterSampleEntry(form, sysUserId, request);
-        if (accessioner.canAccession()) {
-            forward = handleSave(request, accessioner);
-        }
-        accessioner = new PatientEntryAfterAnalyzer(form, sysUserId, request);
-        if (accessioner.canAccession()) {
-            forward = handleSave(request, accessioner);
-        }
+        String forward = saveFirstMatchingAccessioner(request, form, sysUserId);
         if (forward == null || FWD_FAIL_INSERT.equals(forward)) {
             logAndAddMessage(request, "performAction", "errors.UpdateException");
             forward = FWD_FAIL_INSERT;

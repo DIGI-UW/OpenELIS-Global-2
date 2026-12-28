@@ -35,6 +35,16 @@ public class BridgeProfileCatalogServiceImpl implements BridgeProfileCatalogServ
     }
 
     @Override
+    public BridgeProfileCatalogService remote(String id) {
+        try {
+            BridgeHttpClient client = bridgeHttpClient.remote(id);
+            return new BridgeProfileCatalogServiceImpl(client, client.remoteUrl());
+        } catch (BridgePairingException e) {
+            throw BridgeProfileCatalogException.notPaired(e);
+        }
+    }
+
+    @Override
     public BridgeProfileCatalog getCatalog() {
         BridgeHttpClient.BridgeResponse response = get(bridgeUrl + "/api/profiles");
 

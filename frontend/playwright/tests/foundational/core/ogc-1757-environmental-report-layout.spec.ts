@@ -471,8 +471,8 @@ test.describe("OGC-1757 environmental test results report", () => {
       ).split("\n");
       expect(
         entries,
-        "the entry's signature is recorded by its save; the refused correction's is not",
-      ).toEqual(["saved", "refused"]);
+        "the entry's signature is recorded by its save; the refused correction records none",
+      ).toEqual(["saved"]);
 
       const row = await findOrder(page, order.labNo);
       await row

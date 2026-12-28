@@ -6,7 +6,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../languages/en.json";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import ESignatureButton from "./ESignatureButton";
-import { isEsigEnabled, isUserCertified } from "./api";
+import {
+  executeResultSignatures,
+  executeSignature,
+  getSessionStatus,
+  isEsigEnabled,
+  isUserCertified,
+} from "./api";
 
 vi.mock("./api", async (importOriginal) => {
   const actual = await importOriginal();
@@ -15,6 +21,8 @@ vi.mock("./api", async (importOriginal) => {
     isEsigEnabled: vi.fn(),
     isUserCertified: vi.fn(),
     getSessionStatus: vi.fn(),
+    executeSignature: vi.fn(),
+    executeResultSignatures: vi.fn(),
   };
 });
 
@@ -107,5 +115,56 @@ describe("ESignatureButton when the signatures-enabled check fails", () => {
     await waitFor(() => expect(onSign).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(onSign).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ESignatureButton given the results it signs", () => {
+  it("signs them in one ceremony and hands over one grant per result", async () => {
+    const grants = [
+      { analysisId: 7, meaning: "MODIFIED", signingGrant: "grant-7" },
+    ];
+    isEsigEnabled.mockReset().mockResolvedValue({ enabled: true });
+    isUserCertified.mockReset().mockResolvedValue({ certified: true });
+    getSessionStatus
+      .mockReset()
+      .mockResolvedValue({ sessionActive: true, signingCount: 1 });
+    executeSignature.mockReset();
+    executeResultSignatures.mockReset().mockResolvedValue(grants);
+    const onSign = vi.fn();
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { loginName: "admin", userId: "1" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ESignatureButton
+            meaning="MODIFIED"
+            context="Save DEV07 - Urea"
+            recordType="RESULT"
+            recordId={7}
+            results={[
+              { analysisId: 7, meaning: "MODIFIED", label: "DEV07 - Urea" },
+            ]}
+            onSign={onSign}
+            label="Save"
+          />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByTestId("esig-results")).toHaveTextContent(
+      "DEV07 - Urea: Modified",
+    );
+    const password = screen.getByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+    await waitFor(() => expect(onSign).toHaveBeenCalledWith(grants));
+    expect(executeResultSignatures).toHaveBeenCalledWith({
+      username: "admin",
+      password: "adminADMIN!",
+      results: [{ analysisId: 7, meaning: "MODIFIED" }],
+    });
+    expect(executeSignature).not.toHaveBeenCalled();
   });
 });

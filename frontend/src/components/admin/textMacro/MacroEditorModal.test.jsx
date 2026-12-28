@@ -54,7 +54,7 @@ describe("MacroEditorModal", () => {
     });
   });
 
-  it("offers every V2 field context and no removed V1 context", () => {
+  it("offers every V2, Results and Validation field context and no removed V1 context", () => {
     renderEditor();
 
     expect(
@@ -69,6 +69,11 @@ describe("MacroEditorModal", () => {
       "Amendment reasons",
       "Pathology: macroscopic description",
       "Pathology: microscopic description",
+      "Results: notes",
+      "Results: interpretation",
+      "Validation: notes",
+      "Validation: note for the bench",
+      "Validation: reason for changing a result",
     ]);
     expect(screen.queryByLabelText("Antibiotic exposure")).toBeNull();
   });
@@ -79,7 +84,7 @@ describe("MacroEditorModal", () => {
 
     expect(
       screen.getByText(
-        "The kind of phrase. Field contexts decide where it is offered.",
+        "The kind of phrase. A field lists its phrases under the name of their kind.",
       ),
     ).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Category"), "AST");
