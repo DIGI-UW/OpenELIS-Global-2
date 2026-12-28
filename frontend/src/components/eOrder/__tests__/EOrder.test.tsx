@@ -1,15 +1,31 @@
-import React from "react";
+import React, { type ComponentProps } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
-import { ConfigurationContext, NotificationContext } from "../../layout/Layout";
+import {
+  ConfigurationContext,
+  NotificationContext,
+} from "../../layout/contexts";
 import EOrder from "../EOrder";
+import type { ElectronicOrder } from "../types";
 
 vi.mock("../../utils/Utils", () => ({ getFromOpenElisServer: vi.fn() }));
 
-const eOrder = (overrides = {}) => ({
+type ConfigurationValue = ComponentProps<
+  typeof ConfigurationContext.Provider
+>["value"];
+
+const configuration: ConfigurationValue = {
+  configurationProperties: {},
+  reloadConfiguration: vi.fn(),
+  supportedLocales: [],
+  enabledLanguages: {},
+};
+
+const eOrder = (overrides: Partial<ElectronicOrder> = {}): ElectronicOrder => ({
+  electronicOrderId: "21",
   id: "21",
   externalOrderId: "QA1239-PH17",
   labNo: "DEV01260000000000042",
@@ -21,12 +37,18 @@ const eOrder = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderOrders = (eOrders) =>
+const renderOrders = (eOrders: ElectronicOrder[]) =>
   render(
     <IntlProvider locale="en" messages={messages}>
-      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+      <ConfigurationContext.Provider value={configuration}>
         <NotificationContext.Provider
-          value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
+          value={{
+            notificationVisible: false,
+            setNotificationVisible: vi.fn(),
+            notifications: [],
+            addNotification: vi.fn(),
+            removeNotification: vi.fn(),
+          }}
         >
           <EOrder
             eOrders={eOrders}
@@ -49,7 +71,7 @@ describe("EOrder", () => {
   });
 
   afterEach(() => {
-    window.open.mockRestore();
+    vi.mocked(window.open).mockRestore();
   });
 
   it.each([["Enter Order"], ["Edit Order"]])(
@@ -63,7 +85,9 @@ describe("EOrder", () => {
         "/order/clinical/enter?externalOrder=QA1239-PH17&labNo=DEV01260000000000042",
         "_blank",
       );
-      expect(window.open.mock.calls[0][0]).not.toContain("attemptAutoSave");
+      expect(vi.mocked(window.open).mock.calls[0][0]).not.toContain(
+        "attemptAutoSave",
+      );
     },
   );
 

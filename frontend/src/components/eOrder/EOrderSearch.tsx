@@ -7,12 +7,33 @@ import {
   TextInput,
   Loading,
 } from "@carbon/react";
-import React, { useEffect, useState, useContext } from "react";
+import React, { useEffect, useState, useContext, type RefObject } from "react";
 import CustomDatePicker from "../common/CustomDatePicker";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../utils/Utils";
-import { NotificationContext } from "../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import { NotificationKinds, AlertDialog } from "../common/CustomNotification";
+import type {
+  ElectronicOrder,
+  ElectronicOrdersResponse,
+  PageLoader,
+} from "./types";
+
+interface StatusOption {
+  id: string;
+  value: string;
+}
+
+export interface EOrderSearchProps {
+  setEOrders?: (eOrders: ElectronicOrder[]) => void;
+  eOrderRef?: RefObject<HTMLDivElement>;
+  /** Called with each page the server sends, or undefined if a search fails. */
+  onPageReceived?: (response: ElectronicOrdersResponse | undefined) => void;
+  registerPageLoader?: (loader: PageLoader) => void;
+}
 
 const EOrderSearch = ({
   setEOrders = (_eOrders) => {
@@ -21,7 +42,7 @@ const EOrderSearch = ({
   eOrderRef,
   onPageReceived,
   registerPageLoader,
-}) => {
+}: EOrderSearchProps) => {
   const intl = useIntl();
 
   const [hasEOrders, setHasEOrders] = useState(false);
@@ -29,13 +50,13 @@ const EOrderSearch = ({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [statusId, setStatusId] = useState("");
-  const [statusOptions, setStatusOptions] = useState([]);
+  const [statusOptions, setStatusOptions] = useState<StatusOption[]>([]);
   const [allInfo, setAllInfo] = useState(false);
   const [allInfo2, setAllInfo2] = useState(false);
   const [searchCompleted, setSearchCompleted] = useState(false);
   const [loading, setLoading] = useState(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
 
   useEffect(() => {
     getFromOpenElisServer("/rest/ElectronicOrders", handleElectronicOrders);
@@ -45,19 +66,21 @@ const EOrderSearch = ({
     );
   }, []);
 
-  const handleElectronicOrders = (response) => {
+  const handleElectronicOrders = (
+    response: ElectronicOrdersResponse | undefined,
+  ) => {
     console.log(response);
   };
 
-  const handleOrderStatus = (response) => {
-    setStatusOptions(response);
+  const handleOrderStatus = (response: StatusOption[] | undefined) => {
+    setStatusOptions(response ?? []);
   };
 
   function searchByIdentifier() {
     const params = new URLSearchParams({
       searchType: "IDENTIFIER",
       searchValue: searchValue,
-      useAllInfo: allInfo,
+      useAllInfo: String(allInfo),
     });
     setLoading(true);
     getFromOpenElisServer(
@@ -72,7 +95,7 @@ const EOrderSearch = ({
       startDate: startDate,
       endDate: endDate,
       statusId: statusId,
-      useAllInfo: allInfo2,
+      useAllInfo: String(allInfo2),
     });
     setLoading(true);
     getFromOpenElisServer(
@@ -86,7 +109,7 @@ const EOrderSearch = ({
    * the list rather than leave another search's orders under this one, and
    * says the search failed instead of claiming it found nothing.
    */
-  const parseEOrders = (response) => {
+  const parseEOrders = (response: ElectronicOrdersResponse | undefined) => {
     if (!Array.isArray(response?.eOrders)) {
       setSearchCompleted(false);
       setHasEOrders(false);
@@ -132,7 +155,7 @@ const EOrderSearch = ({
   };
 
   /** One server page of the current search, the same request for the arrows and for Carbon. */
-  const loadResultsPage = (pageNumber) => {
+  const loadResultsPage = (pageNumber: number) => {
     setLoading(true);
     getFromOpenElisServer(
       "/rest/ElectronicOrders?page=" + pageNumber,

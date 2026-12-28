@@ -1,4 +1,11 @@
-import React, { useEffect, useContext } from "react";
+import React, {
+  useEffect,
+  useContext,
+  type ComponentProps,
+  type KeyboardEvent,
+  type RefObject,
+  type SyntheticEvent,
+} from "react";
 import {
   DataTable,
   TableContainer,
@@ -22,12 +29,47 @@ import { getFromOpenElisServer } from "../utils/Utils";
 import {
   serverPageArrowsProps,
   serverPaginationProps,
+  type ServerPaging,
 } from "../utils/serverPaging";
 import ServerPageArrows from "../common/ServerPageArrows";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
-import { NotificationContext } from "../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import { NotificationKinds } from "../common/CustomNotification";
 import { externalOrderEntryPath } from "../order/externalOrder";
+import type { ElectronicOrder, PageLoader } from "./types";
+
+type LabNumberChange = Parameters<
+  NonNullable<ComponentProps<typeof CustomLabNumberInput>["onChange"]>
+>[0];
+
+/** The lab number services answer with a status and a lab number or message. */
+interface LabNumberResponse {
+  status: boolean;
+  body: string;
+}
+
+interface EOrderCell {
+  id: string;
+  value: string;
+  info?: { header?: string };
+}
+
+interface EOrderRow {
+  id: string;
+  cells: EOrderCell[];
+}
+
+export interface EOrderProps {
+  eOrders: ElectronicOrder[];
+  setEOrders: (eOrders: ElectronicOrder[]) => void;
+  eOrderRef?: RefObject<HTMLDivElement>;
+  paging?: ServerPaging;
+  serverPageSize?: number;
+  loadPage?: PageLoader;
+}
 
 const EOrder = ({
   eOrders,
@@ -36,43 +78,56 @@ const EOrder = ({
   paging,
   serverPageSize,
   loadPage,
-}) => {
-  const { setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+}: EOrderProps) => {
+  const { setNotificationVisible, addNotification } = useContext(
+    NotificationContext,
+  ) as NotificationContextValue;
 
   const intl = useIntl();
 
   useEffect(() => {}, []);
 
-  function openOrderEntry(externalOrderId, labNumber) {
+  function openOrderEntry(externalOrderId: string, labNumber?: string) {
     window.open(externalOrderEntryPath(externalOrderId, labNumber), "_blank");
   }
 
-  const handleLabNoGeneration = (e, index) => {
+  const handleLabNoGeneration = (e: SyntheticEvent, index: number) => {
     if (e) {
       e.preventDefault();
     }
-    getFromOpenElisServer("/rest/SampleEntryGenerateScanProvider", (res) => {
-      handleGeneratedAccessionNo(res, index);
-    });
+    getFromOpenElisServer<LabNumberResponse>(
+      "/rest/SampleEntryGenerateScanProvider",
+      (res) => {
+        handleGeneratedAccessionNo(res, index);
+      },
+    );
   };
 
-  function handleGeneratedAccessionNo(res, index) {
-    if (res.status) {
-      let newEOrders = [...eOrders];
+  function handleGeneratedAccessionNo(
+    res: LabNumberResponse | undefined,
+    index: number,
+  ) {
+    if (res?.status) {
+      const newEOrders = [...eOrders];
       newEOrders[index].labNo = res.body;
       setEOrders(newEOrders);
     }
   }
 
-  function handleLabNo(e, rawVal, index) {
-    let newEOrders = [...eOrders];
+  function handleLabNo(
+    e: LabNumberChange,
+    rawVal: string | undefined,
+    index: number,
+  ) {
+    const newEOrders = [...eOrders];
     newEOrders[index].labNo = rawVal ? rawVal : e?.target?.value;
     setEOrders(newEOrders);
   }
 
-  function accessionNumberValidationResults(res) {
-    if (res.status === false) {
+  function accessionNumberValidationResults(
+    res: LabNumberResponse | undefined,
+  ) {
+    if (res?.status === false) {
       setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
@@ -82,7 +137,7 @@ const EOrder = ({
     }
   }
 
-  const handleLabNoValidation = (e, index) => {
+  const handleLabNoValidation = (e: SyntheticEvent, index: number) => {
     const labNo = eOrders[index].labNo;
     if (labNo !== "") {
       getFromOpenElisServer(
@@ -93,13 +148,13 @@ const EOrder = ({
     }
   };
 
-  const handleKeyPress = (event, index) => {
+  const handleKeyPress = (event: KeyboardEvent, index: number) => {
     if (event.key === "Enter") {
       handleLabNoGeneration(event, index);
     }
   };
 
-  const renderExpandedRow = (row) => {
+  const renderExpandedRow = (row: EOrderRow) => {
     const eOrderId = row.id;
     const electronicOrderUUID = eOrders.find((item) => {
       return item.id === eOrderId;
@@ -153,7 +208,6 @@ const EOrder = ({
             <Button
               type="button"
               kind="tertiary"
-              label={intl.formatMessage({ id: "eorder.button.editOrder" })}
               hasIconOnly={true}
               renderIcon={Edit}
               disabled={hasRealizedStatus}
@@ -167,7 +221,6 @@ const EOrder = ({
             <Button
               type="button"
               kind="primary"
-              label={intl.formatMessage({ id: "eorder.button.enterOrder" })}
               hasIconOnly={true}
               renderIcon={TaskAdd}
               disabled={hasRealizedStatus}
@@ -184,11 +237,11 @@ const EOrder = ({
     );
   };
 
-  const renderCell = (cell, _row) => {
+  const renderCell = (cell: EOrderCell, _row: EOrderRow) => {
     return <TableCell key={cell.id}>{cell.value}</TableCell>;
   };
 
-  const createDataTable = (eOrdersCurrent) => {
+  const createDataTable = (eOrdersCurrent: ElectronicOrder[]) => {
     const arrows = serverPageArrowsProps({
       paging,
       onPageRequest: (pageNumber) => loadPage?.(pageNumber),
@@ -197,7 +250,6 @@ const EOrder = ({
       <>
         {arrows.show && <ServerPageArrows {...arrows} />}
         <DataTable
-          id="eOrderTable"
           rows={eOrdersCurrent}
           headers={[
             {
@@ -268,7 +320,6 @@ const EOrder = ({
             },
           ]}
           isSortable
-          expandableRows
         >
           {({
             rows,
@@ -287,14 +338,16 @@ const EOrder = ({
                 <TableHead>
                   <TableRow>
                     <TableExpandHeader aria-label="expand row" />
-                    {headers.map((header) => (
-                      <TableHeader
-                        key={header.key}
-                        {...getHeaderProps({ header })}
-                      >
-                        {header.header}
-                      </TableHeader>
-                    ))}
+                    {headers.map((header) => {
+                      const { key, ...headerProps } = getHeaderProps({
+                        header,
+                      });
+                      return (
+                        <TableHeader key={key} {...headerProps}>
+                          {header.header}
+                        </TableHeader>
+                      );
+                    })}
                   </TableRow>
                 </TableHead>
                 <TableBody>
