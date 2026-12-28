@@ -11,7 +11,10 @@ import { createMemoryHistory } from "history";
 import { MemoryRouter, Router } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../languages/en.json";
-import { getFromOpenElisServer, putToOpenElisServer } from "../utils/Utils";
+import {
+  getFromOpenElisServer,
+  putToOpenElisServerJsonResponse,
+} from "../utils/Utils";
 import { NotificationContext } from "../layout/Layout";
 import ReferenceLabResults from "./ReferenceLabResults";
 
@@ -20,7 +23,7 @@ vi.mock("../utils/Utils", async (importOriginal) => {
   return {
     ...actual,
     getFromOpenElisServer: vi.fn(),
-    putToOpenElisServer: vi.fn(),
+    putToOpenElisServerJsonResponse: vi.fn(),
   };
 });
 
@@ -53,14 +56,14 @@ const RETURNED = [
   },
 ];
 
-const renderPage = (initialView = "outstanding") =>
+const renderPage = (initialView = "outstanding", addNotification = vi.fn()) =>
   render(
     <MemoryRouter
       initialEntries={[
         `/SampleShipment/reference-lab-results?view=${initialView}`,
       ]}
     >
-      <NotificationContext.Provider value={{ addNotification: vi.fn() }}>
+      <NotificationContext.Provider value={{ addNotification }}>
         <IntlProvider locale="en" messages={messages}>
           <ReferenceLabResults />
         </IntlProvider>
@@ -71,7 +74,7 @@ const renderPage = (initialView = "outstanding") =>
 describe("ReferenceLabResults view switching race conditions", () => {
   beforeEach(() => {
     getFromOpenElisServer.mockReset();
-    putToOpenElisServer.mockReset();
+    putToOpenElisServerJsonResponse.mockReset();
   });
 
   it("ignores a stale Outstanding response that arrives after switching to Returned", async () => {
@@ -126,9 +129,11 @@ describe("ReferenceLabResults view switching race conditions", () => {
     });
 
     let finishAccept;
-    putToOpenElisServer.mockImplementation((_url, _body, callback) => {
-      finishAccept = callback;
-    });
+    putToOpenElisServerJsonResponse.mockImplementation(
+      (_url, _body, callback) => {
+        finishAccept = callback;
+      },
+    );
 
     renderPage("returned");
     await screen.findByText("DEV-RET-1");
@@ -152,7 +157,7 @@ describe("ReferenceLabResults view switching race conditions", () => {
     await screen.findByText("DEV-OUT-1");
 
     const callsBeforeAcceptCompletes = referralCalls.length;
-    act(() => finishAccept(204));
+    act(() => finishAccept({}));
 
     const refreshCalls = referralCalls.slice(callsBeforeAcceptCompletes);
     expect(refreshCalls).toEqual([
@@ -221,9 +226,11 @@ describe("ReferenceLabResults view switching race conditions", () => {
     });
 
     const acceptCallbacks = [];
-    putToOpenElisServer.mockImplementation((_url, _body, callback) => {
-      acceptCallbacks.push(callback);
-    });
+    putToOpenElisServerJsonResponse.mockImplementation(
+      (_url, _body, callback) => {
+        acceptCallbacks.push(callback);
+      },
+    );
 
     renderPage("returned");
     await screen.findByText("DEV-RET-1");
@@ -244,8 +251,8 @@ describe("ReferenceLabResults view switching race conditions", () => {
     expect(acceptCallbacks).toHaveLength(2);
 
     act(() => {
-      acceptCallbacks[0](204);
-      acceptCallbacks[1](204);
+      acceptCallbacks[0]({});
+      acceptCallbacks[1]({});
     });
     expect(pendingMetricsCallbacks).toHaveLength(2);
 
@@ -318,5 +325,51 @@ describe("ReferenceLabResults view switching race conditions", () => {
     expect(screen.getByText("DEV-RET-1")).toBeInTheDocument();
     expect(screen.queryByText("DEV-OUT-1")).not.toBeInTheDocument();
     expect(container.querySelector(".cds--loading")).not.toBeInTheDocument();
+  });
+});
+
+describe("ReferenceLabResults Accept refusal", () => {
+  beforeEach(() => {
+    getFromOpenElisServer.mockReset();
+    putToOpenElisServerJsonResponse.mockReset();
+  });
+
+  it("names the reference lab's answer when it matches none of the test's answers", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/reference-lab-results/metrics")
+        return callback({ outstanding: 0, returned: 1 });
+      if (url.startsWith("/rest/reference-lab-results/referrals"))
+        return callback(url.includes("view=returned") ? RETURNED : []);
+      return callback([]);
+    });
+    putToOpenElisServerJsonResponse.mockImplementation(
+      (_url, _body, callback) =>
+        callback({
+          status: 409,
+          unmatchedAnswer: "MTB indeterminate (LA11884-6)",
+        }),
+    );
+    const addNotification = vi.fn();
+
+    renderPage("returned", addNotification);
+    const returnedRow = (await screen.findByText("DEV-RET-1")).closest("tr");
+    await userEvent.click(returnedRow.querySelector("button"));
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: messages["referral.action.acceptToAnalysis"],
+      }),
+    );
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: messages["referral.accept.unmatchedAnswer"].replace(
+          '"{answer}"',
+          '"MTB indeterminate (LA11884-6)"',
+        ),
+      }),
+    );
   });
 });

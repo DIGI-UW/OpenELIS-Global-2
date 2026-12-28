@@ -7,6 +7,19 @@ import org.openelisglobal.referral.valueholder.Referral;
 
 public interface FhirReferralService {
 
+    class UnmatchedAnswerException extends IllegalStateException {
+        private final String answer;
+
+        public UnmatchedAnswerException(String answer) {
+            super("The reference lab's answer matches none of the test's answers: " + answer);
+            this.answer = answer;
+        }
+
+        public String getAnswer() {
+            return answer;
+        }
+    }
+
     void setReferralResult(ReferralResultsImportObjects resultsImport);
 
     Bundle referAnalysisesToOrganization(Referral referral) throws FhirLocalPersistingException;
