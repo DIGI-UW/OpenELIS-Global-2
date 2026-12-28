@@ -1,5 +1,6 @@
 package org.openelisglobal.orderentry.dao;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -34,6 +35,39 @@ public class OrderPatientMessageDAOImpl extends BaseDAOImpl<OrderPatientMessage,
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in OrderPatientMessageDAOImpl lockOrder()", e);
+        }
+    }
+
+    @Override
+    public void recordResultSent(Integer analysisId, String channel) {
+        try {
+            entityManager
+                    .createNativeQuery("INSERT INTO clinlims.order_patient_result_sent (analysis_id, channel)"
+                            + " VALUES (:analysisId, :channel) ON CONFLICT DO NOTHING")
+                    .setParameter("analysisId", analysisId).setParameter("channel", channel).executeUpdate();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in OrderPatientMessageDAOImpl recordResultSent()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String[]> resultsSent(Integer sampleId) {
+        try {
+            List<?> rows = entityManager.createNativeQuery("SELECT CAST(r.analysis_id AS text), r.channel"
+                    + " FROM clinlims.order_patient_result_sent r JOIN clinlims.analysis a ON a.id = r.analysis_id"
+                    + " JOIN clinlims.sample_item si ON si.id = a.sampitem_id WHERE si.samp_id = :sampleId")
+                    .setParameter("sampleId", sampleId).getResultList();
+            List<String[]> sent = new ArrayList<>();
+            for (Object row : rows) {
+                Object[] columns = (Object[]) row;
+                sent.add(new String[] { String.valueOf(columns[0]), String.valueOf(columns[1]) });
+            }
+            return sent;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in OrderPatientMessageDAOImpl resultsSent()", e);
         }
     }
 }

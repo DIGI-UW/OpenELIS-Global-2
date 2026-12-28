@@ -917,7 +917,7 @@ describe("ClinicalOrderEnter patient messages (OGC-1506 FR-F1)", () => {
     const update = orderContextValue.setOrderData.mock.calls.at(-1)[0];
     expect(update(orderContextValue.orderData).patientMessageChoices).toEqual([
       { testId: "6", sms: false, email: true },
-      { testId: "5", sms: true, email: false },
+      { testId: "5", sms: true, email: false, includeResult: false },
     ]);
   });
 

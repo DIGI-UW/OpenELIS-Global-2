@@ -411,7 +411,7 @@ describe("AddOrder — the patient's message boxes on Modify Order (OGC-1506 FR-
       .reverse()
       .find((arg) => typeof arg === "function");
     expect(updater(modifiedOrder()).patientMessageChoices).toEqual([
-      { testId: "5", sms: false, email: false },
+      { testId: "5", sms: false, email: false, includeResult: false },
     ]);
   });
 
