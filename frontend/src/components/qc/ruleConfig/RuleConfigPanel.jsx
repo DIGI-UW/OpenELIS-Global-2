@@ -133,11 +133,17 @@ const RuleConfigPanel = () => {
     loadData();
   };
 
+  // Clamp configured page to last valid page when list shrinks
+  const clampedConfigPage = Math.min(
+    configPage,
+    Math.max(1, Math.ceil(summaries.length / configPageSize)),
+  );
+
   // Paginated configured rows
   const paginatedSummaries = useMemo(() => {
-    const start = (configPage - 1) * configPageSize;
+    const start = (clampedConfigPage - 1) * configPageSize;
     return summaries.slice(start, start + configPageSize);
-  }, [summaries, configPage, configPageSize]);
+  }, [summaries, clampedConfigPage, configPageSize]);
 
   const configuredRows = paginatedSummaries.map((s) => ({
     id: `${s.testId}-${s.instrumentId}`,
@@ -154,11 +160,17 @@ const RuleConfigPanel = () => {
       : "",
   }));
 
+  // Clamp unconfigured page to last valid page when list shrinks
+  const clampedUncfgPage = Math.min(
+    uncfgPage,
+    Math.max(1, Math.ceil(unconfigured.length / uncfgPageSize)),
+  );
+
   // Paginated unconfigured rows
   const paginatedUnconfigured = useMemo(() => {
-    const start = (uncfgPage - 1) * uncfgPageSize;
+    const start = (clampedUncfgPage - 1) * uncfgPageSize;
     return unconfigured.slice(start, start + uncfgPageSize);
-  }, [unconfigured, uncfgPage, uncfgPageSize]);
+  }, [unconfigured, clampedUncfgPage, uncfgPageSize]);
 
   const unconfiguredRows = paginatedUnconfigured.map((m) => ({
     id: `uncfg-${m.testId}-${m.instrumentId}`,
@@ -334,7 +346,7 @@ const RuleConfigPanel = () => {
       {summaries.length > 0 && (
         <Pagination
           totalItems={summaries.length}
-          page={configPage}
+          page={clampedConfigPage}
           pageSize={configPageSize}
           pageSizes={[10, 25, 50]}
           onChange={handleConfigPaginationChange}
@@ -410,7 +422,7 @@ const RuleConfigPanel = () => {
           {unconfigured.length > 0 && (
             <Pagination
               totalItems={unconfigured.length}
-              page={uncfgPage}
+              page={clampedUncfgPage}
               pageSize={uncfgPageSize}
               pageSizes={[10, 25, 50]}
               onChange={handleUncfgPaginationChange}
