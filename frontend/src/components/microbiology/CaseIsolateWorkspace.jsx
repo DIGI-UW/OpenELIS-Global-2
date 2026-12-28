@@ -18,6 +18,7 @@ import {
   Column,
   InlineLoading,
   InlineNotification,
+  Link,
   Modal,
   Select,
   SelectItem,
@@ -38,6 +39,7 @@ import ReferralStatusTag from "../order/steps/referOut/referralStatusTag";
 import OrderReferOutForm from "../order/steps/referOut/OrderReferOutForm";
 import { MODAL_FIRST_FIELD, useReturnFocus } from "./returnFocus";
 import OfflineNotice, { useOnline } from "./OfflineNotice";
+import { nceLink } from "./nceLink";
 import { serverUnreachable } from "../utils/requestOutcome";
 
 const labels = {
@@ -580,6 +582,28 @@ export default function CaseIsolateWorkspace({
                     }
                     hideCloseButton
                   />
+                )}
+                {isolate.mismatch && (
+                  <p>
+                    {isolate.organismDiscrepancy &&
+                      `${t(`discrepancy.${isolate.organismDiscrepancy}`)} `}
+                    <Link
+                      href={nceLink({
+                        labNumber: detail.accessionNumber,
+                        category: "nce.category.analysis",
+                        title: t("nce.title", { label: isolate.label }),
+                        description: t("nce.description", {
+                          label: isolate.label,
+                          lab: isolate.sendingOrganizationName,
+                          site: isolate.reportedOrganismName,
+                          cphl: isolate.organismName,
+                          level: isolate.organismDiscrepancy,
+                        }),
+                      })}
+                    >
+                      {t("reportNce")}
+                    </Link>
+                  </p>
                 )}
                 <Grid condensed>
                   {isolate.canIdentify && (

@@ -15,9 +15,10 @@ public class MicroIsolateWorkspaceForm {
             String organismId, String organismName, String status, String method, BigDecimal confidence,
             Timestamp identifiedAt, String createdBy, Timestamp createdAt, boolean received,
             String sendingOrganizationId, String sendingOrganizationName, String originalSpecimenTypeId,
-            String reportedOrganismId, String reportedOrganismText, boolean mismatch, String mismatchAcknowledgedBy,
-            Timestamp mismatchAcknowledgedAt, boolean canIdentify, boolean canReidentify, boolean canAcknowledge,
-            String version, List<Identification> history) {
+            String reportedOrganismId, String reportedOrganismText, String reportedOrganismName, boolean mismatch,
+            String organismDiscrepancy, String mismatchAcknowledgedBy, Timestamp mismatchAcknowledgedAt,
+            boolean canIdentify, boolean canReidentify, boolean canAcknowledge, String version,
+            List<Identification> history) {
     }
 
     public record Identification(String id, String organismId, String organismName, String status, String method,

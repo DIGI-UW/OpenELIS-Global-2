@@ -46,6 +46,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     private final OrganizationService organizations;
     private final ReferralReasonService reasons;
     private final TestSectionService units;
+    private final MicroReferralDiscrepancyService discrepancies;
 
     public MicroIsolateWorkspaceServiceImpl(org.openelisglobal.method.service.MethodService methods,
             MicroCaseAmendmentDAO amendments, MicroCaseDAO cases, MicroIsolateDAO isolates,
@@ -54,7 +55,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             SampleItemService sampleItems, TypeOfSampleService sampleTypes, TypeOfSampleTestService sampleTests,
             MicroCaseMembershipService membership, MicroCaseResultService results, ReferralDAO referrals,
             ReferralSetService referralSets, OrganizationService organizations, ReferralReasonService reasons,
-            TestSectionService units) {
+            TestSectionService units, MicroReferralDiscrepancyService discrepancies) {
         this.methods = methods;
         this.amendments = amendments;
         this.cases = cases;
@@ -75,6 +76,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         this.organizations = organizations;
         this.reasons = reasons;
         this.units = units;
+        this.discrepancies = discrepancies;
     }
 
     @Override
@@ -109,7 +111,12 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     received(i, sources)
                             && senderCarrier(i, all, sources).map(j -> j.getId().equals(i.getId())).orElse(true),
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
-                    i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
+                    i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(),
+                    reportedName(i), mismatch(i),
+                    mismatch(i)
+                            ? discrepancies.organism(reportedName(i),
+                                    organismName(i.getOrganismId(), i.getPreliminaryOrganismText()))
+                            : null,
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
                     validator && identified(i), validator && mismatch(i), version(i), history);
         }).toList();
@@ -497,6 +504,10 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             return !i.getReportedOrganismId().equals(i.getOrganismId());
         return trim(i.getReportedOrganismText()) != null && !i.getReportedOrganismText().trim()
                 .equalsIgnoreCase(organismName(i.getOrganismId(), i.getPreliminaryOrganismText()));
+    }
+
+    private String reportedName(MicroIsolate i) {
+        return organismName(i.getReportedOrganismId(), trim(i.getReportedOrganismText()));
     }
 
     private String organismName(String id, String fallback) {
