@@ -53,6 +53,8 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroReportingRuleDAO reportingRuleDAO;
     @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
+    @Autowired
     private org.openelisglobal.configuration.service.UnresolvedReferenceService unresolvedReferences;
     @Autowired
     private MicroAstPanelDAO panels;
@@ -347,6 +349,39 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
         load(fixture);
         assertEquals("Laboratory group",
                 organisms.findByReference("AMR", fixture.organism).orElseThrow().getOrganismGroup());
+    }
+
+    @Test
+    public void aReportingRuleFileRowLeavesAWardRuleAloneAndUpdatesTheRuleForAnyLocation() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.9", "WARD");
+        load(fixture);
+        var organism = organisms.findByReference("AMR", fixture.organism).orElseThrow();
+        var antibioticId = antibiotics.findByWhonetCodeIgnoreCase(fixture.antibiotic).orElseThrow().getId();
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName("Ward 3 " + java.util.UUID.randomUUID());
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        ward.setSysUserId("1");
+        organizationService.insert(ward);
+        var form = new org.openelisglobal.microbiology.form.MicroReportingRuleForm();
+        form.antibioticId = antibioticId;
+        form.organismId = organism.getId();
+        form.reportBehavior = "DONT_REPORT";
+        form.locationIds = java.util.List.of(ward.getId());
+        var wardRule = reportingRules.save(form, "1");
+
+        writeReportingRules(RULES_HEADER + "SPECIES," + organism.getDisplayName() + ",ANY," + fixture.antibiotic
+                + ",Synthetic,DONT_REPORT,,,,,Changed note,ALWAYS,,\n");
+        assertFalse(reloadReportingRules(false).hasErrors());
+
+        var loaded = rulesFor(antibioticId);
+        assertEquals(2, loaded.size());
+        var kept = loaded.stream().filter(r -> wardRule.getId().equals(r.id)).findFirst().orElseThrow();
+        assertEquals(java.util.List.of(ward.getId()), kept.locationIds);
+        assertEquals("DONT_REPORT", kept.reportBehavior);
+        assertNull(kept.note);
+        var anyLocation = loaded.stream().filter(r -> r.locationIds.isEmpty()).findFirst().orElseThrow();
+        assertEquals("Changed note", anyLocation.note);
     }
 
     @Test
