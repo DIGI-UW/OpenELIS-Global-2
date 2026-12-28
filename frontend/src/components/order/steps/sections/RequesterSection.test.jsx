@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../../languages/en.json";
 import RequesterSection from "./RequesterSection";
+import { withSavedSite } from "../../orderDataUtils";
 import { ConfigurationContext } from "../../../layout/Layout";
 
 const { getFromOpenElisServerMock, possibleMatchesMock, postFullMock } =
@@ -1104,6 +1105,183 @@ describe("RequesterSection", () => {
           referringSiteDepartmentName: "Medical Ward",
         }),
       );
+    });
+
+    it("says an address typed for a picked site is used for this order only (OGC-1506 FR-B8)", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "site@example.org",
+        },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "order.only@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toHaveLength(1);
+
+      await user.clear(email);
+      expect(
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).not.toBeInTheDocument();
+    });
+
+    it("takes no more of a site's phone, fax or email than the site can keep", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({ id: "10", organizationName: "Central Hospital" });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: { referringSiteId: "10" },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const phone = screen.getByLabelText("Organization Phone");
+      await user.type(phone, "+256 (0) 700 000 000 x12");
+      expect(phone).toHaveValue("+256 (0) 700 000 000");
+      expect(screen.getByLabelText("Organization Email")).toHaveAttribute(
+        "maxlength",
+        "255",
+      );
+    });
+
+    it("says so at once for an order read again with its own site address", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "order.only@example.org",
+        },
+      });
+
+      expect(
+        await screen.findByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a site added on the order as that site once a save created it, and says when its address is edited for the order", async () => {
+      const note =
+        "Used for this order only. Change the facility's addresses in Locations & Organizations.";
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/organization/search")) {
+          callback({ organizations: [] });
+        }
+        if (url === "/rest/organization/77/summary") {
+          callback({
+            id: "77",
+            organizationName: "Brand New Clinic",
+            email: "new@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      let setOrderDataFromSave;
+      function OrderOnTheStep() {
+        const [orderData, setOrderData] = useState({ sampleOrderItems: {} });
+        setOrderDataFromSave = setOrderData;
+        return (
+          <RequesterSection
+            orderData={orderData}
+            setOrderData={setOrderData}
+            isReadOnly={false}
+            workflowType="clinical"
+          />
+        );
+      }
+      render(
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <IntlProvider locale="en" messages={messages}>
+            <OrderOnTheStep />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      fireEvent.change(screen.getByLabelText(/Site Name/), {
+        target: { value: "Brand New Clinic" },
+      });
+      await waitFor(() =>
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      fireEvent.click(
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText("Organization Email"),
+        "new@example.org",
+      );
+
+      act(() =>
+        setOrderDataFromSave((prev) => ({
+          ...prev,
+          sampleOrderItems: withSavedSite(prev.sampleOrderItems, {
+            referringSiteId: "77",
+            referringSiteName: "Brand New Clinic",
+          }),
+        })),
+      );
+
+      expect(await screen.findByText("Edit details")).toBeInTheDocument();
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "edited@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(note),
+      ).toBeInTheDocument();
     });
 
     it("shows a site read again from the order with its city and type, as when it was picked", async () => {
