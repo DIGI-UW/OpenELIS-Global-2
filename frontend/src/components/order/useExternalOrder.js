@@ -172,6 +172,9 @@ export const useExternalOrder = ({ workflowType, isNewOrder }) => {
                 referringSiteDepartmentId: "",
               }
             : {}),
+          ...(order.clinicalFindings.length > 0
+            ? { clinicalFindings: order.clinicalFindings }
+            : {}),
         },
       }));
       setSamples(

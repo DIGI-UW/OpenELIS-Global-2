@@ -12,9 +12,8 @@
 #
 # Callers:
 #   - build.docker-compose.yml            → no `target:` → defaults to last stage = runtime
-#   - .github/workflows/frontend.yml      → same default → runtime
-#   - .github/workflows/publish-dev-*.yml → same default → runtime (multi-platform)
 #   - .github/workflows/e2e-playwright.yml → bake reads compose → runtime
+#   - .github/workflows/publish-dev-frontend-images.yml → `target: dev` (multi-platform)
 #   - projects/analyzer-harness/docker-compose.dev.yml → `build.target: dev`
 #
 # `runtime` MUST stay last (build-push-action defaults to the final stage).

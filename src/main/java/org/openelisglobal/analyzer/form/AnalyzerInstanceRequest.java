@@ -13,6 +13,17 @@ public class AnalyzerInstanceRequest {
     @Size(min = 1, max = 100, message = "Analyzer name must be between 1 and 100 characters")
     private String name;
 
+    @jakarta.validation.constraints.Pattern(regexp = "[1-9][0-9]{0,9}")
+    private String bridgeId;
+
+    public String getBridgeId() {
+        return bridgeId;
+    }
+
+    public void setBridgeId(String value) {
+        bridgeId = value;
+    }
+
     private String profileId;
 
     private Integer profileRevision;
