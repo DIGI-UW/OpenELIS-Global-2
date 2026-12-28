@@ -533,6 +533,35 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         assertEquals(notStarted, statusOf(glucoseAnalysis));
     }
 
+    /** The other part's value still needs a second look, so it is not lost. */
+    @Test
+    public void clearingOnePartOfAReleasedTestSendsThePartsThatRemainForValidation() {
+        String entered = UUID.randomUUID().toString();
+        String calculated = UUID.randomUUID().toString();
+        jdbc.update(
+                "INSERT INTO clinlims.test_result_component (id, test_id, code, label, result_type, is_primary,"
+                        + " display_order) VALUES (?, ?, 'C', 'C', 'N', true, 0), (?, ?, 'D', 'D', 'N', false, 1)",
+                entered, GLUCOSE_TEST, calculated, GLUCOSE_TEST);
+        long enteredTestResult = insertTestResult(GLUCOSE_TEST, entered);
+        insertTestResult(GLUCOSE_TEST, calculated);
+        calculation(GLUCOSE_TEST, calculated, "*", "2");
+        runCalculations();
+        long enteredResult = next("result_seq");
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, lastupdated)"
+                + " VALUES (?, ?, ?, 'N', '7', NOW())", enteredResult, glucoseAnalysis, enteredTestResult);
+        release(glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals("the calculated part is cleared", 1, (int) jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.result r JOIN clinlims.test_result tr ON tr.id = r.test_result_id"
+                        + " WHERE r.analysis_id = ? AND tr.component_id = ? AND r.value = ''",
+                Integer.class, glucoseAnalysis, calculated));
+        assertEquals("7", valueOf(enteredResult));
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusOf(glucoseAnalysis));
+    }
+
     @Test
     public void aReleasedCalculatedValueThatStaysTheSameStaysReleased() {
         calculation(GLUCOSE_TEST, null, "*", "2");

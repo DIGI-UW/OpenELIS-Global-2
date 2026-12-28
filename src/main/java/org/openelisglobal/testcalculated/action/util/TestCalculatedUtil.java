@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -421,7 +422,8 @@ public class TestCalculatedUtil {
                     calculation.getNote(),
                     calculation.getSampleId() == null ? null : calculation.getSampleId().toString(),
                     replacesValue(resultCalculation, previousValue, result.getValue()),
-                    StringUtils.isBlank(previousValue) && StringUtils.isNotBlank(result.getValue()));
+                    StringUtils.isBlank(previousValue) && StringUtils.isNotBlank(result.getValue()),
+                    calculation.getComponentId());
             if (analysis == null) {
                 return null;
             }
@@ -854,21 +856,24 @@ public class TestCalculatedUtil {
      * <p>
      * A released analysis whose value changes goes back for validation, because
      * nobody has checked the new value. That includes a value written where the
-     * released result was empty. If a patient report already showed an old value it
-     * is also marked as corrected, like a change made by hand. The analysis being
-     * saved keeps the status that save gave it.
+     * released result was empty. An analysis whose value is cleared goes back to
+     * NotStarted only when no other part of it holds a result. If a patient report
+     * already showed an old value it is also marked as corrected, like a change
+     * made by hand. The analysis being saved keeps the status that save gave it.
      */
     private Analysis fillOrderedAnalysis(Analysis ordered, Analysis currentAnalysis, String calculationName,
             String systemUserId, Boolean resultCalculated, String externalNote, boolean valueReplaced,
-            boolean valueFilled) {
+            boolean valueFilled, String componentId) {
         Analysis target = analysisService.get(ordered.getId());
         IStatusService statusService = SpringContext.getBean(IStatusService.class);
         if (resultCalculated && statusService.getStatusID(AnalysisStatus.NotStarted).equals(target.getStatusId())) {
             target.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
         } else if ((valueReplaced || valueFilled) && !target.getId().equals(currentAnalysis.getId())
                 && statusService.getStatusID(AnalysisStatus.Finalized).equals(target.getStatusId())) {
-            target.setStatusId(statusService
-                    .getStatusID(resultCalculated ? AnalysisStatus.TechnicalAcceptance : AnalysisStatus.NotStarted));
+            target.setStatusId(
+                    statusService.getStatusID(resultCalculated || anotherPartHoldsAResult(target, componentId)
+                            ? AnalysisStatus.TechnicalAcceptance
+                            : AnalysisStatus.NotStarted));
             if (valueReplaced && analysisService.releasedResultHasBeenReported(target)) {
                 target.setCorrectedSincePatientReport(true);
                 Note corrected = noteService.createSavableNote(target, NoteType.EXTERNAL,
@@ -899,14 +904,24 @@ public class TestCalculatedUtil {
         return target;
     }
 
+    /** Whether a part other than the one being written holds a result. */
+    private boolean anotherPartHoldsAResult(Analysis analysis, String componentId) {
+        String writtenPart = StringUtils.isBlank(componentId)
+                ? ruleResultScope.primaryComponentId(analysis.getTest().getId())
+                : componentId;
+        return resultService.getResultsByAnalysis(analysis).stream()
+                .anyMatch(stored -> stored.getParentResult() == null && StringUtils.isNotBlank(stored.getValue())
+                        && !Objects.equals(writtenPart, ruleResultScope.componentIdOf(stored)));
+    }
+
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId, boolean valueReplaced, boolean valueFilled) {
+            String targetSampleTypeId, boolean valueReplaced, boolean valueFilled, String componentId) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
             return fillOrderedAnalysis(existingAnalysis, currentAnalysis, calculationName, systemUserId,
-                    resultCalculated, externalNote, valueReplaced, valueFilled);
+                    resultCalculated, externalNote, valueReplaced, valueFilled, componentId);
         }
         if (existingAnalysis == null) {
             SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
@@ -915,7 +930,7 @@ public class TestCalculatedUtil {
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
-                        externalNote, valueReplaced, valueFilled);
+                        externalNote, valueReplaced, valueFilled, componentId);
             }
         }
         Analysis generatedAnalysis = null;
