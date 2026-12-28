@@ -5,13 +5,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.lang.reflect.InvocationTargetException;
-import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
 import org.openelisglobal.common.constants.Constants;
@@ -28,7 +26,6 @@ import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
-import org.openelisglobal.localization.valueholder.LocalizationValue;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.siteinformation.form.SiteInformationForm;
 import org.openelisglobal.siteinformation.service.SiteInformationDomainService;
@@ -145,7 +142,7 @@ public class SiteInformationRestController extends BaseController {
                     siteInformation.getLastupdated() == null ? null : siteInformation.getLastupdated().getTime());
             // saving a translation leaves the setting's own row untouched
             if ("localization".equals(siteInformation.getTag())) {
-                newForm.setLastupdated(translationVersion(newForm.getLocalization()));
+                newForm.setLastupdated(localizationService.lastChanged(newForm.getLocalization()));
             }
 
             if ("dictionary".equals(siteInformation.getValueType())) {
@@ -323,18 +320,10 @@ public class SiteInformationRestController extends BaseController {
         }
         if ("localization".equals(form.getTag())) {
             Long loaded = form.getLastupdated();
-            return loaded != null && !loaded.equals(translationVersion(localizationService.get(form.getValue())));
+            return loaded != null
+                    && !loaded.equals(localizationService.lastChanged(localizationService.get(form.getValue())));
         }
         return siteInformationService.changedSince(id, form.getLastupdated());
-    }
-
-    /**
-     * When any language of the translation last changed. The languages are stored
-     * as separate rows, each with its own version.
-     */
-    private Long translationVersion(Localization localization) {
-        return localization.getValues().values().stream().map(LocalizationValue::getLastupdated)
-                .filter(Objects::nonNull).map(Timestamp::getTime).max(Long::compare).orElse(null);
     }
 
     private String validateAndUpdateLocalization(HttpServletRequest request, String localizationId,

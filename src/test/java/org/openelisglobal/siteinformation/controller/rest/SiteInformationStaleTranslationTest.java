@@ -124,11 +124,11 @@ public class SiteInformationStaleTranslationTest extends BaseWebContextSensitive
     public void aSaveFromAPageOlderThanATranslationEditorChangeIsRefused() throws Exception {
         ObjectNode page = load();
 
-        localizationValueService.setTranslation(localizationId, "en", "Editor heading", "1");
-        mockMvc.perform(save(page, "french", "Nouveau titre")).andExpect(status().isConflict());
+        localizationValueService.setTranslation(localizationId, "fr", "Titre modifié", "1");
+        mockMvc.perform(save(page, "english", "New heading")).andExpect(status().isConflict());
 
-        assertEquals("Editor heading", storedValue("en"));
-        assertEquals("Titre", storedValue("fr"));
+        assertEquals("Heading", storedValue("en"));
+        assertEquals("Titre modifié", storedValue("fr"));
     }
 
     private ObjectNode load() throws Exception {
