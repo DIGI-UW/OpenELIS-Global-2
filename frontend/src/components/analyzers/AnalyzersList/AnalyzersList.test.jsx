@@ -306,6 +306,32 @@ describe("AnalyzersList", () => {
     ).toBeVisible();
   });
 
+  test("an active analyzer running on earlier settings needs attention and can be reactivated", async () => {
+    getAnalyzers.mockImplementation((_filters, callback) =>
+      callback({ analyzers: [createMockAnalyzer({ status: "ACTIVE" })] }),
+    );
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback(
+        createMockAnalyzer({
+          connection: {
+            readiness: { ready: true },
+            actualRuntimeState: "ACTIVE",
+            configRevision: 3,
+            activeRuntimeRef: { configRevision: 2 },
+          },
+        }),
+      ),
+    );
+    renderWithIntl(<AnalyzersList />);
+    expect(await screen.findByTestId("status-badge-1")).toHaveTextContent(
+      "Connection needs attention",
+    );
+    await userEvent.click(screen.getByTestId("analyzer-row-overflow-1"));
+    expect(
+      await screen.findByTestId("analyzer-action-reactivate-1"),
+    ).toBeVisible();
+  });
+
   test("reactivation refreshes a stopped observation immediately despite unchanged connection IDs", async () => {
     const analyzer = createMockAnalyzer({ status: "ACTIVE" });
     let runtime = "INACTIVE";

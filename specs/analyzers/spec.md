@@ -72,7 +72,10 @@ specification is not a claim that the new boundary has shipped.
    never picks an answer for it and never reads the value's text as one, even
    when the text equals an answer's name. A number is stored only where its
    place takes a number, and text only where it takes text; a value its place
-   cannot store is held.
+   cannot store is held. On the mapping page a row the operator changed must be
+   finished before it is saved, and the page names the ones that are not. A row
+   left as it was saved never stops the others, even when its test has no place
+   for what the code reports: the row says so and only its own results are held.
 5. **Placement is never silent and never blocked.** A result is pre-ticked only
    when its tube ID or accession resolves to one current analysis with no
    inference and the instrument's patient matches. Everything else is a visible
@@ -126,12 +129,17 @@ specification is not a claim that the new boundary has shipped.
     or release. A sample flag on any row leaves the whole accession unselected
     on the analyzer review page. Saving other samples leaves it pending until
     the reviewer makes an explicit decision. A flag on an individual measurement
-    does not change this default. A record the profile declares but the lab's
+    does not change this default. Two different values for one test do: the
+    later one is marked, and nothing on the accession is selected for the
+    reviewer. A record the profile declares but the lab's
     catalog has no test for is held until the lab maps it or marks it Do not receive. The
     profile decides which kind each record is and its evidence page says so;
     OpenELIS never guesses.
 12. **A Bridge reads one shipped set, and a revision is its id and
-    number.** Core ships the baseline profiles and the templates. A Bridge's
+    number.** Core ships the baseline profiles and the templates. An ASTM
+    or HL7 profile says where each part of a result sits; a type created in
+    OpenELIS starts those positions from the Bridge's template for its
+    protocol, and the author can change them. A Bridge's
     shipped set is the one in its image or the complete folder a distro points
     it at (`BRIDGE_PROFILE_CATALOG_SHIPPED_PATTERN`), and then the image's
     profiles are not read. A distro that keeps its own set copies the core
@@ -216,6 +224,9 @@ analyzer code. OpenELIS has no file poller and never opens a result file.
   deleted: it keeps its results and history and leaves the analyzer list
   unless retired analyzers are shown, and it can be restored to inactive. Only
   an analyzer with neither can be deleted, together with its mapping.
+- Saving the connection of a receiving analyzer puts the saved settings in use.
+  When the Bridge cannot start on them it keeps receiving on the earlier ones,
+  and the setup screen and the analyzer list say so.
 - Quality control and connection probes never gate activation or invalidate a
   verification.
 - An instrument's warning about a sample is never a result and never gates a
@@ -270,7 +281,9 @@ The lab's existing release-blocking setting is unchanged.
   [DIGI-UW/openelis-analyzer-bridge](https://github.com/DIGI-UW/openelis-analyzer-bridge):
   the profile contract (`contracts/analyzer/v1/analyzer-profile.schema.json`),
   the shipped profiles (`src/main/resources/analyzer-profiles/`), the profile
-  authoring guide and each profile's evidence note (`docs/`).
+  authoring guide and each profile's evidence note (`docs/`). OpenELIS keeps no
+  copy of a Bridge profile: its tests read the Bridge's example profiles
+  (`contracts/analyzer/v1/fixtures/`) from the pinned submodule.
 - The mock, in
   [DIGI-UW/analyzer-mock-server](https://github.com/DIGI-UW/analyzer-mock-server).
 - OpenELIS operator documentation in [docs/analyzers](../../docs/analyzers/).

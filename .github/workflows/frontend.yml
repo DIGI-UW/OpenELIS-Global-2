@@ -81,6 +81,7 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              - 'tools/openelis-analyzer-bridge'
               - '.github/workflows/frontend.yml'
 
   static-checks:
@@ -91,6 +92,11 @@ jobs:
     steps:
       - name: Checkout OpenELIS-Global2
         uses: actions/checkout@v7
+
+      # The analyzer type editor's tests read the Bridge's own example
+      # profiles, at the commit OpenELIS pins.
+      - name: Check out the pinned Analyzer Bridge
+        run: git submodule update --init --depth 1 tools/openelis-analyzer-bridge
 
       - name: Set up Node.js
         uses: actions/setup-node@v7

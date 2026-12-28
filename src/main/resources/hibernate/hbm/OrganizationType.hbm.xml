@@ -34,7 +34,7 @@
             <column name="name_display_key" length="60" not-null="false" />
         </property>
         <set name="organizations" table="organization_organization_type"
-            cascade="all" lazy="false">
+            cascade="all" lazy="true">
             <key column="org_type_id" />
             <many-to-many column="org_id"
                 class="org.openelisglobal.organization.valueholder.Organization" />

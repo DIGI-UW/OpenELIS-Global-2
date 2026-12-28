@@ -396,6 +396,67 @@ public class AnalyzerInstanceServiceTest {
         verify(activationService).startSetupReception("42", "17");
     }
 
+    @Test
+    public void savingSettingsOfARunningAnalyzerPutsThemInUse() {
+        ObjectNode applied = activeUpdate(2);
+        when(activationService.reactivate("42", "17"))
+                .thenReturn(new AnalyzerActivationResult("42", Analyzer.AnalyzerStatus.ACTIVE, true, true, List.of()));
+
+        AnalyzerInstanceView result = service.update("42", request, "17");
+
+        InOrder order = inOrder(bridgeClient, activationService);
+        order.verify(bridgeClient).updateConnection(org.mockito.ArgumentMatchers.eq("bridge-connection-42"),
+                any(ObjectNode.class));
+        order.verify(activationService).reactivate("42", "17");
+        assertNull(result.connectionErrorKey());
+        assertEquals(applied, result.connection());
+    }
+
+    @Test
+    public void savedSettingsARunningAnalyzerCannotStartOnAreReportedAsNotInUse() {
+        activeUpdate(2);
+        when(activationService.reactivate("42", "17"))
+                .thenReturn(new AnalyzerActivationResult("42", Analyzer.AnalyzerStatus.ACTIVE, false, false,
+                        List.of(new AnalyzerActivationBlocker("analyzer.activation.blocker.mappings"))));
+
+        AnalyzerInstanceView result = service.update("42", request, "17");
+
+        assertEquals("analyzer.activation.blocker.mappings", result.connectionErrorKey());
+        assertEquals("the settings are saved", 2, result.connection().path("configRevision").asInt());
+        assertEquals("the analyzer runs on its earlier ones", 1,
+                result.connection().path("activeRuntimeRef").path("configRevision").asInt());
+    }
+
+    @Test
+    public void savingUnchangedSettingsDoesNotRestartARunningAnalyzer() {
+        activeUpdate(1);
+
+        AnalyzerInstanceView result = service.update("42", request, "17");
+
+        assertNull(result.connectionErrorKey());
+        verify(activationService, never()).reactivate(any(), any());
+    }
+
+    /**
+     * An active analyzer running on revision 1 whose save leaves its connection on
+     * this revision; returns the connection once the Bridge runs it.
+     */
+    private ObjectNode activeUpdate(int savedRevision) {
+        AnalyzerInstanceState active = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
+                "fixture.synthetic-connection", 3, PROFILE_FINGERPRINT, "bridge-connection-42",
+                Analyzer.AnalyzerStatus.ACTIVE, 0L, null);
+        when(localStateService.update("42", request, "17")).thenReturn(active);
+        bridgeConnection.put("actualRuntimeState", "ACTIVE");
+        bridgeConnection.putObject("activeRuntimeRef").put("configRevision", 1);
+        ObjectNode saved = bridgeConnection.deepCopy().put("configRevision", savedRevision);
+        ObjectNode applied = saved.deepCopy();
+        applied.putObject("activeRuntimeRef").put("configRevision", savedRevision);
+        when(bridgeClient.updateConnection(org.mockito.ArgumentMatchers.eq("bridge-connection-42"),
+                any(ObjectNode.class))).thenReturn(saved);
+        when(bridgeClient.getConnection("bridge-connection-42")).thenReturn(bridgeConnection, applied);
+        return applied;
+    }
+
     private void setupReceptionUpdate(String runtimeState) {
         AnalyzerInstanceState setup = new AnalyzerInstanceState("42", "Synthetic bench 1", List.of("7"),
                 "fixture.synthetic-connection", 3, PROFILE_FINGERPRINT, "bridge-connection-42",

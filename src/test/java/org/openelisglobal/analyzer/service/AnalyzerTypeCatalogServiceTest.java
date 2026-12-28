@@ -527,7 +527,7 @@ public class AnalyzerTypeCatalogServiceTest {
                             {"test_code":"WBC","loinc":"6690-2","result_type":"quantitative"},
                             {"test_code":"FLAG","loinc":"58410-2","result_type":"qualitative","values":["POS","NEG"],"value_codes":{"POS":[{"system":"http://loinc.org","code":"LA6576-8"}],"NEG":[{"system":"http://loinc.org","code":"LA6577-6"}]}}
                           ],
-                          "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","port":9100,"aggregationMode":"PER_MESSAGE"},
+                          "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","port":9100},
                           "catalog":{
                             "revision":3,
                             "revisionFingerprint":"sha256:1111111111111111111111111111111111111111111111111111111111111111",
@@ -570,7 +570,7 @@ public class AnalyzerTypeCatalogServiceTest {
                           "protocol":{"name":"ASTM","version":"LIS2-A2"},
                           "communication":{"mode":"BOTH","supports_lis_initiated":true},
                           "default_test_mappings":[{"test_code":"WBC","loinc":"6690-2","result_type":"quantitative"}],
-                          "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","port":9200,"aggregationMode":"PER_MESSAGE"},
+                          "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","port":9200},
                           "catalog":{
                             "revision":%d,
                             "revisionFingerprint":"sha256:3333333333333333333333333333333333333333333333333333333333333333",

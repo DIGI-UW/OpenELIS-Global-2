@@ -443,11 +443,10 @@ jobs:
           pattern: backend-jacoco-*
           path: coverage
 
+      # Both goals belong to the JaCoCo plugin the test jobs already ran, so
+      # this job downloads nothing from Maven Central.
       - name: Merge the coverage data and build the report
-        run: |
-          mvn -B dependency:get -Dartifact=org.jacoco:org.jacoco.cli:0.8.12:jar:nodeps -Dtransitive=false
-          java -jar ~/.m2/repository/org/jacoco/org.jacoco.cli/0.8.12/org.jacoco.cli-0.8.12-nodeps.jar merge coverage/*/jacoco.exec --destfile target/jacoco.exec
-          mvn -B jacoco:report
+        run: mvn -B jacoco:merge@merge-shards jacoco:report
 
       - name: Generate JaCoCo Badge
         uses: cicirello/jacoco-badge-generator@v2
