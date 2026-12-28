@@ -145,4 +145,6 @@
   <include relativeToChangelogFile="true" file="077-alert-rule-patient-instruction.xml"/>
   <!-- OGC-1506 FR-F4: a test's Patient messages setting -->
   <include relativeToChangelogFile="true" file="078-test-notification-patient-messages.xml"/>
+  <!-- OGC-1506 FR-F1: the patient's agreement to messages, per order and test, with every tick and untick -->
+  <include relativeToChangelogFile="true" file="079-order-patient-messages.xml"/>
 </databaseChangeLog>

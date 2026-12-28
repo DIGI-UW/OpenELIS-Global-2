@@ -865,3 +865,92 @@ describe("ClinicalOrderEnter and the remembered site and requester", () => {
     );
   });
 });
+
+describe("ClinicalOrderEnter patient messages (OGC-1506 FR-F1)", () => {
+  const renderEnter = () =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ClinicalOrderEnter />
+      </IntlProvider>,
+    );
+
+  beforeEach(() => {
+    configurationValue.configurationProperties = {};
+    orderContextValue.setOrderData.mockClear();
+    orderContextValue.samples = [
+      {
+        sampleTypeId: "blood",
+        tests: [
+          { id: "5", name: "Amylase" },
+          { id: "6", name: "Urea" },
+        ],
+      },
+    ];
+    orderContextValue.orderData = {
+      patientProperties: {
+        lastName: "Ada",
+        nationalId: "NID-1240",
+        gender: "F",
+        birthDateForDisplay: "01/02/1990",
+        primaryPhone: "+256700000001",
+      },
+      sampleOrderItems: { environmentalFields: { workflowType: "clinical" } },
+      patientMessageChoices: [{ testId: "6", sms: false, email: true }],
+    };
+  });
+
+  afterEach(() => {
+    orderContextValue.samples = [
+      { sampleTypeId: "blood", tests: [{ id: "test-1" }] },
+    ];
+  });
+
+  it("asks about the patient's messages for each test of a clinical order with a patient", async () => {
+    renderEnter();
+
+    expect(screen.getByTestId("patient-messages-section")).toBeInTheDocument();
+    expect(screen.getByLabelText("Patient email, Urea")).toBeChecked();
+    expect(screen.getByLabelText("Patient SMS, Amylase")).not.toBeChecked();
+
+    await userEvent.click(screen.getByLabelText("Patient SMS, Amylase"));
+
+    const update = orderContextValue.setOrderData.mock.calls.at(-1)[0];
+    expect(update(orderContextValue.orderData).patientMessageChoices).toEqual([
+      { testId: "6", sms: false, email: true },
+      { testId: "5", sms: true, email: false },
+    ]);
+  });
+
+  it("does not ask for a proficiency sample", () => {
+    orderContextValue.orderData.sampleOrderItems.isEQASample = true;
+    renderEnter();
+
+    expect(
+      screen.queryByTestId("patient-messages-section"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not ask for an order taken without a patient", () => {
+    orderContextValue.orderData = {
+      patientProperties: {},
+      sampleOrderItems: {
+        environmentalFields: { workflowType: "clinical" },
+        noPatientOverride: true,
+      },
+    };
+    renderEnter();
+
+    expect(
+      screen.queryByTestId("patient-messages-section"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not ask before a test is picked", () => {
+    orderContextValue.samples = [{ sampleTypeId: "blood", tests: [] }];
+    renderEnter();
+
+    expect(
+      screen.queryByTestId("patient-messages-section"),
+    ).not.toBeInTheDocument();
+  });
+});

@@ -269,3 +269,102 @@ describe("what the requested stage submits", () => {
     expect(latest.saveStatus).toBe("error");
   });
 });
+
+const SubmitWithPatient = ({ orderFields, save = "requested" }) => {
+  const { samples, setSamples, setOrderData, saveOrderEntry, saveOrder } =
+    useOrderContext();
+  const submitted = useRef(false);
+  useEffect(() => {
+    setOrderData((prev) => ({
+      ...prev,
+      ...orderFields,
+      patientProperties: { ...prev.patientProperties, lastName: "Kila" },
+      sampleOrderItems: {
+        ...prev.sampleOrderItems,
+        ...(orderFields.sampleOrderItems || {}),
+      },
+    }));
+    setSamples([
+      {
+        sampleTypeId: "3",
+        tests: [
+          { id: "5", name: "Amylase" },
+          { id: "6", name: "Urea" },
+        ],
+      },
+      { sampleTypeId: "7", tests: [{ id: "5", name: "Amylase" }] },
+    ]);
+  }, []);
+  useEffect(() => {
+    if (!submitted.current && samples.some((sample) => sample.sampleTypeId)) {
+      submitted.current = true;
+      const submit = save === "collected" ? saveOrder : saveOrderEntry;
+      submit().catch(() => {});
+    }
+  }, [samples]);
+  return null;
+};
+
+describe("the patient's message choices on a save (OGC-1506 FR-F1)", () => {
+  beforeEach(() => {
+    postToOpenElisServerFullResponse.mockReset();
+    getFromOpenElisServer.mockReset();
+    respond(200);
+  });
+
+  it("sends one choice for every test of the order, ticked or not", async () => {
+    render(
+      <OrderProvider workflowType="clinical">
+        <SubmitWithPatient
+          orderFields={{
+            patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+          }}
+        />
+      </OrderProvider>,
+    );
+
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+    );
+    expect(submittedPayload().patientMessageChoices).toEqual([
+      { testId: "5", sms: true, email: false },
+      { testId: "6", sms: false, email: false },
+    ]);
+  });
+
+  it("sends no choices for an order taken without a patient", async () => {
+    render(
+      <OrderProvider workflowType="clinical">
+        <SubmitWithPatient
+          orderFields={{
+            patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+            sampleOrderItems: { noPatientOverride: true },
+          }}
+        />
+      </OrderProvider>,
+    );
+
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+    );
+    expect(submittedPayload()).not.toHaveProperty("patientMessageChoices");
+  });
+
+  it("leaves the choices out of a save made from a later stage", async () => {
+    render(
+      <OrderProvider workflowType="clinical">
+        <SubmitWithPatient
+          orderFields={{
+            patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+          }}
+          save="collected"
+        />
+      </OrderProvider>,
+    );
+
+    await waitFor(() =>
+      expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
+    );
+    expect(submittedPayload()).not.toHaveProperty("patientMessageChoices");
+  });
+});
