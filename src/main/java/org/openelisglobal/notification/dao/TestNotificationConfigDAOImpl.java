@@ -18,6 +18,21 @@ public class TestNotificationConfigDAOImpl extends BaseDAOImpl<TestNotificationC
         super(TestNotificationConfig.class);
     }
 
+    /** Advisory lock namespace for a test's notification settings row. */
+    private static final int TEST_SETTINGS_LOCK_NAMESPACE = 15064;
+
+    @Override
+    public void lockTest(String testId) {
+        try {
+            entityManager.createNativeQuery("SELECT CAST(pg_advisory_xact_lock(:namespace, hashtext(:testId)) AS text)")
+                    .setParameter("namespace", TEST_SETTINGS_LOCK_NAMESPACE)
+                    .setParameter("testId", testId == null ? "" : testId).getSingleResult();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in TestNotificationConfigDAOImpl lockTest()", e);
+        }
+    }
+
     @Override
     public Optional<TestNotificationConfig> getTestNotificationConfigForTestId(String testId) {
         TestNotificationConfig data;
