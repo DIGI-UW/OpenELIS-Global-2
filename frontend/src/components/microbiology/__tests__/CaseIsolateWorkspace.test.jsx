@@ -160,6 +160,148 @@ it("opens the sender identification with the order's referring lab chosen", asyn
     }),
   ).toHaveValue("Provincial laboratory");
 });
+const carrier = {
+  ...isolate,
+  received: true,
+  sendingOrganizationId: "lab-13",
+  sendingOrganizationName: "Provincial laboratory",
+  reportedOrganismText: "E. coli",
+};
+const referringWorkspace = {
+  isolates: [carrier],
+  referrals: [],
+  referred: false,
+  referringResults: {
+    i1: {
+      isolateId: "i1",
+      identificationMethod: "API 20E",
+      performer: "J. Kila",
+      agents: [
+        {
+          antibioticId: "amp",
+          antibioticName: "Ampicillin",
+          method: "DISK",
+          rawValue: 14,
+          interpretation: "RESISTANT",
+          standard: "CLSI 2024",
+        },
+      ],
+    },
+  },
+};
+it("shows the referring lab's identification method, performer and AST on the isolate", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue(referringWorkspace);
+  show(service);
+  expect(await screen.findByText("API 20E")).toBeVisible();
+  expect(screen.getByText("J. Kila")).toBeVisible();
+  const table = screen.getByRole("table", { name: "Referring lab AST" });
+  expect(within(table).getByText("Ampicillin")).toBeVisible();
+  expect(within(table).getByText("Disk diffusion 14")).toBeVisible();
+  expect(within(table).getByText("Resistant")).toBeVisible();
+  expect(within(table).getByText("CLSI 2024")).toBeVisible();
+});
+it("records the referring lab's identification method and performer with the sender identification", async () => {
+  const service = api([{ ...isolate, received: true }]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    originalSpecimenTypes: [{ id: "urine", value: "Urine" }],
+    organizations: [{ id: "lab-13", value: "Provincial laboratory" }],
+  });
+  service.getIsolates.mockResolvedValue({
+    isolates: [{ ...isolate, received: true }],
+    referrals: [],
+    referred: false,
+    referringOrganizationId: "lab-13",
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record sender identification" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(
+    dialog.getByLabelText("Sender-reported identification text"),
+    {
+      target: { value: "E. coli" },
+    },
+  );
+  fireEvent.change(
+    dialog.getByLabelText("Identification method at the referring lab"),
+    { target: { value: "API 20E" } },
+  );
+  fireEvent.change(dialog.getByLabelText("Tested at the referring lab by"), {
+    target: { value: "J. Kila" },
+  });
+  fireEvent.click(
+    dialog.getByRole("combobox", { name: "Original specimen type" }),
+  );
+  fireEvent.click(await dialog.findByRole("option", { name: "Urine" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction).toHaveBeenCalledWith(
+      "c1",
+      "i1",
+      "received-origin",
+      expect.objectContaining({
+        reportedIdentificationMethod: "API 20E",
+        reportedPerformer: "J. Kila",
+      }),
+    ),
+  );
+});
+it("records the referring lab's AST, one row per antimicrobial", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue(referringWorkspace);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    antibiotics: [
+      { id: "amp", value: "Ampicillin" },
+      { id: "gen", value: "Gentamicin" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record referring lab AST" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getAllByLabelText("Interpretation")[0], {
+    target: { value: "INTERMEDIATE" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Add antimicrobial" }));
+  fireEvent.click(
+    dialog.getAllByRole("combobox", { name: "Antimicrobial" })[1],
+  );
+  fireEvent.click(await dialog.findByRole("option", { name: "Gentamicin" }));
+  fireEvent.change(dialog.getAllByLabelText("Interpretation")[1], {
+    target: { value: "SUSCEPTIBLE" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction).toHaveBeenCalledWith(
+      "c1",
+      "i1",
+      "referring-ast",
+      expect.objectContaining({
+        referringAst: [
+          {
+            antibioticId: "amp",
+            method: "DISK",
+            rawValue: 14,
+            interpretation: "INTERMEDIATE",
+            standard: "CLSI 2024",
+          },
+          {
+            antibioticId: "gen",
+            method: null,
+            rawValue: null,
+            interpretation: "SUSCEPTIBLE",
+            standard: null,
+          },
+        ],
+      }),
+    ),
+  );
+});
 it("a validator must provide a reason to acknowledge the sender mismatch", async () => {
   const service = api([
     {
