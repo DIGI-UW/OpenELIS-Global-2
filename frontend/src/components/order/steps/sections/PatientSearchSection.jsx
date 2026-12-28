@@ -85,11 +85,20 @@ const PatientSearchSection = ({
 
   const selectedPatient = heldPatient || locallySelectedPatient;
 
+  /**
+   * The patient's message ticks record what this patient agreed to, so they
+   * go when the order changes to another patient (OGC-1506 FR-F1).
+   */
   const handleSelectPatient = (patient) => {
     setSelectedPatient(patient);
     setOrderData((prev) => ({
       ...prev,
       patientUpdateStatus: "UPDATE",
+      patientMessageChoices:
+        prev.patientProperties?.patientPK &&
+        String(prev.patientProperties.patientPK) === String(patient?.patientPK)
+          ? prev.patientMessageChoices
+          : [],
       patientProperties: {
         ...patient,
         patientUpdateStatus: "UPDATE",
@@ -103,6 +112,7 @@ const PatientSearchSection = ({
     setOrderData((prev) => ({
       ...prev,
       patientUpdateStatus: "",
+      patientMessageChoices: [],
       patientProperties: {
         patientPK: "",
         guid: "",
