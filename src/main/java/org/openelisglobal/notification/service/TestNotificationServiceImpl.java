@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
@@ -19,6 +20,7 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.delivery.service.DeliveryOutboxService;
 import org.openelisglobal.delivery.service.DeliveryRequest;
+import org.openelisglobal.delivery.service.DeliverySettingsService;
 import org.openelisglobal.delivery.service.RecipientAddresses;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
@@ -37,6 +39,10 @@ import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.N
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.openelisglobal.notification.valueholder.PatientResultsViewNotificationPayload;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
+import org.openelisglobal.orderentry.form.PatientMessageChoice;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
+import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.valueholder.Provider;
@@ -68,12 +74,24 @@ import org.springframework.transaction.support.TransactionTemplate;
  * order that still counts (not canceled, not rejected) is released. A test with
  * its own template, or a laboratory-wide template that names the test or its
  * result, keeps its own message per released test.
+ *
+ * <p>
+ * An order saved with its patient message boxes (OGC-1506 FR-F1) sends the
+ * patient only what those boxes agreed to: the ready notice on each channel
+ * ticked for any of its tests, and no message per test. An order saved before
+ * the boxes existed still follows its earlier settings.
  */
 @Service
 public class TestNotificationServiceImpl implements TestNotificationService {
 
     /** Event code of the patient's one "results ready" notice per order. */
     public static final String READY_NOTICE_EVENT = "READY_NOTICE";
+
+    /**
+     * OGC-1506 FR-F3: the event of a message that carries a test's result to the
+     * patient.
+     */
+    public static final String RESULT_MESSAGE_EVENT = "RESULT_MESSAGE";
 
     private static final List<String> PER_RESULT_TOKENS = List.of("[testName]", "[testResult]", "[accessPassword]");
 
@@ -105,6 +123,10 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private IStatusService statusService;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
+    @Autowired
+    private DeliverySettingsService deliverySettingsService;
 
     @Value("${org.openelisglobal.ozeki.active:false}")
     private Boolean ozekiActive;
@@ -210,15 +232,14 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * whatever the number of results it holds. A patient or provider with no
      * address on file gets a Skipped row that says so; an order with no patient or
      * no provider gets none. Additional contacts of an option still get each test's
-     * message, ready notice or not.
+     * message, ready notice or not. A patient whose order has its own patient
+     * message boxes gets no message per test from these options: the boxes send the
+     * ready notice, and the test's result only where "Include the result" was
+     * ticked.
      */
     private void notifyForTest(String analysisId) {
         Analysis analysis = analysisService.get(analysisId);
         if (analysis == null || analysis.getTest() == null) {
-            return;
-        }
-        Optional<? extends NotificationConfig<?>> config = configFor(analysis);
-        if (config.isEmpty()) {
             return;
         }
         List<Result> results = resultService.getResultsByAnalysis(analysis);
@@ -226,6 +247,14 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             return;
         }
         ReleasedTest released = new ReleasedTest(analysis, results);
+        boolean patientFollowsOrderBoxes = orderPatientMessageService.followsBoxes(released.sample().getId());
+        if (patientFollowsOrderBoxes) {
+            sendPatientResult(released);
+        }
+        Optional<? extends NotificationConfig<?>> config = configFor(analysis);
+        if (config.isEmpty()) {
+            return;
+        }
         for (NotificationMethod method : NotificationMethod.values()) {
             if (!systemEnabledForMethod(method)) {
                 continue;
@@ -238,7 +267,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 }
                 NotificationPayloadTemplate template = findTemplate(option);
                 try {
-                    if (isReadyNotice(template)) {
+                    if (isReadyNotice(template)
+                            || (patientFollowsOrderBoxes && NotificationPersonType.PATIENT.equals(personType))) {
                         sendToAdditionalContacts(channelOf(method), option, testPayload(template, released),
                                 released.sample());
                     } else {
@@ -253,19 +283,95 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
     }
 
+    /**
+     * OGC-1506 FR-F3: the test's result to the patient as soon as it is released,
+     * on each channel ticked for the test at order entry, when "Include the result"
+     * was ticked too and the test's Patient messages setting still allows it. The
+     * message is the shipped patient result text in the site's language; a patient
+     * with no address on file for a channel gets a Skipped row. Each channel the
+     * result reaches the outbox on is recorded for that result (analysis), so the
+     * ready notice can rely on it, and the same result sent again on that channel,
+     * after a correction, says so. A Skipped row is not recorded.
+     */
+    private void sendPatientResult(ReleasedTest released) {
+        Sample sample = released.sample();
+        String testId = released.analysis().getTest().getId();
+        PatientMessageChoice choice = orderPatientMessageService.storedChoices(sample.getId()).get(testId);
+        if (!includesResult(choice, testId)) {
+            return;
+        }
+        OrderRecipient recipient = recipientOf(sample, NotificationRecipientType.PATIENT);
+        if (recipient == null) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "sendPatientResult",
+                    "can't send the result to the patient as the order names none");
+            return;
+        }
+        PatientResultMessage message = new PatientResultMessage(labName(),
+                recipient.person() == null ? null : recipient.person().getFirstName(),
+                released.analysis().getTest().getName(), released.resultForPatient(), labContact(),
+                DefaultPayloadTemplates.siteLocale(configurationProperties));
+        String analysisId = released.analysis().getId();
+        Set<OrderPatientMessageEvent.Channel> sentBefore = orderPatientMessageService.resultChannelsSent(sample.getId())
+                .getOrDefault(analysisId, Set.of());
+        for (NotificationMethod method : NotificationMethod.values()) {
+            if (!systemEnabledForMethod(method) || !isTicked(choice, method)) {
+                continue;
+            }
+            NotificationChannel channel = channelOf(method);
+            OrderPatientMessageEvent.Channel recorded = recordedChannelOf(method);
+            PatientResultMessage sent = sentBefore.contains(recorded) ? message.asCorrection() : message;
+            String text = NotificationChannel.SMS.equals(channel) ? sent.text() : sent.emailBody();
+            String address = addressOf(recipient.person(), NotificationRecipientType.PATIENT, channel);
+            queueTo(channel, RESULT_MESSAGE_EVENT, NotificationRecipientType.PATIENT, recipient, address,
+                    sent.emailSubject(), text, sample);
+            if (!GenericValidator.isBlankOrNull(address)) {
+                orderPatientMessageService.recordResultSent(analysisId, recorded);
+            }
+        }
+    }
+
+    private static OrderPatientMessageEvent.Channel recordedChannelOf(NotificationMethod method) {
+        return NotificationMethod.SMS.equals(method) ? OrderPatientMessageEvent.Channel.SMS
+                : OrderPatientMessageEvent.Channel.EMAIL;
+    }
+
+    /**
+     * Whether the order agreed to send the patient this test's result: "Include the
+     * result" ticked beside a ticked box, for a test the lab does not keep to a
+     * ready notice (FR-F4), read when the result is released.
+     */
+    private boolean includesResult(PatientMessageChoice choice, String testId) {
+        return choice != null && choice.isIncludeResult() && (choice.isSms() || choice.isEmail())
+                && !PatientMessages.NOTICE_ONLY.equals(testNotificationConfigService.getPatientMessages(testId));
+    }
+
+    private static boolean isTicked(PatientMessageChoice choice, NotificationMethod method) {
+        return NotificationMethod.SMS.equals(method) ? choice.isSms() : choice.isEmail();
+    }
+
+    /** The lab contact set under delivery settings, or null when unset. */
+    private String labContact() {
+        try {
+            return deliverySettingsService.get().getLabContact();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return null;
+        }
+    }
+
     private void sendTestNotice(NotificationMethod method, NotificationPersonType personType,
             NotificationConfigOption option, NotificationPayloadTemplate template, ReleasedTest released) {
         Sample sample = released.sample();
         NotificationPayload payload = testPayload(template, released);
         NotificationChannel channel = channelOf(method);
         NotificationRecipientType recipientType = recipientTypeOf(personType);
-        Person person = recipientOf(sample, recipientType);
-        if (person == null) {
+        OrderRecipient recipient = recipientOf(sample, recipientType);
+        if (recipient == null) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "sendTestNotice",
                     "can't send " + method + " to the " + recipientType + " as the order names none");
         } else {
-            queueTo(channel, NotificationPayloadType.TEST_RESULT.name(), recipientType, person,
-                    addressOf(person, recipientType, channel), payload, sample);
+            queueTo(channel, NotificationPayloadType.TEST_RESULT.name(), recipientType, recipient,
+                    addressOf(recipient.person(), recipientType, channel), payload, sample);
         }
         sendToAdditionalContacts(channel, option, payload, sample);
     }
@@ -294,15 +400,27 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     }
 
     /**
-     * The order's patient or ordering provider, as a person; null when it has none.
+     * The order's patient or ordering provider; null when it has none. A provider
+     * turned off in Provider Management is still named, with the reason nothing is
+     * sent to them (FR-A9).
      */
-    private Person recipientOf(Sample sample, NotificationRecipientType recipientType) {
+    private OrderRecipient recipientOf(Sample sample, NotificationRecipientType recipientType) {
         if (NotificationRecipientType.PATIENT.equals(recipientType)) {
             Patient patient = sampleHumanService.getPatientForSample(sample);
-            return patient == null ? null : patient.getPerson();
+            return patient == null ? null : new OrderRecipient(patient.getPerson(), patient.getId(), null);
         }
         Provider provider = sampleHumanService.getProviderForSample(sample);
-        return provider == null ? null : provider.getPerson();
+        return provider == null ? null
+                : new OrderRecipient(provider.getPerson(), provider.getId(),
+                        provider.wasDeactivated() ? MessageUtil.getMessage("delivery.skip.inactive") : null);
+    }
+
+    /**
+     * The order's patient or provider a notice is for: their person record, their
+     * id so a resend reaches the same one (FR-A12), and why nothing is sent to them
+     * when they are turned off.
+     */
+    private record OrderRecipient(Person person, String id, String skipReason) {
     }
 
     private static String addressOf(Person person, NotificationRecipientType recipientType,
@@ -338,14 +456,25 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
         NotificationPayloadTemplate readyNotice = notificationPayloadTemplateService
                 .getSystemDefaultPayloadTemplateForType(NotificationPayloadType.TEST_RESULT);
+        boolean patientFollowsBoxes = orderPatientMessageService.followsBoxes(sampleId);
+        Map<String, PatientMessageChoice> patientChoices = patientFollowsBoxes
+                ? orderPatientMessageService.storedChoices(sampleId)
+                : Map.of();
+        Map<String, Set<OrderPatientMessageEvent.Channel>> resultsSent = patientFollowsBoxes
+                ? orderPatientMessageService.resultChannelsSent(sampleId)
+                : Map.of();
         for (NotificationPersonType personType : NotificationPersonType.values()) {
             NotificationRecipientType recipientType = recipientTypeOf(personType);
+            boolean byPatientBoxes = patientFollowsBoxes && NotificationPersonType.PATIENT.equals(personType);
+            NotificationPayloadTemplate notice = byPatientBoxes ? patientReadyNotice(readyNotice) : readyNotice;
             for (NotificationMethod method : NotificationMethod.values()) {
-                if (!systemEnabledForMethod(method) || !anyAsksForReadyNotice(counted, method, personType)) {
+                boolean asked = byPatientBoxes ? anyTickedWithoutResult(counted, method, patientChoices, resultsSent)
+                        : anyAsksForReadyNotice(counted, method, personType);
+                if (!systemEnabledForMethod(method) || !asked) {
                     continue;
                 }
-                Person person = recipientOf(sample, recipientType);
-                if (person == null) {
+                OrderRecipient recipient = recipientOf(sample, recipientType);
+                if (recipient == null) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "notifyIfOrderReady",
                             "can't send the ready notice to the " + recipientType + " as the order names none");
                     continue;
@@ -357,11 +486,53 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                     continue;
                 }
                 NotificationPayload payload = new PatientResultsViewNotificationPayload("", "", "", "", "", "",
-                        labName(), readyNotice);
-                queueTo(channel, READY_NOTICE_EVENT, recipientType, person, addressOf(person, recipientType, channel),
-                        payload, sample);
+                        labName(), notice);
+                queueTo(channel, READY_NOTICE_EVENT, recipientType, recipient,
+                        addressOf(recipient.person(), recipientType, channel), payload, sample);
             }
         }
+    }
+
+    /**
+     * The ready notice the patient's ticked boxes send: the laboratory-wide
+     * template, or the shipped notice text in the site's language when that
+     * template is missing or names a test, a result or a password, which a notice
+     * for the whole order has no value for.
+     */
+    private NotificationPayloadTemplate patientReadyNotice(NotificationPayloadTemplate readyNotice) {
+        if (isReadyNotice(readyNotice)) {
+            return readyNotice;
+        }
+        DefaultPayloadTemplates.Default shipped = DefaultPayloadTemplates.forSite(NotificationPayloadType.TEST_RESULT,
+                configurationProperties);
+        NotificationPayloadTemplate notice = new NotificationPayloadTemplate();
+        notice.setType(NotificationPayloadType.TEST_RESULT);
+        notice.setSubjectTemplate(shipped.getSubject());
+        notice.setMessageTemplate(shipped.getMessage());
+        return notice;
+    }
+
+    /**
+     * Whether the patient's box for this channel is ticked for any counted test
+     * whose result was not sent to the patient on this channel (FR-F1, FR-F3): only
+     * a result actually sent covers its test, so a culture released from its case,
+     * "Include the result" ticked after the release, or the same test on a second
+     * sample whose result did not go out, still brings the notice.
+     */
+    private static boolean anyTickedWithoutResult(List<Analysis> counted, NotificationMethod method,
+            Map<String, PatientMessageChoice> patientChoices,
+            Map<String, Set<OrderPatientMessageEvent.Channel>> resultsSent) {
+        for (Analysis analysis : counted) {
+            if (analysis.getTest() == null) {
+                continue;
+            }
+            PatientMessageChoice choice = patientChoices.get(analysis.getTest().getId());
+            if (choice != null && isTicked(choice, method)
+                    && !resultsSent.getOrDefault(analysis.getId(), Set.of()).contains(recordedChannelOf(method))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean anyAsksForReadyNotice(List<Analysis> counted, NotificationMethod method,
@@ -429,27 +600,31 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * set, so the notice never opens with an empty name.
      */
     private String labName() {
-        String siteName = configurationProperties.getPropertyValue(Property.SiteName);
-        return GenericValidator.isBlankOrNull(siteName) ? MessageUtil.getMessage("notification.template.labName.unset",
-                DefaultPayloadTemplates.siteLocale(configurationProperties)) : siteName;
+        return DefaultPayloadTemplates.labName(configurationProperties);
     }
 
     /**
      * One Sent Messages row per recipient and channel; the delivery worker sends
-     * it, retries it and records every attempt. A blank address makes the row
-     * Skipped, with the reason.
+     * it, retries it and records every attempt. A blank address, or a recipient
+     * turned off, makes the row Skipped, with the reason. A typed address has no
+     * recipient record.
      */
     private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
-            Person receiver, String address, NotificationPayload payload, Sample sample) {
-        String displayName = receiver == null ? address
-                : (receiver.getLastName() == null ? "" : receiver.getLastName() + ", ")
-                        + (receiver.getFirstName() == null ? "" : receiver.getFirstName());
+            OrderRecipient receiver, String address, NotificationPayload payload, Sample sample) {
+        queueTo(channel, eventCode, recipientType, receiver, address, payload.getSubject(), payload.getMessage(),
+                sample);
+    }
+
+    private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
+            OrderRecipient receiver, String address, String subject, String message, Sample sample) {
+        String displayName = receiver == null ? address : RecipientAddresses.displayName(receiver.person());
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.NOTICE).setEventCode(eventCode)
                 .setRecipientType(recipientType).setRecipientDisplayName(displayName)
+                .setRecipientRefId(receiver == null ? null : receiver.id())
+                .setSkipReason(receiver == null ? null : receiver.skipReason())
                 .setRecipientEmail(NotificationChannel.EMAIL.equals(channel) ? address : null)
-                .setRecipientPhone(NotificationChannel.SMS.equals(channel) ? address : null)
-                .setSubject(payload.getSubject()).setMessage(payload.getMessage())
-                .setReferenceAccession(sample.getAccessionNumber()).addChannel(channel);
+                .setRecipientPhone(NotificationChannel.SMS.equals(channel) ? address : null).setSubject(subject)
+                .setMessage(message).setReferenceAccession(sample.getAccessionNumber()).addChannel(channel);
         deliveryOutboxService.enqueue(request);
     }
 
@@ -548,6 +723,25 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             return resultsView.getPassword();
         }
 
+        /**
+         * The result as the patient reads it: a number with its unit, a coded answer by
+         * its name, text as entered; several results joined.
+         */
+        private String resultForPatient() {
+            List<String> values = new ArrayList<>();
+            for (Result result : results) {
+                String value = displayOf(result);
+                if (GenericValidator.isBlankOrNull(value)) {
+                    continue;
+                }
+                String unit = TypeOfTestResultServiceImpl.ResultType.isNumeric(result.getResultType())
+                        ? resultService.getUOM(result)
+                        : null;
+                values.add(GenericValidator.isBlankOrNull(unit) ? value : value + " " + unit.strip());
+            }
+            return String.join(", ", values);
+        }
+
         private String resultForDisplay() {
             if (resultForDisplay == null) {
                 List<String> values = new ArrayList<>();
@@ -564,8 +758,9 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     }
 
     /**
-     * A coded answer (single or one selection of several) by its name, a number or
-     * text as entered.
+     * A coded answer (single or one selection of several) by its name, a number as
+     * the patient report shows it (to the test's reporting decimal places), or text
+     * as entered.
      */
     private String displayOf(Result result) {
         String type = result.getResultType();
@@ -588,8 +783,11 @@ public class TestNotificationServiceImpl implements TestNotificationService {
             }
             return name;
         }
-        if (TypeOfTestResultServiceImpl.ResultType.isNumeric(type)
-                || TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(type)) {
+        if (TypeOfTestResultServiceImpl.ResultType.isNumeric(type)) {
+            String display = result.getDisplayValue();
+            return GenericValidator.isBlankOrNull(display) ? value : display;
+        }
+        if (TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(type)) {
             return value;
         }
         return "";

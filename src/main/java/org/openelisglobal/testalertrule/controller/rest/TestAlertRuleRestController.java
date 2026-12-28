@@ -148,6 +148,11 @@ public class TestAlertRuleRestController extends BaseRestController {
          * keeps the rule's lists as they are; an empty list removes them all.
          */
         public List<String> distributionListIds;
+        /**
+         * What the patient is told when the rule fires (OGC-1506 FR-E2). Null on an
+         * update keeps the rule's instruction; an empty one removes it.
+         */
+        public String patientInstruction;
     }
 
     /**
@@ -176,6 +181,7 @@ public class TestAlertRuleRestController extends BaseRestController {
         public String notifyRoleId;
         public Boolean acknowledgmentRequired;
         public List<String> distributionListIds;
+        public String patientInstruction;
 
         static AlertRuleDto of(TestAlertRule rule) {
             AlertRuleDto dto = new AlertRuleDto();
@@ -199,6 +205,7 @@ public class TestAlertRuleRestController extends BaseRestController {
             dto.acknowledgmentRequired = rule.getAcknowledgmentRequired();
             dto.distributionListIds = rule.getDistributionListIds() == null ? new ArrayList<>()
                     : rule.getDistributionListIds().stream().sorted().collect(Collectors.toList());
+            dto.patientInstruction = rule.getPatientInstruction();
             return dto;
         }
     }
@@ -315,6 +322,13 @@ public class TestAlertRuleRestController extends BaseRestController {
         refuseLongerThan("triggerValue", body.triggerValue, 100);
         refuseLongerThan("notifyCustomPhone", body.notifyCustomPhone, 20);
         refuseLongerThan("notifyCustomEmail", body.notifyCustomEmail, 100);
+        refuseLongerThan("patientInstruction", blankToNull(body.patientInstruction), 500);
+        if (messagesThePatient(body)
+                && blankToNull(body.patientInstruction != null || stored == null ? body.patientInstruction
+                        : stored.getPatientInstruction()) == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "patientInstruction is required when the rule messages the patient");
+        }
         String roleId = blankToNull(body.notifyRoleId);
         if (roleId != null
                 && !keepsStoredValueWhileOff(body, stored, roleId, stored == null ? null : stored.getNotifyRoleId())
@@ -323,6 +337,15 @@ public class TestAlertRuleRestController extends BaseRestController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "notifyRoleId is not a role that can be notified: " + roleId);
         }
+    }
+
+    /**
+     * Whether the rule, once saved, sends the patient a message: it is on, names
+     * the patient and ticks a channel (OGC-1506 FR-E2).
+     */
+    private static boolean messagesThePatient(AlertRuleRequest body) {
+        return !Boolean.FALSE.equals(body.enabled) && Boolean.TRUE.equals(body.notifyPatient)
+                && (Boolean.TRUE.equals(body.notifySms) || Boolean.TRUE.equals(body.notifyEmail));
     }
 
     private static boolean longerThan(String value, int max) {
@@ -421,6 +444,9 @@ public class TestAlertRuleRestController extends BaseRestController {
         rule.setNotifyCustomEmail(body.notifyCustomEmail);
         rule.setNotifyRoleId(blankToNull(body.notifyRoleId));
         rule.setAcknowledgmentRequired(Boolean.TRUE.equals(body.acknowledgmentRequired));
+        if (body.patientInstruction != null) {
+            rule.setPatientInstruction(blankToNull(body.patientInstruction));
+        }
         if (body.distributionListIds != null) {
             Set<String> lists = new LinkedHashSet<>();
             body.distributionListIds.forEach(id -> lists.add(id.trim()));
