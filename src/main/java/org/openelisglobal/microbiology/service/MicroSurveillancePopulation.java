@@ -23,6 +23,18 @@ public final class MicroSurveillancePopulation {
         };
     }
 
+    public static boolean whonetIncluded(String surveillanceUse, boolean environmental, boolean includeEnvironmental,
+            boolean includeScreening, boolean surveySelected, boolean includeTagged) {
+        if (environmental && !includeEnvironmental)
+            return false;
+        return switch (surveillanceUse == null ? "" : surveillanceUse) {
+        case "INCLUDE" -> true;
+        case "SCREENING" -> includeScreening;
+        case "SURVEY" -> surveySelected;
+        default -> false;
+        };
+    }
+
     public static boolean clinicalSurveillance(String purpose, boolean environmental, boolean external) {
         return !environmental && !external && "DIAGNOSTIC".equals(purpose);
     }

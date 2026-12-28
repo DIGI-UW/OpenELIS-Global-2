@@ -7,6 +7,12 @@ import org.junit.Test;
 
 public class MicroSurveillancePopulationTest {
     @Test
+    public void aTaggedPurposeIsInTheWhonetDatasetUnlessTheExportLeavesTaggedPurposesOut() {
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("INCLUDE_TAGGED", false, false, false, false, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("INCLUDE_TAGGED", false, false, false, false, false));
+    }
+
+    @Test
     public void whonetRequiresExplicitEnvironmentalScreeningAndSurveyChoices() {
         assertTrue(MicroSurveillancePopulation.whonetPurpose("DIAGNOSTIC", false, false, false, false));
         assertTrue(MicroSurveillancePopulation.whonetPurpose("TREATMENT_FOLLOW_UP", false, false, false, false));
