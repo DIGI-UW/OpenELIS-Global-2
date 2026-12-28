@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -170,6 +171,15 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private HistoryService historyService;
 
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroAstWorkspaceService astWorkspace;
+
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroPatientReportService patientReports;
+
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseReadinessService readinessService;
+
     @PersistenceContext
     private EntityManager entityManager;
 
@@ -179,6 +189,178 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         super.setUp();
         executeDataSetWithStateManagement("testdata/system-user.xml");
         executeDataSetWithStateManagement("testdata/role.xml");
+    }
+
+    @Test
+    public void theAmendedReportCarriesTheValidatedRepeatTheCasePageSelects() {
+        FinalCase fixture = createFinalCase();
+        MicroAstRun original = astService.getRunsForIsolate(fixture.isolateId()).getFirst();
+        var originalReading = astService.getReadingsForRun(original.getId()).getFirst();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+
+        String repeatRunId = validatedAttempt(fixture, "repeat");
+        String repeatReadingId = astService.getReadingsForRun(repeatRunId).getFirst().getId();
+
+        var page = astWorkspace.get(fixture.caseId(), fixture.userId());
+        assertTrue(page.canValidate);
+        assertEquals("REVIEWED", page.isolates.getFirst().runs().stream().filter(run -> run.id.equals(repeatRunId))
+                .findFirst().orElseThrow().status);
+        assertEquals(List.of(originalReading.getId()),
+                page.isolates.getFirst().choices().stream().map(choice -> choice.readingId()).toList());
+
+        useForReport(fixture, repeatRunId);
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId());
+
+        var amended = reportVersionService.getVersions(fixture.caseId()).getLast();
+        assertEquals(MicroReportVersionType.AMENDED.name(), amended.getReleaseType());
+        var printed = patientReports.decode(amended.getStructuredContent()).isolates.getFirst().susceptibilities()
+                .getFirst();
+        assertEquals(repeatReadingId, printed.readingId());
+        assertEquals("RESISTANT", printed.interpretation());
+    }
+
+    @Test
+    public void releaseWarnsAboutAValidatedRepeatTheReportDoesNotCarry() {
+        assertReleaseWarnsUntilTheNewerAttemptIsReported("repeat");
+    }
+
+    @Test
+    public void releaseWarnsAboutAValidatedRetestTheReportDoesNotCarry() {
+        assertReleaseWarnsUntilTheNewerAttemptIsReported("retest");
+    }
+
+    @Test
+    public void finalReleaseWaitsUntilTheNewerAttemptIsAcknowledged() {
+        FinalCase fixture = createFinalCase(2, (microCase, sampleItem) -> {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> reportReleaseService.releaseFinal(microCase.getId(), microCase.getCreatedBy()));
+            assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
+        });
+
+        MicroAstRun original = astService.getRunsForIsolate(fixture.isolateId()).getFirst();
+        assertEquals(astService.getReadingsForRun(original.getId()).getFirst().getId(), printedReadingId(fixture));
+    }
+
+    @Test
+    public void amendedReleaseWaitsUntilTheNewerAttemptIsAcknowledged() {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        validatedAttempt(fixture, "repeat");
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId()));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
+    }
+
+    @Test
+    public void amendedReleaseAsksAgainWhenAnotherSessionValidatesANewerAttempt() {
+        FinalCase fixture = createFinalCase();
+        String originalReadingId = printedReadingId(fixture);
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        validatedAttempt(fixture, "repeat");
+        List<String> seen = readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds;
+
+        validatedAttempt(fixture, "repeat");
+        List<String> current = readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds;
+        assertEquals(seen.size(), current.size());
+
+        var refused = assertThrows(IllegalArgumentException.class, () -> reportReleaseService
+                .releaseAmended(fixture.caseId(), fixture.userId(), List.of(), seen, List.of()));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), current, List.of());
+        assertEquals(originalReadingId, printedReadingId(fixture));
+    }
+
+    @Test
+    public void anAmendedReleaseNeedingBothANewerAttemptConfirmationAndAReasonTakesBoth() {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Second organism", fixture.userId());
+        validatedAttempt(fixture, "repeat");
+        MicroIsolate second = isolateService.createIsolate(fixture.caseId(), "ISO-2", "Gram positive cocci",
+                "Small white colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, fixture.userId());
+        isolateService.updateIdentification(second.getId(), fixture.organismId(), fixture.originalOrganismText(),
+                MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
+                "MALDI_TOF", new BigDecimal("99.5"), "Second organism found on review", fixture.userId());
+        var readiness = readinessService.getReadiness(fixture.caseId());
+        List<String> newer = readiness.astNewerAttemptReadingIds;
+        assertEquals(1, newer.size());
+        assertEquals(List.of(second.getId()), readiness.astMissingIsolates.stream().map(i -> i.id()).toList());
+        var reason = List.of(new org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed(
+                second.getId(), "NOT_INDICATED", null, null));
+
+        var withoutReason = assertThrows(org.openelisglobal.microbiology.service.MicroReleaseBlockedException.class,
+                () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), newer,
+                        List.of()));
+        assertEquals(List.of("AST_RESULTS_MISSING"), withoutReason.getBlockers());
+        var withoutConfirmation = assertThrows(IllegalArgumentException.class, () -> reportReleaseService
+                .releaseAmended(fixture.caseId(), fixture.userId(), List.of(), List.of(), reason));
+        assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", withoutConfirmation.getMessage());
+
+        reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), newer, reason);
+        var amended = reportVersionService.getVersions(fixture.caseId()).getLast();
+        assertEquals(MicroReportVersionType.AMENDED.name(), amended.getReleaseType());
+        assertTrue(patientReports.decode(amended.getStructuredContent()).notes.stream()
+                .anyMatch(note -> "AST".equals(note.targetType()) && second.getId().equals(note.targetId())));
+    }
+
+    private String printedReadingId(FinalCase fixture) {
+        var latest = reportVersionService.getVersions(fixture.caseId()).getLast();
+        return patientReports.decode(latest.getStructuredContent()).isolates.getFirst().susceptibilities().getFirst()
+                .readingId();
+    }
+
+    private void assertReleaseWarnsUntilTheNewerAttemptIsReported(String attemptType) {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+        assertEquals(List.of(), readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds);
+
+        String attemptRunId = validatedAttempt(fixture, attemptType);
+        assertEquals(List.of(astService.getReadingsForRun(attemptRunId).getFirst().getId()),
+                readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds);
+
+        useForReport(fixture, attemptRunId);
+        assertEquals(List.of(), readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds);
+    }
+
+    private String validatedAttempt(FinalCase fixture, String attemptType) {
+        List<MicroAstRun> before = astService.getRunsForIsolate(fixture.isolateId());
+        MicroAstRun original = before.getFirst();
+        String agent = astService.getReadingsForRun(original.getId()).getFirst().getAntibioticId();
+        var attempt = astAction(fixture, attemptType);
+        attempt.runId = original.getId();
+        attempt.reason = "Doubtful MIC";
+        attempt.technique = "BROTH_MICRODILUTION";
+        attempt.orderedAntibioticIds = List.of(agent);
+        astWorkspace.act(fixture.caseId(), attempt, fixture.userId(), false);
+        String attemptRunId = astService.getRunsForIsolate(fixture.isolateId()).stream()
+                .filter(run -> before.stream().noneMatch(earlier -> earlier.getId().equals(run.getId()))).findFirst()
+                .orElseThrow().getId();
+        var reading = astAction(fixture, "reading");
+        reading.runId = attemptRunId;
+        reading.antibioticId = agent;
+        reading.rawValue = new BigDecimal("64");
+        astWorkspace.act(fixture.caseId(), reading, fixture.userId(), false);
+        var review = astAction(fixture, "review");
+        review.runId = attemptRunId;
+        astWorkspace.act(fixture.caseId(), review, fixture.userId(), true);
+        return attemptRunId;
+    }
+
+    private void useForReport(FinalCase fixture, String runId) {
+        var reading = astService.getReadingsForRun(runId).getFirst();
+        var select = astAction(fixture, "select");
+        select.antibioticId = reading.getAntibioticId();
+        select.readingId = reading.getId();
+        select.reason = "Repeat replaces the doubtful MIC";
+        astWorkspace.act(fixture.caseId(), select, fixture.userId(), true);
+    }
+
+    private org.openelisglobal.microbiology.form.MicroAstWorkspaceForm.Action astAction(FinalCase fixture,
+            String name) {
+        var action = new org.openelisglobal.microbiology.form.MicroAstWorkspaceForm.Action();
+        action.isolateId = fixture.isolateId();
+        action.action = name;
+        return action;
     }
 
     @Test
@@ -462,7 +644,8 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         }
         fixtures.prepareFinalCase(microCase, userId);
         beforeRelease.accept(microCase, sampleItem);
-        reportReleaseService.releaseFinal(microCase.getId(), userId);
+        reportReleaseService.releaseFinal(microCase.getId(), userId, List.of(),
+                readinessService.getReadiness(microCase.getId()).astNewerAttemptReadingIds, List.of());
         return new FinalCase(microCase.getId(), isolate.getId(), referenceData.organism().getId(),
                 referenceData.panel().getId(), referenceData.organism().getDisplayName(), userId);
     }

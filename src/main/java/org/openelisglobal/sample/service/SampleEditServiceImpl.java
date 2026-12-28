@@ -37,6 +37,7 @@ import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.valueholder.Panel;
@@ -83,15 +84,12 @@ public class SampleEditServiceImpl implements SampleEditService {
     private EntityManager entityManager;
 
     private static final String DEFAULT_ANALYSIS_TYPE = "MANUAL";
-    private static final String CANCELED_SAMPLE_STATUS_ID;
     private final String SAMPLE_SUBJECT = "Sample Note";
-
-    static {
-        CANCELED_SAMPLE_STATUS_ID = SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled);
-    }
 
     @Autowired
     private SampleItemService sampleItemService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private SampleService sampleService;
     @Autowired
@@ -130,7 +128,7 @@ public class SampleEditServiceImpl implements SampleEditService {
     @Lazy
     @Autowired
     private QuestionnaireStorageService questionnaireStorageService;
-    private List<String> analysisList = new ArrayList<>();
+    private final ThreadLocal<List<String>> updatedAnalysisList = new ThreadLocal<>();
 
     /**
      * Stores the program answers Modify Order sends (OGC-1239). The page shows the
@@ -158,6 +156,7 @@ public class SampleEditServiceImpl implements SampleEditService {
     @Override
     public void editSample(SampleEditForm form, HttpServletRequest request, Sample updatedSample, boolean sampleChanged,
             String sysUserId) {
+        updatedAnalysisList.remove();
         List<SampleEditItem> existingTests = form.getExistingTests() != null ? form.getExistingTests()
                 : new ArrayList<>();
         List<Analysis> cancelAnalysisList = createRemoveList(existingTests, sysUserId);
@@ -411,9 +410,14 @@ public class SampleEditServiceImpl implements SampleEditService {
         if (orderArtifacts.getSampleOrganizationRequester() != null) {
             if (orderArtifacts.getProviderOrganization() != null) {
                 orderArtifacts.getSampleOrganizationRequester()
-                        .setRequesterId(orderArtifacts.getProviderOrganization().getId());
+                        .moveTo(orderArtifacts.getProviderOrganization().getId());
             }
-            sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            if (orderArtifacts.getStoredSampleOrganizationRequester() == null) {
+                sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            } else {
+                sampleRequesterService.updateAgainst(orderArtifacts.getSampleOrganizationRequester(),
+                        orderArtifacts.getStoredSampleOrganizationRequester());
+            }
         }
 
         if (orderArtifacts.getSampleOrganizationDepartRequester() != null) {
@@ -434,6 +438,8 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         persistSampleStorageLocation(addedSamples);
 
+        orderPatientMessageService.saveChoices(updatedSample.getId(), form.getPatientMessageChoices(), sysUserId);
+
         Sample versioned = entityManager.find(Sample.class, updatedSample.getId());
         if (versioned != null) {
             entityManager.lock(versioned, LockModeType.OPTIMISTIC_FORCE_INCREMENT);
@@ -442,7 +448,7 @@ public class SampleEditServiceImpl implements SampleEditService {
         request.getSession().setAttribute("lastAccessionNumber", updatedSample.getAccessionNumber());
         request.getSession().setAttribute("lastPatientId", patientId);
 
-        analysisList = analysisIds;
+        updatedAnalysisList.set(new ArrayList<>(analysisIds));
     }
 
     private void addExternalResultsToDeleteList(Analysis analysis, Patient patient, Sample updatedSample,
@@ -679,7 +685,7 @@ public class SampleEditServiceImpl implements SampleEditService {
 
         if (item.getId() != null) {
             storedSampleItems.putIfAbsent(item.getId(), sampleItemService.getStoredCopy(item.getId()));
-            item.setStatusId(CANCELED_SAMPLE_STATUS_ID);
+            item.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled));
             item.setSysUserId(sysUserId);
             return item;
         }
@@ -742,6 +748,12 @@ public class SampleEditServiceImpl implements SampleEditService {
 
     @Override
     public List<String> getUpdatedAnalysisList() {
-        return analysisList;
+        List<String> ids = updatedAnalysisList.get();
+        return ids == null ? new ArrayList<>() : new ArrayList<>(ids);
+    }
+
+    @Override
+    public void clearUpdatedAnalysisList() {
+        updatedAnalysisList.remove();
     }
 }

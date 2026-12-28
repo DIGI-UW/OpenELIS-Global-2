@@ -769,6 +769,28 @@ it("preserves received-isolate provenance while allowing a real subculture", asy
   ).toBeEnabled();
 });
 
+it("lists a received isolate as viability not checked until a culture is inoculated from it", async () => {
+  const received = {
+    ...options,
+    sources: [{ ...sources[0], receivedIsolate: true }],
+  };
+  const unplated = api([]);
+  unplated.getCultureOptions.mockResolvedValue(received);
+  const { unmount } = show(unplated);
+  expect(
+    await screen.findByText("SPEC-1: Received, viability not checked"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Inoculate culture" }),
+  ).toBeEnabled();
+  unmount();
+  const plated = api([row]);
+  plated.getCultureOptions.mockResolvedValue(received);
+  show(plated);
+  expect(await screen.findByTestId("culture-row-r1")).toBeInTheDocument();
+  expect(screen.queryByText(/viability not checked/)).not.toBeInTheDocument();
+});
+
 it("previews an extension from the existing end without resetting inoculation", async () => {
   show(api());
   fireEvent.click(

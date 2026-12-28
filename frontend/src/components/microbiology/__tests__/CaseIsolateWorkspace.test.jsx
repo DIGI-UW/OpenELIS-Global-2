@@ -283,6 +283,24 @@ it("shows why the server refused an identification", async () => {
   ).toBeVisible();
 });
 
+it("says to record the sender identification when an isolate of a received tube is identified first", async () => {
+  const service = api();
+  service.isolateAction.mockRejectedValue({
+    response: {
+      status: 400,
+      message: "MICROBIOLOGY_ISOLATE_SENDER_REQUIRED",
+    },
+  });
+  show(service);
+  const fields = await identify();
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  expect(
+    await fields.findByText(
+      "Record sender identification on one isolate from this received tube before identifying its isolates.",
+    ),
+  ).toBeVisible();
+});
+
 it("requires a reason and valid confidence before submitting a versioned reidentification", async () => {
   const service = api([
     {

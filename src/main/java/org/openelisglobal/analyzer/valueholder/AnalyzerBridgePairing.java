@@ -39,6 +39,17 @@ public class AnalyzerBridgePairing extends BaseObject<String> {
     @Column(name = "client_certificate", nullable = false)
     private String clientCertificate;
 
+    @Column(name = "bridge_name", length = 100)
+    private String bridgeName;
+
+    public String getBridgeName() {
+        return bridgeName;
+    }
+
+    public void setBridgeName(String name) {
+        this.bridgeName = name;
+    }
+
     @Column(name = "bridge_url", length = 512)
     private String bridgeUrl;
 

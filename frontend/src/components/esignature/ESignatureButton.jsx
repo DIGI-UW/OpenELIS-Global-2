@@ -1,5 +1,5 @@
 import React, { useState, useContext } from "react";
-import { Button } from "@carbon/react";
+import { Button, InlineNotification } from "@carbon/react";
 import { useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import ESignatureModal from "./ESignatureModal";
@@ -42,6 +42,9 @@ import { SignatureMeaning, isEsigEnabled } from "./api";
  * - className: string - Custom CSS class (optional)
  * - children: node - Custom button content (optional, overrides label)
  * - skipEsigCheck: boolean - Skip checking if e-sig is enabled (optional, for testing)
+ * - results: Array<{analysisId, meaning, label}> - Results this ceremony signs,
+ *   each with its own grant, which onSign then receives in the same order
+ *   (optional; see ESignatureModal)
  */
 const ESignatureButton = ({
   meaning,
@@ -60,6 +63,7 @@ const ESignatureButton = ({
   className,
   children,
   skipEsigCheck = false,
+  results,
 }) => {
   const intl = useIntl();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
@@ -67,6 +71,7 @@ const ESignatureButton = ({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isEsigEnabledState, setIsEsigEnabledState] = useState(null);
   const [isCheckingEsig, setIsCheckingEsig] = useState(false);
+  const [esigCheckFailed, setEsigCheckFailed] = useState(false);
 
   // Default label based on meaning
   const getDefaultLabel = () => {
@@ -111,13 +116,13 @@ const ESignatureButton = ({
         esigEnabled = result.enabled;
         setIsEsigEnabledState(esigEnabled);
       } catch {
-        // On error, assume e-signatures are enabled for safety.
-        esigEnabled = true;
-        setIsEsigEnabledState(true);
+        setEsigCheckFailed(true);
+        return;
       } finally {
         setIsCheckingEsig(false);
       }
     }
+    setEsigCheckFailed(false);
 
     // Run onBeforeSign for both the E-Sign-on and E-Sign-off paths so any
     // pre-signature persistence (e.g. a QC acknowledgment that gates release)
@@ -161,13 +166,14 @@ const ESignatureButton = ({
 
   // Check if user is logged in
   const isLoggedIn = !!userSessionDetails?.userId;
+  const isButtonDisabled = disabled || !isLoggedIn || isCheckingEsig;
 
   return (
     <>
       <Button
         kind={kind}
         size={size}
-        disabled={disabled || !isLoggedIn || isCheckingEsig}
+        disabled={isButtonDisabled}
         onClick={handleClick}
         aria-describedby={ariaDescribedBy}
         style={style}
@@ -175,6 +181,25 @@ const ESignatureButton = ({
       >
         {children || buttonLabel}
       </Button>
+
+      {esigCheckFailed && (
+        <>
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={intl.formatMessage({ id: "esig.error.enabledCheckFailed" })}
+          />
+          <Button
+            kind="tertiary"
+            size="sm"
+            disabled={isButtonDisabled}
+            onClick={handleClick}
+          >
+            {intl.formatMessage({ id: "esig.button.retry" })}
+          </Button>
+        </>
+      )}
 
       <ESignatureModal
         open={isModalOpen}
@@ -184,6 +209,7 @@ const ESignatureButton = ({
         context={context}
         recordType={recordType}
         recordId={recordId}
+        results={results}
       />
     </>
   );

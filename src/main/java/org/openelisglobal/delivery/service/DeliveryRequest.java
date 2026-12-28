@@ -14,6 +14,15 @@ import org.openelisglobal.notification.valueholder.NotificationRecipientType;
  */
 public class DeliveryRequest {
 
+    /**
+     * The event of an alert rule's message to staff. Every alert row to a patient
+     * written before OGC-1506 carries it too, with the staff alert as its text.
+     */
+    public static final String ALERT_EVENT = "ALERT";
+
+    /** The event of an alert rule's instruction to the patient (OGC-1506 FR-E2). */
+    public static final String PATIENT_INSTRUCTION_EVENT = "ALERT_PATIENT_INSTRUCTION";
+
     private Product product = Product.TRIGGER;
     private String eventCode;
     private NotificationRecipientType recipientType = NotificationRecipientType.TYPED_ADDRESS;
@@ -33,6 +42,8 @@ public class DeliveryRequest {
     /** The user who caused the send; null means automatic. */
     private String sentByUserId;
     private Long resentFromId;
+    private String skipReason;
+    private String recipientRefId;
 
     public Product getProduct() {
         return product;
@@ -198,6 +209,33 @@ public class DeliveryRequest {
 
     public DeliveryRequest setResentFromId(Long resentFromId) {
         this.resentFromId = resentFromId;
+        return this;
+    }
+
+    public String getSkipReason() {
+        return skipReason;
+    }
+
+    /**
+     * Writes every channel of the message as Skipped with this reason, address or
+     * not (OGC-1506 FR-A9, for example a recipient who is inactive). Null queues
+     * the message as usual.
+     */
+    public DeliveryRequest setSkipReason(String skipReason) {
+        this.skipReason = skipReason;
+        return this;
+    }
+
+    public String getRecipientRefId() {
+        return recipientRefId;
+    }
+
+    /**
+     * The id of the provider, patient or distribution list member the message is
+     * for, so a resend reaches the same recipient (FR-A12).
+     */
+    public DeliveryRequest setRecipientRefId(String recipientRefId) {
+        this.recipientRefId = recipientRefId;
         return this;
     }
 }

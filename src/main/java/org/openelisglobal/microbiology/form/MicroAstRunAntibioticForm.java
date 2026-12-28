@@ -8,5 +8,6 @@ public class MicroAstRunAntibioticForm {
     public String reportBehavior;
     public String reportRuleId;
     public String ruleNote;
+    public String notTestedReason, notTestedNote;
     public boolean reported, reportManual;
 }

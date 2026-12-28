@@ -103,6 +103,12 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     @PersistenceContext
     private EntityManager entityManager;
 
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroAntibioticDAO antibioticDAO;
+
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroAstPanelAntibioticDAO panelAntibioticDAO;
+
     private String scenarioActor;
 
     @Before
@@ -154,6 +160,34 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
+    public void aNotTestedAgentIsExportedWithAnEmptyResultAndNeverCountsAsTested() {
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-14 09:00:00");
+        var cycloserine = new org.openelisglobal.microbiology.valueholder.MicroAntibiotic();
+        cycloserine.setDisplayName("Cycloserine");
+        cycloserine.setWhonetCode("CYC" + UUID.randomUUID().toString().substring(0, 6));
+        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate, cycloserine);
+        MicroWhonetExportQueryForm exportQuery = exportQuery(scenario, collectionDate);
+        WHONetReportServiceImpl reportService = new WHONetReportServiceImpl(datasetService, exportRunDAO);
+
+        var row = reportService.previewMicrobiologyExport(exportQuery).rows.stream()
+                .filter(candidate -> cycloserine.getWhonetCode().equals(candidate.antibioticCode)).findFirst()
+                .orElseThrow();
+        assertEquals("", row.interpretation);
+        String line = new String(reportService.generateMicrobiologyExport(exportQuery, scenarioActor).getContent(),
+                java.nio.charset.StandardCharsets.UTF_8).lines()
+                .filter(candidate -> candidate.contains("\"" + cycloserine.getWhonetCode() + "\"")).findFirst()
+                .orElseThrow();
+        assertEquals("\"\"", line.split(",")[11]);
+
+        LocalDate day = collectionDate.toLocalDateTime().toLocalDate();
+        var first = datasetService.selectFirstIsolates(day, day).stream()
+                .filter(candidate -> exportedIsolateId(scenario).equals(candidate.isolateId())).findFirst()
+                .orElseThrow();
+        assertFalse(first.results().isEmpty());
+        assertTrue(first.results().stream().noneMatch(result -> cycloserine.getId().equals(result.antibioticId())));
+    }
+
+    @Test
     public void anEqaPanelCaseIsLeftOutOfTheWhonetPreview() {
         Timestamp collectionDate = Timestamp.valueOf("2026-07-13 09:00:00");
         MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate);
@@ -174,6 +208,11 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     }
 
     private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate) {
+        return releasedCase(collectionDate, null);
+    }
+
+    private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate,
+            org.openelisglobal.microbiology.valueholder.MicroAntibiotic notTested) {
         String performedBy = scenarioActor;
         MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
         request.scenario = "M4";
@@ -196,10 +235,23 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
                 MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, MicroIsolateIdentificationStatus.CONFIRMED,
                 "MALDI_TOF", new BigDecimal("99.5"), performedBy);
         fixtures.prepareAstCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
+        if (notTested != null) {
+            antibioticDAO.insert(notTested);
+            var ordered = new org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic();
+            ordered.setPanelId(scenario.astPanelId);
+            ordered.setAntibioticId(notTested.getId());
+            ordered.setDisplayOrder(99);
+            panelAntibioticDAO.insert(ordered);
+        }
         MicroAstRun run = astService.startRun(isolate.getId(), scenario.astPanelId, scenario.activeBreakpointStandardId,
                 performedBy);
-        astService.getPanelAntibiotics(scenario.astPanelId).forEach(ordered -> astService.recordReading(run.getId(),
-                ordered.getAntibioticId(), MicroAstMethod.MIC, new BigDecimal("4"), performedBy));
+        astService.getPanelAntibiotics(scenario.astPanelId).forEach(ordered -> {
+            if (notTested != null && notTested.getId().equals(ordered.getAntibioticId()))
+                astService.markNotTested(run.getId(), ordered.getAntibioticId(), "NOT_PERFORMED", null, performedBy);
+            else
+                astService.recordReading(run.getId(), ordered.getAntibioticId(), MicroAstMethod.MIC,
+                        new BigDecimal("4"), performedBy);
+        });
         astService.reviewRun(run.getId(), performedBy);
         fixtures.prepareFinalCase(caseDAO.get(scenario.caseId).orElseThrow(), performedBy);
         reportReleaseService.releaseFinal(scenario.caseId, performedBy);

@@ -65,7 +65,9 @@ on the machine; later runs in the same terminal reuse the local images and print
 their build date. A terminal counts as pulled only when every pull succeeded,
 and a light `up` does not count for a later full one. Run `up --pull` to pull
 again at any time. `DEV_STACK_IMAGE_NAMESPACE` and `DEV_STACK_IMAGE_TAG` select
-other published images.
+other published images. The backend and frontend development images are
+published only when a file inside them changes, so their build date can be much
+older than the latest commit on `develop`.
 
 Run `up --build` to build those images from the checkout instead. That is only
 needed when a change lives inside an image rather than in the mounted WAR or
@@ -174,15 +176,18 @@ which result gates a run:
 - `shadow`: `Build + Test` decides; the shards run beside it for comparison.
 - `off`: the single full run only.
 
+The `Compile` job compiles the project once. The shard, isolated-database,
+coverage and package jobs take its output and compile nothing.
+
 Classes that start their own PostgreSQL carry `@IsolatedDatabase` and run in
-`Build + Test (isolated databases)`, three JVMs at a time. A test class that
-creates a `PostgreSQLContainer` without the annotation fails `Detect Changes`.
-On develop pushes the `Coverage` job merges the shards' JaCoCo data and
-publishes the coverage badge, as before. `Backend / Nightly order check` runs
-the whole suite in one JVM every night, in alphabetical and in reverse order; a
-test that fails only in reverse order depends on another class and should seed
-its own data. Locally, `mvn test` and `mvn clean install` still run every test
-in one JVM, as before.
+`Test (isolated databases)`, three JVMs at a time. A test class that creates a
+`PostgreSQLContainer` without the annotation fails `Detect Changes`. On develop
+pushes the `Coverage` job merges the shards' JaCoCo data and publishes the
+coverage badge, as before. `Backend / Nightly order check` runs the whole suite
+in one JVM every night, in alphabetical and in reverse order; a test that fails
+only in reverse order depends on another class and should seed its own data.
+Locally, `mvn test` and `mvn clean install` still run every test in one JVM, as
+before.
 
 Run one shard locally:
 

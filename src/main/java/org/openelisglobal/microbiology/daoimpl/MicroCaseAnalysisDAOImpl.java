@@ -1,11 +1,16 @@
 package org.openelisglobal.microbiology.daoimpl;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
+import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,5 +76,19 @@ public class MicroCaseAnalysisDAOImpl extends BaseDAOImpl<MicroCaseAnalysis, Str
                 .createQuery("from MicroCaseAnalysis c where c.analysisId = :analysisId and c.cancelledAt is null",
                         MicroCaseAnalysis.class)
                 .setParameter("analysisId", analysisId).uniqueResultOptional().orElse(null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> getCultureOrderCaseIds(Collection<String> analysisIds) {
+        if (analysisIds.isEmpty())
+            return new HashMap<>();
+        return entityManager.unwrap(Session.class)
+                .createQuery(
+                        "select c.analysisId, c.caseId from MicroCaseAnalysis c where c.analysisId in (:ids)"
+                                + " and c.cancelledAt is null and c.caseRole = :culture and c.cultureId is null",
+                        Object[].class)
+                .setParameterList("ids", analysisIds).setParameter("culture", MicroCaseRole.CULTURE).list().stream()
+                .collect(Collectors.toMap(row -> (String) row[0], row -> (String) row[1]));
     }
 }

@@ -256,20 +256,33 @@ interface Lane {
  * (keyed off DEFAULT_DATE_LOCALE, or the JVM default locale when unset), not
  * ISO. Rather than assume a locale, ask the server how it renders today and
  * reorder any ISO date into that same field order: the server is the oracle.
+ *
+ * The server's today is matched against UTC's yesterday, today and tomorrow:
+ * a server ahead of UTC (Africa/Nairobi on the dev stack) is already on the
+ * next day from 21:00 UTC, so matching UTC's today alone found no day and sent
+ * day-first dates to a month-first server, refused with "Invalid date format".
+ * The formatter carries the server's today as `todayIso`, so an order dated
+ * today is dated by the server's calendar, not UTC's.
  */
 export async function serverDateFormatter(
   page: Page,
-): Promise<(iso: string) => string> {
+): Promise<((iso: string) => string) & { todayIso: string }> {
   const { currentDate = "" } = await apiGet<{ currentDate?: string }>(
     page,
     "/rest/SamplePatientEntry",
   );
-  const todayIso = new Date().toISOString().slice(0, 10);
   const sep = currentDate.includes("/") ? "/" : "-";
   const srv = currentDate.split(sep);
+  const utcDay = (offset: number) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const todayIso =
+    [0, 1, -1]
+      .map(utcDay)
+      .find((iso) => iso.split("-").every((part) => srv.includes(part))) ??
+    utcDay(0);
   const [ty, tm, td] = todayIso.split("-");
   const at = { y: srv.indexOf(ty), m: srv.indexOf(tm), d: srv.indexOf(td) };
-  return (iso: string) => {
+  const format = (iso: string) => {
     const [y, m, d] = iso.split("-");
     if (at.y < 0 || at.m < 0 || at.d < 0 || at.m === at.d) {
       return `${d}/${m}/${y}`; // server unreachable or today's day==month: day-first
@@ -280,6 +293,7 @@ export async function serverDateFormatter(
     out[at.y] = y;
     return out.join(sep);
   };
+  return Object.assign(format, { todayIso });
 }
 
 /**
@@ -311,8 +325,8 @@ export async function createVectorOrder(
   });
 
   const fmt = await serverDateFormatter(page);
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const tomorrowIso = new Date(Date.now() + 86_400_000)
+  const todayIso = fmt.todayIso;
+  const tomorrowIso = new Date(Date.parse(todayIso) + 86_400_000)
     .toISOString()
     .slice(0, 10);
 

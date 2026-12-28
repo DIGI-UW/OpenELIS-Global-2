@@ -37,7 +37,8 @@ import { NotificationContext } from "../layout/Layout";
 import { priorities } from "../data/orderOptions";
 import { NotificationKinds } from "../common/CustomNotification";
 import AutoComplete from "../common/AutoComplete";
-import OrderResultReporting from "./OrderResultReporting";
+import PatientMessagesSection from "../order/steps/sections/PatientMessagesSection";
+import { testsOfModifiedOrder } from "../order/patientMessageChoices";
 import LabelsSection, {
   seedPersistPayload,
 } from "../barcodeWorkflow/LabelsSection";
@@ -828,6 +829,7 @@ const AddOrder = (props) => {
       samples: orderLabelSamples.map((s, index) => ({
         sample_id_local: String(index),
         sample_type: s.sampleTypeId,
+        test_ids: (s.tests || []).map((t) => Number(t.id)),
       })),
     };
     postToOpenElisServerJsonResponse(
@@ -874,17 +876,6 @@ const AddOrder = (props) => {
       ...prev,
       labelPersistRequest: persistPayload,
     }));
-  };
-
-  const reportingNotifications = (object) => {
-    setOrderFormValues({
-      ...orderFormValues,
-      customNotificationLogic: true,
-      patientSMSNotificationTestIds: object.patientSMSNotificationTestIds,
-      patientEmailNotificationTestIds: object.patientEmailNotificationTestIds,
-      providerSMSNotificationTestIds: object.providerSMSNotificationTestIds,
-      providerEmailNotificationTestIds: object.providerEmailNotificationTestIds,
-    });
   };
 
   const handleKeyPress = (event) => {
@@ -1808,30 +1799,24 @@ const AddOrder = (props) => {
             </Stack>
           </div>
         )}
-        <div className="orderLegendBody">
-          <h3>
-            <FormattedMessage id="order.result.reporting.heading" />
-          </h3>
-          {samples.map((sample, index) => {
-            if (sample.tests.length > 0) {
-              return (
-                <div key={index}>
-                  <h4>
-                    {" "}
-                    <FormattedMessage id="label.button.sample" /> {index + 1}
-                    {sampleTypeNameOf(sample)
-                      ? ": " + sampleTypeNameOf(sample)
-                      : ""}
-                  </h4>
-                  <OrderResultReporting
-                    selectedTests={sample.tests}
-                    reportingNotifications={reportingNotifications}
-                  />
-                </div>
-              );
-            }
-          })}
-        </div>
+        {isModifyOrder &&
+          orderFormValues.patientId &&
+          testsOfModifiedOrder(orderFormValues, samples).length > 0 && (
+            <div className="orderLegendBody">
+              <PatientMessagesSection
+                tests={testsOfModifiedOrder(orderFormValues, samples)}
+                choices={orderFormValues.patientMessageChoices || []}
+                onChange={(patientMessageChoices) =>
+                  setOrderFormValues((prev) => ({
+                    ...prev,
+                    patientMessageChoices,
+                  }))
+                }
+                hasContact={orderFormValues.patientHasContact}
+                hasPhone={orderFormValues.patientHasPhone === true}
+              />
+            </div>
+          )}
         {labelRequest && (
           <div className="orderLegendBody">
             <h3>

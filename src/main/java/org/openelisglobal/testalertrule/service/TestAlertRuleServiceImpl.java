@@ -29,4 +29,10 @@ public class TestAlertRuleServiceImpl extends AuditableBaseObjectServiceImpl<Tes
     public List<TestAlertRule> getByTestId(String testId) {
         return baseObjectDAO.getByTestId(testId);
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestAlertRule> getEnabledLinkingDistributionLists() {
+        return baseObjectDAO.getEnabledLinkingDistributionLists();
+    }
 }

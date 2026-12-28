@@ -63,6 +63,19 @@ public class Analyzer extends BaseObject<String> {
     @JoinColumn(name = "mapping_id")
     private AnalyzerMapping mapping;
 
+    // Null preserves the configured Bridge for all pre-existing analyzers.
+    @Column(name = "bridge_pairing_id", precision = 10, scale = 0)
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String bridgeId;
+
+    public String getBridgeId() {
+        return bridgeId;
+    }
+
+    public void setBridgeId(String id) {
+        this.bridgeId = id;
+    }
+
     @Column(name = "bridge_connection_id", length = 255)
     private String bridgeConnectionId;
 

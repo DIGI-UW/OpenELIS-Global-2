@@ -23,7 +23,6 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.spring.util.SpringContext;
-import org.owasp.encoder.Encode;
 
 /**
  * @author benzd1 bugzilla 1765 changed to validate zipcode only (combination of
@@ -49,7 +48,7 @@ public class ZipValidationProvider extends BaseValidationProvider {
         String zip = request.getParameter("id");
         String formField = request.getParameter("field");
         String result = validate(zip);
-        ajaxServlet.sendData(Encode.forXmlContent(formField), result, request, response);
+        ajaxServlet.sendData(formField, result, request, response);
     }
 
     // bugzilla 1367 efficiency fix (and bug fix)

@@ -126,7 +126,7 @@ test.describe("OGC-1545 user saves", () => {
     await addUserThroughTheScreen(page, second, "Playwright", lastName);
 
     await expect(
-      page.getByText("User information added successfully."),
+      page.getByText(`User added. Login name: ${second}`),
     ).toBeVisible({ timeout: UI_TIMEOUT });
     expect(await listed(page, first)).toBe(true);
     expect(await listed(page, second)).toBe(true);
@@ -150,8 +150,6 @@ test.describe("OGC-1545 user saves", () => {
     await expect(
       page.getByText(`Login name, ${login}, is already in use.`),
     ).toBeVisible({ timeout: UI_TIMEOUT });
-    await expect(
-      page.getByText("User information added successfully."),
-    ).toHaveCount(0);
+    await expect(page.getByText(/^User added\. Login name:/)).toHaveCount(0);
   });
 });

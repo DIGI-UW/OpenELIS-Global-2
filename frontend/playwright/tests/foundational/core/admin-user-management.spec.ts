@@ -256,7 +256,7 @@ test.describe("User Management", () => {
     await page.locator('[data-cy="saveButton"]').click();
     await saved;
     await expect(
-      page.getByText("User information added successfully."),
+      page.getByText(`User added. Login name: ${login}`),
     ).toBeVisible();
 
     const stored = await readUser(page, login);
@@ -465,7 +465,7 @@ test.describe("User Management", () => {
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await applied;
     await expect(
-      page.getByText("User information updated successfully."),
+      page.getByText(`User updated. Login name: ${target.login}`),
     ).toBeVisible();
 
     expect(

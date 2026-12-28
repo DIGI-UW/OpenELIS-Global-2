@@ -75,6 +75,7 @@ import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
@@ -84,6 +85,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Controller
 @RequestMapping(value = "/rest/")
+@PreAuthorize("hasAnyRole('VALIDATION', 'ADMIN')")
 public class AccessionValidationRestController extends BaseResultValidationController {
     @Autowired
     private UserService userService;
@@ -103,6 +105,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     private org.openelisglobal.audittrail.dao.HistoryDAO historyDAO;
     @Autowired
     private org.openelisglobal.validationpolicy.service.AnalysisReviewService analysisReviewService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
 
@@ -252,6 +256,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 filteredresultList = userService.filterAnalysisResultsByLabUnitRoles(getSysUserId(request),
                         loadQueue(filter), Constants.ROLE_VALIDATION);
                 markQcHolds(filteredresultList);
+                pinPriorityAlerts(filteredresultList);
                 request.setAttribute("pageSize", filteredresultList.size());
                 form.setSearchFinished(true);
             } else if (!(GenericValidator.isBlankOrNull(form.getTestSectionId())
@@ -276,6 +281,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 filteredresultList = userService.filterAnalysisResultsByLabUnitRoles(getSysUserId(request), resultList,
                         Constants.ROLE_VALIDATION);
                 markQcHolds(filteredresultList);
+                pinPriorityAlerts(filteredresultList);
                 request.setAttribute("pageSize", filteredresultList.size());
                 form.setSearchFinished(true);
             } else {
@@ -345,6 +351,12 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         return validationStatus;
     }
 
+    /**
+     * The classic form save of the validation page, which no screen calls any more
+     * (the page saves row by row and with {@link #releaseAllClear}). Its rows carry
+     * their own signatures, so it records no results under a batch signature
+     * (OGC-1754): a batch is recorded by Release all clear.
+     */
     @PostMapping(value = "AccessionValidation", produces = MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public org.springframework.http.ResponseEntity<?> showAccessionValidationRangeSave(HttpServletRequest request,
@@ -412,6 +424,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         // wrapper object for holding modifedResultSet and newResultSet
         IResultSaveService resultSaveService = new ResultValidationSaveService();
         List<Result> correctedList = new ArrayList<>();
+        Set<String> raised = priorityRaisedBefore(
+                resultItemList.stream().map(AnalysisItem::getAnalysisId).collect(Collectors.toList()));
 
         // if (testSectionName.equals("serology")) {
         // createUpdateElisaList(resultItemList, analysisUpdateList);
@@ -453,7 +467,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (LIMSRuntimeException e) {
             return saveFailure(e);
         }
-        raiseAlertsForCorrections(correctedList);
+        raiseAlertsForCorrections(correctedList, raised);
 
         for (IResultUpdate updater : updaters) {
 
@@ -883,6 +897,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         List<AnalysisItem> items = new ArrayList<>();
         items.add(item);
         List<Result> correctedList = new ArrayList<>();
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         if (!createUpdateList(items, analysisUpdateList, resultUpdateList, noteUpdateList, deletableList,
                 resultSaveService, !registered.isEmpty(), correctedList).isEmpty()) {
             return errorResponse(409, "qcHold");
@@ -894,7 +909,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         }
         return alertOnSave(persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList,
                 noteUpdateList, deletableList, resultSaveService, updaters,
-                analysisUpdateList.isEmpty() ? "accepted" : "released"), correctedList);
+                analysisUpdateList.isEmpty() ? "accepted" : "released"), correctedList, raised);
     }
 
     /**
@@ -988,6 +1003,7 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                     .body(acknowledgementService.refusalBody(owed));
         }
 
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         analysis.setSysUserId(getSysUserId(request));
         analysis.setRevision(
                 org.openelisglobal.resultvalidation.util.ValidationSignals.nextRevision(analysis.getRevision()));
@@ -1012,7 +1028,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
                 org.openelisglobal.validationpolicy.valueholder.AnalysisReviewSignOff.SupersededReason.MODIFIED,
                 getSysUserId(request)));
         return alertOnSave(persistSingleAnalysis(analysisId, items, analysisUpdateList, resultUpdateList,
-                noteUpdateList, deletableList, new ResultValidationSaveService(), updaters, "modified"), correctedList);
+                noteUpdateList, deletableList, new ResultValidationSaveService(), updaters, "modified"), correctedList,
+                raised);
     }
 
     /**
@@ -1020,11 +1037,31 @@ public class AccessionValidationRestController extends BaseResultValidationContr
      * it succeeded.
      */
     private org.springframework.http.ResponseEntity<Map<String, Object>> alertOnSave(
-            org.springframework.http.ResponseEntity<Map<String, Object>> saved, List<Result> correctedList) {
+            org.springframework.http.ResponseEntity<Map<String, Object>> saved, List<Result> correctedList,
+            Set<String> raised) {
         if (saved.getStatusCode().is2xxSuccessful()) {
-            raiseAlertsForCorrections(correctedList);
+            raiseAlertsForCorrections(correctedList, raised);
         }
         return saved;
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results. Their validators were told when they became one, so a
+     * correction that keeps them one does not tell them again (OGC-1506). A read
+     * that fails leaves the set empty, so the save goes ahead and at worst repeats
+     * a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
+        }
     }
 
     /**
@@ -1033,12 +1070,11 @@ public class AccessionValidationRestController extends BaseResultValidationContr
      * rule alerts as a value saved on Results Entry. Only changed values are
      * evaluated: a value released as entered was evaluated when it was entered.
      */
-    private void raiseAlertsForCorrections(List<Result> correctedList) {
+    private void raiseAlertsForCorrections(List<Result> correctedList, Set<String> raised) {
         if (testAlertEvaluationService == null || correctedList.isEmpty()) {
             return;
         }
         String sysUserId = getSysUserId(request);
-        Set<String> raised = new HashSet<>();
         for (Result corrected : correctedList) {
             try {
                 testAlertEvaluationService.evaluateAndDispatch(corrected, sysUserId, raised);
@@ -1335,6 +1371,9 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (org.openelisglobal.validationpolicy.service.ReviewSignRefusedException e) {
             return reviewRefusal(e);
         }
+        updaters.add(electronicSignatureService.releasedResultsRecorder(body.getSignatureId(), getSysUserId(request),
+                body.getRows().stream().map(AnalysisItem::getAnalysisId).filter(java.util.Objects::nonNull).toList(),
+                released));
         ArrayList<Sample> sampleUpdateList = new ArrayList<>();
         try {
             resultValidationService.persistdata(deletableList, analysisUpdateList, resultUpdateList, serverRows,
@@ -1894,6 +1933,38 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             }
         }
         return testResult;
+    }
+
+    /**
+     * OGC-1506 FR-E10: marks the rows whose validation, as they stand, will send an
+     * alert rule's message outside the laboratory, and moves them to the top of the
+     * queue, each group keeping its order. Done before paging, so the first page
+     * leads with them. A failure leaves the queue in its usual order, unmarked.
+     */
+    private void pinPriorityAlerts(List<AnalysisItem> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        Set<String> priority;
+        try {
+            priority = testAlertEvaluationService.priorityAlertAnalysisIds(
+                    items.stream().map(AnalysisItem::getAnalysisId).filter(Objects::nonNull).toList());
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return;
+        }
+        if (priority.isEmpty()) {
+            return;
+        }
+        List<AnalysisItem> pinned = new ArrayList<>();
+        List<AnalysisItem> rest = new ArrayList<>();
+        for (AnalysisItem item : items) {
+            item.setPriorityAlert(priority.contains(item.getAnalysisId()));
+            (item.isPriorityAlert() ? pinned : rest).add(item);
+        }
+        items.clear();
+        items.addAll(pinned);
+        items.addAll(rest);
     }
 
     /**

@@ -56,6 +56,8 @@ public class MicroPatientReportServiceTest {
     private TestResultComponentService components;
     @Mock
     private MicrobiologyCaseAccessService access;
+    @Mock
+    private org.openelisglobal.microbiology.dao.MicroCaseAmendmentDAO amendments;
     @InjectMocks
     private MicroPatientReportService service;
 
@@ -75,6 +77,7 @@ public class MicroPatientReportServiceTest {
     public void setup() {
         MockitoAnnotations.initMocks(this);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "components", components);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "amendments", amendments);
     }
 
     @Test
@@ -127,27 +130,29 @@ public class MicroPatientReportServiceTest {
         child.setId("quantity");
         child.setResultType("A");
         child.setParentResult(parent);
-        var privateChild = new Result();
-        privateChild.setId("private");
-        privateChild.setResultType("A");
-        privateChild.setParentResult(parent);
-        privateChild.setIsReportable("N");
+        var storedNotReportable = new Result();
+        storedNotReportable.setId("stored-n");
+        storedNotReportable.setResultType("A");
+        storedNotReportable.setParentResult(parent);
+        storedNotReportable.setIsReportable("N");
         var hiddenResult = new Result();
         hiddenResult.setId("hidden-result");
         var option = new org.openelisglobal.testresult.valueholder.TestResult();
         option.setComponentId("hidden");
         hiddenResult.setTestResult(option);
-        when(results.getResultsByAnalysis(analysis)).thenReturn(List.of(parent, child, privateChild, hiddenResult));
+        when(results.getResultsByAnalysis(analysis))
+                .thenReturn(List.of(parent, child, storedNotReportable, hiddenResult));
         when(results.formatSimpleResultForDisplay(parent)).thenReturn("Bacteria present");
         when(results.formatSimpleResultForDisplay(child)).thenReturn("10^5 CFU/mL");
+        when(results.formatSimpleResultForDisplay(storedNotReportable)).thenReturn("2+");
         var noDst = new MicroDstForm();
         noDst.classification = "NOT_APPLICABLE";
         when(dst.evaluate("c")).thenReturn(noDst);
         var report = service.preview("c");
         assertEquals(1, report.validatedResults);
         assertEquals(1, report.initial.get(0).values().size());
-        assertEquals("Bacteria present 10^5 CFU/mL", report.initial.get(0).values().get(0).value());
-        verify(results, never()).formatSimpleResultForDisplay(privateChild);
+        assertEquals("a quantity stored 'N' is still reported", "Bacteria present 10^5 CFU/mL 2+",
+                report.initial.get(0).values().get(0).value());
         verify(results, never()).formatSimpleResultForDisplay(hiddenResult);
     }
 }

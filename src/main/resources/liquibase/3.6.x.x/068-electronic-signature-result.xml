@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="OGC-1754-electronic-signature-result" author="openelisglobal">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="electronic_signature_result"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1754: the results a validation e-signature released. A signature keeps one record id, its first result; Release all clear signs once for every clear row, so each row it released is recorded here. Like analysis_review_sign_off, the signature id carries no foreign key: signatures are never deleted.</comment>
+  <createSequence schemaName="clinlims" sequenceName="electronic_signature_result_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="electronic_signature_result">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" nullable="false" primaryKeyName="pk_electronic_signature_result"/>
+   </column>
+   <column name="electronic_signature_id" type="BIGINT">
+    <constraints nullable="false"/>
+   </column>
+   <column name="analysis_id" type="numeric(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP"/>
+  </createTable>
+  <addForeignKeyConstraint constraintName="fk_electronic_signature_result_analysis" baseTableSchemaName="clinlims"
+   baseTableName="electronic_signature_result" baseColumnNames="analysis_id" referencedTableSchemaName="clinlims"
+   referencedTableName="analysis" referencedColumnNames="id" onDelete="CASCADE"/>
+  <addUniqueConstraint schemaName="clinlims" tableName="electronic_signature_result"
+   columnNames="electronic_signature_id, analysis_id" constraintName="uq_electronic_signature_result"/>
+  <createIndex schemaName="clinlims" tableName="electronic_signature_result"
+   indexName="idx_electronic_signature_result_analysis">
+   <column name="analysis_id"/>
+  </createIndex>
+ </changeSet>
+</databaseChangeLog>

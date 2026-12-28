@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory } from "history";
@@ -402,6 +402,60 @@ describe("AnalyzerConnectionSetup", () => {
       renderConnection({ onProfileReset: vi.fn() });
 
       await screen.findByLabelText("Transport");
+      expect(
+        screen.queryByRole("button", { name: "Reset analyzer type" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the Bridge no longer has the analyzer's connection", () => {
+    const lost = {
+      ...candidate,
+      connection: null,
+      connectionErrorKey: "analyzer.bridge.connection.notFound",
+    };
+
+    it("says so and resets the analyzer type so it can connect again", async () => {
+      const onProfileReset = vi.fn();
+      resetAnalyzerProfile.mockImplementation((_id, callback) =>
+        callback({ ok: true }),
+      );
+      renderConnection({ shown: lost, onProfileReset });
+
+      expect(
+        screen.getByText("The saved analyzer connection could not be loaded."),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          "The Analyzer Bridge no longer has this analyzer's connection. Reset the analyzer type, then choose a type to set up a new connection. The analyzer keeps its name, lab units and history.",
+        ),
+      ).toBeVisible();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Reset analyzer type" }),
+      );
+
+      expect(resetAnalyzerProfile).toHaveBeenCalledWith(
+        "42",
+        expect.any(Function),
+      );
+      expect(onProfileReset).toHaveBeenCalledOnce();
+    });
+
+    it("offers no reset when the connection could not be read for another reason", () => {
+      renderConnection({
+        shown: {
+          ...lost,
+          connectionErrorKey: "analyzer.bridge.connection.unreachable",
+        },
+        onProfileReset: vi.fn(),
+      });
+
+      expect(
+        screen.getByText("The saved analyzer connection could not be loaded."),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(/no longer has this analyzer's connection/),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Reset analyzer type" }),
       ).not.toBeInTheDocument();
@@ -1007,6 +1061,54 @@ describe("AnalyzerConnectionSetup", () => {
     expect(onClose).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "updated" }),
     );
+  });
+
+  it("says when saved settings are not in use yet, and why, instead of closing", async () => {
+    const onClose = vi.fn();
+    updateAnalyzer.mockImplementation((_id, _payload, callback) =>
+      callback({
+        ...candidate,
+        status: "ACTIVE",
+        connectionErrorKey: "analyzer.activation.blocker.mappings",
+      }),
+    );
+    renderConnection({ onClose, shown: { ...candidate, status: "ACTIVE" } });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Save changes" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This analyzer is still using its previous settings.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Analyzer mappings must be verified again\./),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Connection settings could not be saved or tested."),
+    ).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("says when an analyzer opened for editing runs on earlier settings", async () => {
+    const running = (configRevision) => ({
+      ...candidate,
+      status: "ACTIVE",
+      connection: {
+        ...connection,
+        actualRuntimeState: "ACTIVE",
+        activeRuntimeRef: { configRevision },
+      },
+    });
+    const title = "This analyzer is still using its previous settings.";
+    renderConnection({ shown: running(connection.configRevision) });
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    cleanup();
+
+    renderConnection({ shown: running(connection.configRevision - 1) });
+    expect(await screen.findByText(title)).toBeVisible();
   });
 });
 
