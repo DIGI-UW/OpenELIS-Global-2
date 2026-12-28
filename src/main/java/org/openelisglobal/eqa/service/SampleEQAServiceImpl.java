@@ -77,8 +77,8 @@ public class SampleEQAServiceImpl extends BaseObjectServiceImpl<SampleEQA, Long>
             // One analysis query per order — fine at EQA volumes (tens); batch if
             // that ever changes.
             List<Analysis> analyses = analysisService.getAnalysesBySampleIdExcludedByStatusId(
-                    String.valueOf(sampleEQA.getSampleId()),
-                    Set.of(statusService.getStatusID(AnalysisStatus.Canceled)));
+                    String.valueOf(sampleEQA.getSampleId()), Set.of(statusService.getStatusID(AnalysisStatus.Canceled),
+                            statusService.getStatusID(AnalysisStatus.SampleRejected)));
             if (!analyses.isEmpty()) {
                 String finalizedId = statusService.getStatusID(AnalysisStatus.Finalized);
                 String notStartedId = statusService.getStatusID(AnalysisStatus.NotStarted);

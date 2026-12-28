@@ -566,7 +566,8 @@ public class OrderSearchRestController extends BaseRestController {
         java.util.Set<String> laboratories = new java.util.LinkedHashSet<>();
         for (SampleItem sampleItem : sampleItems) {
             for (Analysis analysis : analysisService.getAnalysesBySampleItem(sampleItem)) {
-                if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+                if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)
+                        || statusService.matches(analysis.getStatusId(), AnalysisStatus.SampleRejected)) {
                     continue;
                 }
                 total++;

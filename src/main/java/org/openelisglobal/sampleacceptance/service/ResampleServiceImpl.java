@@ -491,12 +491,6 @@ public class ResampleServiceImpl implements ResampleService {
                         userId == null ? null : Long.valueOf(userId)));
     }
 
-    /**
-     * Shared by {@link #resample} (which also builds a replacement) and the plain
-     * {@link #reject}/{@link #rejectPool} paths (no replacement). The caller
-     * supplies the specimen's analyses: resample already holds them; the plain
-     * paths fetch them.
-     */
     private void rejectSampleItem(SampleItem item, SampleItem storedState, List<Analysis> analyses,
             AnalysisStatus analysisStatus, String sysUserId) {
         closeAnalyses(analyses, analysisStatus, sysUserId);
@@ -508,6 +502,9 @@ public class ResampleServiceImpl implements ResampleService {
     private void closeAnalyses(List<Analysis> analyses, AnalysisStatus status, String sysUserId) {
         String statusId = statusService.getStatusID(status);
         for (Analysis analysis : analyses) {
+            if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+                continue;
+            }
             Analysis storedAnalysis = analysisService.getStoredCopy(analysis.getId());
             analysis.setStatusId(statusId);
             analysis.setSysUserId(sysUserId);
