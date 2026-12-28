@@ -9,6 +9,8 @@ import {
   Checkbox,
   Toggle,
   InlineNotification,
+  FilterableMultiSelect,
+  TextArea,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import {
@@ -47,7 +49,35 @@ const blankRule = () => ({
   notifyRoleId: "",
   acknowledgmentRequired: false,
   enabled: true,
+  distributionListIds: [],
+  patientInstruction: "",
 });
+
+/**
+ * OGC-1506 FR-E2: whether the rule, once saved, sends the patient a message:
+ * it is on, names the patient and ticks a channel. The patient is sent the
+ * rule's instruction, so such a rule needs one.
+ */
+export const messagesThePatient = (rule) =>
+  rule.enabled !== false &&
+  !!rule.notifyPatient &&
+  (!!rule.notifySms || !!rule.notifyEmail);
+
+/** Whether the rule would message the patient without an instruction. */
+const lacksInstruction = (rule) =>
+  messagesThePatient(rule) &&
+  !(rule.patientInstruction && rule.patientInstruction.trim());
+
+/**
+ * Carbon's Modal closes on any Escape, caught on the document before an open
+ * menu inside the modal sees the key, so Escape pressed to close the list or
+ * role menu threw the whole rule form away. An Escape from an open menu does
+ * not close the modal; the menu closes on Tab or a click elsewhere.
+ */
+const isEscapeFromOpenMenu = (event) =>
+  event?.type === "keydown" &&
+  event.target instanceof Element &&
+  !!event.target.closest('[role="combobox"][aria-expanded="true"]');
 
 /**
  * OGC-949 / OGC-994..997 (epic OGC-763) — Add/Edit Alert Rule modal.
@@ -64,6 +94,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   const [form, setForm] = useState(blankRule());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [instructionMissing, setInstructionMissing] = useState(false);
   const [stale, setStale] = useState(false);
   const [roles, setRoles] = useState([]);
   // A rule names a measurement, and on a multi-component test the test name
@@ -72,14 +103,18 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   const [components, setComponents] = useState([]);
   const [sampleTypes, setSampleTypes] = useState([]);
   const [sampleTypesLoaded, setSampleTypesLoaded] = useState(false);
+  const [distributionLists, setDistributionLists] = useState([]);
+  const [distributionListsLoaded, setDistributionListsLoaded] = useState(false);
 
   useEffect(() => {
     if (!open) {
       return;
     }
     setError(null);
+    setInstructionMissing(false);
     setStale(false);
     setSampleTypesLoaded(false);
+    setDistributionListsLoaded(false);
     setForm(rule && rule.id ? { ...blankRule(), ...rule } : blankRule());
     getFromOpenElisServer(`/rest/test-catalog/${testId}/alerts/roles`, (data) =>
       setRoles(Array.isArray(data) ? data : []),
@@ -87,6 +122,13 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/components`,
       (data) => setComponents(Array.isArray(data) ? data : []),
+    );
+    getFromOpenElisServer(
+      `/rest/test-catalog/${testId}/alerts/distribution-lists`,
+      (data) => {
+        setDistributionLists(Array.isArray(data) ? data : []);
+        setDistributionListsLoaded(Array.isArray(data));
+      },
     );
     getFromOpenElisServer(
       `/rest/test-catalog/${testId}/alerts/sample-types`,
@@ -123,8 +165,39 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   ];
   const multiSpecimen = sampleTypes.length > 1 || !!goneSpecimenId;
 
-  const set = (field, value) =>
+  // A list the rule already alerts stays offered after it was deactivated, so
+  // the rule can be saved without silently dropping it; new picks are active.
+  const storedListIds = (isEdit && rule.distributionListIds) || [];
+  const listItems = distributionLists
+    .filter((list) => list.active || storedListIds.includes(list.id))
+    .map((list) => ({
+      id: list.id,
+      text: list.active
+        ? list.name
+        : intl.formatMessage(
+            { id: "label.testCatalog.alerts.recipient.lists.inactive" },
+            { name: list.name },
+          ),
+    }));
+  const selectedListIds = form.distributionListIds || [];
+
+  const instructionRequired = intl.formatMessage({
+    id: "label.testCatalog.alerts.instructionRequired",
+  });
+
+  /**
+   * Changes one field. A refused save's instruction error goes once the
+   * change leaves the rule needing no instruction: the patient or both
+   * channels unticked, or the instruction typed. Another error shown since
+   * stays.
+   */
+  const set = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if (instructionMissing && !lacksInstruction({ ...form, [field]: value })) {
+      setInstructionMissing(false);
+      setError((current) => (current === instructionRequired ? null : current));
+    }
+  };
 
   const handleSubmit = () => {
     if (!form.name || !form.name.trim()) {
@@ -142,6 +215,12 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       );
       return;
     }
+    if (lacksInstruction(form)) {
+      setInstructionMissing(true);
+      setError(instructionRequired);
+      return;
+    }
+    setInstructionMissing(false);
     setSaving(true);
     setError(null);
     const cb = (status) => {
@@ -178,6 +257,8 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       notifyRoleId: form.notifyRoleId,
       acknowledgmentRequired: form.acknowledgmentRequired,
       enabled: form.enabled,
+      distributionListIds: form.distributionListIds || [],
+      patientInstruction: form.patientInstruction || "",
       ...(isEdit ? { version: form.version } : {}),
     });
     if (isEdit) {
@@ -205,7 +286,9 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   return (
     <Modal
       open={open}
-      onRequestClose={onClose}
+      onRequestClose={(event) => {
+        if (!isEscapeFromOpenMenu(event)) onClose();
+      }}
       onRequestSubmit={handleSubmit}
       modalHeading={intl.formatMessage({
         id: isEdit
@@ -358,6 +441,40 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
               id: "label.testCatalog.alerts.field.recipients",
             })}
           </legend>
+          {!distributionListsLoaded ? null : listItems.length > 0 ? (
+            <FilterableMultiSelect
+              id="recipient-lists"
+              titleText={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists",
+              })}
+              placeholder={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.search",
+              })}
+              helperText={intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.helper",
+              })}
+              items={listItems}
+              itemToString={(item) => (item ? item.text : "")}
+              selectedItems={listItems.filter((item) =>
+                selectedListIds.includes(item.id),
+              )}
+              onChange={({ selectedItems }) =>
+                set(
+                  "distributionListIds",
+                  selectedItems.map((item) => item.id),
+                )
+              }
+            />
+          ) : (
+            <p
+              className="cds--form__helper-text"
+              data-testid="recipient-lists-none"
+            >
+              {intl.formatMessage({
+                id: "label.testCatalog.alerts.recipient.lists.none",
+              })}
+            </p>
+          )}
           <Checkbox
             id="recipient-physician"
             labelText={intl.formatMessage({
@@ -376,10 +493,31 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
             checked={!!form.notifyPatient}
             onChange={(_e, { checked }) => set("notifyPatient", checked)}
           />
+          {form.notifyPatient && (
+            <TextArea
+              id="alert-patient-instruction"
+              labelText={intl.formatMessage({
+                id: "label.testCatalog.alerts.field.instruction",
+              })}
+              helperText={intl.formatMessage({
+                id: "label.testCatalog.alerts.field.instruction.helper",
+              })}
+              value={form.patientInstruction || ""}
+              rows={3}
+              enableCounter
+              maxCount={500}
+              invalid={instructionMissing}
+              invalidText={instructionRequired}
+              onChange={(e) => set("patientInstruction", e.target.value)}
+            />
+          )}
           <Checkbox
             id="recipient-facility"
             labelText={intl.formatMessage({
               id: "label.testCatalog.alerts.recipient.facility",
+            })}
+            helperText={intl.formatMessage({
+              id: "label.testCatalog.alerts.recipient.facility.helper",
             })}
             checked={!!form.notifyReferringFacility}
             onChange={(_e, { checked }) =>

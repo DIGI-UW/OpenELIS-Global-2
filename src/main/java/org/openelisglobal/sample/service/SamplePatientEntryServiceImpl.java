@@ -10,6 +10,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -63,6 +64,7 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationContactService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
@@ -137,6 +139,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     @Lazy
     @Autowired
     private ContainerProposalService containerProposalService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private TestSectionService testSectionService;
     @Autowired
@@ -316,6 +320,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             persistObservations(updateData);
             persistComplianceStandards(updateData);
             persistClinicalFindings(updateData);
+            orderPatientMessageService.saveChoices(updateData.getSample().getId(), form.getPatientMessageChoices(),
+                    updateData.getCurrentUserId());
         }
 
         persistOrderEntryReferrals(updateData, form);
@@ -1442,7 +1448,32 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     }
 
     private boolean isLinked(List<SampleRequester> requesters, long organizationId) {
-        return requesters.stream().anyMatch(requester -> requester.getRequesterId() == organizationId);
+        return linkedRow(requesters, organizationId) != null;
+    }
+
+    private SampleRequester linkedRow(List<SampleRequester> requesters, long organizationId) {
+        return requesters.stream().filter(requester -> requester.getRequesterId() == organizationId).findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * A later save of the order (a step save) carries the site's contact typed for
+     * this order again; the existing link row takes it, or drops it when it is now
+     * blank or the site's own (OGC-1506 FR-B8). The change is recorded in the
+     * link's history, so the address an order used before is on record.
+     */
+    private void keepSiteContactOnTheLink(SampleRequester linked, SampleRequester saved, String sysUserId) {
+        if (Objects.equals(linked.getContactPhone(), saved.getContactPhone())
+                && Objects.equals(linked.getContactFax(), saved.getContactFax())
+                && Objects.equals(linked.getContactEmail(), saved.getContactEmail())) {
+            return;
+        }
+        SampleRequester storedState = linked.storedCopy();
+        linked.setContactPhone(saved.getContactPhone());
+        linked.setContactFax(saved.getContactFax());
+        linked.setContactEmail(saved.getContactEmail());
+        linked.setSysUserId(sysUserId);
+        sampleRequesterService.updateAgainst(linked, storedState);
     }
 
     void persistRequesterData(SamplePatientUpdateData updateData) {
@@ -1491,8 +1522,12 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
                     stale.remove();
                 }
             }
-            if (!isLinked(existingOrganizationRequesters, updateData.getRequesterSite().getRequesterId())) {
+            SampleRequester linkedSite = linkedRow(existingOrganizationRequesters,
+                    updateData.getRequesterSite().getRequesterId());
+            if (linkedSite == null) {
                 sampleRequesterService.insert(updateData.getRequesterSite());
+            } else {
+                keepSiteContactOnTheLink(linkedSite, updateData.getRequesterSite(), updateData.getCurrentUserId());
             }
         }
 
