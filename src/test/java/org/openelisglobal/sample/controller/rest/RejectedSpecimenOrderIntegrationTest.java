@@ -16,10 +16,7 @@ import org.openelisglobal.sampleacceptance.service.ResampleService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/**
- * testdata/resample-workflow.xml holds order 1 (24-00001) with specimen 1 and
- * its analysis 1.
- */
+// Fixture: testdata/resample-workflow.xml, order 1 (24-00001), specimen 1, analysis 1
 public class RejectedSpecimenOrderIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final String ORDER_ID = "1";
