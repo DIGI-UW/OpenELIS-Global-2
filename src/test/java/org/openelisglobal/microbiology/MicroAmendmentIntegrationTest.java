@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
@@ -122,6 +123,8 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private MicroReportReleaseService reportReleaseService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService signatures;
 
     @Autowired
     private MicroCaseAmendmentService amendmentService;
@@ -603,6 +606,13 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     private FinalCase createFinalCase(int reviewedRuns, BiConsumer<MicroCase, SampleItem> beforeRelease) {
+        FinalCase ready = readyToRelease(reviewedRuns, beforeRelease);
+        reportReleaseService.releaseFinal(ready.caseId(), ready.userId(), List.of(),
+                readinessService.getReadiness(ready.caseId()).astNewerAttemptReadingIds, List.of());
+        return ready;
+    }
+
+    private FinalCase readyToRelease(int reviewedRuns, BiConsumer<MicroCase, SampleItem> beforeRelease) {
         fixtures.ensureRequiredWorkflowStatuses();
         String labUnitId = fixtures.createLabUnit().getId();
         String userId = createValidator(labUnitId);
@@ -644,8 +654,6 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         }
         fixtures.prepareFinalCase(microCase, userId);
         beforeRelease.accept(microCase, sampleItem);
-        reportReleaseService.releaseFinal(microCase.getId(), userId, List.of(),
-                readinessService.getReadiness(microCase.getId()).astNewerAttemptReadingIds, List.of());
         return new FinalCase(microCase.getId(), isolate.getId(), referenceData.organism().getId(),
                 referenceData.panel().getId(), referenceData.organism().getDisplayName(), userId);
     }
@@ -712,6 +720,82 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         testResultService.insert(testResult);
 
         caseAnalysisService.linkAnalysis(microCase, analysis, testAnalyte.getId());
+    }
+
+    private void signaturesOn(boolean on) {
+        org.openelisglobal.common.util.ConfigurationProperties.getInstance().setPropertyValue(
+                org.openelisglobal.common.util.ConfigurationProperties.Property.ELECTRONIC_SIGNATURE_ENABLED,
+                String.valueOf(on));
+    }
+
+    private Long releaseSignature(String signerId, Long recordId, Timestamp signedAt) {
+        var signature = new org.openelisglobal.esig.valueholder.ElectronicSignature();
+        signature.setSignerId(Long.valueOf(signerId));
+        signature.setSignerNamePrinted("Amendment Validator");
+        signature.setSignatureMeaning(org.openelisglobal.esig.valueholder.SignatureMeaning.VALIDATED_AND_RELEASED);
+        signature.setSignedAt(signedAt);
+        signature.setRecordType("REPORT");
+        signature.setRecordId(recordId);
+        signature.setSessionSigningSequence(1);
+        signature.setAuthMethod(org.openelisglobal.esig.valueholder.AuthMethod.LOCAL);
+        return signatures.insert(signature);
+    }
+
+    private Long reportOf(FinalCase fixture) {
+        return Long.valueOf(caseDAO.get(fixture.caseId()).orElseThrow().getSampleItemId());
+    }
+
+    private MicroCase releaseWith(FinalCase fixture, Long signatureId) {
+        return reportReleaseService.releaseFinal(fixture.caseId(), fixture.userId(), List.of(),
+                readinessService.getReadiness(fixture.caseId()).astNewerAttemptReadingIds, List.of(), signatureId);
+    }
+
+    private static Timestamp now() {
+        return new Timestamp(System.currentTimeMillis());
+    }
+
+    @Test
+    public void withSignaturesOnAFinalReleaseNeedsTheValidatorsOwnRecentSignatureOnThatReport() {
+        FinalCase fixture = readyToRelease(1, (microCase, sampleItem) -> {
+        });
+        String otherValidator = createValidator(caseDAO.get(fixture.caseId()).orElseThrow().getLabUnitId());
+        signaturesOn(true);
+        try {
+            assertEquals("MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED",
+                    assertThrows(IllegalArgumentException.class, () -> releaseWith(fixture, null)).getMessage());
+            for (Long refused : List.of(releaseSignature(otherValidator, reportOf(fixture), now()),
+                    releaseSignature(fixture.userId(), reportOf(fixture) + 1, now()), releaseSignature(fixture.userId(),
+                            reportOf(fixture), new Timestamp(System.currentTimeMillis() - 20 * 60 * 1000)))) {
+                assertEquals("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID",
+                        assertThrows(IllegalArgumentException.class, () -> releaseWith(fixture, refused)).getMessage());
+            }
+            assertNotEquals("FINAL_RELEASED", caseDAO.get(fixture.caseId()).orElseThrow().getFinalReleaseState());
+
+            Long signed = releaseSignature(fixture.userId(), reportOf(fixture), now());
+            assertEquals("FINAL_RELEASED", releaseWith(fixture, signed).getFinalReleaseState());
+
+            amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+            assertEquals("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(),
+                                    List.of(), List.of(), signed))
+                            .getMessage());
+            reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), List.of(), List.of(),
+                    releaseSignature(fixture.userId(), reportOf(fixture), now()));
+            assertEquals(MicroReportVersionType.AMENDED.name(),
+                    reportVersionService.getVersions(fixture.caseId()).getLast().getReleaseType());
+        } finally {
+            signaturesOn(false);
+        }
+    }
+
+    @Test
+    public void withSignaturesOffAFinalReleaseNeedsNoSignature() {
+        FinalCase fixture = readyToRelease(1, (microCase, sampleItem) -> {
+        });
+        signaturesOn(false);
+
+        assertEquals("FINAL_RELEASED", releaseWith(fixture, null).getFinalReleaseState());
     }
 
     private record FinalCase(String caseId, String isolateId, String organismId, String panelId,

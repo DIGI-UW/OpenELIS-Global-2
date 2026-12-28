@@ -79,6 +79,14 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
             java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
+        return releaseFinal(caseId, performedBy, confirmedIncomingIds, confirmedNewerReadingIds, astNotPerformed, null);
+    }
+
+    @Override
+    @Transactional
+    public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         if ("AMENDMENT_IN_PROGRESS".equals(current.getFinalReleaseState()))
@@ -121,6 +129,15 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
             java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
+        return releaseAmended(caseId, performedBy, confirmedIncomingIds, confirmedNewerReadingIds, astNotPerformed,
+                null);
+    }
+
+    @Override
+    @Transactional
+    public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         authorization.requireWrite(caseId, performedBy, org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
                 astNotPerformed, performedBy);

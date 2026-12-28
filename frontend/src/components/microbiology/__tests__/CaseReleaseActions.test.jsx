@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
@@ -5,6 +22,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseReleaseActions from "../CaseReleaseActions";
+import { executeSignature, isEsigEnabled } from "../../esignature/api";
 
 const newerAttempt =
   "1 agent has a newer validated attempt than the result on the report. Release anyway.";
@@ -90,6 +108,7 @@ it("asks to confirm release when validated AST results are not selected for repo
       [],
       [],
       [],
+      null,
     ),
   );
 });
@@ -135,6 +154,7 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
       [],
       ["r2"],
       [],
+      null,
     ),
   );
 });
@@ -158,6 +178,7 @@ it("warns about a newer attempt another session validated after the page loaded"
       [],
       ["r2"],
       [],
+      null,
     ),
   );
 });
@@ -201,6 +222,7 @@ it("asks again when another session validates a newer attempt while the dialog i
       [],
       ["r3"],
       [],
+      null,
     ),
   );
 });
@@ -277,6 +299,7 @@ it("offers the reason recorded at the last release", async () => {
       [],
       [],
       [previous],
+      null,
     ),
   );
 });
@@ -321,6 +344,7 @@ it("releases a significant isolate without AST once a complete reason is given",
           note: null,
         },
       ],
+      null,
     ),
   );
 });
@@ -413,6 +437,62 @@ it("needs both the newer-attempt confirmation and a reason before releasing, and
           note: null,
         },
       ],
+      null,
+    ),
+  );
+});
+
+it("signs a final release on the report when e-signatures are on", async () => {
+  isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi
+      .fn()
+      .mockResolvedValue({ finalReleaseReady: true, blockers: [] }),
+    releaseReport: vi.fn().mockResolvedValue({}),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canValidate: true, sampleItemId: "55" }}
+        service={service}
+        readiness={{ finalReleaseReady: true, blockers: [] }}
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.finalRelease"],
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const confirm = await within(dialog).findByRole("button", {
+    name: messages["microbiology.release.final.confirm"],
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  const password = await screen.findByLabelText("Password");
+  fireEvent.change(password, { target: { value: "adminADMIN!" } });
+  fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+  await waitFor(() =>
+    expect(executeSignature).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recordType: "REPORT",
+        recordId: 55,
+        signatureMeaning: "VALIDATED_AND_RELEASED",
+      }),
+    ),
+  );
+  await waitFor(() =>
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "final",
+      [],
+      [],
+      [],
+      9,
     ),
   );
 });
