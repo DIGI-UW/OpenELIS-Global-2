@@ -30,6 +30,7 @@ import {
   parseIsoDate,
 } from "../../utils/Utils";
 import config from "../../../config.json";
+import { AlertDialog } from "../../common/CustomNotification";
 import { NotificationContext } from "../../layout/Layout";
 import WeekendConfig from "./WeekendConfig";
 import CsvImportPreview from "./CsvImportPreview";
@@ -73,7 +74,7 @@ function CalendarManagement() {
       header: intl.formatMessage({ id: "calendar.management.column.actions" }),
     },
   ];
-  const { setNotificationVisible, addNotification } =
+  const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
   const [holidays, setHolidays] = useState([]);
@@ -222,6 +223,7 @@ function CalendarManagement() {
 
   return (
     <>
+      {notificationVisible && <AlertDialog />}
       <PageBreadCrumb breadcrumbs={breadcrumb} />
       <div className="adminPageContent">
         <div
