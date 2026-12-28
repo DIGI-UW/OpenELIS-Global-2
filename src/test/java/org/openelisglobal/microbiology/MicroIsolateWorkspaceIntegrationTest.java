@@ -1511,6 +1511,25 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anAgentTheNewestReviewedAttemptDidNotTestIsNotGraded() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        reportChoices.clear(id);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertNull(agent.cphl());
+        assertNull(agent.grade());
+    }
+
+    @Test
     public void aRunAwaitingRepeatAfterReidentificationIsNotGraded() {
         var ref = fixtures.createReferenceData(method);
         String id = referredWithMajorDiscrepancy(ref);
