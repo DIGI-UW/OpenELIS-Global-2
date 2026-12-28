@@ -545,6 +545,21 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), statusOf(glucoseAnalysis));
     }
 
+    /** The value is new, so nobody has checked it, but it corrects nothing. */
+    @Test
+    public void aCalculatedValueThatFillsAReleasedEmptyResultWaitsForValidation() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        release(glucoseAnalysis);
+        printPatientReport();
+
+        runCalculations();
+
+        assertEquals(24.0, Double.parseDouble(glucoseValue()), 0.0);
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusOf(glucoseAnalysis));
+        assertFalse("there was no value to correct", isCorrected(glucoseAnalysis));
+        assertEquals(0, correctedNotes(glucoseAnalysis));
+    }
+
     /** Same rule as a correction made by hand. */
     @Test
     public void aReplacedReleasedValueIsACorrectionOnlyWhenItWasReported() {

@@ -420,7 +420,8 @@ public class TestCalculatedUtil {
                     test, resultSet.result, value, calculation.getName(), systemUserId, resultCalculated,
                     calculation.getNote(),
                     calculation.getSampleId() == null ? null : calculation.getSampleId().toString(),
-                    replacesValue(resultCalculation, previousValue, result.getValue()));
+                    replacesValue(resultCalculation, previousValue, result.getValue()),
+                    StringUtils.isBlank(previousValue) && StringUtils.isNotBlank(result.getValue()));
             if (analysis == null) {
                 return null;
             }
@@ -852,21 +853,23 @@ public class TestCalculatedUtil {
      *
      * <p>
      * A released analysis whose value changes goes back for validation, because
-     * nobody has checked the new value. If a patient report already showed the old
-     * value it is also marked as corrected, like a change made by hand. The
-     * analysis being saved keeps the status that save gave it.
+     * nobody has checked the new value. That includes a value written where the
+     * released result was empty. If a patient report already showed an old value it
+     * is also marked as corrected, like a change made by hand. The analysis being
+     * saved keeps the status that save gave it.
      */
     private Analysis fillOrderedAnalysis(Analysis ordered, Analysis currentAnalysis, String calculationName,
-            String systemUserId, Boolean resultCalculated, String externalNote, boolean valueReplaced) {
+            String systemUserId, Boolean resultCalculated, String externalNote, boolean valueReplaced,
+            boolean valueFilled) {
         Analysis target = analysisService.get(ordered.getId());
         IStatusService statusService = SpringContext.getBean(IStatusService.class);
         if (resultCalculated && statusService.getStatusID(AnalysisStatus.NotStarted).equals(target.getStatusId())) {
             target.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
-        } else if (valueReplaced && !target.getId().equals(currentAnalysis.getId())
+        } else if ((valueReplaced || valueFilled) && !target.getId().equals(currentAnalysis.getId())
                 && statusService.getStatusID(AnalysisStatus.Finalized).equals(target.getStatusId())) {
             target.setStatusId(statusService
                     .getStatusID(resultCalculated ? AnalysisStatus.TechnicalAcceptance : AnalysisStatus.NotStarted));
-            if (analysisService.releasedResultHasBeenReported(target)) {
+            if (valueReplaced && analysisService.releasedResultHasBeenReported(target)) {
                 target.setCorrectedSincePatientReport(true);
                 Note corrected = noteService.createSavableNote(target, NoteType.EXTERNAL,
                         MessageUtil.getMessage("note.corrected.result"), CORRECTED_RESULT_SUBJECT, systemUserId);
@@ -898,12 +901,12 @@ public class TestCalculatedUtil {
 
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId, boolean valueReplaced) {
+            String targetSampleTypeId, boolean valueReplaced, boolean valueFilled) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
             return fillOrderedAnalysis(existingAnalysis, currentAnalysis, calculationName, systemUserId,
-                    resultCalculated, externalNote, valueReplaced);
+                    resultCalculated, externalNote, valueReplaced, valueFilled);
         }
         if (existingAnalysis == null) {
             SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
@@ -912,7 +915,7 @@ public class TestCalculatedUtil {
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
-                        externalNote, valueReplaced);
+                        externalNote, valueReplaced, valueFilled);
             }
         }
         Analysis generatedAnalysis = null;
