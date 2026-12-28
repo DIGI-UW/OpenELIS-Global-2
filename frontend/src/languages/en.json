@@ -13988,6 +13988,7 @@
   "microbiology.culture.mediaDefaults": "Culture media defaults",
   "microbiology.culture.mediaDefaultsHelp": "These values prefill new culture rows. Recording media does not consume stock.",
   "microbiology.isolateWorkspace.pick": "Pick isolate",
+  "microbiology.isolateWorkspace.pickNoGrowth": "Pick isolate (no culture with growth yet)",
   "microbiology.isolateWorkspace.cultureId": "Source culture row",
   "microbiology.isolateWorkspace.significance": "Clinical significance",
   "microbiology.isolateWorkspace.COLONIZER": "Colonizer",
