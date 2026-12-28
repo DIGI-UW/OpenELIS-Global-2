@@ -3,6 +3,7 @@ package org.openelisglobal.patient.merge.service;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.UUID;
@@ -10,6 +11,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.patient.dao.PatientDAO;
+import org.openelisglobal.patient.merge.dto.PatientMergeDetailsDTO;
 import org.openelisglobal.patient.merge.dto.PatientMergeExecutionResultDTO;
 import org.openelisglobal.patient.merge.dto.PatientMergeRequestDTO;
 import org.openelisglobal.patient.merge.dto.PatientMergeValidationResultDTO;
@@ -78,6 +80,28 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
         patient2.setIsMerged(false);
         String patient2Id = patientDAO.insert(patient2);
         patient2.setId(patient2Id);
+    }
+
+    /**
+     * The merge preview shows each patient's phone, email and address so the user
+     * can tell the records apart; a patient with none shows none.
+     */
+    @Test
+    public void theMergePreviewShowsThePatientsContactDetails() {
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256700000555',"
+                + " email = 'alice.smith@example.org', street_address = 'Plot 4 Kampala Road', city = 'Kampala'"
+                + " WHERE id = CAST(? AS numeric)", person1.getId());
+
+        PatientMergeDetailsDTO details = patientMergeService.getMergeDetails(patient1.getId());
+        PatientMergeDetailsDTO none = patientMergeService.getMergeDetails(patient2.getId());
+
+        assertEquals("+256700000555", details.getPhoneNumber());
+        assertEquals("alice.smith@example.org", details.getEmail());
+        assertEquals("Plot 4 Kampala Road, Kampala", details.getAddress());
+        assertEquals(patient1.getNationalId(), details.getNationalId());
+        assertNull(none.getPhoneNumber());
+        assertNull(none.getEmail());
+        assertNull(none.getAddress());
     }
 
     /**
