@@ -77,6 +77,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstReportChoiceService reportChoices;
     @Autowired
+    private MicroPatientReportService patientReports;
+    @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
     private MicroOrderRoutingService routing;
@@ -228,6 +230,70 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         em.flush();
         em.clear();
         return workspace.get(c.getId(), writer);
+    }
+
+    @Test
+    public void anIdentificationAndAstDoneAtAReferenceLaboratoryPrintThatLaboratoryOnTheReport() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var r = identification(id, ref.organism().getId());
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.LEGACY_UNSPECIFIED_MIC, List.of(), null, false, null, null, null, lab.getId(),
+                "QM-2041-D"), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+        reload();
+
+        var text = MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText).toList();
+        String performedAt = "Performed at " + lab.getOrganizationName() + ", lab number ";
+        assertEquals(1, text.stream().filter((performedAt + "QM-2041")::equals).count());
+        assertEquals(1, text.stream().filter((performedAt + "QM-2041-D")::equals).count());
+        assertTrue(
+                activities.getByCaseId(c.getId()).stream().anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(lab.getId()) && a.getStructuredData().contains("QM-2041-D")));
+    }
+
+    @Test
+    public void reidentifyingAtThisLaboratoryRecordsTheLaboratoryBeforeAndAfter() throws Exception {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        reload();
+
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var recorded = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        for (var activity : activities.getByCaseId(c.getId()))
+            if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
+                recorded.add(json.readTree(activity.getStructuredData()));
+        String lab1 = "{\"performingLabId\":\"" + lab.getId() + "\",\"referenceLabNumber\":\"QM-2041\"}";
+        String here = "{\"performingLabId\":null,\"referenceLabNumber\":null}";
+        String change = "{\"isolateId\":\"" + id + "\",\"before\":%s,\"after\":%s}";
+        assertEquals(Set.of(json.readTree(change.formatted(here, lab1)), json.readTree(change.formatted(lab1, here))),
+                new HashSet<>(recorded));
+        assertTrue(MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .noneMatch(text -> text != null && text.startsWith("Performed at")));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(writer);
+        organizations.insert(lab);
+        return lab;
     }
 
     private MicroIsolateWorkspaceRequestForm identification(String id, String organism) {

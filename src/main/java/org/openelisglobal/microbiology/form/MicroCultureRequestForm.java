@@ -14,4 +14,5 @@ public class MicroCultureRequestForm {
     public BigDecimal extendBy;
     public String unit;
     public String proposalId;
+    public String performingLabId, referenceLabNumber;
 }

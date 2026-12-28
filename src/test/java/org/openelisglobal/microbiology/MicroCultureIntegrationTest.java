@@ -83,6 +83,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private SystemUserService users;
     @Autowired
     private RoleService roles;
+    @Autowired
+    private MicroPatientReportService reports;
+    @Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -1191,5 +1195,84 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         var options = service.getOptions(microCase.getId());
         assertEquals(catalog.getId(), options.gramStainTest.getId());
         assertEquals(List.of(specimen.getTypeOfSample().getId()), options.gramStainSampleTypeIds);
+    }
+
+    @Test
+    public void aCultureDoneAtAReferenceLaboratoryPrintsThatLaboratoryAndNoIncubationTime() {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var outcome = new MicroCultureRequestForm();
+        outcome.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), row.id, "outcome", outcome, actor);
+        em.flush();
+
+        assertEquals(lab.getId(), reload().get(0).performingLabId);
+        assertEquals("QM-2041", reload().get(0).referenceLabNumber);
+        var text = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+        assertTrue(text.contains("Performed at " + lab.getOrganizationName() + ", lab number QM-2041"));
+        assertTrue(text.stream().noneMatch(line -> line.contains("Incubation")));
+    }
+
+    @Test
+    public void aCultureDoneHerePrintsItsIncubationTimeAndNoLaboratory() {
+        var row = create();
+        var outcome = new MicroCultureRequestForm();
+        outcome.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), row.id, "outcome", outcome, actor);
+        em.flush();
+
+        var text = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+        assertTrue(text.stream().anyMatch(line -> line.contains("Incubation")));
+        assertTrue(text.stream().noneMatch(line -> line.startsWith("Performed at")));
+    }
+
+    @Test
+    public void changingWhereACultureWasPerformedRecordsTheLaboratoryBeforeAndAfter() throws Exception {
+        var first = laboratory("QMRL");
+        var second = laboratory("Reference");
+        var r = request();
+        r.performingLabId = first.getId();
+        r.referenceLabNumber = "QM-1";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var change = new MicroCultureRequestForm();
+        change.performingLabId = second.getId();
+        change.referenceLabNumber = "RF-2";
+        service.act(microCase.getId(), row.id, "performing-lab", change, actor);
+        em.flush();
+
+        assertEquals(second.getId(), reload().get(0).performingLabId);
+        assertEquals("RF-2", reload().get(0).referenceLabNumber);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var recorded = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        for (var activity : activities.getByCaseId(microCase.getId()))
+            if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
+                recorded.add(json.readTree(activity.getStructuredData()));
+        assertEquals(List.of(json.readTree("""
+                {"cultureId":"%s","data":{"before":{"performingLabId":"%s","referenceLabNumber":"QM-1"},
+                "after":{"performingLabId":"%s","referenceLabNumber":"RF-2"}}}
+                """.formatted(row.id, first.getId(), second.getId()))), recorded);
+    }
+
+    @Test
+    public void aReferenceLabNumberNeedsTheLaboratoryThatIssuedIt() {
+        var r = request();
+        r.referenceLabNumber = "QM-2041";
+
+        assertThrows(IllegalArgumentException.class, () -> service.inoculate(microCase.getId(), r, actor));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(actor);
+        organizations.insert(lab);
+        return lab;
     }
 }

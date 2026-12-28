@@ -11,6 +11,6 @@ public class MicroIsolateWorkspaceRequestForm {
     public BigDecimal confidence;
     public Timestamp identifiedAt;
     public String originalSpecimenTypeId, sendingOrganizationId, reportedOrganismId, reportedOrganismText;
-    public String testId;
+    public String testId, performingLabId, referenceLabNumber;
     public ReferralItem referral;
 }
