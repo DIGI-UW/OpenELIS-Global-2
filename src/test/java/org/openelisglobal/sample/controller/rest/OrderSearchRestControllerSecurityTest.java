@@ -30,6 +30,7 @@ import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.panel.service.PanelService;
 import org.openelisglobal.panelitem.service.PanelItemService;
@@ -459,6 +460,11 @@ public class OrderSearchRestControllerSecurityTest extends SecuritySliceMockMvcT
             SampleOrderOverrideService service = mock(SampleOrderOverrideService.class);
             when(service.findBySampleIdAndType(anyLong(), any())).thenReturn(Optional.empty());
             return service;
+        }
+
+        @Bean
+        OrderPatientMessageService orderPatientMessageService() {
+            return mock(OrderPatientMessageService.class);
         }
 
         @Bean

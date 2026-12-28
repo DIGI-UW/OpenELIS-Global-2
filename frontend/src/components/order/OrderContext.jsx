@@ -30,7 +30,13 @@ import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
   withSavedProvider,
+  withSavedSite,
 } from "./orderDataUtils";
+import {
+  asksPatientMessages,
+  choicesForSave,
+  testsOfSamples,
+} from "./patientMessageChoices";
 import {
   currentLocalTime,
   formatIsoDateForBackend,
@@ -1038,6 +1044,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
         }),
         initialSampleConditionList: [],
         testSectionList: [],
+        patientMessageChoices: undefined,
         ...(labelPersistRequest ? { labelPersistRequest } : {}),
       };
 
@@ -1133,8 +1140,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                       // This prevents "stale state" errors when saving again (patient already exists)
                       setOrderDataState((prev) => ({
                         ...prev,
-                        sampleOrderItems: withSavedProvider(
-                          prev.sampleOrderItems,
+                        sampleOrderItems: withSavedSite(
+                          withSavedProvider(
+                            prev.sampleOrderItems,
+                            response.sampleOrderItems,
+                          ),
                           response.sampleOrderItems,
                         ),
                         patientProperties: {
@@ -1238,6 +1248,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
    * - Step 1: Order metadata + requested sample types
    * - Step 2: Physical sample collection (creates sample_item records)
    *
+   * Only this save carries the patient's message choices (OGC-1506 FR-F1), one
+   * per test of a clinical order with a patient, ticked or not. The later
+   * steps' saves leave them out, so they never write back a copy that is out
+   * of date.
    */
   const saveOrderEntry = useCallback(async () => {
     if (isReadOnly && !isEditMode) {
@@ -1311,6 +1325,12 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
         environmentalFields: envFields,
       }),
       requestedSampleTypes: toRequestedSampleTypes(samples),
+      patientMessageChoices: asksPatientMessages(orderData, workflowType)
+        ? choicesForSave(
+            testsOfSamples(samples),
+            orderData.patientMessageChoices,
+          )
+        : undefined,
       initialSampleConditionList: [],
       testSectionList: [],
     };
@@ -1394,8 +1414,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                     setSaveStatus(SaveStatus.SAVED);
                     setOrderDataState((prev) => ({
                       ...prev,
-                      sampleOrderItems: withSavedProvider(
-                        prev.sampleOrderItems,
+                      sampleOrderItems: withSavedSite(
+                        withSavedProvider(
+                          prev.sampleOrderItems,
+                          response.sampleOrderItems,
+                        ),
                         response.sampleOrderItems,
                       ),
                       patientProperties: {
