@@ -99,6 +99,7 @@ beforeEach(() => {
       interpretation: "RESISTANT",
       source: "EUCAST expected phenotypes",
       active: true,
+      version: 3,
     },
   ]);
   getReferenceOptions.mockImplementation((resource) =>
@@ -526,6 +527,10 @@ it("lists interpretation rules on the same page", async () => {
   expect(
     within(table).getByText("EUCAST expected phenotypes"),
   ).toBeInTheDocument();
+  expect(
+    within(table).getByRole("columnheader", { name: "Version" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("3")).toBeInTheDocument();
 });
 
 it("adds an always resistant rule", async () => {

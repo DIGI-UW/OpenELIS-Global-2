@@ -579,7 +579,17 @@ export default function CaseAstWorkspace({
                                       {reading.overrideRuleId ? (
                                         <>
                                           <Tag type="teal">
-                                            {t("expertRule")}
+                                            {reading.overrideRuleVersion
+                                              ? intl.formatMessage(
+                                                  {
+                                                    id: "microbiology.m6.expertRuleVersion",
+                                                  },
+                                                  {
+                                                    version:
+                                                      reading.overrideRuleVersion,
+                                                  },
+                                                )
+                                              : t("expertRule")}
                                           </Tag>
                                           <p>
                                             {intl.formatMessage(

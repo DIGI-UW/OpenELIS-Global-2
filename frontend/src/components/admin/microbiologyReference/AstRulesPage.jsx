@@ -508,6 +508,7 @@ export default function AstRulesPage() {
               "antibiotic",
               "then",
               "source",
+              "version",
               "status",
               "actions",
             ].map((header) => (
@@ -524,6 +525,7 @@ export default function AstRulesPage() {
                 {rule.interpretation === "RESISTANT" ? t("alwaysR") : ""}
               </TableCell>
               <TableCell>{rule.source || ""}</TableCell>
+              <TableCell>{rule.version}</TableCell>
               <TableCell>
                 {rule.active === false ? t("inactive") : t("active")}
               </TableCell>
