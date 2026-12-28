@@ -86,9 +86,7 @@ public class MicroShippedIsolateFhirService {
                 : ObservationStatus.PRELIMINARY);
         observation.setCode(
                 new CodeableConcept(new Coding(LOINC, "11475-1", "Microorganism identified in Specimen by Culture")));
-        observation.setValue(new CodeableConcept(
-                new Coding(system("whonet_organism"), organism.getWhonetCode(), organism.getDisplayName()))
-                .setText(organism.getDisplayName()));
+        observation.setValue(concept("whonet_organism", organism.getWhonetCode(), organism.getDisplayName()));
         if (isolate.getIdentificationMethod() != null)
             observation.setMethod(new CodeableConcept().setText(isolate.getIdentificationMethod()));
         isolate.getIdentificationHistory().stream()
@@ -99,12 +97,10 @@ public class MicroShippedIsolateFhirService {
 
     private Observation agent(MicroAstReading reading, MicroAntibiotic antibiotic, Reference specimen) {
         var run = runs.get(reading.getAstRunId()).orElseThrow();
-        var observation = base("ast:" + reading.getId(), specimen);
+        var observation = base("ast:" + run.getIsolateId() + ":" + antibiotic.getId(), specimen);
         observation.setStatus(
                 "REVIEWED".equals(run.getStatus()) ? ObservationStatus.FINAL : ObservationStatus.PRELIMINARY);
-        observation.setCode(new CodeableConcept(
-                new Coding(system("whonet_antibiotic"), antibiotic.getWhonetCode(), antibiotic.getDisplayName()))
-                .setText(antibiotic.getDisplayName()));
+        observation.setCode(concept("whonet_antibiotic", antibiotic.getWhonetCode(), antibiotic.getDisplayName()));
         if (reading.getRawValue() != null)
             observation.setValue(new Quantity().setValue(reading.getRawValue()).setUnit(reading.getUnits()));
         var interpretation = code(
@@ -113,7 +109,8 @@ public class MicroShippedIsolateFhirService {
                         : reading.getOverrideInterpretation());
         if (interpretation != null)
             observation.addInterpretation(new CodeableConcept(new Coding(INTERPRETATION, interpretation, null)));
-        observation.setMethod(new CodeableConcept().setText(reading.getMethod()));
+        if (reading.getMethod() != null)
+            observation.setMethod(new CodeableConcept().setText(reading.getMethod()));
         if (run.getBreakpointStandardId() != null)
             standards.get(run.getBreakpointStandardId())
                     .ifPresent(standard -> observation.addExtension(standardExtension(),
@@ -138,8 +135,11 @@ public class MicroShippedIsolateFhirService {
             observation.addPerformer().setDisplay(name);
     }
 
-    private String system(String name) {
-        return fhirConfig.getOeFhirSystem() + "/" + name;
+    private CodeableConcept concept(String system, String code, String display) {
+        var concept = new CodeableConcept().setText(display);
+        if (code != null && !code.isBlank())
+            concept.addCoding(new Coding(fhirConfig.getOeFhirSystem() + "/" + system, code, display));
+        return concept;
     }
 
     private static String code(String interpretation) {

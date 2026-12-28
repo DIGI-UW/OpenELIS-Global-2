@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
 import org.openelisglobal.microbiology.valueholder.*;
@@ -123,7 +124,16 @@ public class MicroAstReportChoiceService {
                 readings.merge(reading.getAntibioticId(), reading,
                         (a, b) -> b.getCreatedAt().after(a.getCreatedAt()) ? b : a);
         }
-        getSelectedReadings(isolateId).forEach(reading -> readings.put(reading.getAntibioticId(), reading));
+        readings.keySet().removeAll(getNotTested(isolateId).keySet());
+        for (var choice : choices.getByIsolateId(isolateId))
+            try {
+                var reading = eligible(isolateId, choice.getReadingId());
+                readings.put(reading.getAntibioticId(), reading);
+            } catch (MicroAstConflictException stale) {
+                readings.remove(choice.getAntibioticId());
+                LogEvent.logWarn(getClass().getSimpleName(), "reportedOrLatest",
+                        "AST report choice " + choice.getId() + " no longer holds; agent left out");
+            }
         return readings;
     }
 
