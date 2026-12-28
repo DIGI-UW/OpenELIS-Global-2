@@ -66,6 +66,7 @@ import {
 } from "../../../services/analyzerService";
 import { includesComboBoxText } from "../comboBoxSearch";
 import { analyzerErrorText } from "../analyzerErrors";
+import { shipsWithoutCode } from "../profileTestCoding";
 import "./AnalyzerTypeMappingEditor.scss";
 
 const ReceivedValuesTable = ({ values, label }) => {
@@ -1813,7 +1814,11 @@ const AnalyzerTypeMappingEditor = ({
           {test.mappingState === "UNRESOLVED" && test.unresolvedReason && (
             <p className="analyzer-type-mapping__reason">
               <FormattedMessage
-                id={`analyzerType.mappingEditor.reason.test.${test.unresolvedReason.toLowerCase()}`}
+                id={
+                  shipsWithoutCode(test)
+                    ? "analyzerType.mappingEditor.reason.test.no_coding"
+                    : `analyzerType.mappingEditor.reason.test.${test.unresolvedReason.toLowerCase()}`
+                }
               />
             </p>
           )}
