@@ -26,7 +26,7 @@ import org.w3c.dom.NodeList;
  */
 public class HematologyReferenceRangeCorrectionTest extends BaseWebContextSensitiveTest {
 
-    private static final String CHANGESET = "liquibase/3.6.x.x/074-correct-hematology-reference-ranges.xml";
+    private static final String CHANGESET = "liquibase/3.6.x.x/083-correct-hematology-reference-ranges.xml";
     private static final double EXACT = 1e-9;
 
     @Autowired
@@ -94,6 +94,13 @@ public class HematologyReferenceRangeCorrectionTest extends BaseWebContextSensit
 
         assertRange(85, 25.6, 32.2);
         assertRange(18, 3.93, 5.22);
+    }
+
+    @Test
+    public void anUpgradeRunsTheChangeset() {
+        assertEquals("the changelog includes " + CHANGESET, Integer.valueOf(1),
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.databasechangelog"
+                        + " WHERE id = 'OGC-5436-correct-hematology-reference-ranges'", Integer.class));
     }
 
     private void runChangeset() throws Exception {
