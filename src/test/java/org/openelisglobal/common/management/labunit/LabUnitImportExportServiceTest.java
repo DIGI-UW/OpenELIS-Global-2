@@ -699,4 +699,41 @@ public class LabUnitImportExportServiceTest {
         assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.OUTCOME_REJECTED));
         assertEquals(Integer.valueOf(0), csvPlan.counts().get(LabUnitImportExportApi.COUNT_SKIPPED_TESTS));
     }
+
+    @Test
+    public void roundTrip_csvKeepsNamesWithSeparatorsBackslashesAndFormulaPrefixes() {
+        TestSection formulaUnit = buildSection("20", "=Cells", "'-quoted", "CLINICAL", "Y", "N", 1, false);
+        org.openelisglobal.test.valueholder.Test separated = buildTest("301", "Ratio", "+A;B", formulaUnit, "CLINICAL",
+                "Y", true);
+        org.openelisglobal.test.valueholder.Test backslash = buildTest("302", "Path", "C\\;D\\", formulaUnit,
+                "CLINICAL", "Y", true);
+        when(testSectionService.getAllTestSections()).thenReturn(List.of(formulaUnit));
+        when(testSectionService.getTestsInSection("20")).thenReturn(List.of(separated, backslash));
+        when(testService.getAllTests(false)).thenReturn(List.of(separated, backslash));
+
+        ImportPlan plan = service.preview(utf8(service.exportCsv(LabUnitImportExportApi.SCOPE_WITH_TESTS)), "units.csv",
+                LabUnitImportExportApi.MODE_BOTH);
+
+        assertEquals(List.of(), plan.errors());
+        assertEquals("=Cells", plan.rows().get(0).name());
+        assertEquals(Integer.valueOf(1), plan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
+        assertEquals(Integer.valueOf(0), plan.counts().get(LabUnitImportExportApi.COUNT_SKIPPED_TESTS));
+    }
+
+    @Test
+    public void exportCsv_fullScope_addsLocalizedNamesAndGramStainTestAndRoundTrips() {
+        hematology.getLocalization().setLocalizedValue("fr", "Hématologie");
+        hematology.setGramStainTestId("101");
+
+        String csv = service.exportCsv(LabUnitImportExportApi.SCOPE_FULL);
+        String[] lines = csv.strip().split("\\R");
+
+        assertEquals("name,description,domain,isActive,sortOrder,isExternal,requireTrackedMedia,testCount,tests,"
+                + "name_fr,gramStainTestName", lines[0]);
+        assertTrue(lines[1].endsWith(",Complete Blood Count,Hématologie,Complete Blood Count"));
+
+        ImportPlan plan = service.preview(utf8(csv), "units.csv", LabUnitImportExportApi.MODE_BOTH);
+        assertEquals(List.of(), plan.errors());
+        assertEquals(Integer.valueOf(1), plan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
+    }
 }

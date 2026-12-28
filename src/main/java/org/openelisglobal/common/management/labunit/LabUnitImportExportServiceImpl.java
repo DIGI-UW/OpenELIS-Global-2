@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.domain.Domain;
 import org.openelisglobal.common.log.LogEvent;
@@ -57,6 +58,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
 
     private static final ObjectMapper JSON = new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT);
 
+    private static final Pattern FORMULA_TEXT = Pattern.compile("'*[=+\\-@\\t\\r]");
     private static final String CSV_HEADER = "name,description,domain,isActive,sortOrder,isExternal,requireTrackedMedia,testCount,tests";
 
     @Autowired
@@ -212,11 +214,23 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
     public String exportCsv(String scope) {
         String normalizedScope = requireValidScope(scope);
         boolean includeTests = !LabUnitImportExportApi.SCOPE_CONFIG.equals(normalizedScope);
+        boolean isFull = LabUnitImportExportApi.SCOPE_FULL.equals(normalizedScope);
         List<TestSection> sections = managedSectionsSorted();
         String fallback = fallbackLocaleCode();
+        List<String> locales = isFull
+                ? activeLocaleCodes().stream().filter(code -> !code.equals(fallback)).sorted().toList()
+                : List.of();
+        Map<String, String> testLabelById = isFull ? testLabelsById() : Map.of();
 
         StringBuilder sb = new StringBuilder();
-        sb.append(CSV_HEADER).append('\n');
+        sb.append(CSV_HEADER);
+        for (String locale : locales) {
+            sb.append(",name_").append(locale);
+        }
+        if (isFull) {
+            sb.append(",gramStainTestName");
+        }
+        sb.append('\n');
         for (TestSection section : sections) {
             String name = sectionIdentifyingName(section, fallback);
             List<Test> tests = safeTestsInSection(section.getId());
@@ -224,7 +238,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             if (includeTests) {
                 List<String> names = new ArrayList<>();
                 for (Test test : tests) {
-                    names.add(exportTestLabel(test));
+                    names.add(escapeListItem(exportTestLabel(test)));
                 }
                 names.sort(String::compareToIgnoreCase);
                 testNames = String.join(";", names);
@@ -235,7 +249,17 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
                     .append(csvCell(section.getSortOrderInt())).append(',')
                     .append(csvCell("Y".equals(section.getIsExternal()))).append(',')
                     .append(csvCell(section.isRequireTrackedMedia())).append(',').append(csvCell(tests.size()))
-                    .append(',').append(csvCell(testNames)).append('\n');
+                    .append(',').append(csvCell(testNames));
+            Map<String, String> localizedNames = section.getLocalization() == null ? Map.of()
+                    : section.getLocalization().getValuesAsMap();
+            for (String locale : locales) {
+                sb.append(',').append(csvCell(nullToEmpty(localizedNames.get(locale))));
+            }
+            if (isFull) {
+                sb.append(',').append(csvCell(section.getGramStainTestId() == null ? ""
+                        : nullToEmpty(testLabelById.get(section.getGramStainTestId()))));
+            }
+            sb.append('\n');
         }
         return sb.toString();
     }
@@ -695,10 +719,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
 
     private EvaluationContext buildContext() {
         String fallback = fallbackLocaleCode();
-        Set<String> activeLocales = new HashSet<>();
-        for (SupportedLocale locale : supportedLocaleService.getAllActive()) {
-            activeLocales.add(locale.getLocaleCode());
-        }
+        Set<String> activeLocales = activeLocaleCodes();
 
         List<TestSection> allSections = new ArrayList<>(testSectionService.getAllTestSections());
         Map<String, TestSection> existingByName = new HashMap<>();
@@ -730,15 +751,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         boolean isFull = LabUnitImportExportApi.SCOPE_FULL.equals(scope);
         String fallback = fallbackLocaleCode();
 
-        Map<String, String> testNameById = new HashMap<>();
-        if (isFull) {
-            List<Test> allTests = testService.getAllTests(false);
-            if (allTests != null) {
-                for (Test test : allTests) {
-                    testNameById.put(test.getId(), exportTestLabel(test));
-                }
-            }
-        }
+        Map<String, String> testNameById = isFull ? testLabelsById() : Map.of();
 
         List<ExportLabUnit> result = new ArrayList<>();
         for (TestSection section : managedSectionsSorted()) {
@@ -768,6 +781,17 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
                     testRefs));
         }
         return result;
+    }
+
+    private Map<String, String> testLabelsById() {
+        Map<String, String> labels = new HashMap<>();
+        List<Test> allTests = testService.getAllTests(false);
+        if (allTests != null) {
+            for (Test test : allTests) {
+                labels.put(test.getId(), exportTestLabel(test));
+            }
+        }
+        return labels;
     }
 
     private List<TestSection> managedSectionsSorted() {
@@ -939,7 +963,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             List<String> testRefs = new ArrayList<>();
             String testsCell = cell(values, indices, "tests");
             if (testsCell != null) {
-                for (String token : testsCell.split(";")) {
+                for (String token : splitList(testsCell)) {
                     String clean = trimToNull(token);
                     if (clean != null) {
                         testRefs.add(clean);
@@ -1010,6 +1034,14 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         }
     }
 
+    private Set<String> activeLocaleCodes() {
+        Set<String> codes = new HashSet<>();
+        for (SupportedLocale locale : supportedLocaleService.getAllActive()) {
+            codes.add(locale.getLocaleCode());
+        }
+        return codes;
+    }
+
     private String fallbackLocaleCode() {
         String code = supportedLocaleService.getFallbackLocaleCode();
         return trimToNull(code) == null ? "en" : code;
@@ -1063,14 +1095,46 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         return roleModule;
     }
 
+    /** Escapes the list separator, so a test name that holds one stays one name. */
+    private static String escapeListItem(String item) {
+        return item.replace("\\", "\\\\").replace(";", "\\;");
+    }
+
+    /**
+     * Splits a semicolon-separated cell, reading {@code \;} and {@code \\} as the
+     * literal characters. Any other backslash is kept, so hand-written files need
+     * no escaping.
+     */
+    private static List<String> splitList(String cell) {
+        List<String> items = new ArrayList<>();
+        StringBuilder item = new StringBuilder();
+        for (int i = 0; i < cell.length(); i++) {
+            char c = cell.charAt(i);
+            char next = i + 1 < cell.length() ? cell.charAt(i + 1) : 0;
+            if (c == '\\' && (next == ';' || next == '\\')) {
+                item.append(next);
+                i++;
+            } else if (c == ';') {
+                items.add(item.toString());
+                item.setLength(0);
+            } else {
+                item.append(c);
+            }
+        }
+        items.add(item.toString());
+        return items;
+    }
+
+    /**
+     * Writes one cell. Text a spreadsheet would run as a formula gets one leading
+     * apostrophe; {@link #cell} takes that one off again. Text that already starts
+     * with apostrophes before a formula character gets one more, so both directions
+     * agree on every value.
+     */
     private static String csvCell(Object value) {
         String text = value == null ? "" : String.valueOf(value);
-        // Neutralize spreadsheet formula prefixes on text cells (CSV injection guard)
-        if (value instanceof String && !text.isEmpty()) {
-            char first = text.charAt(0);
-            if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
-                text = "'" + text;
-            }
+        if (value instanceof String && FORMULA_TEXT.matcher(text).lookingAt()) {
+            text = "'" + text;
         }
         if (text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r")) {
             return "\"" + text.replace("\"", "\"\"") + "\"";
@@ -1083,7 +1147,9 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         if (idx == null || idx < 0 || idx >= values.length) {
             return null;
         }
-        return trimToNull(values[idx]);
+        String text = trimToNull(values[idx]);
+        return text != null && text.startsWith("'") && FORMULA_TEXT.matcher(text).lookingAt() ? text.substring(1)
+                : text;
     }
 
     private static String textOrNull(JsonNode node, String field) {
