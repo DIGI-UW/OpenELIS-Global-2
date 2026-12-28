@@ -86,6 +86,14 @@ public class NotificationLog extends BaseObject<Long> {
     @Column(name = "recipient_phone", length = 64)
     private String recipientPhone;
 
+    /**
+     * The id of the provider, patient or distribution list member the message was
+     * for, so a resend reaches the same recipient (FR-A12). Null for typed
+     * addresses and for rows written before it was kept.
+     */
+    @Column(name = "recipient_ref_id", length = 64)
+    private String recipientRefId;
+
     @Column(name = "reference_accession", length = 64)
     private String referenceAccession;
 
@@ -194,6 +202,14 @@ public class NotificationLog extends BaseObject<Long> {
 
     public void setRecipientPhone(String recipientPhone) {
         this.recipientPhone = recipientPhone;
+    }
+
+    public String getRecipientRefId() {
+        return recipientRefId;
+    }
+
+    public void setRecipientRefId(String recipientRefId) {
+        this.recipientRefId = recipientRefId;
     }
 
     public String getReferenceAccession() {

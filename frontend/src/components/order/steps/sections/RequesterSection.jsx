@@ -62,6 +62,21 @@ import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
  * unless the user ticks "Remember" on it.
  */
 
+/**
+ * Whether a phone, fax or email typed for an existing referring site differs
+ * from the site's own. Such a value is kept on the order alone and leaves the
+ * site's record unchanged (OGC-1506 FR-B8, RD-X4), so the field says "Used for
+ * this order only". A blank value means the order uses the site's own.
+ */
+const siteContactDiffersFromSite = (site, typedValue, sitesOwnValue) => {
+  const typed = String(typedValue || "").trim();
+  return (
+    Boolean(site) &&
+    typed !== "" &&
+    typed !== String(sitesOwnValue || "").trim()
+  );
+};
+
 const RequesterSection = ({
   orderData,
   setOrderData,
@@ -196,8 +211,9 @@ const RequesterSection = ({
     [referringSiteId, newRequesterName],
   );
   const effectiveSelectedSite =
-    selectedSite?.isNew ||
+    (selectedSite?.isNew && !referringSiteId) ||
     (selectedSite &&
+      !selectedSite.isNew &&
       (!referringSiteId || String(selectedSite.id) === String(referringSiteId)))
       ? selectedSite
       : pendingNewSite;
@@ -1413,8 +1429,9 @@ const RequesterSection = ({
             independent of any Requestor contact person below.
             restrictFreeTextRefSiteEntry only blocks
             CREATING a brand-new organization (no existing org selected from
-            search yet); editing an already-selected organization's contact
-            info is always allowed (subject to the edit-lock below).
+            search yet); typing contact info for an already-selected
+            organization is always allowed (subject to the edit-lock below)
+            and applies to this order only.
             An org pulled in via search/backend load starts
             read-only (isSiteLocked) until "Edit details" is clicked; a
             brand-new org (isNew) is never locked, since it has no prior
@@ -1429,6 +1446,20 @@ const RequesterSection = ({
             isReadOnly ||
             isOrgContactEntryRestricted ||
             isOrgContactEntryLocked;
+          const thisOrderOnlyNote = (typedValue, sitesOwnValue) =>
+            !isCreatingNewOrg &&
+            siteContactDiffersFromSite(
+              effectiveSelectedSite,
+              typedValue,
+              sitesOwnValue,
+            ) ? (
+              <span data-testid="site-contact-this-order-only">
+                <FormattedMessage
+                  id="delivery.order.thisOrderOnly"
+                  defaultMessage="Used for this order only. Change the facility's addresses in Locations & Organizations."
+                />
+              </span>
+            ) : undefined;
           return (
             <>
               <Grid>
@@ -1448,6 +1479,11 @@ const RequesterSection = ({
                         e.target.value,
                       )
                     }
+                    helperText={thisOrderOnlyNote(
+                      orderData?.sampleOrderItems?.referringSitePhone,
+                      effectiveSelectedSite?.phone,
+                    )}
+                    maxLength={20}
                     disabled={isOrgContactFieldDisabled}
                   />
                 </Column>
@@ -1468,6 +1504,11 @@ const RequesterSection = ({
                           e.target.value,
                         )
                       }
+                      helperText={thisOrderOnlyNote(
+                        orderData?.sampleOrderItems?.referringSiteFax,
+                        effectiveSelectedSite?.fax,
+                      )}
+                      maxLength={20}
                       disabled={isOrgContactFieldDisabled}
                     />
                   </Column>
@@ -1488,6 +1529,11 @@ const RequesterSection = ({
                         e.target.value,
                       )
                     }
+                    helperText={thisOrderOnlyNote(
+                      orderData?.sampleOrderItems?.referringSiteEmail,
+                      effectiveSelectedSite?.email,
+                    )}
+                    maxLength={255}
                     disabled={isOrgContactFieldDisabled}
                   />
                 </Column>
