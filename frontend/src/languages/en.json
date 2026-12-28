@@ -14072,6 +14072,7 @@
   "microbiology.m6.additional": "Additional testing",
   "microbiology.m6.incubation": "Incubation",
   "microbiology.m6.hours": "hours",
+  "microbiology.m6.performedAt": "Performed at {lab}",
   "microbiology.m6.sendWithResult": "Send with Result",
   "microbiology.m6.version": "Report version",
   "microbiology.m6.preview": "Current preview",
@@ -14140,6 +14141,7 @@
   "microbiology.m6.classification.INCOMPLETE": "Incomplete evidence",
   "microbiology.m6.classification.DISCORDANT": "Unresolved discordance",
   "microbiology.m6.classification.PAN_SUSCEPTIBLE": "Pan-susceptible",
+  "microbiology.m6.classification.FIRST_LINE_SUSCEPTIBLE": "Susceptible to first-line drugs tested",
   "microbiology.m6.classification.MONO_RESISTANT": "Mono-resistant",
   "microbiology.m6.classification.POLY_RESISTANT": "Poly-resistant",
   "microbiology.m6.classification.RR": "Rifampicin resistant",
@@ -14178,7 +14180,7 @@
   "microbiology.m6.blocker.CLINICAL_FIELD_REQUIRED": "Complete required clinical information.",
   "microbiology.m6.blocker.PROGRAM_REQUIRED": "Select a Program for this order.",
   "microbiology.m6.blocker.PROGRAM_HIDDEN": "An administrator must turn on 'Show on Microbiology case' in Admin > Program for the order's Program",
-  "microbiology.m6.blocker.PROGRAM_UNAVAILABLE": "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.",
+  "microbiology.m6.blocker.PROGRAM_UNAVAILABLE": "No Program for this order's domain is shown on microbiology cases. In Admin > Program, give a Program this domain and turn on 'Show on Microbiology case'.",
   "microbiology.m6.blocker.QUESTIONNAIRE_UNAVAILABLE": "The required questionnaire is unavailable.",
   "microbiology.m6.blocker.QUESTIONNAIRE_FIELD_REQUIRED": "Answer required questionnaire items.",
   "microbiology.m6.blocker.TB_DISCORDANCE_UNRESOLVED": "Resolve TB drug disagreements.",
@@ -15038,5 +15040,7 @@
   "microbiology.m6.error.AST_PANEL_ADJUSTMENT_REASON_REQUIRED": "Give a reason for using a panel other than the organism's default panel.",
   "microbiology.m6.error.AST_PANEL_ALREADY_ACTIVE": "This isolate already has a run on this panel. Repeat or cancel that run instead of starting another.",
   "microbiology.isolateWorkspace.REIDENTIFICATION_REASON_REQUIRED": "Give a reason for this identification. Re-identifying an isolate, or identifying one during an amendment, needs a reason.",
-  "microbiology.m6.manualInterpretation": "Interpreted by the laboratory"
+  "microbiology.m6.manualInterpretation": "Interpreted by the laboratory",
+  "microbiology.m6.interpretation.SUSCEPTIBLE_DOSE_DEPENDENT": "Susceptible-dose dependent",
+  "microbiology.enum.SUSCEPTIBLE_DOSE_DEPENDENT": "Susceptible-dose dependent"
 }
