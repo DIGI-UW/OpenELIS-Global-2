@@ -79,7 +79,8 @@ on the wiki instead. The steps below describe OpenELIS 2.6.
 
     - `labonfhir.lisUrl` ,The URL for the FHIR server where OpenELIS polls the
       Orders From.
-    - `labonfhir.lisUserUuid` ,UUID for the service user that represents OpenELIS
+    - `labonfhir.lisUserUuid` ,UUID for the service user that represents
+      OpenELIS
 
     Lab on FHIR versions before 1.3.0 call these settings
     `labonfhir.openElisUrl` and `labonfhir.openElisUserUuid`. Newer versions
