@@ -1133,7 +1133,8 @@ it("reports a received isolate that did not grow as non-viable on receipt", asyn
         detail={{
           ...detail,
           accessionNumber: "DEV01",
-          requesterOrganization: "Lae Provincial Lab",
+          requesterOrganization: "Ward 3",
+          referringSite: "Lae Provincial Lab",
         }}
         service={service}
         onSelect={vi.fn()}

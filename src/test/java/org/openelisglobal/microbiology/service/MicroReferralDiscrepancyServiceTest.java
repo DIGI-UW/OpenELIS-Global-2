@@ -25,6 +25,13 @@ public class MicroReferralDiscrepancyServiceTest {
     }
 
     @Test
+    public void anAbbreviatedGenusMatchesTheGenusItStandsFor() {
+        assertNull(grading.organism("E. coli", "Escherichia coli"));
+        assertEquals("SPECIES", grading.organism("E. fergusonii", "Escherichia coli"));
+        assertEquals("GENUS", grading.organism("K. pneumoniae", "Escherichia coli"));
+    }
+
+    @Test
     public void anotherGenusDiffersAtGenusLevel() {
         assertEquals("GENUS", grading.organism("Escherichia coli", "Klebsiella pneumoniae"));
     }

@@ -861,7 +861,7 @@ it("shows each agent beside the referring lab's result and reports a graded disa
           agent: "Ciprofloxacin",
           siteMethod: "DISK",
           site: "RESISTANT",
-          cphlMethod: "MIC",
+          cphlMethod: "ZONE",
           cphl: "SUSCEPTIBLE",
           grade: "MAJOR",
         },
@@ -889,8 +889,12 @@ it("shows each agent beside the referring lab's result and reports a graded disa
     name: "Referring lab comparison",
   });
   const cipro = within(table).getByRole("row", { name: /Ciprofloxacin/ });
-  expect(within(cipro).getByText("Resistant (DISK)")).toBeInTheDocument();
-  expect(within(cipro).getByText("Susceptible (MIC)")).toBeInTheDocument();
+  expect(
+    within(cipro).getByText("Resistant (Disk diffusion)"),
+  ).toBeInTheDocument();
+  expect(
+    within(cipro).getByText("Susceptible (Disk diffusion)"),
+  ).toBeInTheDocument();
   expect(within(cipro).getByText("Major error")).toBeInTheDocument();
   const link = new URL(
     within(cipro)

@@ -261,6 +261,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             sampleRequesters.insert(requester);
 
             assertEquals(lab.getId(), reload().referringOrganizationId);
+            assertEquals(lab.getOrganizationName(), caseWorkspace.get(c.getId(), writer).referringSite);
         } finally {
             tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinic;
         }
@@ -1493,6 +1494,36 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void theComparisonGradesTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertEquals("SUSCEPTIBLE", agent.cphl());
+        assertEquals("MAJOR", agent.grade());
+    }
+
+    @Test
+    public void aRunAwaitingRepeatAfterReidentificationIsNotGraded() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertNull(agent.cphl());
+        assertNull(agent.grade());
+    }
+
+    @Test
     public void aReferralDiscrepancyIsListedInTheCaseHistory() {
         var ref = fixtures.createReferenceData(method);
         String id = referredWithMajorDiscrepancy(ref);
@@ -1516,16 +1547,19 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var isolate = isolates.get(id).orElseThrow();
         isolate.setReceivedFromOrganizationId(lab.getId());
         isolates.update(isolate);
+        var received = java.time.LocalDate.now().minusDays(10);
+        em.createQuery("update Sample s set s.receivedTimestamp = :received where s.id = :id")
+                .setParameter("received", Timestamp.valueOf(received.atTime(9, 0)))
+                .setParameter("id", source.getSample().getId()).executeUpdate();
         em.flush();
         em.clear();
-        var today = java.time.LocalDate.now();
 
         assertEquals(
                 List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Count(lab.getId(),
                         lab.getOrganizationName(), "MAJOR", 1)),
-                discrepancies.counts(today, today).stream().filter(n -> lab.getId().equals(n.referringLabId()))
+                discrepancies.counts(received, received).stream().filter(n -> lab.getId().equals(n.referringLabId()))
                         .toList());
-        assertTrue(discrepancies.counts(today.minusYears(1), today.minusDays(1)).stream()
+        assertTrue(discrepancies.counts(received.plusDays(1), java.time.LocalDate.now()).stream()
                 .noneMatch(n -> lab.getId().equals(n.referringLabId())));
     }
 
