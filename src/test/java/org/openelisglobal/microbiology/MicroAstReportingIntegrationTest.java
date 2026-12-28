@@ -90,6 +90,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @Autowired
     private MicroAstWorkspaceService workspace;
     @Autowired
     private MicroCaseActivityDAO activities;
@@ -1216,6 +1218,67 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
         return runAntibiotics.getByRunIdAndAntibioticId(run.getId(), antibioticId).orElseThrow();
+    }
+
+    @Test
+    public void aReportingRuleForAWardAppliesToOrdersFromThatWardAndNotFromAnother() {
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupDepartment = tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID;
+        var department = organizationTypes.getOrganizationTypeByName("dept");
+        if (department == null) {
+            department = new org.openelisglobal.organization.valueholder.OrganizationType();
+            department.setName("dept");
+            department.setSysUserId(writer);
+            organizationTypes.insert(department);
+        }
+        tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = department.getId();
+        try {
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), department.getId());
+            var ward5 = ward("Ward 5 " + UUID.randomUUID(), department.getId());
+            var everywhere = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+            var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+            form.locationIds = List.of(ward3.getId());
+            var onWard3 = reportingRules.save(form, writer);
+            em.flush();
+
+            var fromWard5 = orderedFrom(ward5);
+            var first = start(isolate);
+            enter(first, "4");
+            assertEquals(everywhere.getId(), agent(first, drugB).getReportRuleId());
+
+            sampleRequesters.delete(fromWard5);
+            orderedFrom(ward3);
+            var second = start(isolate("ISO-2"));
+            enter(second, "4");
+            assertEquals(onWard3.getId(), agent(second, drugB).getReportRuleId());
+            assertFalse(agent(second, drugB).isReported());
+        } finally {
+            tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = startupDepartment;
+        }
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization ward(String name, String typeId) {
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName(name);
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        ward.setSysUserId(writer);
+        organizationService.insert(ward);
+        organizationService.linkOrganizationAndType(ward, typeId);
+        return ward;
+    }
+
+    private org.openelisglobal.requester.valueholder.SampleRequester orderedFrom(
+            org.openelisglobal.organization.valueholder.Organization ward) {
+        var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+        requester.setSampleId(Long.parseLong(c.getSampleId()));
+        requester.setRequesterId(ward.getId());
+        requester.setRequesterTypeId(
+                org.openelisglobal.common.services.TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        requester.setSysUserId(writer);
+        sampleRequesters.insert(requester);
+        em.flush();
+        return requester;
     }
 
     @Test
