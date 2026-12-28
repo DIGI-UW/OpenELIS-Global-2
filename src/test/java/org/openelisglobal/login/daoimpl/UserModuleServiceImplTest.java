@@ -22,7 +22,6 @@ public class UserModuleServiceImplTest {
 
     @Mock
     private HttpSession session;
-    
 
     @InjectMocks
     private UserModuleServiceImpl userModuleService;

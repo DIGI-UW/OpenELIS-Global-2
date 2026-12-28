@@ -17,7 +17,6 @@ package org.openelisglobal.login.daoimpl;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
-
 import java.util.List;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -63,43 +62,33 @@ public class UserModuleServiceImpl implements UserModuleService, IActionConstant
     @Autowired
     UserRoleService userRoleService;
 
-@Override
-  public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
+    @Override
+    public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
         HttpSession session = request.getSession(false);
-        if (session == null) {
-            return true;
-        }
-        return session.getAttribute(USER_SESSION_DATA) == null;
+        return session == null || session.getAttribute(USER_SESSION_DATA) == null;
     }
+
     /**
      * Check if the user has any module assign to him/her
      *
      * @param request is HttpServletRequest
      * @return true if found, false otherwise
-    */
-   @Override
-@Transactional(readOnly = true)
-@Deprecated
-public boolean isUserModuleFound(HttpServletRequest request)
-        throws LIMSRuntimeException {
-
-    boolean isFound = false;
-
-    try {
-        UserSessionData usd = (UserSessionData)
-                request.getSession().getAttribute(USER_SESSION_DATA);
-
-        isFound = permissionModuleService
-                .doesUserHaveAnyModules(usd.getSystemUserId());
-
-    } catch (LIMSRuntimeException e) {
-        LogEvent.logError(e);
-        throw new LIMSRuntimeException(
-                "Error in UserModuleServiceImpl isUserModuleFound()", e);
+     */
+    @Override
+    @Transactional(readOnly = true)
+    @Deprecated
+    public boolean isUserModuleFound(HttpServletRequest request) throws LIMSRuntimeException {
+        boolean isFound = false;
+        try {
+            UserSessionData usd = (UserSessionData) request.getSession().getAttribute(USER_SESSION_DATA);
+            isFound = permissionModuleService.doesUserHaveAnyModules(usd.getSystemUserId());
+        } catch (LIMSRuntimeException e) {
+            // bugzilla 2154
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in UserModuleServiceImpl isUserModuleFound()", e);
+        }
+        return isFound;
     }
-
-    return isFound;
-}
 
     /**
      * TODO: Setup the user accessible buttons in the user object Preparing and
