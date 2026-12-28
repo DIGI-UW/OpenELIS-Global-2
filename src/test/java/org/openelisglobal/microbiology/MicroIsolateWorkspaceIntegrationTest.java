@@ -355,6 +355,44 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
     }
 
+    @Test
+    public void aShippedIsolateDoesNotSendAnAgentTheNewestReviewedAttemptDidNotTest() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        reportChoices.clear(id);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    @Test
+    public void aCorrectedReadingIsSentUnderTheSameObservationIdSoItReplacesTheFirst() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String first = shippedResults.observations(item).get(1).getIdElement().getIdPart();
+        ast.recordReading(ast.getRunsForIsolate(id).getFirst().getId(), ref.antibiotic().getId(), MicroAstMethod.MIC,
+                new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var corrected = shippedResults.observations(item).get(1);
+
+        assertEquals(0, new BigDecimal("64").compareTo(corrected.getValueQuantity().getValue()));
+        assertEquals(first, corrected.getIdElement().getIdPart());
+    }
+
     private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
         breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
                 fixtures.defaultUserId());
