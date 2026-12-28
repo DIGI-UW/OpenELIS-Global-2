@@ -541,7 +541,20 @@ export default function CaseAstWorkspace({
                                   (r) => r.id === choice.readingId,
                                 ),
                               ) + 1;
-                            const showTick = selected || !choice;
+                            const newestAttempt = isolate.runs
+                              .filter((other) => other.status === "REVIEWED")
+                              .map((other) =>
+                                other.orderedAntibiotics.find(
+                                  (a) => a.antibioticId === agent.antibioticId,
+                                ),
+                              )
+                              .filter(Boolean)
+                              .pop();
+                            const showTick =
+                              selected ||
+                              (!choice &&
+                                !agent.notTestedReason &&
+                                !newestAttempt?.notTestedReason);
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
@@ -722,6 +735,17 @@ export default function CaseAstWorkspace({
                                     run.status === "REVIEWED" &&
                                     !selected &&
                                     button("select", isolate, run, reading)}
+                                  {canValidate &&
+                                    agent.notTestedReason &&
+                                    run.status === "REVIEWED" &&
+                                    choice &&
+                                    button(
+                                      "select",
+                                      isolate,
+                                      run,
+                                      null,
+                                      agent.antibioticId,
+                                    )}
                                 </TableCell>
                               </TableRow>
                             );

@@ -447,6 +447,35 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertHardAstBlock(significantReadiness(isolate));
     }
 
+    @Test
+    public void aSignificantIsolateWhoseRepeatMarksEveryAgentNotTestedIsReleasedWithAnAstNotPerformedReason() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var agents = List.of(reference.antibiotic().getId(), drugB);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture contaminated",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), agents, writer);
+        for (String agent : agents)
+            ast.markNotTested(repeat.getId(), agent, "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+        for (String agent : agents)
+            ast.selectNotTested(repeat.getId(), agent, "Repeat is reliable", validator);
+
+        var state = significantReadiness(isolate);
+        assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
+        assertEquals(List.of(isolate), state.astMissingIsolates.stream().map(i -> i.id()).toList());
+        assertTrue(state.releasableWithReason);
+
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_INDICATED", null, null));
+        assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+        String statement = "Susceptibility testing not performed in this laboratory: not indicated for this organism.";
+        var preview = reports.preview(c.getId());
+        assertTrue(preview.notes.stream().anyMatch(
+                n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId()) && statement.equals(n.text())));
+        assertEquals(0,
+                preview.isolates.stream().filter(i -> isolate.equals(i.id())).findFirst().orElseThrow().tested());
+    }
+
     private org.openelisglobal.organization.valueholder.Organization referenceLab() {
         var lab = new org.openelisglobal.organization.valueholder.Organization();
         lab.setOrganizationName("Reference laboratory " + UUID.randomUUID().toString().substring(0, 8));

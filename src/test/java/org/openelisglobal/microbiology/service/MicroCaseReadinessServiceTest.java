@@ -239,6 +239,7 @@ public class MicroCaseReadinessServiceTest {
         when(isolateDAO.getWorkspace("case-1")).thenReturn(List.of(isolate));
         when(communicationDAO.getByCaseId("case-1")).thenReturn(List.of());
         when(astRunDAO.getByIsolateId("iso-1")).thenReturn(List.of(original, repeat));
+        when(choices.getUnselectedValidatedAntibioticIds("iso-1")).thenReturn(java.util.Set.of("drug-a"));
 
         MicroCaseReadinessForm blocked = service.getReadiness("case-1");
 
