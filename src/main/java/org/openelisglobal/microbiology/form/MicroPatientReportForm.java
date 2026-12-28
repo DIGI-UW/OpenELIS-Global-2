@@ -30,6 +30,10 @@ public class MicroPatientReportForm {
     public record Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
             String units, String interpretation, String standard, String version, String matchedBy,
             String clinicalContext, boolean manualInterpretation) {
+        public String breakpointSiteOfInfection() {
+            return null;
+        }
+
         public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
                 String units, String interpretation, String standard, String version, String matchedBy) {
             this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy, null);
