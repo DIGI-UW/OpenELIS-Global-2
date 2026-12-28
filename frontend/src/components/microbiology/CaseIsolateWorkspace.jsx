@@ -59,6 +59,10 @@ const emptyReferringRow = {
 
 const labels = {
   referred: "label.results.history.event.REFERRAL",
+  reportNce: "nce.button.reportNce",
+  "comparison.site": "reporting.field.referringLab",
+  "comparison.cphl": "label.locations.thisLab.title",
+  "comparison.notTested": "microbiology.m6.notTested",
   unreachable: "microbiology.case.serverUnreachable",
 
   title: "microbiology.case.isolates",
@@ -535,7 +539,10 @@ export default function CaseIsolateWorkspace({
     !value
       ? t("comparison.notTested")
       : method
-        ? t("comparison.reading", { value: interpretation(value), method })
+        ? t("comparison.reading", {
+            value: interpretation(value),
+            method: t(`referringMethod.${method === "ZONE" ? "DISK" : method}`),
+          })
         : interpretation(value);
   const [data, setData] = useState(null);
   const [options, setOptions] = useState(null);

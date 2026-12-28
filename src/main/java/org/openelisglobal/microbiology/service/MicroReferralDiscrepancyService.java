@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -10,7 +11,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
@@ -36,20 +36,18 @@ public class MicroReferralDiscrepancyService {
     public record Count(String referringLabId, String referringLab, String grade, long count) {
     }
 
-    private static final Set<String> RETIRED_RUNS = Set.of("CANCELLED", "INVALIDATED");
-
     private final MicroReferringResultService referring;
-    private final MicroAstService ast;
+    private final MicroAstReportChoiceService choices;
     private final MicroAntibioticDAO antibiotics;
     private final MicroOrganismDAO organisms;
     private final MicroIsolateDAO isolates;
     private final OrganizationService organizations;
 
-    public MicroReferralDiscrepancyService(MicroReferringResultService referring, MicroAstService ast,
+    public MicroReferralDiscrepancyService(MicroReferringResultService referring, MicroAstReportChoiceService choices,
             MicroAntibioticDAO antibiotics, MicroOrganismDAO organisms, MicroIsolateDAO isolates,
             OrganizationService organizations) {
         this.referring = referring;
-        this.ast = ast;
+        this.choices = choices;
         this.antibiotics = antibiotics;
         this.organisms = organisms;
         this.isolates = isolates;
@@ -58,12 +56,12 @@ public class MicroReferralDiscrepancyService {
 
     @Transactional(readOnly = true)
     public List<Comparison> compare(String isolateId) {
-        return compare(isolateId, latestCphl(isolateId));
+        return compare(isolateId, choices.reportedOrLatest(isolateId));
     }
 
     @Transactional(readOnly = true)
     public Flags flags(MicroIsolate isolate) {
-        var cphl = latestCphl(isolate.getId());
+        var cphl = choices.reportedOrLatest(isolate.getId());
         var agents = compare(isolate.getId(), cphl).stream().filter(c -> c.grade() != null).toList();
         var organism = organism(isolate);
         if (organism == null && agents.isEmpty())
@@ -99,20 +97,6 @@ public class MicroReferralDiscrepancyService {
                 organismName(isolate.getOrganismId(), isolate.getPreliminaryOrganismText()));
     }
 
-    private Map<String, MicroAstReading> latestCphl(String isolateId) {
-        Map<String, MicroAstReading> cphl = new HashMap<>();
-        for (var run : ast.getRunsForIsolate(isolateId)) {
-            if (RETIRED_RUNS.contains(run.getStatus()))
-                continue;
-            for (var reading : ast.latestReadings(run.getId())) {
-                if (reading.getEnteredInErrorAt() == null)
-                    cphl.merge(reading.getAntibioticId(), reading,
-                            (a, b) -> b.getCreatedAt().after(a.getCreatedAt()) ? b : a);
-            }
-        }
-        return cphl;
-    }
-
     private List<Comparison> compare(String isolateId, Map<String, MicroAstReading> cphl) {
         var site = referring.get(isolateId).agents();
         if (site.isEmpty())
@@ -137,9 +121,17 @@ public class MicroReferralDiscrepancyService {
     }
 
     public String organism(String site, String cphl) {
-        if (site == null || cphl == null || site.trim().equalsIgnoreCase(cphl.trim()))
+        if (site == null || cphl == null)
             return null;
-        return genus(site).equals(genus(cphl)) ? "SPECIES" : "GENUS";
+        var s = words(site);
+        var c = words(cphl);
+        if (abbreviates(s[0], c[0]))
+            s[0] = c[0];
+        else if (abbreviates(c[0], s[0]))
+            c[0] = s[0];
+        if (Arrays.equals(s, c))
+            return null;
+        return s[0].equals(c[0]) ? "SPECIES" : "GENUS";
     }
 
     public List<Comparison> agents(Map<String, String> site, Map<String, String> cphl) {
@@ -185,7 +177,12 @@ public class MicroReferralDiscrepancyService {
         };
     }
 
-    private static String genus(String organism) {
-        return organism.trim().split("[\\s,]+")[0].toLowerCase(Locale.ROOT);
+    private static String[] words(String organism) {
+        return organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+");
+    }
+
+    private static boolean abbreviates(String abbreviation, String genus) {
+        return abbreviation.length() > 1 && abbreviation.endsWith(".") && !genus.endsWith(".")
+                && genus.startsWith(abbreviation.substring(0, abbreviation.length() - 1));
     }
 }

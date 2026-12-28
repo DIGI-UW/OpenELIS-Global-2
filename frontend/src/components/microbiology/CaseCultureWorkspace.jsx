@@ -1090,9 +1090,7 @@ export default function CaseCultureWorkspace({
                     title: t("nonViable.title", { label: source.label }),
                     description: t("nonViable.description", {
                       label: source.label,
-                      lab:
-                        detail.requesterOrganization ||
-                        t("nonViable.unknownLab"),
+                      lab: detail.referringSite || t("nonViable.unknownLab"),
                       plate: row.containerIdentifier,
                     }),
                   })}

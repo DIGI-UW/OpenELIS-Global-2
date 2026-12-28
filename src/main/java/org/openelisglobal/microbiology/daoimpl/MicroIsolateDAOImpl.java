@@ -62,11 +62,10 @@ public class MicroIsolateDAOImpl extends BaseDAOImpl<MicroIsolate, String> imple
     @Override
     @Transactional(readOnly = true)
     public List<MicroIsolate> getReferredBetween(Timestamp from, Timestamp to) {
-        return entityManager
-                .createQuery(
-                        "from MicroIsolate i where i.receivedFromOrganizationId is not null and i.cancelledAt is null"
-                                + " and i.createdAt >= :from and i.createdAt < :to",
-                        MicroIsolate.class)
-                .setParameter("from", from).setParameter("to", to).getResultList();
+        return entityManager.createQuery(
+                "select i from MicroIsolate i join MicroCase c on c.id = i.caseId"
+                        + " join Sample s on s.id = c.sampleId where i.receivedFromOrganizationId is not null"
+                        + " and i.cancelledAt is null and s.receivedTimestamp >= :from and s.receivedTimestamp < :to",
+                MicroIsolate.class).setParameter("from", from).setParameter("to", to).getResultList();
     }
 }
