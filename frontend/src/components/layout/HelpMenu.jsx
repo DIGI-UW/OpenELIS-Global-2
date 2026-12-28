@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useIntl } from "react-intl";
-import { HeaderGlobalAction, HeaderPanel } from "@carbon/react";
+import { HeaderGlobalAction } from "@carbon/react";
 import { Close, Help } from "@carbon/icons-react";
 import { getFromOpenElisServer } from "../utils/Utils";
+import SlideOver from "../notifications/SlideOver";
+import SlideOverHelp from "./SlideOverHelp";
 
 function webUrl(value) {
   if (typeof value !== "string" || !value.trim()) return "";
@@ -25,6 +27,7 @@ const parseUseInAppManual = (raw) =>
 
 const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   const intl = useIntl();
+  const helpButtonRef = useRef(null);
   const [helpUrls, setHelpUrls] = useState({
     manual: "",
     tutorials: "",
@@ -32,8 +35,6 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   });
   const [useInAppManual, setUseInAppManual] = useState(false);
   const [, setError] = useState(null);
-  const panelRef = useRef(null);
-  const buttonRef = useRef(null);
 
   // Fetch help URLs on mount
   useEffect(() => {
@@ -74,30 +75,6 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
     };
   }, [enabled]);
 
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      const target = event.target;
-      if (!helpOpen) return;
-
-      const isClickInsidePanel = panelRef.current?.contains(target);
-      const isClickOnHelpButton = buttonRef.current?.contains(target);
-
-      const globalActionClicked =
-        document.getElementById("search-Icon")?.contains(target) ||
-        document.getElementById("notification-Icon")?.contains(target) ||
-        document.getElementById("user-Icon")?.contains(target);
-
-      if (!isClickInsidePanel && !isClickOnHelpButton && !globalActionClicked) {
-        handlePanelToggle("");
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [helpOpen, handlePanelToggle]);
-
   // Opens the help URL in a new window and then closes the help panel.
   // "manual" goes to the in-app viewer at /help when the site opted in.
   const openHelp = (type) => {
@@ -116,7 +93,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   return (
     <>
       <HeaderGlobalAction
-        ref={buttonRef}
+        ref={helpButtonRef}
         id="user-Help"
         aria-label={intl.formatMessage({ id: "header.icon.help" })}
         onClick={() => {
@@ -126,51 +103,22 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
       >
         {!helpOpen ? <Help size={20} /> : <Close size={20} />}
       </HeaderGlobalAction>
-      <HeaderPanel
-        ref={panelRef}
-        aria-label="Help Panel"
-        expanded={helpOpen}
-        style={{ background: "#295785", color: "white" }}
-      >
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {["manual", "tutorials", "release-notes"].map((type) => (
-            <li key={type}>
-              <button
-                style={{
-                  width: "100%",
-                  padding: "1rem 1.5rem",
-                  background: "transparent",
-                  border: "none",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "all 0.2s ease",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "0.75rem",
-                  color: "white",
-                }}
-                disabled={
-                  !(helpUrls[type] || (type === "manual" && useInAppManual))
-                }
-                onClick={() => openHelp(type)}
-                onMouseEnter={(e) =>
-                  (e.target.style.background = "rgba(255,255,255,0.15)")
-                }
-                onMouseLeave={(e) =>
-                  (e.target.style.background = "transparent")
-                }
-              >
-                <Help size={16} />
-                {type === "manual"
-                  ? intl.formatMessage({ id: "banner.menu.help.usermanual" })
-                  : type === "tutorials"
-                    ? intl.formatMessage({ id: "banner.menu.help.about" })
-                    : intl.formatMessage({ id: "banner.menu.help.contact" })}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </HeaderPanel>
+      {helpOpen && (
+        <SlideOver
+          open={helpOpen}
+          setOpen={(open) => handlePanelToggle(open ? "help" : "")}
+          slideFrom="right"
+          title={intl.formatMessage({ id: "banner.menu.help" })}
+          dialogClass="slide-over-help-panel"
+          returnFocusRef={helpButtonRef}
+        >
+          <SlideOverHelp
+            helpUrls={helpUrls}
+            useInAppManual={useInAppManual}
+            onOpenHelp={openHelp}
+          />
+        </SlideOver>
+      )}
     </>
   );
 };

@@ -20,6 +20,7 @@ vi.mock("../../../utils/Utils", async (importOriginal) => ({
 // ========== IMPORTS ==========
 import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -105,6 +106,22 @@ const renderSection = ({
 
 const openModal = () => document.querySelector(".cds--modal.is-visible");
 
+/**
+ * Picks SANAS in the add dialog and waits for Save to open: the Dropdown
+ * reports the choice from an effect after the click, so Save can still be
+ * disabled when the click returns.
+ */
+const chooseSanas = async (user) => {
+  await user.click(screen.getByTestId("add-accreditation-button"));
+  await user.click(within(openModal()).getByRole("combobox"));
+  await user.click(screen.getByText("SANAS — SANAS General"));
+  await waitFor(() =>
+    expect(
+      within(openModal()).getByRole("button", { name: "Save" }),
+    ).toBeEnabled(),
+  );
+};
+
 describe("AccreditationSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -180,9 +197,7 @@ describe("AccreditationSection", () => {
     mockEndpoints();
     renderSection();
 
-    await user.click(screen.getByTestId("add-accreditation-button"));
-    await user.click(within(openModal()).getByRole("combobox"));
-    await user.click(screen.getByText("SANAS — SANAS General"));
+    await chooseSanas(user);
     fireEvent.click(within(openModal()).getByText("Save"));
 
     expect(postToOpenElisServerFullResponse).toHaveBeenCalledWith(
@@ -209,9 +224,7 @@ describe("AccreditationSection", () => {
     mockEndpoints();
     renderSection();
 
-    await user.click(screen.getByTestId("add-accreditation-button"));
-    await user.click(within(openModal()).getByRole("combobox"));
-    await user.click(screen.getByText("SANAS — SANAS General"));
+    await chooseSanas(user);
     fireEvent.click(within(openModal()).getByText("Save"));
     const fetchesBefore = getFromOpenElisServer.mock.calls.length;
     await act(() =>
@@ -241,9 +254,7 @@ describe("AccreditationSection", () => {
     mockEndpoints();
     renderSection();
 
-    await user.click(screen.getByTestId("add-accreditation-button"));
-    await user.click(within(openModal()).getByRole("combobox"));
-    await user.click(screen.getByText("SANAS — SANAS General"));
+    await chooseSanas(user);
     fireEvent.click(within(openModal()).getByText("Save"));
     await act(() =>
       postToOpenElisServerFullResponse.mock.calls[0][2]({
