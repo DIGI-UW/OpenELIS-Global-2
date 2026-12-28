@@ -535,6 +535,16 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void reject_leavesAnAlreadyCancelledTestCancelled() {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = 1",
+                statusService.getStatusID(AnalysisStatus.Canceled));
+
+        resampleService.reject(firstItemId(), null, REASON, TEST_USER_ID);
+
+        assertTrue(statusService.matches(analysisService.get("1").getStatusId(), AnalysisStatus.Canceled));
+    }
+
+    @Test
     public void reject_countsOnTheOrdersRejectedTodayTile() {
         String itemId = firstItemId();
         jdbcTemplate.update("UPDATE clinlims.analysis SET started_date = ? WHERE sampitem_id = CAST(? AS numeric)",
