@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+  <changeSet id="089-microbiology-referring-lab-results" author="openelis">
+    <comment>OGC-1761: a referred isolate keeps the referring lab's identification method, who tested it there and its AST, apart from the laboratory's own results.</comment>
+    <addColumn schemaName="clinlims" tableName="micro_isolate">
+      <column name="reported_identification_method" type="varchar(100)"/>
+      <column name="reported_performer" type="varchar(255)"/>
+    </addColumn>
+    <createTable schemaName="clinlims" tableName="micro_referring_ast_result">
+      <column name="id" type="varchar(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="isolate_id" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="antibiotic_id" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="method" type="varchar(10)"/>
+      <column name="raw_value" type="numeric(12,4)"/>
+      <column name="interpretation" type="varchar(40)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="standard" type="varchar(100)"/>
+      <column name="entered_by" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="entered_at" type="timestamp">
+        <constraints nullable="false"/>
+      </column>
+      <column name="last_updated" type="timestamp"/>
+    </createTable>
+    <addUniqueConstraint schemaName="clinlims" tableName="micro_referring_ast_result"
+        columnNames="isolate_id,antibiotic_id" constraintName="uq_micro_referring_ast_result_agent"/>
+    <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_referring_ast_result"
+        baseColumnNames="isolate_id" referencedTableSchemaName="clinlims" referencedTableName="micro_isolate"
+        referencedColumnNames="id" constraintName="fk_micro_referring_ast_result_isolate"/>
+    <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_referring_ast_result"
+        baseColumnNames="antibiotic_id" referencedTableSchemaName="clinlims" referencedTableName="micro_antibiotic"
+        referencedColumnNames="id" constraintName="fk_micro_referring_ast_result_antibiotic"/>
+    <sql>
+      ALTER TABLE clinlims.micro_referring_ast_result ADD CONSTRAINT ck_micro_referring_ast_result_method
+        CHECK (method IS NULL OR method IN ('DISK', 'MIC'));
+      ALTER TABLE clinlims.micro_referring_ast_result ADD CONSTRAINT ck_micro_referring_ast_result_interpretation
+        CHECK (interpretation IN ('SUSCEPTIBLE', 'SUSCEPTIBLE_DOSE_DEPENDENT', 'INTERMEDIATE', 'RESISTANT'));
+    </sql>
+  </changeSet>
+</databaseChangeLog>

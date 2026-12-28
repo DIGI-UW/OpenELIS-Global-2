@@ -317,4 +317,26 @@ public class MicroIsolate extends BaseObject<String> {
     public void setMismatchAcknowledgedAt(Timestamp value) {
         mismatchAcknowledgedAt = value;
     }
+
+    @Column(name = "reported_identification_method", length = 100)
+    private String reportedIdentificationMethod;
+
+    @Column(name = "reported_performer", length = 255)
+    private String reportedPerformer;
+
+    public String getReportedIdentificationMethod() {
+        return reportedIdentificationMethod;
+    }
+
+    public void setReportedIdentificationMethod(String value) {
+        reportedIdentificationMethod = value;
+    }
+
+    public String getReportedPerformer() {
+        return reportedPerformer;
+    }
+
+    public void setReportedPerformer(String value) {
+        reportedPerformer = value;
+    }
 }
