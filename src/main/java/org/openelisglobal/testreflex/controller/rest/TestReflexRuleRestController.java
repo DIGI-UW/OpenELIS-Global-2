@@ -1,11 +1,15 @@
 package org.openelisglobal.testreflex.controller.rest;
 
+import static org.openelisglobal.testreflex.service.TestReflexServiceImpl.CHANGED_SINCE_READ;
+
+import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.hibernate.StaleStateException;
 import org.openelisglobal.common.util.LabelValuePair;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
@@ -17,6 +21,7 @@ import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -44,6 +49,12 @@ public class TestReflexRuleRestController {
     @Autowired
     TypeOfSampleService typeOfSampleService;
 
+    /**
+     * Saves a rule and answers with its id, so the page can switch and save a rule
+     * it made as that rule (OGC-1821). A copy of the rule read before another save
+     * or switch of it is refused with 409 and {@code reflex.error.changedSinceRead}
+     * instead of a bare server error.
+     */
     @PostMapping(value = "reflexrule", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public ResponseEntity<Map<String, Object>> saveReflexRule(HttpServletRequest request,
@@ -53,8 +64,29 @@ public class TestReflexRuleRestController {
         } catch (ReflexRuleViolation violation) {
             return refusal(HttpStatus.BAD_REQUEST, violation);
         }
-        reflexService.saveOrUpdateReflexRule(reflexRule);
-        return ResponseEntity.ok().build();
+        try {
+            reflexService.saveOrUpdateReflexRule(reflexRule);
+        } catch (RuntimeException e) {
+            if (!changedSinceRead(e)) {
+                throw e;
+            }
+            return refusal(HttpStatus.CONFLICT, new ReflexRuleViolation(CHANGED_SINCE_READ,
+                    Map.of("name", reflexRule.getRuleName() == null ? "" : reflexRule.getRuleName().trim())));
+        }
+        Map<String, Object> saved = new LinkedHashMap<>();
+        saved.put("id", reflexRule.getId());
+        return ResponseEntity.ok(saved);
+    }
+
+    /** Whether the save failed because the stored rule is newer than the copy. */
+    private static boolean changedSinceRead(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof OptimisticLockException || cause instanceof StaleStateException
+                    || cause instanceof OptimisticLockingFailureException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ResponseEntity<Map<String, Object>> refusal(HttpStatus status, ReflexRuleViolation violation) {

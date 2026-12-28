@@ -14,7 +14,9 @@ import {
  * rule can be found by name or by a test its conditions read or its actions
  * order. Handlers stay keyed on the rule itself, so a rule found on a later
  * page is saved and switched as itself, and a rule made from Add Rule on the
- * last page still fires at results entry.
+ * last page still fires at results entry. After a save or a switch the page
+ * takes the rule's stored copy, so the rule saves and switches again without
+ * a reload; a copy changed elsewhere is refused with the reason.
  *
  * The paging rules have fixed names and are made only when missing, so
  * repeated runs on a long-lived server do not pile up rules (the app has no
@@ -264,6 +266,36 @@ async function deactivate(page: Page, id: number) {
   );
 }
 
+/**
+ * Saves the stored copy of a rule as another user would, so a copy the page
+ * loaded before is older than the stored rule.
+ */
+async function saveElsewhere(page: Page, id: number) {
+  const status = await page.evaluate(
+    async ({ api, id }) => {
+      const stored = (
+        await (
+          await fetch(`${api}/rest/reflexrules?id=${id}`, {
+            credentials: "include",
+          })
+        ).json()
+      )[0];
+      const res = await fetch(`${api}/rest/reflexrule`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": localStorage.getItem("CSRF") || "",
+        },
+        body: JSON.stringify(stored),
+      });
+      return res.status;
+    },
+    { api: API, id },
+  );
+  expect(status, "the save made elsewhere must succeed").toBe(200);
+}
+
 const ruleCards = (page: Page) => page.locator("div.rules");
 const nameBox = (page: Page) =>
   ruleCards(page).getByRole("textbox", { name: "Rule Name" });
@@ -313,7 +345,28 @@ async function submitCard(page: Page, card: ReturnType<typeof ruleCards>) {
     r.url().endsWith("/rest/reflexrule"),
   );
   await card.getByRole("button", { name: "Submit" }).click();
-  return { request: await posted, response: await answered };
+  const result = { request: await posted, response: await answered };
+  await expect(card.getByRole("button", { name: "Submit" })).toBeEnabled({
+    timeout: UI_TIMEOUT,
+  });
+  return result;
+}
+
+/**
+ * Switches a card and waits for the answer and for the rule's stored copy,
+ * which the page takes before it offers the switch again.
+ */
+async function switchCard(
+  page: Page,
+  card: ReturnType<typeof ruleCards>,
+  endpoint: string,
+) {
+  await expect(card.getByRole("switch")).toBeEnabled({ timeout: UI_TIMEOUT });
+  const answered = page.waitForResponse((r) => r.url().includes(endpoint));
+  await card.locator("label.cds--toggle__label").click();
+  const response = await answered;
+  await expect(card.getByRole("switch")).toBeEnabled({ timeout: UI_TIMEOUT });
+  return response;
 }
 
 test.describe("OGC-1821 reflex rules a page at a time", () => {
@@ -371,7 +424,9 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     ).toBeVisible();
   });
 
-  test("a found rule saves and switches as itself", async ({ page }) => {
+  test("a found rule saves, switches and saves again as itself", async ({
+    page,
+  }) => {
     const target = await ruleNamed(page, ruleName(SEEDED));
     await openRules(page);
     await searchBox(page).fill(ruleName(SEEDED));
@@ -390,11 +445,22 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
       (await ruleNamed(page, ruleName(SEEDED))).actions[0].internalNote,
     ).toBe(note);
 
-    const switchedOn = page.waitForResponse((r) =>
-      r.url().includes(`/rest/activate-reflexrule/${target.id}`),
+    const secondNote = `${note} again`;
+    await card
+      .getByRole("textbox", { name: "Add Internal Note" })
+      .fill(secondNote);
+    const savedAgain = await submitCard(page, card);
+    expect(savedAgain.response.status()).toBe(200);
+    expect(
+      (await ruleNamed(page, ruleName(SEEDED))).actions[0].internalNote,
+    ).toBe(secondNote);
+
+    const switchedOn = await switchCard(
+      page,
+      card,
+      `/rest/activate-reflexrule/${target.id}`,
     );
-    await card.locator("label.cds--toggle__label").click();
-    expect((await switchedOn).status()).toBe(200);
+    expect(switchedOn.status()).toBe(200);
     await expect(card.getByText("Active: True")).toBeVisible({
       timeout: UI_TIMEOUT,
     });
@@ -404,14 +470,47 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
         .map((r) => r.ruleName),
     ).toEqual([ruleName(SEEDED)]);
 
-    const switchedOff = page.waitForResponse((r) =>
-      r.url().includes(`/rest/deactivate-reflexrule/${target.id}`),
+    const switchedOff = await switchCard(
+      page,
+      card,
+      `/rest/deactivate-reflexrule/${target.id}`,
     );
-    await card.locator("label.cds--toggle__label").click();
-    expect((await switchedOff).status()).toBe(200);
+    expect(switchedOff.status()).toBe(200);
     await expect(card.getByText("Active: False")).toBeVisible({
       timeout: UI_TIMEOUT,
     });
+
+    const afterSwitch = `${note} after the switch`;
+    await card
+      .getByRole("textbox", { name: "Add Internal Note" })
+      .fill(afterSwitch);
+    const savedAfterSwitch = await submitCard(page, card);
+    expect(savedAfterSwitch.response.status()).toBe(200);
+    const stored = await ruleNamed(page, ruleName(SEEDED));
+    expect(stored.actions[0].internalNote).toBe(afterSwitch);
+    expect(stored.active).toBe(false);
+  });
+
+  test("a save of a rule changed since the page loaded it says why", async ({
+    page,
+  }) => {
+    const target = await ruleNamed(page, ruleName(SEEDED - 2));
+    await openRules(page);
+    await searchBox(page).fill(ruleName(SEEDED - 2));
+    const card = ruleCards(page).first();
+    await card.getByRole("button", { name: "View Rule" }).click();
+    await saveElsewhere(page, target.id);
+
+    const { response } = await submitCard(page, card);
+
+    expect(response.status()).toBe(409);
+    await expect(
+      page
+        .getByText(
+          `The rule "${ruleName(SEEDED - 2)}" was changed after this page loaded it. Reload the page, then make your change again.`,
+        )
+        .first(),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
   });
 
   test("a refused save says why", async ({ page }) => {
@@ -481,6 +580,29 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     expect(made.active).toBe(true);
     expect(made.conditions[0].testId).toBe(String(testIds[SCREEN]));
     expect(made.actions[0].reflexTestId).toBe(String(testIds[TARGET]));
+
+    const switchedOff = await switchCard(
+      page,
+      card,
+      `/rest/deactivate-reflexrule/${made.id}`,
+    );
+    expect(switchedOff.status()).toBe(200);
+    expect((await ruleNamed(page, FIRING_RULE)).active).toBe(false);
+    const switchedOn = await switchCard(
+      page,
+      card,
+      `/rest/activate-reflexrule/${made.id}`,
+    );
+    expect(switchedOn.status()).toBe(200);
+    await card
+      .getByRole("textbox", { name: "Add Internal Note" })
+      .fill(`PW1821 made note ${STAMP}`);
+    const savedAgain = await submitCard(page, card);
+    expect(JSON.parse(savedAgain.request.postData() || "{}").id).toBe(made.id);
+    expect(savedAgain.response.status()).toBe(200);
+    const remade = await ruleNamed(page, FIRING_RULE);
+    expect(remade.active).toBe(true);
+    expect(remade.actions[0].internalNote).toBe(`PW1821 made note ${STAMP}`);
 
     const accession = await createSampleOrder(page, {
       labNo: "",

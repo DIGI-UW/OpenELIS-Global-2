@@ -1,7 +1,11 @@
 package org.openelisglobal.testReflex.controller.rest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -9,6 +13,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.persistence.OptimisticLockException;
+import jakarta.servlet.ServletException;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -16,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions;
@@ -68,6 +75,42 @@ public class TestReflexRuleRestControllerTest {
         assertEquals("TSH Reflex", saved.getRuleName());
         assertEquals(ReflexRuleOptions.OverallOptions.ALL, saved.getOverall());
         assertEquals(Boolean.TRUE, saved.getToggled());
+    }
+
+    @Test
+    public void saveReflexRule_answersWithTheIdTheSaveGaveANewRule() throws Exception {
+        doAnswer(invocation -> {
+            invocation.<ReflexRule>getArgument(0).setId(57);
+            return null;
+        }).when(reflexService).saveOrUpdateReflexRule(any(ReflexRule.class));
+
+        mockMvc.perform(post("/rest/reflexrule").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"ruleName\":\"TSH Reflex\",\"conditions\":[],\"actions\":[]}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(57));
+    }
+
+    @Test
+    public void saveReflexRule_refusesACopyOlderThanTheStoredRuleWith409() throws Exception {
+        doThrow(new LIMSRuntimeException("Error in ReflexRuleDAOImpl update",
+                new OptimisticLockException("Row was updated or deleted by another transaction"))).when(reflexService)
+                .saveOrUpdateReflexRule(any(ReflexRule.class));
+
+        mockMvc.perform(post("/rest/reflexrule").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"id\":42,\"ruleName\":\" TSH Reflex \",\"conditions\":[],\"actions\":[]}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"))
+                .andExpect(jsonPath("$.messageArgs.name").value("TSH Reflex"));
+    }
+
+    @Test
+    public void saveReflexRule_letsAnyOtherFailureThrough() {
+        doThrow(new LIMSRuntimeException("Reflex condition names a component that is not on test 5"))
+                .when(reflexService).saveOrUpdateReflexRule(any(ReflexRule.class));
+
+        ServletException failure = assertThrows(ServletException.class,
+                () -> mockMvc.perform(post("/rest/reflexrule").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"id\":42,\"ruleName\":\"TSH Reflex\",\"conditions\":[],\"actions\":[]}")));
+        assertTrue(failure.getCause() instanceof LIMSRuntimeException);
     }
 
     @Test

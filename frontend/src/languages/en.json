@@ -3374,6 +3374,7 @@
   "reflex.error.conditionIncomplete": "Finish this condition: pick a {missing}.",
   "reflex.error.conditionInvalidComponent": "The chosen component is not an active component of the selected test.",
   "reflex.error.actionsRequired": "Add at least one thing for the rule to do.",
+  "reflex.error.changedSinceRead": "The rule \"{name}\" was changed after this page loaded it. Reload the page, then make your change again.",
   "reflex.search.label": "Search reflex rules",
   "reflex.search.noMatch": "No reflex rule matches \"{search}\".",
   "reflex.search.placeholder": "Rule name or a test the rule uses",

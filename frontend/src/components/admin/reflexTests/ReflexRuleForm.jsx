@@ -52,6 +52,78 @@ const mergeKeepingCurrent = (current, incoming) => {
   return merged;
 };
 
+const sameText = (a, b) => String(a ?? "") === String(b ?? "");
+
+/**
+ * Gives each condition or action on the page the ids of its stored copy,
+ * paired by what it says rather than by place: the server returns them in its
+ * own order. One the stored rule lacks keeps the ids it had.
+ */
+const withStoredIds = (items, storedItems, fields, ids) => {
+  const unpaired = [...(storedItems || [])];
+  return (items || []).map((item) => {
+    const at = unpaired.findIndex(
+      (stored) =>
+        fields.every((field) => sameText(item[field], stored[field])) &&
+        (!item.componentId ||
+          !stored.componentId ||
+          sameText(item.componentId, stored.componentId)),
+    );
+    if (at < 0) {
+      return item;
+    }
+    const [stored] = unpaired.splice(at, 1);
+    const paired = { ...item };
+    ids.forEach((id) => {
+      paired[id] = stored[id];
+    });
+    return paired;
+  });
+};
+
+const PAGE_OWNED = ["ruleName", "overall", "toggled", "conditions", "actions"];
+
+/**
+ * The rule on the page with what only the server knows taken from its stored
+ * copy (OGC-1821): the id a new rule was given, the version a save must name,
+ * whether it is on, and the ids of its conditions and actions. What the page
+ * edits stays as the page has it.
+ */
+const withStoredCopy = (rule, stored) => {
+  const serverOwned = { ...stored };
+  PAGE_OWNED.forEach((field) => delete serverOwned[field]);
+  return {
+    ...rule,
+    ...serverOwned,
+    conditions: withStoredIds(
+      rule.conditions,
+      stored.conditions,
+      ["sampleId", "testId", "relation", "value", "value2"],
+      ["id", "testAnalyteId"],
+    ),
+    actions: withStoredIds(
+      rule.actions,
+      stored.actions,
+      [
+        "sampleId",
+        "reflexTestId",
+        "internalNote",
+        "externalNote",
+        "addNotification",
+      ],
+      ["id", "testReflexId"],
+    ),
+  };
+};
+
+const bodyOf = async (response) => {
+  try {
+    return await response.clone().json();
+  } catch (e) {
+    return null;
+  }
+};
+
 function ReflexRule() {
   const componentMounted = useRef(false);
 
@@ -494,9 +566,43 @@ function ReflexRule() {
   );
 
   /**
+   * Takes the stored copy of a rule after a save or a switch (OGC-1821), so
+   * the rule can be switched and saved again without reloading the page: a
+   * rule made here kept no id, so its switch sent nothing, and every rule kept
+   * the version it was loaded with, so its next save was refused as stale.
+   */
+  const takeStoredCopy = (index, id, done = () => {}) => {
+    if (id == null) {
+      done();
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/reflexrules?id=${encodeURIComponent(id)}`,
+      (stored) => {
+        if (componentMounted.current && Array.isArray(stored) && stored[0]) {
+          setRuleList((current) =>
+            current.map((rule, place) =>
+              place === index ? withStoredCopy(rule, stored[0]) : rule,
+            ),
+          );
+        }
+        done();
+      },
+    );
+  };
+
+  const releaseSubmit = () => {
+    if (componentMounted.current) {
+      setIsSubmitting(false);
+    }
+  };
+
+  /**
    * Switches one rule. A switch the server refuses turns back only that rule,
    * as the list is when the answer comes; it wrote back the whole list as it
-   * was at the click, losing a rule added while the request was out.
+   * was at the click, losing a rule added while the request was out. Saves
+   * and switches wait until the switched rule's stored copy is in, so none
+   * of them names the version the switch replaced.
    */
   const toggleRule = (e, index) => {
     const rule = ruleList[index];
@@ -507,11 +613,15 @@ function ReflexRule() {
     setActive(e);
 
     if (rule.id != null) {
+      setIsSubmitting(true);
       const endpoint = e
         ? "/rest/activate-reflexrule/" + rule.id
         : "/rest/deactivate-reflexrule/" + rule.id;
       postToOpenElisServer(endpoint, {}, (status) => {
-        if (status != 200) {
+        if (status == 200) {
+          takeStoredCopy(index, rule.id, releaseSubmit);
+        } else {
+          releaseSubmit();
           setActive(!e);
           setNotificationVisible(true);
           addNotification({
@@ -538,29 +648,30 @@ function ReflexRule() {
 
   /**
    * Tells how a save went. A saved rule whose card is off the page when the
-   * answer comes still says it was saved. A refusal says what the server
-   * gave as the reason (a duplicate or switched-off name, a condition left
-   * unfinished); every refusal read "Duplicate Calculation Name or Error
-   * while saving".
+   * answer comes still says it was saved, and takes its stored copy before
+   * Submit and the switches are offered again, so the next save or switch
+   * names the rule as stored. A refusal says what the server gave as the
+   * reason (a duplicate or switched-off name, a condition left unfinished, a
+   * rule changed since the page loaded it); every refusal read "Duplicate
+   * Calculation Name or Error while saving".
    */
   const handleSubmited = async (response, index) => {
-    setIsSubmitting(false);
     if (response?.status === 200) {
+      const saved = await bodyOf(response);
+      takeStoredCopy(
+        index,
+        saved?.id ?? ruleListRef.current[index]?.id,
+        releaseSubmit,
+      );
       setNotificationVisible(true);
-      const element = document.getElementById("submit_" + index);
-      if (element) {
-        element.disabled = true;
-      }
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
         message: intl.formatMessage({ id: "save.success" }),
       });
     } else {
-      const body = await response
-        ?.clone()
-        .json()
-        .catch(() => null);
+      const body = await bodyOf(response);
+      setIsSubmitting(false);
       setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
@@ -733,6 +844,7 @@ function ReflexRule() {
                                 id: "rulebuilder.label.toggleRule",
                               })}
                               id={index + "_toggle"}
+                              disabled={isSubmitting}
                               labelText={intl.formatMessage({
                                 id: "rulebuilder.label.toggleRule",
                               })}

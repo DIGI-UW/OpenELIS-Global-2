@@ -192,6 +192,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     public static final String CONDITION_INCOMPLETE = "reflex.error.conditionIncomplete";
     public static final String CONDITION_INVALID_COMPONENT = "reflex.error.conditionInvalidComponent";
     public static final String ACTIONS_REQUIRED = "reflex.error.actionsRequired";
+    public static final String CHANGED_SINCE_READ = "reflex.error.changedSinceRead";
 
     @Override
     @Transactional(readOnly = true)

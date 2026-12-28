@@ -70,6 +70,9 @@ const testsOfSample = {
 
 const server = vi.hoisted(() => ({
   rules: null,
+  stored: null,
+  holdStored: false,
+  arriveStored: null,
   holdMap: false,
   arriveMap: null,
   holdSampleType: false,
@@ -81,6 +84,14 @@ vi.mock("../../../utils/Utils", async () => ({
     .resolveApiErrorMessage,
   getFromOpenElisServer: vi.fn((url, callback) => {
     if (typeof callback !== "function") return;
+    if (url.startsWith("/rest/reflexrules?id=") && server.stored) {
+      const answer = () => callback([server.stored(url.split("=")[1])]);
+      if (server.holdStored) {
+        server.arriveStored = answer;
+        return;
+      }
+      return answer();
+    }
     if (url.startsWith("/rest/reflexrules"))
       return callback(server.rules ? server.rules() : rules());
     if (url === "/rest/reflexrule-options")
@@ -171,6 +182,9 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
   afterEach(() => {
     cleanup();
     server.rules = null;
+    server.stored = null;
+    server.holdStored = false;
+    server.arriveStored = null;
     server.holdMap = false;
     server.arriveMap = null;
     server.holdSampleType = false;
@@ -488,6 +502,9 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     act(() => answer(500));
 
     expect(screen.getByText("41-46 of 46 items")).toBeInTheDocument();
+    screen
+      .getAllByRole("button", { name: "Submit" })
+      .forEach((submit) => expect(submit).toBeEnabled());
     expect(shownNames()).toContain("");
     expect(notices.add).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "error" }),
@@ -495,6 +512,208 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     await user.click(screen.getByRole("button", { name: "Previous Page" }));
     await user.click(screen.getByRole("button", { name: "Previous Page" }));
     expect(screen.getAllByRole("switch")[0]).not.toBeChecked();
+  });
+
+  /** Every save is accepted and answered with the saved rule's id. */
+  const savesAnswerWithId = (id) =>
+    vi
+      .mocked(postToOpenElisServerFullResponse)
+      .mockImplementation((_url, _body, callback) =>
+        callback({
+          status: 200,
+          clone: () => ({ json: async () => ({ id }) }),
+        }),
+      );
+
+  const sentRules = () =>
+    vi
+      .mocked(postToOpenElisServerFullResponse)
+      .mock.calls.map(([, body]) => JSON.parse(body));
+
+  test("switches off a rule made with Add Rule once it is saved", async () => {
+    savesAnswerWithId(46);
+    server.stored = () => ({
+      ...rules()[0],
+      id: 46,
+      ruleName: "Made here",
+      active: true,
+      lastupdated: 2000,
+    });
+    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
+      done(200),
+    );
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    await user.click(addRule());
+    await user.type(
+      screen.getAllByLabelText(messages["rulebuilder.label.ruleName"])[5],
+      "Made here",
+    );
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue("Made here").closest("form"));
+    });
+
+    await user.click(screen.getAllByRole("switch")[5]);
+
+    expect(postToOpenElisServer).toHaveBeenCalledWith(
+      "/rest/deactivate-reflexrule/46",
+      {},
+      expect.any(Function),
+    );
+  });
+
+  test("saves a rule again with the copy stored by its last save", async () => {
+    savesAnswerWithId(1);
+    server.stored = () => ({ ...rules()[0], lastupdated: 2000 });
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    const form = () => screen.getByDisplayValue(name(1)).closest("form");
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+
+    expect(sentRules()).toHaveLength(2);
+    expect(sentRules()[1]).toMatchObject({ id: 1, lastupdated: 2000 });
+  });
+
+  test("saves a rule after a switch with the copy the switch stored", async () => {
+    savesAnswerWithId(1);
+    server.stored = () => ({ ...rules()[0], active: true, lastupdated: 3000 });
+    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
+      done(200),
+    );
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    await user.click(screen.getAllByRole("switch")[0]);
+
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+
+    expect(sentRules()[0]).toMatchObject({
+      id: 1,
+      active: true,
+      lastupdated: 3000,
+    });
+  });
+
+  test("takes each condition's and action's stored ids, matched by what they say", async () => {
+    savesAnswerWithId(1);
+    const first = rules()[0];
+    const secondCondition = {
+      ...first.conditions[0],
+      id: null,
+      testId: GLUCOSE,
+      value: "9",
+    };
+    server.rules = () => [
+      { ...first, conditions: [first.conditions[0], secondCondition] },
+    ];
+    server.stored = () => ({
+      ...first,
+      lastupdated: 2000,
+      conditions: [
+        { ...secondCondition, id: 92, testAnalyteId: 602 },
+        { ...first.conditions[0], id: 91, testAnalyteId: 601 },
+      ],
+      actions: [{ ...first.actions[0], id: 71, testReflexId: 81 }],
+    });
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    const form = () => screen.getByDisplayValue(name(1)).closest("form");
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+
+    const resent = sentRules()[1];
+    expect(
+      resent.conditions.map(({ id, testAnalyteId, testId }) => ({
+        id,
+        testAnalyteId,
+        testId,
+      })),
+    ).toEqual([
+      { id: 91, testAnalyteId: 601, testId: UREA },
+      { id: 92, testAnalyteId: 602, testId: GLUCOSE },
+    ]);
+    expect(resent.actions[0]).toMatchObject({ id: 71, testReflexId: 81 });
+  });
+
+  test("holds Submit and the switches until a saved rule's stored copy is in", async () => {
+    savesAnswerWithId(1);
+    server.stored = () => ({ ...rules()[0], lastupdated: 2000 });
+    server.holdStored = true;
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+
+    expect(screen.getAllByRole("switch")[0]).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: "Submit" })[0]).toBeDisabled();
+
+    act(() => server.arriveStored());
+
+    expect(screen.getAllByRole("switch")[0]).toBeEnabled();
+    expect(screen.getAllByRole("button", { name: "Submit" })[0]).toBeEnabled();
+  });
+
+  test("holds Submit until a switched rule's stored copy is in", async () => {
+    server.stored = () => ({ ...rules()[0], active: true, lastupdated: 3000 });
+    server.holdStored = true;
+    vi.mocked(postToOpenElisServer).mockImplementation((_url, _body, done) =>
+      done(200),
+    );
+    const user = userEvent.setup();
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    await user.click(screen.getAllByRole("switch")[0]);
+
+    expect(screen.getAllByRole("button", { name: "Submit" })[0]).toBeDisabled();
+    act(() => server.arriveStored());
+    expect(screen.getAllByRole("button", { name: "Submit" })[0]).toBeEnabled();
+  });
+
+  test("says why a save of a rule changed elsewhere is refused", async () => {
+    vi.mocked(postToOpenElisServerFullResponse).mockImplementation(
+      (_url, _body, callback) =>
+        callback({
+          status: 409,
+          clone: () => ({
+            json: async () => ({
+              messageKey: "reflex.error.changedSinceRead",
+              messageArgs: { name: name(1) },
+            }),
+          }),
+        }),
+    );
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+
+    expect(notices.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: messages["reflex.error.changedSinceRead"].replace(
+          "{name}",
+          name(1),
+        ),
+      }),
+    );
   });
 
   test("a blank rule typed into is blank again on the next visit", async () => {
