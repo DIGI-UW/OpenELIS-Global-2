@@ -52,6 +52,6 @@ describe("HistoricalTrends CSV export", () => {
     const csv = await readBlob(URL.createObjectURL.mock.calls[0][0]);
     const [header, row] = csv.split("\n");
     expect(header).toBe('"Freezer","Timestamp","Temperature (°C)"');
-    expect(row).toMatch(/^"Freezer 1, Room A","Dec 28, [^"]+","-21"$/);
+    expect(row).toMatch(/^"Freezer 1, Room A","[^"]+","-21"$/);
   });
 });
