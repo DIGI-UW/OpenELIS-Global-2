@@ -1,6 +1,7 @@
 package org.openelisglobal.config;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -89,13 +90,17 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
     /**
      * Keeps argument validation failures on 400: handleRuntimeException would
      * otherwise claim them, since IllegalArgumentException is a RuntimeException.
-     * Logged as a warning without a stack trace: bad client input is not a server
-     * crash, but the same exception thrown by server code (a query parameter of the
-     * wrong type, for example) must still show up in the log.
+     * Logged as a warning with the exception type and the OpenELIS line that led to
+     * it: bad client input is not a server crash, but the same exception thrown by
+     * server code (a stored number that does not parse, for example) must still be
+     * traceable.
      */
     @ExceptionHandler(value = { IllegalArgumentException.class })
     protected ResponseEntity<Object> handleIllegalArgumentException(IllegalArgumentException ex, WebRequest request) {
-        LogEvent.logWarn(this.getClass().getName(), "handleIllegalArgumentException", ex.getMessage());
+        String origin = Arrays.stream(ex.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith("org.openelisglobal.")).findFirst()
+                .map(StackTraceElement::toString).orElse("outside OpenELIS code");
+        LogEvent.logWarn(this.getClass().getName(), "handleIllegalArgumentException", ex + " at " + origin);
         Map<String, Object> body = buildGenericErrorBody(HttpStatus.BAD_REQUEST);
         body.put("message", ex.getMessage());
         return new ResponseEntity<>(body, new HttpHeaders(), HttpStatus.BAD_REQUEST);
