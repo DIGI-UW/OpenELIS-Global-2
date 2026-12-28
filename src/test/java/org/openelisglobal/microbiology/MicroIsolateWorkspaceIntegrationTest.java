@@ -101,6 +101,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroCaseTimelineService timeline;
     @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private org.openelisglobal.referral.service.ReferralReasonService reasons;
@@ -230,6 +232,38 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(ids.contains(allowed.getId()));
         assertFalse(ids.contains(unset.getId()));
         assertFalse(ids.contains(disabled.getId()));
+    }
+
+    @Test
+    public void theWorkspaceNamesTheOrdersReferringLabAsTheReceivedIsolatesSender() {
+        var referringClinic = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (referringClinic == null) {
+            referringClinic = new org.openelisglobal.organization.valueholder.OrganizationType();
+            referringClinic.setName("referring clinic");
+            referringClinic.setSysUserId(writer);
+            organizationTypes.insert(referringClinic);
+        }
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupReferringClinic = tableIds.REFERRING_ORG_TYPE_ID;
+        tableIds.REFERRING_ORG_TYPE_ID = referringClinic.getId();
+        try {
+            var lab = new org.openelisglobal.organization.valueholder.Organization();
+            lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+            lab.setMlsSentinelLabFlag("N");
+            lab.setIsActive("Y");
+            organizations.insert(lab);
+            organizations.linkOrganizationAndType(lab, referringClinic.getId());
+            var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+            requester.setSampleId(Long.parseLong(source.getSample().getId()));
+            requester.setRequesterId(lab.getId());
+            requester.setRequesterTypeId(tableIds.ORGANIZATION_REQUESTER_TYPE_ID);
+            requester.setSysUserId(writer);
+            sampleRequesters.insert(requester);
+
+            assertEquals(lab.getId(), reload().referringOrganizationId);
+        } finally {
+            tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinic;
+        }
     }
 
     private MicroIsolateWorkspaceForm reload() {
@@ -577,6 +611,59 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var isolate = reload().isolates.stream().filter(i -> i.id().equals(picked)).findFirst().orElseThrow();
         assertFalse(isolate.received());
         assertEquals(organismB, isolate.organismId());
+    }
+
+    @Test
+    public void theReferringLabsAstIsEnteredOnTheIsolateCarryingTheSenderDetails() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        var ampicillin = fixtures.createReferenceData(method).antibiotic();
+        var gentamicin = fixtures.createReferenceData(method).antibiotic();
+        var ast = new MicroIsolateWorkspaceRequestForm();
+        ast.referringAst = java.util.List.of(
+                new MicroIsolateWorkspaceRequestForm.ReferringAst(ampicillin.getId(), "DISK", new BigDecimal("14"),
+                        "RESISTANT", "CLSI 2024"),
+                new MicroIsolateWorkspaceRequestForm.ReferringAst(gentamicin.getId(), null, null, "SUSCEPTIBLE", null));
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", ast, writer)).getMessage());
+        var sender = senderDetails();
+        sender.reportedIdentificationMethod = "API 20E";
+        sender.reportedPerformer = "J. Kila, provincial laboratory";
+        workspace.act(c.getId(), carrier, "received-origin", sender, writer);
+        reload();
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), contaminant, "referring-ast", ast, writer)).getMessage());
+        var unreadable = new MicroIsolateWorkspaceRequestForm();
+        unreadable.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(
+                ampicillin.getId(), "DISK", new BigDecimal("14"), "NO_BREAKPOINT", null));
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", unreadable, writer)).getMessage());
+        var uninterpreted = new MicroIsolateWorkspaceRequestForm();
+        uninterpreted.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(
+                ampicillin.getId(), "DISK", new BigDecimal("14"), null, null));
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", uninterpreted, writer)).getMessage());
+
+        workspace.act(c.getId(), carrier, "referring-ast", ast, writer);
+        reload();
+        var corrected = new MicroIsolateWorkspaceRequestForm();
+        corrected.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(ampicillin.getId(),
+                "DISK", new BigDecimal("16"), "INTERMEDIATE", "CLSI 2024"));
+        workspace.act(c.getId(), carrier, "referring-ast", corrected, writer);
+
+        var referring = reload().referringResults.get(carrier);
+        assertEquals("API 20E", referring.identificationMethod());
+        assertEquals("J. Kila, provincial laboratory", referring.performer());
+        assertEquals(java.util.List
+                .of(new org.openelisglobal.microbiology.form.MicroReferringResultForm.Agent(ampicillin.getId(),
+                        ampicillin.getDisplayName(), "DISK", new BigDecimal("16.0000"), "INTERMEDIATE", "CLSI 2024")),
+                referring.agents());
+        assertNull(reload().referringResults.get(contaminant));
     }
 
     private MicroIsolateWorkspaceRequestForm senderDetails() {

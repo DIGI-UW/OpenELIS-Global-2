@@ -10,6 +10,8 @@ public class MicroIsolateWorkspaceForm {
     public List<Isolate> isolates;
     public List<Referral> referrals;
     public boolean referred;
+    public String referringOrganizationId;
+    public java.util.Map<String, MicroReferringResultForm> referringResults = new java.util.LinkedHashMap<>();
 
     public record Isolate(String id, String label, String cultureId, String cultureLabel, String sourceSampleItemId,
             String sampleItemId, String sampleItemLabel, String gramStain, String colonyMorphology, String significance,
@@ -33,7 +35,7 @@ public class MicroIsolateWorkspaceForm {
 
     public static class Options {
         public List<IdValuePair> sampleTypes, originalSpecimenTypes, organizations, referralOrganizations, reasons,
-                methods;
+                methods, antibiotics;
         public List<Test> tests;
         public List<Source> sources;
     }
