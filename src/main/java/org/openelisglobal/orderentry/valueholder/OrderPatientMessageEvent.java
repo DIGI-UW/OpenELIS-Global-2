@@ -22,9 +22,12 @@ public class OrderPatientMessageEvent extends BaseObject<Integer> {
 
     private static final long serialVersionUID = 1L;
 
-    /** The channel a patient box asks for. */
+    /**
+     * The box ticked or unticked: a patient channel, or RESULT for "Include the
+     * result" (OGC-1506 FR-F3).
+     */
     public enum Channel {
-        SMS, EMAIL
+        SMS, EMAIL, RESULT
     }
 
     @Id

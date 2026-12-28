@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,7 +32,9 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationNature;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationPersonType;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
 import org.openelisglobal.orderentry.form.PatientMessageChoice;
+import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent.Channel;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
@@ -46,6 +49,7 @@ public class OrderPatientMessageServiceIntegrationTest extends BaseWebContextSen
     private static final String REQUESTED = "987710";
     private static final String ANALYZED = "987711";
     private static final String NOT_ON_ORDER = "987712";
+    private static final String FIRST_ANALYSIS = "987710";
     private static final String USER = "1";
 
     @Autowired
@@ -80,6 +84,9 @@ public class OrderPatientMessageServiceIntegrationTest extends BaseWebContextSen
     }
 
     private void cleanRows() {
+        jdbcTemplate.update("DELETE FROM clinlims.order_patient_result_sent WHERE analysis_id IN (987710, 987711)");
+        jdbcTemplate.update("DELETE FROM clinlims.analysis WHERE id = 987711");
+        jdbcTemplate.update("DELETE FROM clinlims.sample_item WHERE id = 987711");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message_event WHERE sample_id = 987710");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message WHERE sample_id = 987710");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_message_asked WHERE sample_id = 987710");
@@ -354,5 +361,145 @@ public class OrderPatientMessageServiceIntegrationTest extends BaseWebContextSen
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private static PatientMessageChoice withResult(String testId, boolean sms, boolean email) {
+        return new PatientMessageChoice(testId, null, sms, email, true);
+    }
+
+    private Boolean includeResultOf(String testId) {
+        return jdbcTemplate.queryForObject("SELECT include_result FROM clinlims.order_patient_message"
+                + " WHERE sample_id = 987710 AND test_id = " + testId, Boolean.class);
+    }
+
+    @Test
+    public void includeTheResultIsKeptWithATickedBoxAndRecorded() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, true, false)), USER);
+
+        assertTrue(includeResultOf(REQUESTED));
+        assertEquals(List.of(REQUESTED + " SMS ticked by 1", REQUESTED + " RESULT ticked by 1"), events());
+    }
+
+    @Test
+    public void includeTheResultWithoutATickedBoxIsNotKept() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, false, false)), USER);
+
+        assertFalse("Without a ticked box there is no message to carry the result", includeResultOf(REQUESTED));
+        assertTrue(events().isEmpty());
+    }
+
+    @Test
+    public void includeTheResultOfAReadyNoticeOnlyTestIsNotKept() {
+        Mockito.when(testNotificationConfigService.getPatientMessages(REQUESTED))
+                .thenReturn(PatientMessages.NOTICE_ONLY);
+
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, true, false), withResult(ANALYZED, true, false)),
+                USER);
+
+        assertFalse("The lab does not send this test's results to patients", includeResultOf(REQUESTED));
+        assertTrue(includeResultOf(ANALYZED));
+        assertEquals(List.of(REQUESTED + " SMS ticked by 1", ANALYZED + " SMS ticked by 1",
+                ANALYZED + " RESULT ticked by 1"), events());
+    }
+
+    @Test
+    public void untickingTheLastBoxUnticksIncludeTheResult() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, true, true)), USER);
+
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, false, true)), USER);
+        assertTrue("One box is still ticked", includeResultOf(REQUESTED));
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, false, false)), USER);
+
+        assertFalse(includeResultOf(REQUESTED));
+        assertEquals(List.of(REQUESTED + " SMS ticked by 1", REQUESTED + " EMAIL ticked by 1",
+                REQUESTED + " RESULT ticked by 1", REQUESTED + " SMS unticked by 1", REQUESTED + " EMAIL unticked by 1",
+                REQUESTED + " RESULT unticked by 1"), events());
+    }
+
+    @Test
+    public void untickingIncludeTheResultAloneIsSavedAndRecorded() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, true, false)), USER);
+
+        service.saveChoices(SAMPLE_ID, List.of(choice(REQUESTED, true, false)), USER);
+
+        assertFalse(includeResultOf(REQUESTED));
+        assertEquals(List.of(REQUESTED + " SMS ticked by 1", REQUESTED + " RESULT ticked by 1",
+                REQUESTED + " RESULT unticked by 1"), events());
+    }
+
+    @Test
+    public void theOrderReadBackCarriesIncludeTheResult() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, true, false), choice(ANALYZED, false, true)),
+                USER);
+
+        Map<String, PatientMessageChoice> read = service.choicesFor(SAMPLE_ID).stream()
+                .collect(Collectors.toMap(PatientMessageChoice::getTestId, c -> c));
+        Map<String, PatientMessageChoice> stored = service.storedChoices(SAMPLE_ID);
+
+        assertTrue(read.get(REQUESTED).isIncludeResult());
+        assertFalse(read.get(ANALYZED).isIncludeResult());
+        assertTrue(stored.get(REQUESTED).isIncludeResult());
+        assertFalse(stored.get(ANALYZED).isIncludeResult());
+    }
+
+    /**
+     * A second analysis of the requested test on a tube of its own, as an order
+     * holding the same test on two samples.
+     */
+    private String secondAnalysisOfTheSameTest() {
+        jdbcTemplate.update("INSERT INTO clinlims.sample_item (id, samp_id, sort_order, status_id, lastupdated)"
+                + " VALUES (987711, 987710, 2, 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, analysis_type, revision,"
+                + " status_id, lastupdated) VALUES (987711, 987711, 987711, 'ROUTINE', 1, 1, now())");
+        return "987711";
+    }
+
+    @Test
+    public void aResultSentIsRecordedPerAnalysisAndChannel() {
+        String second = secondAnalysisOfTheSameTest();
+        assertTrue("Nothing has been sent yet", service.resultChannelsSent(SAMPLE_ID).isEmpty());
+
+        service.recordResultSent(FIRST_ANALYSIS, Channel.EMAIL);
+        service.recordResultSent(FIRST_ANALYSIS, Channel.SMS);
+        service.recordResultSent(FIRST_ANALYSIS, Channel.SMS);
+
+        assertEquals("The same test on the second tube has not been sent",
+                Map.of(FIRST_ANALYSIS, Set.of(Channel.SMS, Channel.EMAIL)), service.resultChannelsSent(SAMPLE_ID));
+        service.recordResultSent(second, Channel.EMAIL);
+        assertEquals(Map.of(FIRST_ANALYSIS, Set.of(Channel.SMS, Channel.EMAIL), second, Set.of(Channel.EMAIL)),
+                service.resultChannelsSent(SAMPLE_ID));
+    }
+
+    @Test
+    public void aSavedOrderKeepsTheResultsAlreadySent() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(ANALYZED, true, false)), USER);
+        service.recordResultSent(FIRST_ANALYSIS, Channel.SMS);
+
+        service.saveChoices(SAMPLE_ID, List.of(withResult(ANALYZED, true, true)), USER);
+
+        assertEquals(Map.of(FIRST_ANALYSIS, Set.of(Channel.SMS)), service.resultChannelsSent(SAMPLE_ID));
+    }
+
+    @Test
+    public void recordingAnotherChannelOrNoAnalysisChangesNothing() {
+        service.recordResultSent(FIRST_ANALYSIS, Channel.RESULT);
+        service.recordResultSent("not-an-analysis", Channel.SMS);
+        service.recordResultSent(null, Channel.EMAIL);
+
+        assertTrue(service.resultChannelsSent(SAMPLE_ID).isEmpty());
+    }
+
+    @Test
+    public void theOrderHistoryNamesIncludeTheResult() {
+        service.saveChoices(SAMPLE_ID, List.of(withResult(REQUESTED, false, true)), USER);
+        service.saveChoices(SAMPLE_ID, List.of(choice(REQUESTED, false, true)), USER);
+
+        List<String> items = service.auditTrailItems(SAMPLE_ID).stream().map(item -> item.getItem() + " | "
+                + item.getAttribute() + " | " + item.getIdentifier() + " | " + item.getNewValue())
+                .collect(Collectors.toList());
+
+        assertEquals(List.of("Patient messages | ticked | OPM Requested Test | Email",
+                "Include the result | ticked | OPM Requested Test | ",
+                "Include the result | unticked | OPM Requested Test | "), items);
     }
 }
