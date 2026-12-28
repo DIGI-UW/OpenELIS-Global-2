@@ -7,6 +7,7 @@ import org.openelisglobal.containertype.form.ContainerProposalView;
 import org.openelisglobal.containertype.service.ContainerProposalService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
  * only; nothing is saved.
  */
 @RestController
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class ContainerProposalRestController extends BaseRestController {
 
     @Autowired

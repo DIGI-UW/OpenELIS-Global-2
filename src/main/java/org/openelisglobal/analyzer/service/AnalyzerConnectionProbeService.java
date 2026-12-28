@@ -46,12 +46,14 @@ public class AnalyzerConnectionProbeService {
             throw new AnalyzerConnectionProbeException("analyzer.testConnection.bridge.profileMissing");
         }
 
-        ObjectNode connection = bridgeCall(() -> bridgeClient.getConnection(connectionId));
+        BridgeAnalyzerConnectionClient selected = bridgeCall(
+                () -> analyzer.getBridgeId() == null ? bridgeClient : bridgeClient.remote(analyzer.getBridgeId()));
+        ObjectNode connection = bridgeCall(() -> selected.getConnection(connectionId));
         requireMatchingConnection(exactAnalyzerId, connectionId, profile, connection);
         int configRevision = connection.path("configRevision").asInt(0);
         String configFingerprint = connection.path("configFingerprint").asText(null);
         String requestId = requireText(requestIdSupplier.get(), "analyzer.testConnection.bridge.invalidEvidence");
-        ObjectNode evidence = bridgeCall(() -> bridgeClient.probe(connectionId, configRevision, requestId));
+        ObjectNode evidence = bridgeCall(() -> selected.probe(connectionId, configRevision, requestId));
         requireMatchingEvidence(connectionId, profile, configRevision, configFingerprint, requestId, evidence);
         try {
             return objectMapper.treeToValue(evidence, AnalyzerConnectionProbeView.class);
@@ -87,7 +89,7 @@ public class AnalyzerConnectionProbeService {
         return profile.names(profileRef.path("profileId").asText(null), profileRef.path("revision").asInt(0));
     }
 
-    private ObjectNode bridgeCall(Supplier<ObjectNode> call) {
+    private <T> T bridgeCall(Supplier<T> call) {
         try {
             return call.get();
         } catch (BridgeAnalyzerConnectionException exception) {
