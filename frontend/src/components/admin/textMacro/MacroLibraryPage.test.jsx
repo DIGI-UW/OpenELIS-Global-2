@@ -159,6 +159,54 @@ describe("MacroLibraryPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows each phrase's source and filters the library by it", async () => {
+    const user = userEvent.setup();
+    getAdminMacroPage.mockResolvedValue({
+      items: [
+        {
+          id: "gpc",
+          code: ".gpc",
+          expansionText: "Gram-positive cocci",
+          category: "GRAM_STAIN",
+          contexts: ["MICROBIOLOGY_CULTURE_READING"],
+          active: true,
+          source: "PACKAGED",
+          packageName: "Reviewed test package",
+          packageVersion: "2026.1",
+        },
+        {
+          id: "ng24",
+          code: ".ng24",
+          expansionText: "No growth at 24 hours",
+          category: "CULTURE",
+          contexts: ["MICROBIOLOGY_CULTURE_READING"],
+          active: true,
+          source: "LOCAL",
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 2,
+    });
+    renderPage();
+
+    expect(
+      await screen.findByRole("columnheader", { name: "Source" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(".gpc").closest("tr")).toHaveTextContent(
+      "Reviewed test package 2026.1",
+    );
+    expect(screen.getByText(".ng24").closest("tr")).toHaveTextContent("Local");
+
+    await user.selectOptions(screen.getByLabelText("Source"), "local");
+    await waitFor(() =>
+      expect(getAdminMacroPage).toHaveBeenLastCalledWith(
+        expect.stringContaining("source=local"),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("loads exact edit state from a bookmark and saves without an actor field", async () => {
     const user = userEvent.setup();
     renderPage(
