@@ -177,7 +177,7 @@ public class MicroPatientReportService {
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
                     choices.getValidatedAntibioticIds(isolate.getId()).size()));
         }
-        form.classification = dst.evaluate(caseId).classification;
+        form.classification = dst.evaluate(caseId, true).classification;
         form.notes.addAll(0,
                 timeline.getReportNotes(caseId).stream().filter(n -> includedNoteTarget(form, n.targetType, n.targetId))
                         .map(n -> new MicroPatientReportForm.Note(n.note, n.performedByDisplay, n.occurredAt,

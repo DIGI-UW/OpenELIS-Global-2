@@ -44,6 +44,14 @@ public class MicroDstService {
     }
 
     public MicroDstForm evaluate(String caseId) {
+        return evaluate(caseId, false);
+    }
+
+    /**
+     * With {@code printed}, each drug is called from the results the patient report
+     * prints, while a discordance the validator resolved keeps its resolution.
+     */
+    public MicroDstForm evaluate(String caseId, boolean printed) {
         var form = new MicroDstForm();
         var identified = isolates.getByCaseId(caseId).stream().filter(i -> i.getCancelledAt() == null
                 && "CONFIRMED".equals(i.getIdentificationStatus()) && i.getOrganismId() != null).toList();
@@ -59,16 +67,23 @@ public class MicroDstService {
         Map<String, MicroAstRunAntibiotic> notTested = new HashMap<>();
         for (var i : tb)
             notTested.putAll(choices.getNotTested(i.getId()));
+        Set<MicroDstForm.Evidence> hidden = new HashSet<>();
         for (var i : tb)
-            for (var r : choices.getSelectedReadings(i.getId()))
-                evidence.computeIfAbsent(r.getAntibioticId(), x -> new ArrayList<>()).add(new MicroDstForm.Evidence(
-                        "PHENOTYPIC", r.getId(), MicroAstReportChoiceService.interpretation(r)));
+            for (var r : choices.getSelectedReadings(i.getId())) {
+                var phenotypic = new MicroDstForm.Evidence("PHENOTYPIC", r.getId(),
+                        MicroAstReportChoiceService.interpretation(r));
+                evidence.computeIfAbsent(r.getAntibioticId(), x -> new ArrayList<>()).add(phenotypic);
+                if (printed && !choices.printed(r))
+                    hidden.add(phenotypic);
+            }
         var configured = bindings.getBindings();
         for (var a : links.getAnalyses(caseId)) {
             var link = links.getByCaseAndAnalysis(caseId, a.getId());
             if (link.getPlacement() == null || !MicroCaseAnalysis.SPECIMEN_TEST_PLACEMENTS.contains(link.getPlacement())
                     || statuses.getAnalysisStatusForID(a.getStatusId()) != AnalysisStatus.Finalized)
                 continue;
+            boolean hide = printed
+                    && !(MicroPatientReportService.selected(link) && MicroPatientReportService.onPatientReport(a));
             for (var result : results.getResultsByAnalysis(a)) {
                 if (result.getTestResult() == null || result.getTestResult().getComponentId() == null)
                     continue;
@@ -78,12 +93,14 @@ public class MicroDstService {
                         String interpretation = Objects.equals(b.getResistantValue(), result.getValue()) ? "RESISTANT"
                                 : Objects.equals(b.getSusceptibleValue(), result.getValue()) ? "SUSCEPTIBLE"
                                         : "INDETERMINATE";
-                        evidence.computeIfAbsent(b.getAntibioticId(), x -> new ArrayList<>())
-                                .add(new MicroDstForm.Evidence("MOLECULAR", result.getId(), interpretation));
+                        var molecular = new MicroDstForm.Evidence("MOLECULAR", result.getId(), interpretation);
+                        evidence.computeIfAbsent(b.getAntibioticId(), x -> new ArrayList<>()).add(molecular);
+                        if (hide)
+                            hidden.add(molecular);
                     }
             }
         }
-        if (tb.isEmpty() && evidence.isEmpty()) {
+        if (tb.isEmpty() && evidence.values().stream().flatMap(List::stream).allMatch(hidden::contains)) {
             form.classification = "NOT_APPLICABLE";
             return form;
         }
@@ -101,7 +118,8 @@ public class MicroDstService {
                     .getOrDefault(antibiotic.getId(), List.of()).stream().sorted(Comparator
                             .comparing(MicroDstForm.Evidence::source).thenComparing(MicroDstForm.Evidence::sourceId))
                     .toList();
-            var observed = entries.stream().map(MicroDstForm.Evidence::interpretation)
+            var shown = entries.stream().filter(e -> !hidden.contains(e)).toList();
+            var observed = shown.stream().map(MicroDstForm.Evidence::interpretation)
                     .filter(v -> Set.of("SUSCEPTIBLE", "RESISTANT").contains(v))
                     .collect(java.util.stream.Collectors.toSet());
             var phenotypic = calls(entries, "PHENOTYPIC");
@@ -113,7 +131,7 @@ public class MicroDstService {
                             && r.getEvidenceFingerprint().equals(fingerprint))
                     .max(Comparator.comparing(MicroDstResolution::getResolvedAt)).orElse(null);
             String interpretation = discordant ? resolution == null ? "DISCORDANT" : resolution.getInterpretation()
-                    : observed.size() == 1 && entries.stream()
+                    : observed.size() == 1 && shown.stream()
                             .allMatch(e -> Set.of("SUSCEPTIBLE", "RESISTANT").contains(e.interpretation()))
                                     ? observed.iterator().next()
                                     : "INDETERMINATE";
@@ -126,7 +144,7 @@ public class MicroDstService {
                     untested == null ? null : untested.getNotTestedReason(),
                     untested == null ? null : untested.getNotTestedNote()));
             classification.add(
-                    new MicroTbResistanceClassifier.Drug(antibiotic.getId(), role, interpretation, !entries.isEmpty()));
+                    new MicroTbResistanceClassifier.Drug(antibiotic.getId(), role, interpretation, !shown.isEmpty()));
         }
         form.drugs = drugs;
         form.classification = MicroTbResistanceClassifier.classify(classification).name();
