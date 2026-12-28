@@ -72,7 +72,10 @@ const ProgramDashboard = () => {
       currentPage,
     });
 
-    const formatted = form.orderPrograms.map((item) => ({
+    const orderPrograms = Array.isArray(form.orderPrograms)
+      ? form.orderPrograms
+      : [];
+    const formatted = orderPrograms.map((item) => ({
       id: String(item.programSampleId),
       patientId: item.patientPK,
       patientName: `${item.firstName || ""} ${item.lastName || ""}`,
