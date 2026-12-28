@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Switch } from "react-router-dom";
 import messages from "../../../languages/en.json";
 import BoxCreation from "../BoxCreation";
 import AddToBoxModal from "../AddToBoxModal";
+import { NotificationContext } from "../../layout/contexts";
 
 vi.mock("../../common/PageBreadCrumb", () => ({
   default: function MockBreadCrumb() {
@@ -277,5 +278,94 @@ describe("Add to Box hands the sample to Create Box", () => {
     expect(destinationField()).toHaveTextContent("Alpha Lab");
     expect(summaryValue("Destination")).toBe("Alpha Lab");
     expectNoLinkMessages();
+  });
+});
+
+describe("Create Box takes only samples referred to its destination", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("refuses a scanned sample referred to another lab and names both labs", async () => {
+    const fetchMock = serve({
+      "/rest/unassigned-sample/items/search?accessionNumber=DEV0100001": () =>
+        jsonResponse([sampleForAlpha]),
+    });
+    const addNotification = vi.fn();
+    render(
+      <MemoryRouter
+        initialEntries={["/SampleShipment/create-box?facilityId=12"]}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <NotificationContext.Provider value={{ addNotification }}>
+            <Route path="/SampleShipment/create-box">
+              <BoxCreation />
+            </Route>
+          </NotificationContext.Provider>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+    await settled(fetchMock);
+    await waitFor(() =>
+      expect(destinationField()).toHaveTextContent("Bravo Lab"),
+    );
+
+    const search = document.getElementById("sampleSearch");
+    fireEvent.change(search, { target: { value: "DEV0100001-1" } });
+    fireEvent.keyDown(search, { key: "Enter" });
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message:
+            "DEV0100001-1 is referred to Alpha Lab, so it cannot go in a box for Bravo Lab.",
+        }),
+      ),
+    );
+    expect(summaryValue("Samples Added")).toBe("0");
+  });
+});
+
+describe("Add to Box says why the server refused the sample", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("shows the refusal in the user's language, naming the sample", async () => {
+    serve({
+      "/rest/shipping-box/by-facility/11": () =>
+        jsonResponse([{ id: 31, boxId: "BOX-0031", state: "DRAFT" }]),
+      "/rest/box-sample/items": () =>
+        jsonResponse(
+          {
+            error: "No referral of sample DEV0100001 still waits",
+            messageKey: "shipment.error.referralNotShippable",
+            messageArgs: { accessionNumber: "DEV0100001" },
+          },
+          400,
+        ),
+    });
+    render(
+      <MemoryRouter>
+        <IntlProvider locale="en" messages={messages}>
+          <AddToBoxModal open sample={sampleForAlpha} onClose={() => {}} />
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Add Sample to Box",
+    });
+    const addToBox = within(dialog).getByRole("button", { name: "Add to Box" });
+    await waitFor(() => expect(addToBox).toBeEnabled());
+    fireEvent.click(addToBox);
+
+    expect(
+      await within(dialog).findByText(
+        "DEV0100001 no longer waits to be shipped: its referral was rejected, answered or cancelled.",
+      ),
+    ).toBeInTheDocument();
   });
 });
