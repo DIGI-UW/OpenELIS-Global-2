@@ -19,7 +19,8 @@ public final class MicroPatientReportRows {
         heading(rows, "culture");
         for (var row : report.cultures) {
             text(rows, row.label() + ": " + message("outcome." + row.outcome()) + "; " + message("incubation") + ": "
-                    + row.incubationHours() + " " + message("hours"));
+                    + row.incubationHours() + " " + message("hours")
+                    + (row.colonyCount() == null ? "" : "; " + message("colonyCount") + ": " + row.colonyCount()));
             notes(rows, report.notes, "CULTURE", row.id());
         }
         for (var isolate : report.isolates) {

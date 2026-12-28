@@ -21,7 +21,7 @@ public class MicroPatientReportForm {
     }
 
     public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
-            BigDecimal incubationHours) {
+            BigDecimal incubationHours, String colonyCount) {
     }
 
     public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
