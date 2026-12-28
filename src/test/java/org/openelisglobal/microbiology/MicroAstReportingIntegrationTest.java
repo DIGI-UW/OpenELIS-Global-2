@@ -2017,7 +2017,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var expert = result.rows.stream().filter(r -> drugB.equals(r.antibioticId)).findFirst().orElseThrow();
         assertEquals("SUSCEPTIBLE", expert.measured);
         assertEquals("RESISTANT", expert.interpretation);
-        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R",
+        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R (v1)",
                 expert.expertRule);
         assertEquals(rule.getId(), expert.reportRuleId);
         assertTrue(expert.reported);

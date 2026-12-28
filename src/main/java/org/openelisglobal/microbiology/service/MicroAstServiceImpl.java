@@ -516,6 +516,7 @@ public class MicroAstServiceImpl implements MicroAstService {
             form.performedByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService, event.getPerformedBy(),
                     userDisplayById);
             form.ruleId = event.getRuleId();
+            form.ruleVersion = event.getRuleVersion();
             return form;
         }).toList();
     }
@@ -1457,7 +1458,8 @@ public class MicroAstServiceImpl implements MicroAstService {
                             && !rule.getInterpretation().equals(reading.interpretation))
                     .ifPresent(rule -> {
                         row.interpretation = rule.getInterpretation();
-                        row.expertRule = expertRuleReason(organism, antibioticId, row.antibioticName);
+                        row.expertRule = expertRuleReason(organism, antibioticId, row.antibioticName,
+                                rule.getVersion());
                     });
             var reportingRule = reportingRuleDAO.findBest(antibioticId, organismId, organismGroups, sampleTypeId,
                     clinicalContext);
@@ -1489,10 +1491,12 @@ public class MicroAstServiceImpl implements MicroAstService {
             return;
         }
         String reason = expertRuleReason(organism, reading.getAntibioticId(),
-                antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName).orElse(null));
+                antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName).orElse(null),
+                rule.getVersion());
         reading.setOverrideInterpretation(rule.getInterpretation());
         reading.setOverrideReason(reason);
         reading.setOverrideRuleId(rule.getId());
+        reading.setOverrideRuleVersion(rule.getVersion());
         if (reading.contradictsExpertRule()) {
             run.setAnalyzerFlagsAcknowledgedAt(null);
             run.setAnalyzerFlagsAcknowledgedBy(null);
@@ -1501,15 +1505,16 @@ public class MicroAstServiceImpl implements MicroAstService {
         }
         readingDAO.update(reading);
         recordOverrideEvent(reading.getId(), MicroAstOverrideAction.OVERRIDE, reading.getInterpretation(),
-                rule.getInterpretation(), reason, performedBy, rule.getId());
+                rule.getInterpretation(), reason, performedBy, rule.getId(), rule.getVersion());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy, reason,
                 "{\"readingId\":\"" + reading.getId() + "\",\"ruleId\":\"" + rule.getId() + "\"}");
     }
 
-    static String expertRuleReason(MicroOrganism organism, String antibioticId, String antibioticDisplayName) {
+    static String expertRuleReason(MicroOrganism organism, String antibioticId, String antibioticDisplayName,
+            int ruleVersion) {
         String organismLabel = firstNonBlank(organism.getDisplayName(), organism.getOrganismGroup());
         String antibioticLabel = firstNonBlank(antibioticDisplayName, antibioticId);
-        return "Expert rule: " + organismLabel + ", " + antibioticLabel + " always R";
+        return "Expert rule: " + organismLabel + ", " + antibioticLabel + " always R (v" + ruleVersion + ")";
     }
 
     private String effectiveInterpretation(MicroAstReading reading) {
@@ -1520,6 +1525,11 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     private void recordOverrideEvent(String readingId, MicroAstOverrideAction action, String fromInterpretation,
             String toInterpretation, String reason, String performedBy, String ruleId) {
+        recordOverrideEvent(readingId, action, fromInterpretation, toInterpretation, reason, performedBy, ruleId, null);
+    }
+
+    private void recordOverrideEvent(String readingId, MicroAstOverrideAction action, String fromInterpretation,
+            String toInterpretation, String reason, String performedBy, String ruleId, Integer ruleVersion) {
         MicroCaseServiceImpl.requireText(performedBy, "performedBy");
         MicroAstOverrideEvent event = new MicroAstOverrideEvent();
         event.setReadingId(readingId);
@@ -1530,6 +1540,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         event.setPerformedAt(MicroCaseServiceImpl.now());
         event.setPerformedBy(performedBy);
         event.setRuleId(ruleId);
+        event.setRuleVersion(ruleVersion);
         overrideEventDAO.insert(event);
     }
 
