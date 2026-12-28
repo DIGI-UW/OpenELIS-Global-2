@@ -1070,15 +1070,22 @@ export default function CaseAstWorkspace({
                 {activeIsolate.panels.map((p) => {
                   const taken =
                     draft.action === "start" && takenPanels.has(p.id);
+                  const assigned =
+                    draft.action === "assign" &&
+                    activeIsolate.assignments.some((a) => a.panelId === p.id);
                   return (
                     <SelectItem
                       key={p.id}
                       value={p.id}
-                      disabled={taken}
+                      disabled={taken || assigned}
                       text={
-                        taken
+                        taken || assigned
                           ? intl.formatMessage(
-                              { id: "microbiology.ast.panelHasRun" },
+                              {
+                                id: taken
+                                  ? "microbiology.ast.panelHasRun"
+                                  : "microbiology.ast.panelAssigned",
+                              },
                               { panel: p.label },
                             )
                           : p.label
