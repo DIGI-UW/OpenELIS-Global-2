@@ -21,7 +21,10 @@ import useSiteDateFormat from "../../../common/useSiteDateFormat";
 import { formatRunTime } from "./runFormat";
 
 export type RunExceptionKind =
-  "UNMATCHED" | "UNORDERED" | "RESULTED" | "UNMAPPED";
+  | "UNMATCHED"
+  | "UNORDERED"
+  | "RESULTED"
+  | "UNMAPPED";
 
 export interface RunExceptionRecord {
   key: string;
