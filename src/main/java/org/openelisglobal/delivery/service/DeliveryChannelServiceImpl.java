@@ -209,6 +209,6 @@ public class DeliveryChannelServiceImpl implements DeliveryChannelService {
     }
 
     private static boolean isEmail(String value) {
-        return value.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+        return value.matches("^[^@\\s]+@[^@\\s.]+\\.[^@\\s]+$");
     }
 }
