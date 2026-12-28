@@ -1847,7 +1847,8 @@ describe("User Story P1: Sample Storage Assignment", () => {
 >
 > **Execution Contract:**
 >
-> - Always use `pnpm run pw:test` scripts (never raw `pnpm exec playwright test`)
+> - Always use `pnpm run pw:test` scripts (never raw
+>   `pnpm exec playwright test`)
 > - For interactive development, export `scripts/dev-stack env` from the
 >   repository root, then run `pnpm run pw:test` from `frontend`. For CI
 >   validation, the full runner owns fresh stacks for the core and analyzer
@@ -2272,7 +2273,8 @@ git push
 ```
 
 **Note:** In Claude Code CLI environment, `ELECTRON_RUN_AS_NODE=1` breaks
-Cypress. Always use `pnpm run cy:*` scripts, NOT direct `pnpm exec cypress` commands.
+Cypress. Always use `pnpm run cy:*` scripts, NOT direct `pnpm exec cypress`
+commands.
 
 ### javax.persistence vs jakarta.persistence
 

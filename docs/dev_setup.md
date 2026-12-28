@@ -73,8 +73,7 @@ Run `up --build` to build those images from the checkout instead. That is only
 needed when a change lives inside an image rather than in the mounted WAR or
 frontend source: `Dockerfile.dev`, the frontend `Dockerfile`, frontend
 dependencies (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`) or build
-configuration
-(`vite.config.ts`, `module-federation.config.js`, `index.html`,
+configuration (`vite.config.ts`, `module-federation.config.js`, `index.html`,
 `tsconfig.json`), or Bridge and mock changes in `tools/<submodule>`. A light
 `up --build` builds only the images the light setup runs: the certificates, the
 frontend and the webapp. Without `--build`, `up` prints a warning when the

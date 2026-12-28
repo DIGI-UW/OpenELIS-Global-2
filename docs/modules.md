@@ -336,16 +336,15 @@ declares
 
 react-intl 5 declares an optional peer on TypeScript 4, so the module's
 `frontend/.npmrc` sets `legacy-peer-deps=true`; without it `npm ci` refuses
-TypeScript 6 and the Maven build stops.
-`tsconfig.json` extends the base and `npm run typecheck` (`tsc --noEmit`) runs
-in the `test` phase of `mvn verify`, next to the Vitest run, so a wrong import
-or prop fails the build before the JAR is made. The example is TypeScript
-throughout: its pages, slot component, API helpers (`src/followUpApi.ts`, with
-types that mirror the backend's DTOs), tests and `vite.config.ts`, with
-`noImplicitAny` on. A `.jsx` page still builds, but `tsc` checks neither its
-`openelis_core/*` imports nor the code inside it (the base sets
-`checkJs: false`), so a misspelt import there fails only in the browser: write
-pages as `.tsx`.
+TypeScript 6 and the Maven build stops. `tsconfig.json` extends the base and
+`npm run typecheck` (`tsc --noEmit`) runs in the `test` phase of `mvn verify`,
+next to the Vitest run, so a wrong import or prop fails the build before the JAR
+is made. The example is TypeScript throughout: its pages, slot component, API
+helpers (`src/followUpApi.ts`, with types that mirror the backend's DTOs), tests
+and `vite.config.ts`, with `noImplicitAny` on. A `.jsx` page still builds, but
+`tsc` checks neither its `openelis_core/*` imports nor the code inside it (the
+base sets `checkJs: false`), so a misspelt import there fails only in the
+browser: write pages as `.tsx`.
 
 ```json
 {
