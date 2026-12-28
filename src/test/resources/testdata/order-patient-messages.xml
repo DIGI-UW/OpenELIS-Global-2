@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+    <test id="987710" name="OPM Requested Test"
+        description="OPM Requested Test" guid="opm-guid-987710" is_active="Y"
+        lastupdated="2026-12-01 12:00:00" />
+    <test id="987711" name="OPM Analysis Test"
+        description="OPM Analysis Test" guid="opm-guid-987711" is_active="Y"
+        lastupdated="2026-12-01 12:00:00" />
+    <test id="987712" name="OPM Unrelated Test"
+        description="OPM Unrelated Test" guid="opm-guid-987712" is_active="Y"
+        lastupdated="2026-12-01 12:00:00" />
+
+    <sample id="987710" accession_number="OPM0000000001"
+        entered_date="2026-12-01 12:00:00" received_date="2026-12-01 12:00:00"
+        lastupdated="2026-12-01 12:00:00" />
+
+    <sample_type_request id="987710" sample_id="987710"
+        type_of_sample_id="987710" requested_tests="987710" />
+
+    <sample_item id="987710" samp_id="987710" sort_order="1"
+        status_id="1" lastupdated="2026-12-01 12:00:00" />
+    <analysis id="987710" sampitem_id="987710" test_id="987711"
+        analysis_type="ROUTINE" revision="1" status_id="1"
+        lastupdated="2026-12-01 12:00:00" />
+</dataset>

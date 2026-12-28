@@ -29,6 +29,14 @@ public final class RecipientAddresses {
     }
 
     /**
+     * OGC-1506 FR-F1: whether the person has a mobile or work number that
+     * {@link #patientAddress} texts when the primary phone is blank.
+     */
+    public static boolean hasFallbackPhone(Person person) {
+        return person != null && digits(firstFilled(person.getCellPhone(), person.getWorkPhone())) != null;
+    }
+
+    /**
      * The provider's email, or their primary phone, then mobile (OGC-1506 FR-B6),
      * then work, the phone Provider Management and order entry write.
      */
