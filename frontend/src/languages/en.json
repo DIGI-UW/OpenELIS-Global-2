@@ -11031,6 +11031,7 @@
   "microbiology.whonet.significance.NORMAL_FLORA": "Normal flora",
   "microbiology.whonet.significance.UNKNOWN": "Not classified",
   "microbiology.whonet.culturePurpose.description": "Clinical cultures are included by default. Add other populations explicitly when the surveillance question requires them.",
+  "microbiology.whonet.culturePurpose.excludeTagged": "Leave out tagged purposes, such as Confirmatory testing",
   "microbiology.whonet.culturePurpose.includeScreening": "Include active screening or carriage cultures",
   "microbiology.whonet.culturePurpose.includeUnspecified": "Include historical cultures with unspecified purpose",
   "microbiology.whonet.culturePurpose.title": "Culture purpose",
