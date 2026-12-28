@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!--
+    OGC-1506 FR-E2: the patient is sent the rule's instruction, such as
+    "Please stay at home for 7 days and call 1800 200 for advice.", never the
+    alert text the laboratory's own recipients get. Existing rules have none, so
+    a rule that messages the patient writes a Skipped row for the patient until
+    an instruction is added.
+    -->
+
+    <changeSet id="ogc-1506-alert-rule-patient-instruction" author="mozzy">
+        <preConditions onFail="MARK_RAN">
+            <and>
+                <tableExists schemaName="clinlims" tableName="test_alert_rule"/>
+                <not>
+                    <columnExists schemaName="clinlims" tableName="test_alert_rule" columnName="patient_instruction"/>
+                </not>
+            </and>
+        </preConditions>
+        <comment>An alert rule's instruction to the patient</comment>
+        <addColumn schemaName="clinlims" tableName="test_alert_rule">
+            <column name="patient_instruction" type="VARCHAR(500)">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

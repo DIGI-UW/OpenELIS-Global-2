@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="075-notification-log-recipient-ref" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <and>
+    <tableExists schemaName="clinlims" tableName="notification_log"/>
+    <not>
+     <columnExists schemaName="clinlims" tableName="notification_log" columnName="recipient_ref_id"/>
+    </not>
+   </and>
+  </preConditions>
+  <comment>OGC-1506 FR-A12: the id of the provider, patient or distribution list member a message was for, so a resend goes to the same recipient even after the order names someone else. Empty for typed addresses and for rows written before this column.</comment>
+  <addColumn schemaName="clinlims" tableName="notification_log">
+   <column name="recipient_ref_id" type="VARCHAR(64)"/>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="notification_log" columnName="recipient_ref_id"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>
