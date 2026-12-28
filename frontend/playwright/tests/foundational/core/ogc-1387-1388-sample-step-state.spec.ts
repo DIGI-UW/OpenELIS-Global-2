@@ -12,10 +12,13 @@ import {
  * does not bring an unticked test back, and "Select sample type" sticks.
  *
  * The step is Modify Order's Add Sample step; the retired Add Order screen
- * showed the same step (OGC-1239).
+ * showed the same step (OGC-1239). The order's patient message block lists the
+ * order's own test too (OGC-1506 FR-F1), so the step's tests are chosen from
+ * the others.
  */
 
 const API = "/api/OpenELIS-Global";
+const ORDER_TEST_ID = "4";
 
 type CatalogTest = { id: string; name: string };
 type SampleTypeWithTests = { id: string; name: string; tests: CatalogTest[] };
@@ -32,7 +35,9 @@ async function twoSampleTypes(page: Page) {
         `${API}/rest/sample-type-tests?sampleType=${type.id}`,
       )
     ).json();
-    const tests = (catalog.tests || []).filter((t: CatalogTest) => t.name);
+    const tests = (catalog.tests || []).filter(
+      (t: CatalogTest) => t.name && String(t.id) !== ORDER_TEST_ID,
+    );
     if (tests.length > 0) {
       withTests.push({ id: String(type.id), name: type.value, tests });
     }
@@ -58,7 +63,9 @@ async function twoSampleTypes(page: Page) {
 
 /** Modify Order on a saved order, at its Add Sample step. */
 async function openSampleStep(page: Page) {
-  const labNumber = await seedOrderForPatient(page, await seedPatient(page));
+  const labNumber = await seedOrderForPatient(page, await seedPatient(page), {
+    testIds: [ORDER_TEST_ID],
+  });
   await page.goto(`/ModifyOrder?accessionNumber=${labNumber}`, {
     timeout: NAV_TIMEOUT,
   });
