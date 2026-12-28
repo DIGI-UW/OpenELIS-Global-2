@@ -317,7 +317,9 @@ describe("the patient's message choices on a save (OGC-1506 FR-F1)", () => {
       <OrderProvider workflowType="clinical">
         <SubmitWithPatient
           orderFields={{
-            patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+            patientMessageChoices: [
+              { testId: "5", sms: true, email: false, includeResult: true },
+            ],
           }}
         />
       </OrderProvider>,
@@ -327,8 +329,8 @@ describe("the patient's message choices on a save (OGC-1506 FR-F1)", () => {
       expect(postToOpenElisServerFullResponse).toHaveBeenCalled(),
     );
     expect(submittedPayload().patientMessageChoices).toEqual([
-      { testId: "5", sms: true, email: false },
-      { testId: "6", sms: false, email: false },
+      { testId: "5", sms: true, email: false, includeResult: true },
+      { testId: "6", sms: false, email: false, includeResult: false },
     ]);
   });
 

@@ -142,6 +142,13 @@ public class SampleEditForm extends BaseForm {
     private boolean patientHasContact;
 
     /**
+     * OGC-1506 FR-F4: whether the order's patient has a phone number a text can go
+     * to, so a test whose setting is "Result by default" starts with the SMS box
+     * and "Include the result" ticked. Read-only: a save ignores it.
+     */
+    private boolean patientHasPhone;
+
+    /**
      * OGC-1506 FR-F1: the tests requested at Enter Order that have no analysis yet,
      * so the patient messages block of an order not yet collected lists them.
      * Read-only: a save ignores it.
@@ -430,6 +437,14 @@ public class SampleEditForm extends BaseForm {
 
     public void setPatientHasContact(boolean patientHasContact) {
         this.patientHasContact = patientHasContact;
+    }
+
+    public boolean isPatientHasPhone() {
+        return patientHasPhone;
+    }
+
+    public void setPatientHasPhone(boolean patientHasPhone) {
+        this.patientHasPhone = patientHasPhone;
     }
 
     public List<PatientMessageChoice> getPatientMessageChoices() {

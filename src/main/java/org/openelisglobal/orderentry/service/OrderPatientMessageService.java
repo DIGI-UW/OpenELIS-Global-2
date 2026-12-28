@@ -2,9 +2,11 @@ package org.openelisglobal.orderentry.service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.orderentry.form.PatientMessageChoice;
+import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent.Channel;
 
 /**
  * The patient's agreement to messages from the lab, per test of an order, as
@@ -50,6 +52,18 @@ public interface OrderPatientMessageService {
      * existed, whose messages still follow the earlier settings.
      */
     Map<String, PatientMessageChoice> storedChoices(String sampleId);
+
+    /**
+     * The channels, SMS and EMAIL, each of the order's results was sent to the
+     * patient on, by analysis id. A result never sent is absent.
+     */
+    Map<String, Set<Channel>> resultChannelsSent(String sampleId);
+
+    /**
+     * Records that a result's message reached the patient's outbox on the channel,
+     * SMS or EMAIL. Any other channel is ignored.
+     */
+    void recordResultSent(String analysisId, Channel channel);
 
     /** One order history entry for each tick and untick, with the user and time. */
     List<AuditTrailItem> auditTrailItems(String sampleId);

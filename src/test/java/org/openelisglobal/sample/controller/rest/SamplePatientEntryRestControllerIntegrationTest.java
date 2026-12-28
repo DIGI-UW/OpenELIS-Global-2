@@ -660,7 +660,8 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                 .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].testId").value("1"))
                 .andExpect(jsonPath("$.patientMessageChoices[0].sms").value(true))
                 .andExpect(jsonPath("$.patientMessageChoices[0].testName").isNotEmpty())
-                .andExpect(jsonPath("$.patientHasContact").value(false)).andReturn();
+                .andExpect(jsonPath("$.patientHasContact").value(false))
+                .andExpect(jsonPath("$.patientHasPhone").value(false)).andReturn();
         ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
         ObjectNode box = (ObjectNode) edit.get("patientMessageChoices").get(0);
         box.put("sms", false);
@@ -685,7 +686,52 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
 
         mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
                 .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.patientHasContact").value(true));
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(true));
+    }
+
+    @Test
+    public void modifyOrder_anEmailIsAContactButNotAPhone() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ((ObjectNode) order.get("patientProperties")).put("email", "opm.patient@example.org");
+        save(order, 200);
+
+        mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(false));
+    }
+
+    /**
+     * OGC-1506 FR-F3: "Include the result" is read back and saved with the boxes in
+     * Modify Order.
+     */
+    @Test
+    public void modifyOrder_readsAndSavesIncludeTheResult() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", true).put("email", false)
+                .put("includeResult", true);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].includeResult").value(true))
+                .andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        ((ObjectNode) edit.get("patientMessageChoices").get(0)).put("includeResult", false);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID, "1 RESULT ticked by " + TEST_SYS_USER_ID,
+                "1 RESULT unticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
     }
 
     @Test

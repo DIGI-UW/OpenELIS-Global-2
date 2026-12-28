@@ -347,9 +347,10 @@ public class SampleEditRestController extends BaseSampleEntryController {
         form.setNationalId(patientPatientService.getNationalId(patient));
         form.setPatientId(patientPatientService.getPatientId(patient));
         form.setSubjectNumber(patientPatientService.getSubjectNumber(patient));
+        boolean hasPhone = RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS) != null;
+        form.setPatientHasPhone(hasPhone);
         form.setPatientHasContact(
-                RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS) != null
-                        || RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL) != null);
+                hasPhone || RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL) != null);
     }
 
     private List<SampleEditItem> getCurrentTestInfo(List<SampleItem> sampleItemList, String accessionNumber,

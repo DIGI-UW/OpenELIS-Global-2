@@ -4,10 +4,14 @@ import {
   asksPatientMessages,
   choicesForSave,
   distinctTests,
+  needsReadyNotice,
   patientHasContact,
+  patientHasPhone,
+  resultCount,
   testsOfModifiedOrder,
   testsOfSamples,
   withChoice,
+  withDefaults,
 } from "./patientMessageChoices";
 
 describe("the order's tests for its patient messages", () => {
@@ -88,21 +92,22 @@ describe("the patient's choices", () => {
       true,
     );
     expect(choicesForSave(tests, ticked)).toEqual([
-      { testId: "5", sms: true, email: false },
-      { testId: "6", sms: false, email: true },
+      { testId: "5", sms: true, email: false, includeResult: false },
+      { testId: "6", sms: false, email: true, includeResult: false },
     ]);
     const unticked = withChoice(ticked, "5", "sms", false);
     expect(choicesForSave(tests, unticked)[0]).toEqual({
       testId: "5",
       sms: false,
       email: false,
+      includeResult: false,
     });
   });
 
   it("saves every test shown, so a test the patient agreed to nothing for is recorded", () => {
     expect(choicesForSave(tests, [])).toEqual([
-      { testId: "5", sms: false, email: false },
-      { testId: "6", sms: false, email: false },
+      { testId: "5", sms: false, email: false, includeResult: false },
+      { testId: "6", sms: false, email: false, includeResult: false },
     ]);
     expect(anyTicked(tests, [])).toBe(false);
     expect(anyTicked(tests, [{ testId: 6, email: true }])).toBe(true);
@@ -111,7 +116,72 @@ describe("the patient's choices", () => {
   it("drops a stored choice for a test no longer on the order", () => {
     expect(
       choicesForSave([tests[0]], [{ testId: "9", sms: true, email: true }]),
-    ).toEqual([{ testId: "5", sms: false, email: false }]);
+    ).toEqual([
+      { testId: "5", sms: false, email: false, includeResult: false },
+    ]);
+  });
+
+  it("unticking a test's last box unticks Include the result (OGC-1506 FR-F3)", () => {
+    const both = [{ testId: "5", sms: true, email: true, includeResult: true }];
+    const smsOff = withChoice(both, "5", "sms", false);
+    expect(choicesForSave([tests[0]], smsOff)[0].includeResult).toBe(true);
+    const bothOff = withChoice(smsOff, "5", "email", false);
+    expect(choicesForSave([tests[0]], bothOff)[0]).toEqual({
+      testId: "5",
+      sms: false,
+      email: false,
+      includeResult: false,
+    });
+    expect(
+      choicesForSave(
+        [tests[0]],
+        withChoice(both, "5", "includeResult", false),
+      )[0].includeResult,
+    ).toBe(false);
+  });
+});
+
+describe("Include the result and the test's setting (OGC-1506 FR-F3, FR-F4)", () => {
+  const tests = [
+    { id: "5", name: "Amylase" },
+    { id: "6", name: "Urea" },
+    { id: "7", name: "HIV" },
+  ];
+  const settings = { 5: "BY_DEFAULT", 6: "ON_REQUEST", 7: "NOTICE_ONLY" };
+
+  it("starts a Result by default test with SMS and Include ticked when the patient has a phone", () => {
+    expect(withDefaults([], tests, settings, true)).toEqual([
+      { testId: "5", sms: true, email: false, includeResult: true },
+    ]);
+  });
+
+  it("leaves a test the user already answered, and a patient with no phone, as they are", () => {
+    const answered = [{ testId: "5", sms: false, email: false }];
+    expect(withDefaults(answered, tests, settings, true)).toBe(answered);
+    const none = [];
+    expect(withDefaults(none, tests, settings, false)).toBe(none);
+    expect(withDefaults(none, tests, {}, true)).toBe(none);
+  });
+
+  it("counts the results the patient gets and whether a ready notice still follows", () => {
+    const choices = [
+      { testId: "5", sms: true, email: false, includeResult: true },
+      { testId: "6", sms: false, email: true, includeResult: false },
+      { testId: "7", sms: true, email: false, includeResult: true },
+    ];
+    expect(resultCount(tests, choices, settings)).toBe(1);
+    expect(needsReadyNotice(tests, choices, settings)).toBe(true);
+    expect(needsReadyNotice(tests, [choices[0]], settings)).toBe(false);
+    expect(
+      resultCount(tests, [{ testId: "6", includeResult: true }], settings),
+    ).toBe(0);
+  });
+
+  it("knows whether the patient has a phone a text can go to", () => {
+    expect(patientHasPhone({ primaryPhone: "0700 000 001" })).toBe(true);
+    expect(patientHasPhone({ otherPhone: true })).toBe(true);
+    expect(patientHasPhone({ email: "mary@example.org" })).toBe(false);
+    expect(patientHasPhone(undefined)).toBe(false);
   });
 });
 
