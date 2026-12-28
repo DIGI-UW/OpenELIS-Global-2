@@ -570,6 +570,38 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCultureOnlyOrderStoresTheVersionItsReportPrints() throws Exception {
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        jdbcTemplate.update("UPDATE clinlims.analysis SET released_date = ? WHERE id = 9301",
+                Timestamp.valueOf("2026-12-17 17:48:00"));
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        releasedAt(culture, 1, "2026-12-17 17:48:00");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        issuedAt(1, "2026-12-17 17:52:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+        releasedAt(culture, 2, "2026-12-17 17:59:00");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        issuedAt(2, "2026-12-17 18:01:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin"), "9302");
+        releasedAt(culture, 3, "2026-12-17 18:09:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), "9303");
+        releasedAt(culture, 4, "2026-12-17 18:15:00");
+
+        var printed = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        String text = PdfText.of(printed.getPdf()).replaceAll("\\s+", " ");
+        assertTrue(text, text.contains("Version 4."));
+        assertEquals(4, printed.getVersion());
+        assertEquals(Integer.valueOf(4),
+                jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
+                        Integer.class, Long.valueOf(SAMPLE)));
+    }
+
+    @Test
     public void aPreliminaryReleaseLeavesTheResultsValidatorAsWhoValidatedAndReleasedThem() throws Exception {
         MicroCase culture = openCase();
         history("9301", "9301", "2026-10-01 10:15:00.400");
