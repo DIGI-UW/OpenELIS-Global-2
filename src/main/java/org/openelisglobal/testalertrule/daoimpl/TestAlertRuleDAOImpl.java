@@ -25,4 +25,11 @@ public class TestAlertRuleDAOImpl extends BaseDAOImpl<TestAlertRule, String> imp
         query.setParameter("testId", testId);
         return query.list();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestAlertRule> getEnabledLinkingDistributionLists() {
+        String hql = "select distinct r from TestAlertRule r join r.distributionListIds l where r.enabled = true";
+        return entityManager.unwrap(Session.class).createQuery(hql, TestAlertRule.class).list();
+    }
 }

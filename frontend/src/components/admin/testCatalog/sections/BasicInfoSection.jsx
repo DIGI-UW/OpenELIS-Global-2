@@ -28,6 +28,7 @@ import {
 import { NotificationContext } from "../../../layout/Layout";
 import useDomains from "../../../common/useDomains";
 import ActivationAckModal from "./ActivationAckModal";
+import { announceTestSaved } from "../testSavedSignal";
 
 /**
  * OGC-949 / OGC-1112 — Basic Info section.
@@ -432,6 +433,7 @@ const BasicInfoSection = ({ testId }) => {
         if (res && res.testId && !res.status) {
           setForm((prev) => ({ ...prev, lastupdated: res.lastupdated }));
           loadCompleteness();
+          announceTestSaved(testId);
           addNotification({
             kind: "success",
             title: intl.formatMessage({

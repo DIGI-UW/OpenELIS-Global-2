@@ -122,13 +122,12 @@ public class LocationsRestController extends BaseRestController {
 
     @PostMapping(value = "/organizations", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SaveResult> create(@RequestBody SaveRequest body, HttpServletRequest request) {
-        SaveResult result = locationsService.save(
-                new SaveRequest(null, body.kind(), body.name(), body.shortName(), body.typeIds(), body.categoryId(),
-                        body.ownershipId(), body.description(), body.parentId(), body.streetAddress(), body.city(),
-                        body.state(), body.zipCode(), body.gpsLatitude(), body.gpsLongitude(), body.contactName(),
-                        body.phone(), body.fax(), body.email(), body.internetAddress(), body.identifiers(),
-                        body.referral(), body.site(), body.serviceType(), null, body.supervisingFacilityId()),
-                getSysUserId(request));
+        SaveResult result = locationsService.save(new SaveRequest(null, body.kind(), body.name(), body.shortName(),
+                body.typeIds(), body.categoryId(), body.ownershipId(), body.description(), body.parentId(),
+                body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
+                body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
+                body.identifiers(), body.referral(), body.site(), body.serviceType(), null,
+                body.supervisingFacilityId(), body.reportEmails(), body.reportPhone()), getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return ResponseEntity.status(HttpStatus.CREATED).body(result);
@@ -141,7 +140,7 @@ public class LocationsRestController extends BaseRestController {
                 body.streetAddress(), body.city(), body.state(), body.zipCode(), body.gpsLatitude(),
                 body.gpsLongitude(), body.contactName(), body.phone(), body.fax(), body.email(), body.internetAddress(),
                 body.identifiers(), body.referral(), body.site(), body.serviceType(), body.lastupdated(),
-                body.supervisingFacilityId()), getSysUserId(request));
+                body.supervisingFacilityId(), body.reportEmails(), body.reportPhone()), getSysUserId(request));
         publish(result.detail().row().id());
         refreshOrganizationLists();
         return result;
@@ -168,9 +167,9 @@ public class LocationsRestController extends BaseRestController {
     @PostMapping(value = "/organizations/{id}/wards", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Ward> createWard(@PathVariable String id, @RequestBody WardRequest body,
             HttpServletRequest request) {
-        Ward ward = locationsService.saveWard(
-                id, new WardRequest(null, body.name(), body.code(), body.serviceType(), body.contactName(),
-                        body.phone(), body.email(), body.gpsLatitude(), body.gpsLongitude(), null),
+        Ward ward = locationsService.saveWard(id,
+                new WardRequest(null, body.name(), body.code(), body.serviceType(), body.contactName(), body.phone(),
+                        body.email(), body.gpsLatitude(), body.gpsLongitude(), null, body.reportEmails()),
                 getSysUserId(request));
         publish(ward.id());
         refreshOrganizationLists();
@@ -182,7 +181,7 @@ public class LocationsRestController extends BaseRestController {
             HttpServletRequest request) {
         Ward ward = locationsService.saveWard(id,
                 new WardRequest(wardId, body.name(), body.code(), body.serviceType(), body.contactName(), body.phone(),
-                        body.email(), body.gpsLatitude(), body.gpsLongitude(), body.lastupdated()),
+                        body.email(), body.gpsLatitude(), body.gpsLongitude(), body.lastupdated(), body.reportEmails()),
                 getSysUserId(request));
         publish(ward.id());
         refreshOrganizationLists();
