@@ -17,6 +17,10 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.qaevent.service.NCEventService;
+import org.openelisglobal.qaevent.service.NceSpecimenService;
+import org.openelisglobal.qaevent.valueholder.NcEvent;
+import org.openelisglobal.qaevent.valueholder.NceSpecimen;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
 import org.openelisglobal.sampleitem.service.SampleItemService;
@@ -52,9 +56,20 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     @Autowired
     private SampleItemService sampleItemService;
 
+    @Autowired
+    private NCEventService ncEventService;
+
+    @Autowired
+    private NceSpecimenService nceSpecimenService;
+
     @Before
     public void setup() throws Exception {
         executeDataSetWithStateManagement("testdata/sample-acceptance-record.xml");
+    }
+
+    @After
+    public void removeRejectionNces() {
+        ResampleServiceTest.removeNces(jdbcTemplate, "SAR-%");
     }
 
     @After
@@ -309,6 +324,19 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
         }
         assertTrue("no open acceptance rows remain for the rejected pool order",
                 service.evaluateOrder("1005").isEmpty());
+    }
+
+    @Test
+    public void rejectPool_recordsAPendingNceForEachMemberUnderItsLabNumber() {
+        resampleService.rejectPool(VECTOR_POOL_ID, "container arrived leaking", 1);
+
+        for (String memberId : POOL_MEMBERS) {
+            List<NceSpecimen> specimens = nceSpecimenService.getSpecimenBySampleItemId(Integer.valueOf(memberId));
+            assertEquals("member " + memberId + " is named by an NCE", 1, specimens.size());
+            NcEvent nce = ncEventService.get(specimens.get(0).getNceId());
+            assertEquals("SAR-VEC-POOL-001", nce.getLabOrderNumber());
+            assertEquals("Pending", nce.getStatus());
+        }
     }
 
     @Test

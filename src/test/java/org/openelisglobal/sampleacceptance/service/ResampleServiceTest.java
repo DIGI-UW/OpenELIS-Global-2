@@ -12,7 +12,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+import java.sql.Date;
+import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -27,6 +30,7 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.eqa.valueholder.SampleEQA;
@@ -59,6 +63,7 @@ import org.openelisglobal.sampleproject.valueholder.SampleProject;
 import org.openelisglobal.sampletyperequest.service.SampleTypeRequestService;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 
 /**
@@ -146,6 +151,18 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
         IAccessionNumberGenerator generator = mock(IAccessionNumberGenerator.class);
         when(generator.getNextAvailableAccessionNumber(any(), anyBoolean())).thenReturn(REPLACEMENT_ACCESSION);
         when(accessionNumberValidatorFactory.getGenerator(AccessionFormat.MAIN)).thenReturn(generator);
+    }
+
+    @After
+    public void removeRejectionNces() {
+        removeNces(jdbcTemplate, ORIGINAL_ACCESSION);
+    }
+
+    static void removeNces(JdbcTemplate jdbc, String labNumberPattern) {
+        String nces = "(SELECT id FROM clinlims.nc_event WHERE lab_order_number LIKE ?)";
+        jdbc.update("DELETE FROM clinlims.nce_specimen WHERE nce_id IN " + nces, labNumberPattern);
+        jdbc.update("DELETE FROM clinlims.nce_history WHERE nce_id IN " + nces, labNumberPattern);
+        jdbc.update("DELETE FROM clinlims.nc_event WHERE lab_order_number LIKE ?", labNumberPattern);
     }
 
     @After
@@ -490,6 +507,35 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
                 notes.stream().anyMatch(note -> "Specimen leaked | box crushed".equals(note.getText())));
         assertTrue("the rejection is in the audit trail",
                 sampleItemUpdateHistory(itemId).contains("<rejected>false</rejected>"));
+    }
+
+    @Test
+    public void reject_recordsAPendingNceThatItsLabNumberFindsAndThatNamesTheSpecimen() {
+        String itemId = firstItemId();
+
+        resampleService.reject(itemId, null, REASON, TEST_USER_ID);
+
+        List<NcEvent> found = ncEventService
+                .getAllMatching(Map.<String, Object>of("labOrderNumber", ORIGINAL_ACCESSION, "status", "Pending"));
+        assertEquals("View New Non-Conforming Events finds the rejection by its lab number", 1, found.size());
+        assertTrue(found.get(0).getDescription(), found.get(0).getDescription().contains(REASON));
+        List<NceSpecimen> specimens = nceSpecimenService.getSpecimenBySampleItemId(Integer.valueOf(itemId));
+        assertEquals("the NCE names the rejected specimen", 1, specimens.size());
+        assertEquals(found.get(0).getId(), specimens.get(0).getNceId());
+    }
+
+    @Test
+    public void reject_countsOnTheOrdersRejectedTodayTile() {
+        String itemId = firstItemId();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET started_date = ? WHERE sampitem_id = CAST(? AS numeric)",
+                new Timestamp(System.currentTimeMillis()), itemId);
+        Date today = DateUtil.getNowAsSqlDate();
+        List<String> sampleRejected = List.of(statusService.getStatusID(AnalysisStatus.SampleRejected));
+        int before = analysisService.getCountOfAnalysisStartedOnByStatusId(today, sampleRejected);
+
+        resampleService.reject(itemId, null, REASON, TEST_USER_ID);
+
+        assertEquals(before + 1, analysisService.getCountOfAnalysisStartedOnByStatusId(today, sampleRejected));
     }
 
     private void clearSampleItemHistory(String sampleItemId) {
