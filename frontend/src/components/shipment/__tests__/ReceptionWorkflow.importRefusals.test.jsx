@@ -95,7 +95,7 @@ describe("Reception: importing consignments", () => {
 
     expect(
       await screen.findByText(
-        "No Site Organization is set in Shipment Settings, so boxes addressed to any laboratory are imported.",
+        "No Site Organization is set in Shipment Settings, so this laboratory cannot tell which boxes are addressed to it. Set one to import only the boxes sent here.",
       ),
     ).toBeInTheDocument();
   });
