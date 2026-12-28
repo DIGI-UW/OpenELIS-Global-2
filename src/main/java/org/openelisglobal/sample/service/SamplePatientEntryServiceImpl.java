@@ -64,6 +64,7 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationContactService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
@@ -138,6 +139,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
     @Lazy
     @Autowired
     private ContainerProposalService containerProposalService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private TestSectionService testSectionService;
     @Autowired
@@ -317,6 +320,8 @@ public class SamplePatientEntryServiceImpl implements SamplePatientEntryService 
             persistObservations(updateData);
             persistComplianceStandards(updateData);
             persistClinicalFindings(updateData);
+            orderPatientMessageService.saveChoices(updateData.getSample().getId(), form.getPatientMessageChoices(),
+                    updateData.getCurrentUserId());
         }
 
         persistOrderEntryReferrals(updateData, form);

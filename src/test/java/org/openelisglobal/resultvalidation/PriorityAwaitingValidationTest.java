@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -25,6 +26,7 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.distributionlist.service.DistributionListMemberService;
 import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
@@ -80,6 +82,8 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
     private static final String PRIORITY_PREFIX = "Priority result waiting for validation:";
     private static final int PATIENT = 9416;
     private static final int CLINICIAN = 9417;
+    private static final int FACILITY = 9418;
+    private static final int FACILITY_TYPE = 9419;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -120,9 +124,12 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
 
     private MockHttpSession session;
 
+    private String startupFacilityType;
+
     @Before
     public void setUp() throws Exception {
         super.setUp();
+        startupFacilityType = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
         executeDataSetWithStateManagement("testdata/validation-review-panel.xml");
         statusService.refreshCache();
         authenticateAs("testUser");
@@ -138,6 +145,11 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
         entityManager.clear();
         clearInvocations(notificationDAO);
         session = validatorSession();
+    }
+
+    @After
+    public void restoreTheFacilityType() {
+        TableIdService.getInstance().REFERRING_ORG_TYPE_ID = startupFacilityType;
     }
 
     @Test
@@ -210,6 +222,7 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
             r.setNotifyEmail(false);
             r.setNotifySms(true);
             r.setNotifyPatient(true);
+            r.setPatientInstruction("Call 1800 200 for advice.");
         });
         patient(null, "patient@example.org");
 
@@ -222,9 +235,34 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
         assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
     }
 
+    /**
+     * OGC-1506 FR-E2: a rule with no instruction to the patient sends the patient
+     * nothing, so the patient does not make the result a priority result.
+     */
+    @Test
+    public void aRuleWithNoInstructionToThePatient_raisesNoPriorityAlertForThePatient() throws Exception {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifySms(true);
+            r.setNotifyPatient(true);
+        });
+        patient("+256700000002", null);
+
+        enter("102");
+        assertEquals(Map.of(), priorityAlerts());
+        entityManager.flush();
+        entityManager.clear();
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
     @Test
     public void aRuleThatOnlyEmailsAPatientWithNoEmail_leavesTheQueueUnmarked() throws Exception {
-        rule("8", r -> r.setNotifyPatient(true));
+        rule("8", r -> {
+            r.setNotifyPatient(true);
+            r.setPatientInstruction("Call 1800 200 for advice.");
+        });
         patient("+256700000002", null);
         entityManager.flush();
         entityManager.clear();
@@ -284,6 +322,44 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
     public void theQueueMarksAResultARuleSendsOnlyToTheOrderingClinician() throws Exception {
         rule("8", r -> r.setNotifyOrderingPhysician(true));
         clinician("dr.clinician@example.org", null);
+        entityManager.flush();
+        entityManager.clear();
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[0].analysisId").value("102"))
+                .andExpect(jsonPath("$.resultList[0].priorityAlert").value(true));
+    }
+
+    /**
+     * OGC-1506 FR-B1, FR-E10: the order's facility is a recipient outside the
+     * laboratory, counted once it has a report address on a channel the rule ticks
+     * and while it is active; its general email does not count.
+     */
+    @Test
+    public void aRuleThatEmailsTheFacility_raisesThePriorityAlertOnlyOnceTheFacilityHasAReportAddress() {
+        rule("8", r -> r.setNotifyReferringFacility(true));
+        facility(null);
+
+        enter("102");
+        assertEquals("the facility has only a general email", Map.of(), priorityAlerts());
+
+        jdbcTemplate.update("UPDATE clinlims.organization SET report_email = 'results@kibuli.example.org',"
+                + " is_active = 'N' WHERE id = ?", FACILITY);
+        entityManager.clear();
+        enter("102");
+        assertEquals("the facility is inactive", Map.of(), priorityAlerts());
+
+        jdbcTemplate.update("UPDATE clinlims.organization SET is_active = 'Y' WHERE id = ?", FACILITY);
+        entityManager.clear();
+        enter("102");
+        assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
+    }
+
+    @Test
+    public void theQueueMarksAResultARuleSendsOnlyToTheFacility() throws Exception {
+        rule("8", r -> r.setNotifyReferringFacility(true));
+        facility("results@kibuli.example.org");
         entityManager.flush();
         entityManager.clear();
 
@@ -489,6 +565,27 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
                 CLINICIAN, CLINICIAN);
         jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, provider_id, lastupdated)"
                 + " VALUES (?, 100, ?, NOW())", CLINICIAN, CLINICIAN);
+        entityManager.clear();
+    }
+
+    /**
+     * The order's facility, with a general email and the report email given (may be
+     * null).
+     */
+    private void facility(String reportEmail) {
+        jdbcTemplate.update("INSERT INTO clinlims.organization_type (id, short_name, description, lastupdated)"
+                + " VALUES (?, 'FRE10 clinic', 'FRE10 clinic', now())", FACILITY_TYPE);
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, email, report_email, is_active,"
+                + " mls_sentinel_lab_flag, lastupdated) VALUES (?, 'FRE10 Kibuli Clinic',"
+                + " 'front.desk@kibuli.example.org', ?, 'Y', 'N', now())", FACILITY, reportEmail);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)" + " VALUES (?, ?)",
+                FACILITY, FACILITY_TYPE);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.sample_requester (id, sample_id, requester_id, requester_type_id,"
+                        + " lastupdated) VALUES (?, 100, ?, ?, now())",
+                FACILITY, FACILITY, TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        TableIdService.getInstance().REFERRING_ORG_TYPE_ID = String.valueOf(FACILITY_TYPE);
         entityManager.clear();
     }
 

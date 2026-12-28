@@ -13,6 +13,7 @@ import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.validator.CustomDateValidator.DateRelation;
 import org.openelisglobal.common.validator.ValidationHelper;
 import org.openelisglobal.labelpreset.dto.OrderLabelPersistRequest;
+import org.openelisglobal.orderentry.form.PatientMessageChoice;
 import org.openelisglobal.patient.action.IPatientUpdate.PatientUpdateStatus;
 import org.openelisglobal.patient.action.bean.PatientClinicalInfo;
 import org.openelisglobal.patient.action.bean.PatientEnhancedSearch;
@@ -56,6 +57,14 @@ public class SamplePatientEntryForm extends BaseForm {
     private List<@Pattern(regexp = ValidationHelper.ID_REGEX) String> providerEmailNotificationTestIds;
 
     private List<@Pattern(regexp = ValidationHelper.ID_REGEX) String> providerSMSNotificationTestIds;
+
+    /**
+     * OGC-1506 FR-F1: the patient's agreement to messages, per test of the order,
+     * from the order's patient messages block. Null leaves the order's choices as
+     * they are; the order read back carries them.
+     */
+    @Valid
+    private List<PatientMessageChoice> patientMessageChoices;
 
     private PatientUpdateStatus patientUpdateStatus = PatientUpdateStatus.ADD;
 
@@ -188,6 +197,14 @@ public class SamplePatientEntryForm extends BaseForm {
 
     public void setProviderEmailNotificationTestIds(List<String> providerEmailNotificationTestIds) {
         this.providerEmailNotificationTestIds = providerEmailNotificationTestIds;
+    }
+
+    public List<PatientMessageChoice> getPatientMessageChoices() {
+        return patientMessageChoices;
+    }
+
+    public void setPatientMessageChoices(List<PatientMessageChoice> patientMessageChoices) {
+        this.patientMessageChoices = patientMessageChoices;
     }
 
     public List<String> getProviderSMSNotificationTestIds() {

@@ -25,8 +25,8 @@ import {
  * the provider's record, under the provider's name. A channel the rule ticks
  * on which the provider has no address gets a Skipped row that says why, in
  * place of nothing at all. The editor says under "Referring Facility" that
- * facilities are not sent alerts yet, since their report addresses cannot be
- * set before the Result delivery section exists (FR-B1).
+ * the facility is reached at the report addresses set in Locations and
+ * Organizations (FR-B1, see ogc-1506-facility-alert.spec.ts).
  *
  * Rules are never deleted: the rule the spec writes is turned off, and the
  * provider it adds is turned off in Provider Management.
@@ -200,7 +200,7 @@ test.describe("Alerts to the ordering clinician (OGC-1506 FR-E2, FR-B6)", () => 
         editor.locator(".cds--checkbox-wrapper").filter({
           has: page.locator("#recipient-facility"),
         }),
-      ).toContainText("Not sent yet.");
+      ).toContainText("report addresses set in Locations and Organizations");
       const saved = page.waitForResponse(
         (res) =>
           res.url().includes(`/rest/test-catalog/${testId}/alerts`) &&

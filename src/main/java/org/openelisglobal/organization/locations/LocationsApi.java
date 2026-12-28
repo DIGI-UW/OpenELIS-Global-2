@@ -91,9 +91,13 @@ public final class LocationsApi {
     public record Site(Integer siteId, String siteType, String subtype, String environmentalZone) {
     }
 
+    /**
+     * {@code reportEmails} (OGC-1506 FR-B1): the ward's own report addresses, added
+     * to its facility's.
+     */
     public record Ward(String id, String name, String code, String serviceType, String contactName, String phone,
             String email, BigDecimal gpsLatitude, BigDecimal gpsLongitude, boolean gpsInherited, Usage inUse,
-            boolean active, Long lastupdated) {
+            boolean active, Long lastupdated, List<String> reportEmails) {
     }
 
     /**
@@ -103,31 +107,43 @@ public final class LocationsApi {
     public record FacilityRef(String id, String name, String code, LocationRef location, boolean active) {
     }
 
+    /**
+     * {@code reportEmails} and {@code reportPhone} (OGC-1506 FR-B1): the Result
+     * delivery addresses, separate from the general email and phone.
+     */
     public record Detail(Row row, String parentId, String streetAddress, String city, String state, String zipCode,
             String phone, String fax, String email, String internetAddress, String contactName, String description,
             BigDecimal gpsLatitude, BigDecimal gpsLongitude, String serviceType, String source,
             List<Identifier> identifiers, List<Ward> wards, Referral referral, Site site, Long lastupdated,
-            int historyCount, boolean positionManaged, String fhirId, FacilityRef supervisingFacility) {
+            int historyCount, boolean positionManaged, String fhirId, FacilityRef supervisingFacility,
+            List<String> reportEmails, String reportPhone) {
     }
 
     /**
      * {@code supervisingFacilityId} (OGC-1753): null keeps the stored supervising
      * facility, so a caller that does not know the field never clears it; blank
-     * clears it.
+     * clears it. {@code reportEmails} and {@code reportPhone} (OGC-1506 FR-B1) work
+     * the same way: null keeps the stored value, an empty list or blank clears it.
+     * They apply to facilities only.
      */
     public record SaveRequest(String id, String kind, String name, String shortName, List<String> typeIds,
             String categoryId, String ownershipId, String description, String parentId, String streetAddress,
             String city, String state, String zipCode, BigDecimal gpsLatitude, BigDecimal gpsLongitude,
             String contactName, String phone, String fax, String email, String internetAddress,
             List<Identifier> identifiers, Referral referral, Site site, String serviceType, Long lastupdated,
-            String supervisingFacilityId) {
+            String supervisingFacilityId, List<String> reportEmails, String reportPhone) {
     }
 
     public record SaveResult(Detail detail, List<String> warnings) {
     }
 
+    /**
+     * {@code reportEmails} (OGC-1506 FR-B1): null keeps the ward's stored report
+     * addresses; an empty list clears them.
+     */
     public record WardRequest(String id, String name, String code, String serviceType, String contactName, String phone,
-            String email, BigDecimal gpsLatitude, BigDecimal gpsLongitude, Long lastupdated) {
+            String email, BigDecimal gpsLatitude, BigDecimal gpsLongitude, Long lastupdated,
+            List<String> reportEmails) {
     }
 
     public record ActiveRequest(List<String> ids, boolean active, boolean includeChildren) {

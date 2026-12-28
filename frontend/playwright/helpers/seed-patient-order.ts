@@ -33,6 +33,8 @@ export interface PatientSeed {
   birthDate?: string;
   /** The patient's own email, where result notices are sent. */
   email?: string;
+  /** The patient's own phone, where text messages are sent. */
+  primaryPhone?: string;
 }
 
 export async function seedPatient(
@@ -60,6 +62,7 @@ export async function seedPatient(
       gender: patient.gender,
       birthDateForDisplay: patient.birthDate,
       ...(seed.email ? { email: seed.email } : {}),
+      ...(seed.primaryPhone ? { primaryPhone: seed.primaryPhone } : {}),
       idDocuments: [],
       // PatientUtil#setSystemUserID fails without a contact person.
       patientContact: {
@@ -83,6 +86,10 @@ export interface OrderSeed {
   priority?: "ROUTINE" | "STAT" | "ASAP" | "TIMED";
   /** The ordering provider as the Add Order form lists it ("Last, First"); Optimus Prime when left out. */
   provider?: string;
+  /** The referring site's id; the base site CAMES MAN when left out. */
+  siteId?: string;
+  /** The ward of the referring site the order comes from; none when left out. */
+  wardId?: string;
 }
 
 /** A new order on an existing patient; returns its lab number. */
@@ -94,6 +101,8 @@ export async function seedOrderForPatient(
     testIds = ["4"],
     priority = "ROUTINE",
     provider: providerName = "Prime, Optimus",
+    siteId,
+    wardId = "",
   }: OrderSeed = {},
 ): Promise<string> {
   const headers = { "X-CSRF-Token": await csrfToken(page) };
@@ -106,13 +115,13 @@ export async function seedOrderForPatient(
       providersList: IdValue[];
     };
   };
-  const site = form.sampleOrderItems.referringSiteList.find(
-    (s) => s.value === "279 - CAMES MAN",
+  const site = form.sampleOrderItems.referringSiteList.find((s) =>
+    siteId ? s.id === siteId : s.value === "279 - CAMES MAN",
   );
   const provider = form.sampleOrderItems.providersList.find(
     (p) => p.value === providerName,
   );
-  expect(site, "base referring site CAMES MAN").toBeTruthy();
+  expect(site, `referring site ${siteId ?? "CAMES MAN"}`).toBeTruthy();
   expect(provider, `provider ${providerName}`).toBeTruthy();
 
   const generated = await page.request.get(
@@ -155,6 +164,7 @@ export async function seedOrderForPatient(
         nextVisitDate: "",
         priority,
         referringSiteId: site!.id,
+        referringSiteDepartmentId: wardId,
         providerId: provider!.id,
         providerPersonId: provider!.id,
         programId: "",
