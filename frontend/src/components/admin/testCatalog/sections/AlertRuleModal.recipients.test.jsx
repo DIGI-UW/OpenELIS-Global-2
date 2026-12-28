@@ -71,7 +71,7 @@ describe("AlertRuleModal recipients", () => {
     expect(sentBody(postToOpenElisServer).notifyOrderingPhysician).toBe(true);
   });
 
-  it("says under the facility box that facilities are not sent alerts yet", () => {
+  it("says under the facility box that the facility is reached at its report addresses", () => {
     renderModal({
       id: "r1",
       version: "3",
