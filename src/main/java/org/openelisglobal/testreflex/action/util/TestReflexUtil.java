@@ -353,7 +353,8 @@ public class TestReflexUtil {
         if (result.getTestResult() == null) {
             return new ArrayList<>();
         }
-        return getReflexesInScope(result).stream().filter(e -> isTestTriggeredByResult(e.getAddedTest(), result))
+        return getReflexesInScope(result).stream()
+                .filter(e -> e.getAddedTest() != null && isTestTriggeredByResult(e.getAddedTest(), result))
                 .collect(Collectors.toList());
     }
 
@@ -899,7 +900,7 @@ public class TestReflexUtil {
 
     public boolean doesDictionaryRelationRulesForReflexApply(Test potentialReflexTest, Result potentialTriggerResult) {
         return reflexResolver.getTestReflexsByAnalyteAndTest(potentialTriggerResult).stream()
-                .anyMatch(reflexTest -> reflexTest.getAddedTest().getId().equals(potentialReflexTest.getId())
+                .anyMatch(reflexTest -> addsTest(reflexTest, potentialReflexTest)
                         && applyDictionaryRelationRulesForReflex(reflexTest, potentialTriggerResult));
     }
 
@@ -944,15 +945,22 @@ public class TestReflexUtil {
 
     private boolean doesNumericRulesForReflexApply(Test potentialReflexTest, Result potentialTriggerResult) {
         List<TestReflex> reflexesForResult = reflexResolver.getTestReflexesForResult(potentialTriggerResult);
-        return reflexesForResult.stream()
-                .anyMatch(test -> test.getAddedTest().getId().equals(potentialReflexTest.getId())
-                        && applyNumericRelationRulesForReflex(test, potentialTriggerResult));
+        return reflexesForResult.stream().anyMatch(test -> addsTest(test, potentialReflexTest)
+                && applyNumericRelationRulesForReflex(test, potentialTriggerResult));
     }
 
     private boolean doesGenericRulesForReflexApply(Test potentialReflexTest, Result potentialTriggerResult) {
         List<TestReflex> reflexesForResult = reflexResolver.getTestReflexesForResult(potentialTriggerResult);
-        return reflexesForResult.stream()
-                .anyMatch(test -> test.getAddedTest().getId().equals(potentialReflexTest.getId())
-                        && applyTextRelationRulesForReflex(test, potentialTriggerResult));
+        return reflexesForResult.stream().anyMatch(test -> addsTest(test, potentialReflexTest)
+                && applyTextRelationRulesForReflex(test, potentialTriggerResult));
+    }
+
+    /**
+     * Whether the reflex row adds this test. A row saved with no test to add
+     * matches nothing (OGC-1821): reading its test failed every result entered for
+     * the test its rule watches, other rules' results included.
+     */
+    private static boolean addsTest(TestReflex reflex, Test test) {
+        return test != null && reflex.getAddedTest() != null && reflex.getAddedTest().getId().equals(test.getId());
     }
 }

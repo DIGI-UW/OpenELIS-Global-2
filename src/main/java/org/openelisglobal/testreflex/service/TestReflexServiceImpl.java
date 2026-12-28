@@ -18,6 +18,7 @@ import org.openelisglobal.analyte.valueholder.Analyte;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.dictionary.service.DictionaryService;
@@ -198,8 +199,18 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     public static final String CONDITION_INCOMPLETE = "reflex.error.conditionIncomplete";
     public static final String CONDITION_INVALID_COMPONENT = "reflex.error.conditionInvalidComponent";
     public static final String ACTIONS_REQUIRED = "reflex.error.actionsRequired";
+    public static final String ACTION_INCOMPLETE = "reflex.error.actionIncomplete";
+    public static final String TEST_NOT_ON_SAMPLE_TYPE = "reflex.error.testNotOnSampleType";
     public static final String CHANGED_SINCE_READ = "reflex.error.changedSinceRead";
 
+    /**
+     * Refuses a rule the results pages cannot run. Each condition and action names
+     * a sample type and a test that sample type offers (OGC-1821): an action with
+     * no test, or with a test its sample type does not offer, was saved as a reflex
+     * row that adds no test, and every result then entered for the test the rule
+     * watches failed with a server error; such a condition saved no reflex row, so
+     * the rule looked configured and never checked it.
+     */
     @Override
     @Transactional(readOnly = true)
     public void validateRule(ReflexRule reflexRule) {
@@ -226,6 +237,10 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             if (condition == null || GenericValidator.isBlankOrNull(condition.getTestId())) {
                 throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "test"));
             }
+            if (GenericValidator.isBlankOrNull(condition.getSampleId())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "sample type"));
+            }
+            requireTestOnSampleType(condition.getTestId(), condition.getSampleId());
             if (condition.getRelation() == null) {
                 throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "relation"));
             }
@@ -241,6 +256,37 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
                 || reflexRule.getActions().stream().anyMatch(Objects::isNull)) {
             throw new ReflexRuleViolation(ACTIONS_REQUIRED, Map.of());
         }
+        for (ReflexRuleAction action : reflexRule.getActions()) {
+            if (GenericValidator.isBlankOrNull(action.getSampleId())) {
+                throw new ReflexRuleViolation(ACTION_INCOMPLETE, Map.of("missing", "sample type"));
+            }
+            if (GenericValidator.isBlankOrNull(action.getReflexTestId())) {
+                throw new ReflexRuleViolation(ACTION_INCOMPLETE, Map.of("missing", "test"));
+            }
+            requireTestOnSampleType(action.getReflexTestId(), action.getSampleId());
+        }
+    }
+
+    /**
+     * Refuses a test its sample type does not offer, naming the test as the user
+     * sees it.
+     */
+    private void requireTestOnSampleType(String testId, String sampleTypeId) {
+        if (typeOfSampleService != null && !testAndSampleMatches(testId, sampleTypeId)) {
+            throw testNotOnSampleType(testId);
+        }
+    }
+
+    private ReflexRuleViolation testNotOnSampleType(String testId) {
+        String name = null;
+        try {
+            Test test = testService == null ? null : testService.getTestById(testId);
+            name = test == null ? null : TestServiceImpl.getUserLocalizedTestName(test);
+        } catch (RuntimeException e) {
+            LogEvent.logDebug(getClass().getSimpleName(), "testNotOnSampleType",
+                    "no test " + testId + ": " + e.getMessage());
+        }
+        return new ReflexRuleViolation(TEST_NOT_ON_SAMPLE_TYPE, Map.of("test", name == null ? testId : name));
     }
 
     private void validateConditionValue(ReflexRuleCondition condition, String componentId) {
@@ -532,6 +578,10 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             // executor had only the trigger's specimen to go on and filed the
             // generated test against whatever fired the rule.
             reflex.setAddedSampleTypeId(blankToNull(action.getSampleId()));
+        } else {
+            throw GenericValidator.isBlankOrNull(action.getReflexTestId())
+                    ? new ReflexRuleViolation(ACTION_INCOMPLETE, Map.of("missing", "test"))
+                    : testNotOnSampleType(action.getReflexTestId());
         }
     }
 

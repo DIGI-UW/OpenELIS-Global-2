@@ -120,6 +120,19 @@ public class CalculationRuleValidationIntegrationTest extends BaseWebContextSens
                 () -> calculationService.validateRule(calculation, willBeActive)).getMessageKey();
     }
 
+    /**
+     * OGC-1821: a rule whose final result test was cleared reached the database,
+     * which refused it, and the page read "Internal Server Error".
+     */
+    @Test
+    public void aRuleWithNoFinalResultTestIsRefusedActiveOrNot() {
+        Calculation noFinalTest = rule("no final test", UREA, null, SERUM, AST, null, SERUM);
+        noFinalTest.setTestId(null);
+
+        assertEquals(TestCalculationServiceImpl.FINAL_RESULT_REQUIRED, refusal(noFinalTest, true));
+        assertEquals(TestCalculationServiceImpl.FINAL_RESULT_REQUIRED, refusal(noFinalTest, false));
+    }
+
     @Test
     public void aRuleReadingItsOwnResultIsRefusedActiveOrNot() {
         Calculation selfReading = rule("urea x2", UREA, null, SERUM, UREA, null, SERUM);

@@ -31,6 +31,7 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
     public static final String SELF_REFERENCE = "calculation.error.selfReference";
     public static final String DUPLICATE_DESTINATION = "calculation.error.duplicateDestination";
     public static final String CYCLE = "calculation.error.cycle";
+    public static final String FINAL_RESULT_REQUIRED = "calculation.error.finalResultRequired";
 
     @Autowired
     TestCalculationDAO testCalculationDAOdao;
@@ -69,7 +70,7 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
             }
         }
         if (calculation.getTestId() == null) {
-            return;
+            throw new CalculationRuleViolation(FINAL_RESULT_REQUIRED, Map.of());
         }
         Map<String, String> primaries = new HashMap<>();
         Measurement destination = destinationOf(calculation, primaries);

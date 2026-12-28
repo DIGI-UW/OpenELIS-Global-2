@@ -36,6 +36,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     private static final long SPECIMEN = 96511L;
     private static final long TRIGGER = 96512L;
     private static final long ADDED = 96513L;
+    private static final long NOT_ON_SWAB = 96514L;
     private static final String LEGACY_ANALYTE = "SaveAgainIT legacy";
     private static final String CHANGESET = "liquibase/3.5.x.x/163-reflex-rows-of-removed-conditions.xml";
 
@@ -60,6 +61,12 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
                             + " lastupdated) VALUES (nextval('clinlims.test_result_seq'), ?, 'N', 1, true, NOW())",
                     test);
         }
+        long notOnSwabName = localization("SaveAgainIT not on swab");
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
+                        + " name_localization_id, reporting_name_localization_id) VALUES (?, 'SaveAgainIT not on swab',"
+                        + " 'save again it not on swab', 'Y', ?, NOW(), ?, ?)",
+                NOT_ON_SWAB, UUID.randomUUID().toString(), notOnSwabName, notOnSwabName);
     }
 
     @After
@@ -77,7 +84,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         jdbcTemplate.update("DELETE FROM clinlims.analyte WHERE name IN (?, ?)", NAME, LEGACY_ANALYTE);
         jdbcTemplate.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?)", TRIGGER, ADDED);
         jdbcTemplate.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?)", TRIGGER, ADDED);
-        jdbcTemplate.update("DELETE FROM clinlims.test WHERE id IN (?, ?)", TRIGGER, ADDED);
+        jdbcTemplate.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", TRIGGER, ADDED, NOT_ON_SWAB);
         jdbcTemplate.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);
         jdbcTemplate.update("DELETE FROM clinlims.localization_value WHERE localization_id IN"
                 + " (SELECT id FROM clinlims.localization WHERE description = 'SaveAgainIT')");
@@ -257,6 +264,68 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     }
 
     /** Saves TRIGGER above 5 or above 800000 adds ADDED, one reflex row each. */
+    /**
+     * An action with no test saved a reflex row that adds nothing, and every result
+     * then entered for the trigger test failed with a server error (OGC-1821).
+     */
+    @Test
+    public void anActionWithNoTestIsRefusedAndNothingIsSaved() throws Exception {
+        save(newRule().replace("\"reflexTestId\":\"" + ADDED + "\"", "\"reflexTestId\":\"\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.actionIncomplete"))
+                .andExpect(jsonPath("$.messageArgs.missing").value("test"));
+
+        assertEquals(0, rulesNamed());
+        assertEquals(0, reflexRowsOnTrigger());
+    }
+
+    @Test
+    public void anActionWithATestItsSampleTypeDoesNotOfferIsRefusedNamingTheTest() throws Exception {
+        save(newRule().replace("\"reflexTestId\":\"" + ADDED + "\"", "\"reflexTestId\":\"" + NOT_ON_SWAB + "\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.testNotOnSampleType"))
+                .andExpect(jsonPath("$.messageArgs.test").value("SaveAgainIT not on swab"));
+
+        assertEquals(0, rulesNamed());
+        assertEquals(0, reflexRowsOnTrigger());
+    }
+
+    /** Such a condition saved no reflex row, so the rule never checked it. */
+    @Test
+    public void aConditionWithATestItsSampleTypeDoesNotOfferIsRefusedNamingTheTest() throws Exception {
+        save(newRule().replace("\"testId\":\"" + TRIGGER + "\"", "\"testId\":\"" + NOT_ON_SWAB + "\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.testNotOnSampleType"))
+                .andExpect(jsonPath("$.messageArgs.test").value("SaveAgainIT not on swab"));
+
+        assertEquals(0, rulesNamed());
+    }
+
+    /**
+     * A rule stored before the save refused it, with an action that names no test,
+     * is refused when switched on rather than writing a reflex row that adds
+     * nothing.
+     */
+    @Test
+    public void aStoredRuleWhoseActionNamesNoTestIsRefusedWhenSwitchedOnAndStaysOff() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE clinlims.reflex_rule_action SET reflex_test_id = '' WHERE reflex_rule_id = ?",
+                storedId());
+
+        switchRule("activate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.actionIncomplete"))
+                .andExpect(jsonPath("$.messageArgs.missing").value("test"));
+
+        assertEquals(Boolean.FALSE, active());
+        assertEquals(0, reflexRowsOnTrigger());
+    }
+
+    private int reflexRowsOnTrigger() {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.test_reflex WHERE test_id = ?", Integer.class,
+                TRIGGER);
+    }
+
     private void saveWithTwoConditions() throws Exception {
         ObjectNode rule = (ObjectNode) json.readTree(newRule());
         ObjectNode second = ((ObjectNode) rule.get("conditions").get(0)).deepCopy();

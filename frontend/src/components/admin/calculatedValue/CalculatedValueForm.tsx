@@ -191,31 +191,49 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
    * about 1,500 rules froze the tab for about 70 s. The search is matched
    * again against the list as it is now, so a rule added while the tests
    * loaded stays in it.
+   *
+   * <p>Rows are edited in place, so each one names its sample type as it is
+   * when the answer comes. A row whose sample type the answer does not cover
+   * was changed meanwhile and keeps the tests it was given for it, and each
+   * operation's tests are merged with the others' (OGC-1821): the answer wrote
+   * an empty list over them, and the operation offered no tests.
    */
   const buildSampleTests = (sampleTestsMap, calculations) => {
-    if (calculations.length === 0) {
+    if (!componentMounted.current || calculations.length === 0) {
       return;
     }
+    const testsOf = (sampleId) =>
+      sampleId ? sampleTestsMap?.[sampleId] : undefined;
     const finalTests = {};
     const operandTests = {};
     calculations.forEach((calculation, index) => {
-      if (calculation.sampleId) {
-        finalTests[index] = sampleTestsMap[calculation.sampleId];
+      const tests = testsOf(calculation.sampleId);
+      if (tests) {
+        finalTests[index] = tests;
       }
       calculation.operations.forEach((operation, operationIndex) => {
-        if (operation.sampleId) {
+        const operandList = testsOf(operation.sampleId);
+        if (operandList) {
           operandTests[index] = operandTests[index] || {};
-          operandTests[index][operationIndex] = (
-            sampleTestsMap[operation.sampleId] || []
-          ).filter(hasOperandComponent);
+          operandTests[index][operationIndex] =
+            operandList.filter(hasOperandComponent);
         }
       });
     });
-    setSampleTestList((current) => ({
-      ...current,
-      FINAL_RESULT: { ...current.FINAL_RESULT, ...finalTests },
-      TEST_RESULT: { ...current.TEST_RESULT, ...operandTests },
-    }));
+    setSampleTestList((current) => {
+      const merged = { ...current.TEST_RESULT };
+      Object.keys(operandTests).forEach((index) => {
+        merged[index] = {
+          ...(current.TEST_RESULT[index] || {}),
+          ...operandTests[index],
+        };
+      });
+      return {
+        ...current,
+        FINAL_RESULT: { ...current.FINAL_RESULT, ...finalTests },
+        TEST_RESULT: merged,
+      };
+    });
     setSearchMatches(
       rulesMatching(ruleSearchRef.current, calculationListRef.current, {
         ...sampleTestListRef.current.FINAL_RESULT,
@@ -408,7 +426,9 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   /**
    * Writes a sample type's tests for the calculation, or for the operation at
    * the place it holds now. An answer for an operation since removed, or for a
-   * sample type the operation no longer names, is dropped.
+   * sample type the calculation or the operation no longer names, is dropped:
+   * the final result offered the tests of a sample type picked before the one
+   * it names when that answer came last.
    */
   const fetchTests = (
     testList: any,
@@ -422,6 +442,10 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       return;
     }
     if (field !== "TEST_RESULT") {
+      const calculation = calculationListRef.current[index];
+      if (!calculation || String(calculation.sampleId) !== String(sampleType)) {
+        return;
+      }
       loadSampleTestList(field, index, item_index, testList);
       return;
     }
@@ -606,9 +630,10 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
 
   /**
    * Changes one field of a calculation. A new sample type clears the final
-   * result's test, component and value (OGC-1821): they belonged to the old
-   * sample type, and the preview read "undefined" for a test the new one does
-   * not offer.
+   * result's test, component and value, and the tests the old sample type
+   * offered (OGC-1821): they belonged to the old sample type, the preview read
+   * "undefined" for a test the new one does not offer, and one of the old
+   * tests could be picked while the new sample type's tests loaded.
    */
   const handleCalculationFieldChange = (e: any, index: number) => {
     const { name, value } = e.target;
@@ -619,6 +644,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       list[index].componentId = null;
       list[index].result = null;
       list[index].componentPending = false;
+      loadSampleTestList("FINAL_RESULT", index, 0, []);
     }
     if (name === "componentId") {
       // The new component reports its own type and offers its own options, so a
@@ -631,11 +657,11 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
 
   /**
    * Changes one field of an operation. A new sample type clears the
-   * operation's test and component, and the answers read off them (OGC-1821):
-   * the operation kept a test its new sample type does not offer. The test
-   * search boxes of operations and of the final result are keyed on the sample
-   * type, so they are drawn afresh and empty: the shared box keeps the text of
-   * the test it was first given.
+   * operation's test and component, the answers read off them and the tests
+   * the old sample type offered (OGC-1821): the operation kept a test its new
+   * sample type does not offer. The test search boxes of operations and of the
+   * final result are keyed on the sample type, so they are drawn afresh and
+   * empty: the shared box keeps the text of the test it was first given.
    */
   const handleOperationFieldChange = (
     e: any,
@@ -649,6 +675,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
       list[index].operations[operationIndex].value = null;
       list[index].operations[operationIndex].componentId = null;
       clearAnswersAfter(list[index].operations, operationIndex);
+      loadSampleTestList("TEST_RESULT", index, operationIndex, []);
     }
     if (name === "componentId") {
       clearAnswersAfter(list[index].operations, operationIndex);
@@ -1436,16 +1463,16 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                 value={calculation.sampleId ?? ""}
                                 className="inputSelect"
                                 onChange={(e) => {
+                                  handleCalculationFieldChange(
+                                    e,
+                                    index,
+                                  ); /*resetCalculationValue(index, calculation)*/
                                   handleSampleSelected(
                                     e,
                                     "FINAL_RESULT",
                                     index,
                                     0,
                                   );
-                                  handleCalculationFieldChange(
-                                    e,
-                                    index,
-                                  ); /*resetCalculationValue(index, calculation)*/
                                 }}
                                 required
                               >
@@ -1477,6 +1504,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                     ? sampleTestList["FINAL_RESULT"][index]
                                     : []
                                 }
+                                required
                               ></AutoComplete>
                             </Column>
                             <Column lg={3} md={2} sm={4}>

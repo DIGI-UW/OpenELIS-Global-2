@@ -14,6 +14,7 @@ import messages from "../../../../languages/en.json";
 
 const GLUCOSE = "7";
 const CREATININE = "10";
+const AMYLASE = "12";
 
 const rule = () => ({
   id: 1,
@@ -34,11 +35,14 @@ const rule = () => ({
 const testsOfSample = {
   1: [{ id: GLUCOSE, value: "Glucose", resultType: "N", components: [] }],
   2: [{ id: CREATININE, value: "Creatinine", resultType: "N", components: [] }],
+  3: [{ id: AMYLASE, value: "Amylase", resultType: "N", components: [] }],
 };
 
 const held = vi.hoisted(() => ({
   on: false,
   answers: [] as (() => void)[],
+  map: false,
+  mapAnswer: null as (() => void) | null,
 }));
 
 vi.mock("../../../utils/Utils", async () => ({
@@ -56,9 +60,20 @@ vi.mock("../../../utils/Utils", async () => ({
       return callback([
         { id: "1", value: "Blood" },
         { id: "2", value: "Urine" },
+        { id: "3", value: "Serum" },
       ]);
-    if (url.startsWith("/rest/test-display-beans-map"))
-      return callback(testsOfSample);
+    if (url.startsWith("/rest/test-display-beans-map")) {
+      const asked = decodeURIComponent(url.split("=")[1]).split(",");
+      const answer = () =>
+        callback(
+          Object.fromEntries(asked.map((t) => [t, testsOfSample[t] || []])),
+        );
+      if (held.map) {
+        held.mapAnswer = answer;
+        return;
+      }
+      return answer();
+    }
     if (url.startsWith("/rest/test-display-beans?sampleType=")) {
       const answer = () => callback(testsOfSample[url.split("=")[1]] || []);
       if (held.on) {
@@ -96,7 +111,7 @@ vi.mock("../../../common/PageBreadCrumb", () => ({
 vi.mock("../../../common/AutoComplete", async () => {
   const { useState } = await import("react");
   return {
-    default: ({ id, suggestions, value }) => {
+    default: ({ id, suggestions, value, required }) => {
       const [firstValue] = useState(value);
       return (
         <input
@@ -105,6 +120,7 @@ vi.mock("../../../common/AutoComplete", async () => {
           data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
           data-first-value={firstValue ?? ""}
           data-value={value ?? ""}
+          data-required={required ? "true" : "false"}
           readOnly
         />
       );
@@ -127,11 +143,19 @@ const operand = (container: HTMLElement, place: number) =>
 const operandSample = (container: HTMLElement, place: number) =>
   container.querySelector(`[id="0_${place}_sample"]`) as HTMLElement;
 
+const finalResult = (container: HTMLElement) =>
+  container.querySelector('[id="0_finalresult"]');
+
+const finalSample = (container: HTMLElement) =>
+  container.querySelector('[id="0_sample"]') as HTMLElement;
+
 describe("A calculation's operations keep their own tests as rows move (OGC-1821)", () => {
   afterEach(() => {
     cleanup();
     held.on = false;
     held.answers = [];
+    held.map = false;
+    held.mapAnswer = null;
   });
 
   test("keeps the operation below its own tests and search box when one above is removed", async () => {
@@ -259,7 +283,93 @@ describe("A calculation's operations keep their own tests as rows move (OGC-1821
 
     expect(finalResult()).toHaveAttribute("data-value", "");
     expect(finalResult()).toHaveAttribute("data-first-value", "");
+    expect(finalResult()).toHaveAttribute("data-suggestions", "Creatinine");
     expect(finalResult()).not.toBe(boxBefore);
     expect(container.textContent).not.toContain("undefined");
+  });
+
+  test("offers none of an operation's or the final result's old tests while the new sample type's load", async () => {
+    held.on = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Glucose",
+    );
+    expect(finalResult(container)).toHaveAttribute(
+      "data-suggestions",
+      "Glucose",
+    );
+
+    await user.selectOptions(operandSample(container, 0), "2");
+    await user.selectOptions(finalSample(container), "2");
+
+    expect(operand(container, 0)).toHaveAttribute("data-suggestions", "");
+    expect(finalResult(container)).toHaveAttribute("data-suggestions", "");
+
+    act(() => held.answers.forEach((answer) => answer()));
+
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Creatinine",
+    );
+    expect(finalResult(container)).toHaveAttribute(
+      "data-suggestions",
+      "Creatinine",
+    );
+  });
+
+  test("keeps the final result's tests of the calculation's last sample type when an earlier answer comes after", async () => {
+    held.on = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    await user.selectOptions(finalSample(container), "2");
+    await user.selectOptions(finalSample(container), "1");
+    const [urineAnswer, bloodAnswer] = held.answers;
+
+    act(() => bloodAnswer());
+    act(() => urineAnswer());
+
+    expect(finalResult(container)).toHaveAttribute(
+      "data-suggestions",
+      "Glucose",
+    );
+  });
+
+  test("keeps the tests of a sample type picked before the saved rules' tests come", async () => {
+    held.map = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    await user.selectOptions(operandSample(container, 0), "3");
+    await user.selectOptions(finalSample(container), "3");
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Amylase",
+    );
+
+    act(() => held.mapAnswer?.());
+
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Amylase",
+    );
+    expect(finalResult(container)).toHaveAttribute(
+      "data-suggestions",
+      "Amylase",
+    );
+    expect(operand(container, 1)).toHaveAttribute(
+      "data-suggestions",
+      "Creatinine",
+    );
+  });
+
+  test("asks for the final result's test, as for an operation's", async () => {
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+
+    expect(finalResult(container)).toHaveAttribute("data-required", "true");
   });
 });

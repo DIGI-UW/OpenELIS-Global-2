@@ -359,9 +359,13 @@ function ReflexRule() {
 
   /**
    * Takes a condition's or an action's test off it, with the component, value
-   * and result list a condition read off that test.
+   * and result list a condition read off that test, and the tests its old
+   * sample type offered: one of those could be picked while the new sample
+   * type's tests loaded, and was saved under a sample type that does not
+   * offer it.
    */
   const clearRowTest = (row, index, itemIndex, field) => {
+    loadSampleTestList(field, index, itemIndex, []);
     if (field === FIELD.actions) {
       row.reflexTestId = "";
       row.reflexTestName = "";
@@ -1575,6 +1579,7 @@ function ReflexRule() {
                                         ]
                                       : []
                                   }
+                                  required
                                 />
                               </Column>
                               <Column lg={4} sm={4}>

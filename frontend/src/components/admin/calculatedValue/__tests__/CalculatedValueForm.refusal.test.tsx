@@ -119,6 +119,22 @@ describe("OGC-1587: a refused rule says why", () => {
     );
   });
 
+  test("a save without a final result test says to pick one (OGC-1821)", async () => {
+    answer.status = 400;
+    answer.body = {
+      messageKey: "calculation.error.finalResultRequired",
+      messageArgs: {},
+    };
+    renderForm();
+    await flush();
+
+    fireEvent.submit(document.querySelector("form") as HTMLFormElement);
+    await flush();
+    await flush();
+
+    expect(lastMessage()).toBe("Pick the test this rule writes its result to.");
+  });
+
   test("a save refused without a reason keeps the old message", async () => {
     answer.status = 500;
     renderForm();

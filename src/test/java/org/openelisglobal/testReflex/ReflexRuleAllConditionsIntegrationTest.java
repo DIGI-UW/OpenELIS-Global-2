@@ -35,6 +35,7 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     private static final long SPECIMEN = 96414L;
     private static final long ANALYTE = 96415L;
     private static final int RULE = 96416;
+    private static final long NO_TEST = 96417L;
 
     @Autowired
     private ResultService resultService;
@@ -140,6 +141,30 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
 
             assertEquals(rejected.name(), 0, addedTests(order));
         }
+    }
+
+    /**
+     * OGC-1821: a rule saved with an action naming no test left a reflex row that
+     * adds nothing. Every result entered for the test it watches then failed with a
+     * server error, and the other rules on that test never ran.
+     */
+    @Test
+    public void aReflexRowThatAddsNoTestDoesNotStopTheSaveOrTheOtherRules() {
+        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, 'AllRuleIT no test',"
+                + " 'Y', NOW())", NO_TEST);
+        jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
+                + " VALUES (?, 'AllRuleIT no test', 'ANY', true, true, ?)", (int) NO_TEST, (int) NO_TEST);
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", NO_TEST, FIRST, NO_TEST);
+        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                + " non_dictionary_value, sample_type_id, test_analyte_id, lastupdated) SELECT ?, ?, tr.id, NULL,"
+                + " 'LESS_THAN', '25', ?, ?, NOW() FROM clinlims.test_result tr WHERE tr.test_id = ?", NO_TEST, FIRST,
+                SPECIMEN, NO_TEST, FIRST);
+
+        long order = newOrder();
+        save(result(order, FIRST, "20"), result(order, SECOND, "20"));
+
+        assertEquals(1, addedTests(order));
     }
 
     private void save(String... resultIds) {
@@ -271,8 +296,10 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("DELETE FROM clinlims.sample_item WHERE samp_id IN " + samples);
         jdbc.update("DELETE FROM clinlims.sample WHERE id IN " + samples);
         clearConditions();
-        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id = ?", RULE);
-        jdbc.update("DELETE FROM clinlims.analyte WHERE id = ?", ANALYTE);
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id = ?", NO_TEST);
+        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id = ?", NO_TEST);
+        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id IN (?, ?)", RULE, (int) NO_TEST);
+        jdbc.update("DELETE FROM clinlims.analyte WHERE id IN (?, ?)", ANALYTE, NO_TEST);
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
         jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
         jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", FIRST, SECOND, ADDED);

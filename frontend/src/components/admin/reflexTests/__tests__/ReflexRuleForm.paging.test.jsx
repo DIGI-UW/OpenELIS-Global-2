@@ -168,7 +168,7 @@ vi.mock("../../../common/CustomNotification", () => ({
 vi.mock("../../../common/AutoComplete", async () => {
   const { useState } = await import("react");
   return {
-    default: ({ id, suggestions, value }) => {
+    default: ({ id, suggestions, value, required }) => {
       const [firstValue] = useState(value);
       return (
         <input
@@ -177,6 +177,7 @@ vi.mock("../../../common/AutoComplete", async () => {
           data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
           data-first-value={firstValue ?? ""}
           data-value={value ?? ""}
+          data-required={required ? "true" : "false"}
           readOnly
         />
       );
@@ -908,6 +909,75 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     expect(actionTest()).toHaveAttribute("data-value", "");
     expect(actionTest()).toHaveAttribute("data-first-value", "");
     expect(actionTest()).toHaveAttribute("data-suggestions", "WBC");
+  });
+
+  test("offers none of a row's old tests while its new sample type's load", async () => {
+    server.holdSampleType = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    const conditionTest = () =>
+      container.querySelector('[id="0_0_conditionTestId"]');
+    const actionTest = () => container.querySelector('[id="0_0_reflexTestId"]');
+    expect(actionTest()).toHaveAttribute(
+      "data-suggestions",
+      "Glucose,Urea,HbA1c,Creatinine",
+    );
+
+    await user.selectOptions(
+      container.querySelector('[id="0_0_conditionSample"]'),
+      "2",
+    );
+    await user.selectOptions(
+      container.querySelector('[id="0_0_reflexSample"]'),
+      "2",
+    );
+
+    expect(conditionTest()).toHaveAttribute("data-suggestions", "");
+    expect(actionTest()).toHaveAttribute("data-suggestions", "");
+
+    act(() => server.sampleTypeAnswers.forEach((answer) => answer()));
+
+    expect(conditionTest()).toHaveAttribute("data-suggestions", "WBC");
+    expect(actionTest()).toHaveAttribute("data-suggestions", "WBC");
+  });
+
+  test("asks for an action's test, as for a condition's", async () => {
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    expect(
+      container.querySelector('[id="0_0_conditionTestId"]'),
+    ).toHaveAttribute("data-required", "true");
+    expect(container.querySelector('[id="0_0_reflexTestId"]')).toHaveAttribute(
+      "data-required",
+      "true",
+    );
+  });
+
+  test("says why a rule with an action that names no test is refused", async () => {
+    vi.mocked(postToOpenElisServerFullResponse).mockImplementation(
+      (_url, _body, callback) =>
+        callback(
+          response(400, {
+            messageKey: "reflex.error.actionIncomplete",
+            messageArgs: { missing: "test" },
+          }),
+        ),
+    );
+    renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+
+    expect(notices.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: "Finish this action: pick a test.",
+      }),
+    );
   });
 
   test("holds Submit and the switches until a saved rule's stored copy is in", async () => {

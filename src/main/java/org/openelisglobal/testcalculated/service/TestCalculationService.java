@@ -7,7 +7,8 @@ public interface TestCalculationService extends BaseObjectService<Calculation, I
 
     /**
      * Refuses a calculation that could not run safely: operations that are not a
-     * bounded arithmetic or range expression, a name another rule already holds, a
+     * bounded arithmetic or range expression, a name another rule already holds, no
+     * final result test (OGC-1821: the save failed with a bare server error), a
      * rule that reads the result it writes, and, when the rule is to be active, a
      * second active rule writing the same result or a loop through other active
      * rules.

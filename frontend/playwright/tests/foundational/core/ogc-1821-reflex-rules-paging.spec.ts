@@ -697,6 +697,138 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     ).toBeVisible({ timeout: UI_TIMEOUT });
   });
 
+  test("an action whose sample type changed asks for its test again, and a rule without one is refused", async ({
+    page,
+  }) => {
+    const name = `PW1821 no action test ${STAMP}`;
+    await openRules(page);
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = ruleCards(page).last();
+    await card.getByRole("textbox", { name: "Rule Name" }).fill(name);
+    await card.getByRole("button", { name: "View Rule" }).click();
+    await card.locator('select[id$="_overall"]').selectOption("ANY");
+    await fillCondition(page, card, 0, SCREEN, "Positive");
+    await fillAction(page, card, TARGET);
+    const actionSample = card.locator('select[id$="_0_reflexSample"]');
+    const otherSampleType = await actionSample
+      .locator("option")
+      .evaluateAll(
+        (options, serum) =>
+          options
+            .map((option) => (option as HTMLOptionElement).value)
+            .find((value) => value !== "" && value !== serum) || "",
+        SERUM_SAMPLE_TYPE_ID,
+      );
+    await actionSample.selectOption(otherSampleType);
+
+    const actionTest = card.locator('input[id$="_0_reflexTestId"]');
+    await expect(actionTest).toHaveValue("");
+    let posted = 0;
+    page.on("request", (request) => {
+      if (
+        request.url().endsWith("/rest/reflexrule") &&
+        request.method() === "POST"
+      ) {
+        posted += 1;
+      }
+    });
+    await card.getByRole("button", { name: "Submit" }).click();
+    await expect(actionTest).toBeFocused();
+    expect(
+      await actionTest.evaluate(
+        (input) => (input as HTMLInputElement).validity.valueMissing,
+      ),
+    ).toBe(true);
+    expect(posted).toBe(0);
+
+    const refused = await page.evaluate(
+      async ({ api, body }) => {
+        const res = await fetch(`${api}/rest/reflexrule`, {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": localStorage.getItem("CSRF") || "",
+          },
+          body: JSON.stringify(body),
+        });
+        return { status: res.status, body: await res.json() };
+      },
+      {
+        api: API,
+        body: {
+          id: null,
+          ruleName: name,
+          overall: "ANY",
+          toggled: true,
+          active: true,
+          conditions: [
+            {
+              sampleId: SERUM_SAMPLE_TYPE_ID,
+              testId: testIds[SCREEN],
+              relation: "EQUALS",
+              value: "Positive",
+              value2: "0",
+            },
+          ],
+          actions: [{ sampleId: SERUM_SAMPLE_TYPE_ID, reflexTestId: "" }],
+        },
+      },
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.body.messageKey).toBe("reflex.error.actionIncomplete");
+    expect(
+      (await savedRules(page)).some((rule) => rule.ruleName === name),
+    ).toBe(false);
+  });
+
+  test("a calculation asks for its final result test, and one without it is refused with the reason", async ({
+    page,
+  }) => {
+    const loaded = page.waitForResponse((r) =>
+      r.url().includes("/rest/test-calculations"),
+    );
+    await page.goto("/MasterListsPage/calculatedValue", {
+      waitUntil: "domcontentloaded",
+    });
+    await loaded;
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = page.locator("div.rules").last();
+    await card.locator(".cds--accordion__heading").first().click();
+    await expect(card.locator('input[id$="_finalresult"]')).toHaveJSProperty(
+      "required",
+      true,
+    );
+
+    const refused = await page.evaluate(
+      async ({ api, name }) => {
+        const res = await fetch(`${api}/rest/test-calculation`, {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": localStorage.getItem("CSRF") || "",
+          },
+          body: JSON.stringify({
+            id: null,
+            name,
+            sampleId: 2,
+            testId: null,
+            active: false,
+            toggled: false,
+            operations: [{ id: null, order: 0, type: "INTEGER", value: "2" }],
+          }),
+        });
+        return { status: res.status, body: await res.json() };
+      },
+      { api: API, name: `PW1821 calc no final ${STAMP}` },
+    );
+    expect(refused.status).toBe(400);
+    expect(refused.body.messageKey).toBe(
+      "calculation.error.finalResultRequired",
+    );
+  });
+
   test("a rule made from Add Rule opens on the last page and fires at results entry", async ({
     page,
   }) => {
