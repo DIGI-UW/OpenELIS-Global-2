@@ -99,9 +99,16 @@ async function seedValidatedObservation(page: Page): Promise<{
   );
   expect(logbookRes.status()).toBe(200);
   const logbook = (await logbookRes.json()) as {
-    testResult?: { testName?: string }[];
+    testResult?: { testName?: string; sampleType?: string }[];
   };
-  const testName = logbook.testResult?.[0]?.testName || "";
+  const firstResult = logbook.testResult?.[0];
+  const rawTestName = firstResult?.testName || "";
+  const sampleType = firstResult?.sampleType || "";
+  const sampleTypeSuffix = sampleType ? `(${sampleType})` : "";
+  const testName =
+    sampleTypeSuffix && rawTestName.endsWith(sampleTypeSuffix)
+      ? rawTestName.slice(0, -sampleTypeSuffix.length)
+      : rawTestName;
   expect(testName).toBeTruthy();
 
   await enterResults(page, accession);
@@ -125,107 +132,156 @@ async function waitForSyncedFhirObservation(
   minIssuedMs: number,
 ): Promise<SyncedObservationRow> {
   let matched: SyncedObservationRow | null = null;
+  let lastSubmitStatus: number | null = null;
+  let lastState: string | null = null;
+  let lastFailureCode: string | null = null;
+  let lastDlStatus: number | null = null;
+  let lastHeaders: string[] = [];
+  let lastRecords: string[][] = [];
+  let lastError: string | null = null;
   const csrf = await csrfFromSession(page);
 
-  await expect
-    .poll(
-      async () => {
-        const submitRes = await page.request.post(`${REPORTING_API}/jobs`, {
-          headers: { "X-CSRF-Token": csrf },
-          data: {
-            schemaVersion: 1,
-            reportType: "FHIR_OBSERVATIONS",
-            layout: "TABLE",
-            clientRequestId: crypto.randomUUID(),
-            selectedVariables: [
-              "observationId",
-              "labSection",
-              "testName",
-              "resultValue",
-              "issuedDate",
-            ],
-            filterSpec: {
-              dateFrom,
-              dateTo,
-              labSectionIds: [],
-              testIds: [],
-              resultStatuses: [],
-              dateBasis: "issued",
+  try {
+    await expect
+      .poll(
+        async () => {
+          lastState = null;
+          lastFailureCode = null;
+          lastDlStatus = null;
+          lastError = null;
+
+          const submitRes = await page.request.post(`${REPORTING_API}/jobs`, {
+            headers: { "X-CSRF-Token": csrf },
+            data: {
+              schemaVersion: 1,
+              reportType: "FHIR_OBSERVATIONS",
+              layout: "TABLE",
+              clientRequestId: crypto.randomUUID(),
+              selectedVariables: [
+                "observationId",
+                "labSection",
+                "testName",
+                "resultValue",
+                "issuedDate",
+              ],
+              filterSpec: {
+                dateFrom,
+                dateTo,
+                labSectionIds: [],
+                testIds: [],
+                resultStatuses: [],
+                dateBasis: "issued",
+              },
             },
-          },
-        });
-        if (submitRes.status() !== 202) {
-          return false;
-        }
-        const job = (await submitRes.json()) as { id: string };
+          });
+          lastSubmitStatus = submitRes.status();
+          if (lastSubmitStatus !== 202) {
+            lastError = `POST /jobs returned HTTP ${lastSubmitStatus}`;
+            return false;
+          }
+          const job = (await submitRes.json()) as { id: string };
 
-        let state = "QUEUED";
-        let failureCode: string | null = null;
-        await expect
-          .poll(
-            async () => {
-              const detailRes = await page.request.get(
-                `${REPORTING_API}/jobs/${encodeURIComponent(job.id)}`,
-              );
-              if (!detailRes.ok()) {
-                return "POLL_ERROR";
-              }
-              const detail = (await detailRes.json()) as {
-                state: string;
-                failureCode?: string;
-              };
-              state = detail.state;
-              failureCode = detail.failureCode ?? null;
-              return state;
-            },
-            { timeout: 15_000, intervals: [500, 1000] },
-          )
-          .toMatch(/^(READY|FAILED)$/);
+          let state = "QUEUED";
+          let failureCode: string | null = null;
+          await expect
+            .poll(
+              async () => {
+                const detailRes = await page.request.get(
+                  `${REPORTING_API}/jobs/${encodeURIComponent(job.id)}`,
+                );
+                if (!detailRes.ok()) {
+                  lastState = "POLL_ERROR";
+                  lastError = `GET /jobs/${job.id} returned HTTP ${detailRes.status()}`;
+                  return "POLL_ERROR";
+                }
+                const detail = (await detailRes.json()) as {
+                  state: string;
+                  failureCode?: string;
+                };
+                state = detail.state;
+                failureCode = detail.failureCode ?? null;
+                lastState = state;
+                lastFailureCode = failureCode;
+                return state;
+              },
+              { timeout: 15_000, intervals: [500, 1000] },
+            )
+            .toMatch(/^(READY|FAILED)$/);
 
-        if (state === "FAILED") {
-          throw new Error(
-            `FHIR_OBSERVATIONS poll export failed: ${failureCode}`,
+          if (state === "FAILED") {
+            lastError = `FHIR_OBSERVATIONS poll export failed: ${failureCode}`;
+            throw new Error(lastError);
+          }
+
+          const dlRes = await page.request.get(
+            `${REPORTING_API}/jobs/${encodeURIComponent(job.id)}/download`,
           );
-        }
+          lastDlStatus = dlRes.status();
+          if (!dlRes.ok()) {
+            lastError = `GET /jobs/${job.id}/download returned HTTP ${lastDlStatus}`;
+            return false;
+          }
+          const body = (await dlRes.body()).toString("utf8");
+          const withoutBom = body.startsWith("\uFEFF") ? body.slice(1) : body;
+          const [headers, ...records] = parseCsv(withoutBom);
+          lastHeaders = headers;
+          lastRecords = records;
+          const col = (row: string[], name: string) =>
+            row[headers.indexOf(name)] || "";
 
-        const dlRes = await page.request.get(
-          `${REPORTING_API}/jobs/${encodeURIComponent(job.id)}/download`,
-        );
-        if (!dlRes.ok()) {
-          return false;
-        }
-        const body = (await dlRes.body()).toString("utf8");
-        const withoutBom = body.startsWith("\uFEFF") ? body.slice(1) : body;
-        const [headers, ...records] = parseCsv(withoutBom);
-        const col = (row: string[], name: string) =>
-          row[headers.indexOf(name)] || "";
-
-        const found = records.find((row) => {
-          const issuedMs = Date.parse(col(row, "Issued Date"));
-          return (
-            col(row, "Test Name") === expectedTestName &&
-            col(row, "Observation ID") !== "" &&
-            col(row, "Lab Section") !== "" &&
-            col(row, "Result Value") !== "" &&
-            !Number.isNaN(issuedMs) &&
-            issuedMs >= minIssuedMs
-          );
-        });
-        if (!found) {
-          return false;
-        }
-        matched = {
-          observationId: col(found, "Observation ID"),
-          labSection: col(found, "Lab Section"),
-          testName: col(found, "Test Name"),
-          resultValue: col(found, "Result Value"),
-          issuedDate: col(found, "Issued Date"),
-        };
-        return true;
-      },
-      { timeout: 30_000, intervals: [2000, 2000, 3000] },
-    )
-    .toBe(true);
+          const found = records.find((row) => {
+            const issuedMs = Date.parse(col(row, "Issued Date"));
+            return (
+              col(row, "Test Name") === expectedTestName &&
+              col(row, "Observation ID") !== "" &&
+              col(row, "Lab Section") !== "" &&
+              col(row, "Result Value") !== "" &&
+              !Number.isNaN(issuedMs) &&
+              issuedMs >= minIssuedMs
+            );
+          });
+          if (!found) {
+            return false;
+          }
+          matched = {
+            observationId: col(found, "Observation ID"),
+            labSection: col(found, "Lab Section"),
+            testName: col(found, "Test Name"),
+            resultValue: col(found, "Result Value"),
+            issuedDate: col(found, "Issued Date"),
+          };
+          return true;
+        },
+        { timeout: 30_000, intervals: [2000, 2000, 3000] },
+      )
+      .toBe(true);
+  } catch (err) {
+    const sampleRows = lastRecords
+      .slice(0, 20)
+      .map((row) =>
+        Object.fromEntries(
+          lastHeaders.map((header, index) => [header, row[index] ?? ""]),
+        ),
+      );
+    // eslint-disable-next-line preserve-caught-error -- frontend/tsconfig.json uses lib es2021 (TS2554 on 2-arg Error); cause is inlined below
+    throw new Error(
+      [
+        "Timed out or failed waiting for synced FHIR_OBSERVATIONS row.",
+        `cause=${err instanceof Error ? err.message : String(err)}`,
+        `expectedTestName=${JSON.stringify(expectedTestName)}`,
+        `minIssuedMs=${minIssuedMs} (${new Date(minIssuedMs).toISOString()})`,
+        `dateFrom=${dateFrom}`,
+        `dateTo=${dateTo}`,
+        `lastSubmitStatus=${lastSubmitStatus}`,
+        `lastState=${lastState}`,
+        `lastFailureCode=${lastFailureCode}`,
+        `lastDlStatus=${lastDlStatus}`,
+        `lastError=${lastError}`,
+        `rowCount=${lastRecords.length}`,
+        `rows(first ${sampleRows.length}): ${JSON.stringify(sampleRows)}`,
+      ].join("\n"),
+    );
+  }
 
   return matched!;
 }
