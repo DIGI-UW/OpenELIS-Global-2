@@ -80,6 +80,9 @@ const techniques = [
   "ETEST",
   "VITEK_2",
   "PHOENIX",
+  "MGIT",
+  "LJ",
+  "AGAR_PROPORTION",
 ];
 export default function CaseAstWorkspace({
   detail,
