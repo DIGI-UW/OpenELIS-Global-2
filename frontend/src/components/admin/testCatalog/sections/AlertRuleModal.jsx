@@ -10,6 +10,7 @@ import {
   Toggle,
   InlineNotification,
   FilterableMultiSelect,
+  TextArea,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import {
@@ -49,7 +50,23 @@ const blankRule = () => ({
   acknowledgmentRequired: false,
   enabled: true,
   distributionListIds: [],
+  patientInstruction: "",
 });
+
+/**
+ * OGC-1506 FR-E2: whether the rule, once saved, sends the patient a message:
+ * it is on, names the patient and ticks a channel. The patient is sent the
+ * rule's instruction, so such a rule needs one.
+ */
+export const messagesThePatient = (rule) =>
+  rule.enabled !== false &&
+  !!rule.notifyPatient &&
+  (!!rule.notifySms || !!rule.notifyEmail);
+
+/** Whether the rule would message the patient without an instruction. */
+const lacksInstruction = (rule) =>
+  messagesThePatient(rule) &&
+  !(rule.patientInstruction && rule.patientInstruction.trim());
 
 /**
  * Carbon's Modal closes on any Escape, caught on the document before an open
@@ -77,6 +94,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
   const [form, setForm] = useState(blankRule());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+  const [instructionMissing, setInstructionMissing] = useState(false);
   const [stale, setStale] = useState(false);
   const [roles, setRoles] = useState([]);
   // A rule names a measurement, and on a multi-component test the test name
@@ -93,6 +111,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       return;
     }
     setError(null);
+    setInstructionMissing(false);
     setStale(false);
     setSampleTypesLoaded(false);
     setDistributionListsLoaded(false);
@@ -162,8 +181,23 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
     }));
   const selectedListIds = form.distributionListIds || [];
 
-  const set = (field, value) =>
+  const instructionRequired = intl.formatMessage({
+    id: "label.testCatalog.alerts.instructionRequired",
+  });
+
+  /**
+   * Changes one field. A refused save's instruction error goes once the
+   * change leaves the rule needing no instruction: the patient or both
+   * channels unticked, or the instruction typed. Another error shown since
+   * stays.
+   */
+  const set = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if (instructionMissing && !lacksInstruction({ ...form, [field]: value })) {
+      setInstructionMissing(false);
+      setError((current) => (current === instructionRequired ? null : current));
+    }
+  };
 
   const handleSubmit = () => {
     if (!form.name || !form.name.trim()) {
@@ -181,6 +215,12 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       );
       return;
     }
+    if (lacksInstruction(form)) {
+      setInstructionMissing(true);
+      setError(instructionRequired);
+      return;
+    }
+    setInstructionMissing(false);
     setSaving(true);
     setError(null);
     const cb = (status) => {
@@ -218,6 +258,7 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
       acknowledgmentRequired: form.acknowledgmentRequired,
       enabled: form.enabled,
       distributionListIds: form.distributionListIds || [],
+      patientInstruction: form.patientInstruction || "",
       ...(isEdit ? { version: form.version } : {}),
     });
     if (isEdit) {
@@ -452,10 +493,31 @@ const AlertRuleModal = ({ open, onClose, testId, rule, onSaved }) => {
             checked={!!form.notifyPatient}
             onChange={(_e, { checked }) => set("notifyPatient", checked)}
           />
+          {form.notifyPatient && (
+            <TextArea
+              id="alert-patient-instruction"
+              labelText={intl.formatMessage({
+                id: "label.testCatalog.alerts.field.instruction",
+              })}
+              helperText={intl.formatMessage({
+                id: "label.testCatalog.alerts.field.instruction.helper",
+              })}
+              value={form.patientInstruction || ""}
+              rows={3}
+              enableCounter
+              maxCount={500}
+              invalid={instructionMissing}
+              invalidText={instructionRequired}
+              onChange={(e) => set("patientInstruction", e.target.value)}
+            />
+          )}
           <Checkbox
             id="recipient-facility"
             labelText={intl.formatMessage({
               id: "label.testCatalog.alerts.recipient.facility",
+            })}
+            helperText={intl.formatMessage({
+              id: "label.testCatalog.alerts.recipient.facility.helper",
             })}
             checked={!!form.notifyReferringFacility}
             onChange={(_e, { checked }) =>
