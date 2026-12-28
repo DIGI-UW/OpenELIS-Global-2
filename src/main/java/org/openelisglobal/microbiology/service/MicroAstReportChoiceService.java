@@ -114,6 +114,19 @@ public class MicroAstReportChoiceService {
         return choices.getByIsolateId(isolateId).stream().map(c -> eligible(isolateId, c.getReadingId())).toList();
     }
 
+    public Map<String, MicroAstReading> reportedOrLatest(String isolateId) {
+        Map<String, MicroAstReading> readings = new java.util.HashMap<>();
+        for (var run : runs.getByIsolateId(isolateId)) {
+            if (List.of("CANCELLED", "INVALIDATED", "RERUN_REQUIRED", "QC_FAILED").contains(run.getStatus()))
+                continue;
+            for (var reading : latest(run.getId()))
+                readings.merge(reading.getAntibioticId(), reading,
+                        (a, b) -> b.getCreatedAt().after(a.getCreatedAt()) ? b : a);
+        }
+        getSelectedReadings(isolateId).forEach(reading -> readings.put(reading.getAntibioticId(), reading));
+        return readings;
+    }
+
     @Transactional
     public MicroAstReportChoice select(String isolateId, String antibioticId, String readingId, String reason,
             String actor) {
