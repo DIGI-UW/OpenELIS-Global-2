@@ -713,37 +713,31 @@ public class SamplePatientUpdateData {
     }
 
     /**
-     * Requesting Organization's own phone/fax/email are updated whenever a supplied
-     * value differs from what's stored, independent of the referring-code change
-     * check in {@link #updateCurrentOrgIfNeeded}, so contact info stays fresh even
-     * when the code is unchanged.
+     * Keeps the referring site's phone, fax and email typed at order entry on the
+     * order's own link to the site, and never on the site's Organization record
+     * (OGC-1506 FR-B8, RD-X4): the Organization row is shared by every order that
+     * names the site, so an address typed for one order must not reach the others.
+     * Its contacts change through Organization management only.
      *
      * <p>
-     * The merge is PATCH-style: a blank or absent incoming value means "not
-     * supplied" and leaves the stored value alone. The referring Organization row
-     * is shared by every order that references it, and several callers post only
-     * {@code referringSiteId} without any contact fields (batch entry and the
-     * legacy sample-entry controller), so treating absent fields as an instruction
-     * to clear would silently wipe the site's contact details for all other orders.
-     * Clearing a stored value is therefore done through Organization management,
-     * not through order entry.
+     * A value is kept only when it is supplied and differs from the site's own; a
+     * blank value, or one equal to the site's, is kept as null, so the order reads
+     * the site's current value. A site created at order entry still takes its first
+     * contacts from the form through {@link #initializeNewOrganization}.
      */
-    public void updateOrganizationContactInfoIfNeeded(SampleOrderItem orderItem, String orgId) {
-        Organization org = currentOrganization != null ? currentOrganization : orgService.getOrganizationById(orgId);
-        boolean changed = isSuppliedAndDifferent(orderItem.getReferringSitePhone(), org.getPhone())
-                || isSuppliedAndDifferent(orderItem.getReferringSiteFax(), org.getFax())
-                || isSuppliedAndDifferent(orderItem.getReferringSiteEmail(), org.getEmail());
-        if (changed) {
-            setIfSupplied(orderItem.getReferringSitePhone(), org::setPhone);
-            setIfSupplied(orderItem.getReferringSiteFax(), org::setFax);
-            setIfSupplied(orderItem.getReferringSiteEmail(), org::setEmail);
-            org.setSysUserId(currentUserId);
-            currentOrganization = org;
-        }
+    void keepOrderOnlySiteContact(SampleRequester siteLink, SampleOrderItem orderItem, String orgId) {
+        Organization site = orgService.getOrganizationById(orgId);
+        siteLink.setContactPhone(orderOnly(orderItem.getReferringSitePhone(), site == null ? null : site.getPhone()));
+        siteLink.setContactFax(orderOnly(orderItem.getReferringSiteFax(), site == null ? null : site.getFax()));
+        siteLink.setContactEmail(orderOnly(orderItem.getReferringSiteEmail(), site == null ? null : site.getEmail()));
     }
 
-    private boolean isSuppliedAndDifferent(String incoming, String stored) {
-        return !GenericValidator.isBlankOrNull(incoming) && StringUtil.compareWithNulls(incoming, stored) != 0;
+    private String orderOnly(String typed, String sitesOwn) {
+        if (GenericValidator.isBlankOrNull(typed)) {
+            return null;
+        }
+        String value = typed.trim();
+        return StringUtil.compareWithNulls(value, sitesOwn == null ? null : sitesOwn.trim()) == 0 ? null : value;
     }
 
     public void initializeRequester(SampleOrderItem sampleOrder) {
@@ -864,7 +858,7 @@ public class SamplePatientUpdateData {
             if (FormFields.getInstance().useField(Field.SampleEntryReferralSiteCode)) {
                 updateCurrentOrgIfNeeded(orderItem.getReferringSiteCode(), orgId);
             }
-            updateOrganizationContactInfoIfNeeded(orderItem, orgId);
+            keepOrderOnlySiteContact(requester, orderItem, orgId);
 
         } else if (!GenericValidator.isBlankOrNull(orderItem.getNewRequesterName())) {
 
@@ -893,6 +887,7 @@ public class SamplePatientUpdateData {
 
                 if (!GenericValidator.isBlankOrNull(orgId)) {
                     requester = createSiteRequester(orgId, TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+                    keepOrderOnlySiteContact(requester, orderItem, orgId);
                 }
             }
         }
