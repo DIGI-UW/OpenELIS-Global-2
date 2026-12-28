@@ -11,6 +11,12 @@ public class MicroIsolateWorkspaceRequestForm {
     public BigDecimal confidence;
     public Timestamp identifiedAt;
     public String originalSpecimenTypeId, sendingOrganizationId, reportedOrganismId, reportedOrganismText;
+    public String reportedIdentificationMethod, reportedPerformer;
     public String testId;
     public ReferralItem referral;
+    public java.util.List<ReferringAst> referringAst;
+
+    public record ReferringAst(String antibioticId, String method, BigDecimal rawValue, String interpretation,
+            String standard) {
+    }
 }
