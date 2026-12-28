@@ -39,6 +39,46 @@ const openFinalRelease = async (service) => {
   };
 };
 
+it("says nothing changed when a partial release would repeat the last one", async () => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([{}]),
+    getReadiness: vi
+      .fn()
+      .mockResolvedValue({ finalReleaseReady: false, blockers: [] }),
+    releaseReport: vi.fn().mockRejectedValue(
+      Object.assign(new Error("request failed"), {
+        response: { status: 409, message: "PARTIAL_REPORT_UNCHANGED" },
+      }),
+    ),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canWrite: true }}
+        service={service}
+        readiness={{ finalReleaseReady: false, blockers: [] }}
+        partialReady
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.partialRelease"],
+    }),
+  );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
+  );
+  expect(
+    await screen.findByText(
+      "Nothing has changed since the last partial report, so no new version was released.",
+    ),
+  ).toBeInTheDocument();
+});
+
 it("asks to confirm release when validated AST results are not selected for report", async () => {
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),

@@ -645,7 +645,7 @@ describe("case bar", () => {
     );
   });
 
-  test("partial release waits for a validated result", async () => {
+  test("partial release waits for a validated result and says so", async () => {
     const service = barService();
     service.getReport.mockResolvedValue({ validatedResults: 0 });
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
@@ -653,7 +653,7 @@ describe("case bar", () => {
     await waitFor(() => expect(service.getReport).toHaveBeenCalled());
     expect(
       await within(bar).findByRole("button", {
-        name: "Release partial report",
+        name: "Release partial report (no validated result yet)",
       }),
     ).toBeDisabled();
   });
@@ -766,14 +766,31 @@ describe("case bar", () => {
     await waitFor(() => expect(service.getCase).toHaveBeenCalledTimes(2));
   });
 
-  test("partial release stays one click", async () => {
+  test("partial release asks for confirmation and says what will happen", async () => {
     const service = barService();
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
     const bar = await screen.findByRole("region", { name: "Case summary" });
+    const partial = await within(bar).findByRole("button", {
+      name: "Release partial report",
+    });
+    await waitFor(() => expect(partial).toBeEnabled());
+    fireEvent.click(partial);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Release partial report?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "3 results will be released as report version 2. The case stays open for more results.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(service.releaseReport).not.toHaveBeenCalled();
+    fireEvent.click(partial);
+    const again = await screen.findByRole("dialog", {
+      name: "Release partial report?",
+    });
     fireEvent.click(
-      await within(bar).findByRole("button", {
-        name: "Release partial report",
-      }),
+      await within(again).findByRole("button", { name: "Release partial" }),
     );
     await waitFor(() =>
       expect(service.releaseReport).toHaveBeenCalledWith(
@@ -784,7 +801,7 @@ describe("case bar", () => {
         [],
       ),
     );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("release stays available while the case refreshes", async () => {
@@ -799,6 +816,11 @@ describe("case bar", () => {
     service.getCase.mockResolvedValue({ ...loaded });
     service.getReadiness.mockReturnValue(new Promise(() => {}));
     fireEvent.click(partial);
+    fireEvent.click(
+      await within(
+        await screen.findByRole("dialog", { name: "Release partial report?" }),
+      ).findByRole("button", { name: "Release partial" }),
+    );
     await waitFor(() => expect(service.getReadiness).toHaveBeenCalledTimes(2));
     expect(
       within(bar).getByRole("button", { name: "Release partial report" }),
