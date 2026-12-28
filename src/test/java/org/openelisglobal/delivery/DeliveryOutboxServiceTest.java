@@ -392,6 +392,61 @@ public class DeliveryOutboxServiceTest extends BaseWebContextSensitiveTest {
         assertFalse("a resend names who asked for it", detail.isAutomatic());
     }
 
+    /**
+     * A row written with no text, such as the patient's Skipped row of an alert
+     * rule with no instruction to the patient, has nothing to resend.
+     */
+    @Test
+    public void resendRefusesAMessageWithNoText() {
+        NotificationLog source = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT)
+                .setEventCode("ALERT_PATIENT_INSTRUCTION").setRuleName("Cholera")
+                .setRecipientType(NotificationRecipientType.PATIENT).setRecipientDisplayName("Okafor, Ada")
+                .setRecipientPhone("+67570000002").setSkipReason("No instruction to the patient on this rule")
+                .setReferenceAccession("ACC-NOTEXT").addChannel(NotificationChannel.SMS));
+        assertEquals(OverallStatus.SKIPPED, source.getOverallStatus());
+
+        try {
+            outbox.resend(source.getId(), ADMIN);
+            fail("a message with no text has nothing to resend");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("This message has no text, so there is nothing to resend.", expected.getMessage());
+        }
+        assertEquals(1, outbox.list(new DeliveryQueueSearch(), 1, 10).getTotal());
+    }
+
+    /**
+     * OGC-1506 FR-E2: a patient row written before patients were sent the rule's
+     * instruction holds the staff alert, which names the test and result, so it is
+     * refused with the reason. The patient's instruction is resent as before.
+     */
+    @Test
+    public void resendRefusesTheStaffAlertWrittenToThePatientBeforeTheInstruction() {
+        NotificationLog staffAlert = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT)
+                .setEventCode("ALERT").setRuleName("Cholera").setRecipientType(NotificationRecipientType.PATIENT)
+                .setRecipientDisplayName("Okafor, Ada").setRecipientPhone("+67570000002").setSubject("[ALERT: Cholera]")
+                .setMessage("[ALERT: Cholera] Cholera RDT positive").setReferenceAccession("ACC-OLD")
+                .addChannel(NotificationChannel.SMS));
+        NotificationLog instruction = outbox
+                .enqueue(new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT_PATIENT_INSTRUCTION")
+                        .setRuleName("Cholera").setRecipientType(NotificationRecipientType.PATIENT)
+                        .setRecipientDisplayName("Okafor, Ada").setRecipientPhone("+67570000002")
+                        .setSubject("CPHL: a message for you").setMessage("CPHL to Ada: Please stay at home.")
+                        .setReferenceAccession("ACC-NEW").addChannel(NotificationChannel.SMS));
+
+        try {
+            outbox.resend(staffAlert.getId(), ADMIN);
+            fail("the staff alert is never resent to the patient");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("This message to the patient holds the staff alert, written before patients were sent the"
+                    + " rule's instruction, so it is not resent.", expected.getMessage());
+        }
+        NotificationLog resent = outbox.resend(instruction.getId(), ADMIN);
+
+        assertEquals("CPHL to Ada: Please stay at home.", resent.getRenderedMessage());
+        assertEquals("ALERT_PATIENT_INSTRUCTION", resent.getEventCode());
+        assertEquals(3, outbox.list(new DeliveryQueueSearch(), 1, 10).getTotal());
+    }
+
     @Test
     public void theListFiltersByProductStatusChannelLabNumberAndRecipientAndPages() {
         for (int i = 0; i < 3; i++) {

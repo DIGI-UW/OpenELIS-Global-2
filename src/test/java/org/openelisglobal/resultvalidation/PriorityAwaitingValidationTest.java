@@ -222,6 +222,7 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
             r.setNotifyEmail(false);
             r.setNotifySms(true);
             r.setNotifyPatient(true);
+            r.setPatientInstruction("Call 1800 200 for advice.");
         });
         patient(null, "patient@example.org");
 
@@ -234,9 +235,34 @@ public class PriorityAwaitingValidationTest extends BaseWebContextSensitiveTest 
         assertEquals(Set.of("1", UNIT_VALIDATOR, ALL_UNITS_VALIDATOR), priorityAlerts().keySet());
     }
 
+    /**
+     * OGC-1506 FR-E2: a rule with no instruction to the patient sends the patient
+     * nothing, so the patient does not make the result a priority result.
+     */
+    @Test
+    public void aRuleWithNoInstructionToThePatient_raisesNoPriorityAlertForThePatient() throws Exception {
+        rule("8", r -> {
+            r.setNotifyEmail(false);
+            r.setNotifySms(true);
+            r.setNotifyPatient(true);
+        });
+        patient("+256700000002", null);
+
+        enter("102");
+        assertEquals(Map.of(), priorityAlerts());
+        entityManager.flush();
+        entityManager.clear();
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].priorityAlert").value(false));
+    }
+
     @Test
     public void aRuleThatOnlyEmailsAPatientWithNoEmail_leavesTheQueueUnmarked() throws Exception {
-        rule("8", r -> r.setNotifyPatient(true));
+        rule("8", r -> {
+            r.setNotifyPatient(true);
+            r.setPatientInstruction("Call 1800 200 for advice.");
+        });
         patient("+256700000002", null);
         entityManager.flush();
         entityManager.clear();
