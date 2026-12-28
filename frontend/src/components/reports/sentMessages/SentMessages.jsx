@@ -35,6 +35,7 @@ import { NotificationContext } from "../../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../../common/CustomNotification";
 
 const PRODUCTS = ["REPORT", "ALERT", "NOTICE", "TRIGGER", "TEST"];
+const RESULT_MESSAGE_EVENT = "RESULT_MESSAGE";
 const STATUSES = ["QUEUED", "SENT", "FAILED", "SKIPPED"];
 const CHANNELS = ["EMAIL", "SMS", "WHATSAPP"];
 const PAGE_SIZES = [10, 20, 50, 100];
@@ -215,6 +216,15 @@ export default function SentMessages() {
 
   const label = (prefix, value) =>
     value ? intl.formatMessage({ id: `${prefix}.${value.toLowerCase()}`, defaultMessage: value }) : "";
+
+  /**
+   * The row's product, except that a patient's result message (OGC-1506 FR-F3),
+   * filed under the ready notice's product, is named for what it is.
+   */
+  const productLabel = (row) =>
+    row.product === "NOTICE" && row.eventCode === RESULT_MESSAGE_EVENT
+      ? intl.formatMessage({ id: "delivery.product.resultMessage" })
+      : label("delivery.product", row.product);
 
   const headers = useMemo(
     () => [
@@ -534,8 +544,8 @@ export default function SentMessages() {
                           >
                             <TableCell>{formatDateTime(row.firedAt)}</TableCell>
                             <TableCell>
-                              <Tag type="cool-gray" size="sm">
-                                {label("delivery.product", row.product)}
+                              <Tag type="cool-gray" size="sm" data-testid={`sent-product-${row.id}`}>
+                                {productLabel(row)}
                               </Tag>
                               {row.ruleName && <div style={{ fontSize: "0.75rem" }}>{row.ruleName}</div>}
                               {!row.ruleName && row.product === "TRIGGER" && (
