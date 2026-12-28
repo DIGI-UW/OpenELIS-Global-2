@@ -298,18 +298,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Test
     public void aShippedIsolateCarriesItsIdentificationAndAstAsObservationsOnItsSpecimen() {
         var ref = fixtures.createReferenceData(method);
-        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
-                fixtures.defaultUserId());
-        String id = pick();
-        var r = new MicroIsolateWorkspaceRequestForm();
-        r.sampleTypeId = isolateType.getId();
-        r.purpose = "LABEL";
-        workspace.act(c.getId(), id, "sample-item", r, writer);
-        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
-        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
-        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
-        em.flush();
-        em.clear();
+        String id = shippedIsolate(ref);
         var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
         String specimen = "Specimen/" + item.getFhirUuidAsString();
 
@@ -330,6 +319,56 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 reading.getExtensionByUrl(shippedResults.standardExtension()).getValue().primitiveValue());
         assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.PRELIMINARY, reading.getStatus());
         assertEquals(specimen, reading.getSpecimen().getReference());
+    }
+
+    @Test
+    public void aShippedIsolateSendsTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var reading = shippedResults.observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()))
+                .get(1);
+
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, reading.getStatus());
+    }
+
+    @Test
+    public void aShippedIsolateSendsNoAstWhileItsRunsAwaitARepeatAfterReidentification() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String id = pick();
+        var r = new MicroIsolateWorkspaceRequestForm();
+        r.sampleTypeId = isolateType.getId();
+        r.purpose = "LABEL";
+        workspace.act(c.getId(), id, "sample-item", r, writer);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        em.flush();
+        em.clear();
+        return id;
     }
 
     @Test
