@@ -865,13 +865,12 @@ public class ShippingBoxRestController extends BaseRestController {
      * Import shipments from remote FHIR servers. Polls for SupplyDelivery resources
      * with status in-progress and creates local ShippingBox entries with state
      * IN_TRANSIT for reception reconciliation. Runs synchronously and returns the
-     * number of boxes imported.
+     * number of boxes imported and the boxes refused, with why.
      */
     @PostMapping("/import-from-fhir")
     public ResponseEntity<?> importShipmentsFromFhir() {
         try {
-            int imported = shipmentFhirImportService.importShipments();
-            return ResponseEntity.ok(java.util.Collections.singletonMap("imported", imported));
+            return ResponseEntity.ok(shipmentFhirImportService.importShipments());
         } catch (Exception e) {
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)

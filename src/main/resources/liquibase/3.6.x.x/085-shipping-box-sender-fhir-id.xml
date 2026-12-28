@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="085-shipping-box-sender-fhir-id" author="openelis">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="clinlims" tableName="shipping_box" columnName="sender_fhir_id"/>
+            </not>
+        </preConditions>
+        <comment>OGC-1370: an imported box keeps the id its sender gave the SupplyDelivery when that id is not a UUID, so reception still finds the box's specimens.</comment>
+        <addColumn schemaName="clinlims" tableName="shipping_box">
+            <column name="sender_fhir_id" type="VARCHAR(64)"/>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

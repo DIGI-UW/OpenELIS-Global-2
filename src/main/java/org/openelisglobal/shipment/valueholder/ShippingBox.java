@@ -44,6 +44,9 @@ public class ShippingBox extends BaseObject<Integer> {
     @Column(name = "fhir_uuid", nullable = false, unique = true)
     private UUID fhirUuid;
 
+    @Column(name = "sender_fhir_id", length = 64)
+    private String senderFhirId;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "destination_facility_id", nullable = false)
     private Organization destinationFacility;
@@ -156,7 +159,11 @@ public class ShippingBox extends BaseObject<Integer> {
     }
 
     public String getFhirResourceId() {
-        return getFhirUuidAsString();
+        return senderFhirId == null ? getFhirUuidAsString() : senderFhirId;
+    }
+
+    public void setSenderFhirId(String senderFhirId) {
+        this.senderFhirId = senderFhirId;
     }
 
     public Organization getDestinationFacility() {

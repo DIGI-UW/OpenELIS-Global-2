@@ -3,6 +3,7 @@ package org.openelisglobal.shipment.fhir;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.server.exceptions.ResourceGoneException;
 import ca.uhn.fhir.rest.server.exceptions.ResourceNotFoundException;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,6 +34,7 @@ import org.openelisglobal.eqa.valueholder.EQACycle;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.shipment.dao.ShippingBoxDAO;
+import org.openelisglobal.shipment.service.ShipmentRefusal;
 import org.openelisglobal.shipment.service.ShipmentService;
 import org.openelisglobal.shipment.service.ShippingBoxService;
 import org.openelisglobal.shipment.valueholder.BoxState;
@@ -132,7 +134,6 @@ public class ShipmentFhirImportService {
      * with state IN_TRANSIT for reception. Runs asynchronously.
      */
     @Async
-    @Transactional
     public void pollAndImportShipments() {
         importShipments();
     }
@@ -141,8 +142,7 @@ public class ShipmentFhirImportService {
      * Synchronous variant of {@link #pollAndImportShipments()} returning the number
      * of boxes imported.
      */
-    @Transactional
-    public int importShipments() {
+    public ShipmentImportReport importShipments() {
         // With no site organization configured the addressed-to-us filter falls back
         // to remote.source.identifier. Said once per run so the log distinguishes
         // over-import from intent.
@@ -152,12 +152,15 @@ public class ShipmentFhirImportService {
                             + " Shipment Settings to filter to this site)");
         }
         int totalImported = 0;
+        List<ShipmentImportReport.Failure> failures = new ArrayList<>();
         for (String remoteStorePath : fhirConfig.getRemoteStorePaths()) {
             if (remoteStorePath == null || remoteStorePath.isBlank()) {
                 continue;
             }
             try {
-                totalImported += importFromRemote(remoteStorePath);
+                ShipmentImportReport report = importFromRemote(remoteStorePath);
+                totalImported += report.imported();
+                failures.addAll(report.failures());
             } catch (Exception e) {
                 LogEvent.logError(this.getClass().getSimpleName(), "importShipments",
                         "Error importing shipments from: " + remoteStorePath + " - " + e.getMessage());
@@ -167,15 +170,14 @@ public class ShipmentFhirImportService {
             LogEvent.logInfo(this.getClass().getSimpleName(), "importShipments",
                     "Total shipments imported: " + totalImported);
         }
-        return totalImported;
+        return new ShipmentImportReport(totalImported, failures);
     }
 
     /**
      * Import SupplyDelivery resources from a single remote FHIR server.
      */
-    private int importFromRemote(String remoteStorePath) {
+    private ShipmentImportReport importFromRemote(String remoteStorePath) {
         IGenericClient fhirClient = fhirUtil.getFhirClient(remoteStorePath);
-        int imported = 0;
 
         // Search for SupplyDelivery with status=in-progress (SENT boxes)
         Bundle searchBundle = fhirClient.search().forResource(SupplyDelivery.class).returnBundle(Bundle.class)
@@ -190,18 +192,15 @@ public class ShipmentFhirImportService {
             extractSupplyDeliveries(searchBundle, allDeliveries);
         }
 
-        for (SupplyDelivery delivery : allDeliveries) {
-            if (importSupplyDelivery(delivery)) {
-                imported++;
-            }
-        }
+        ShipmentImportReport report = importDeliveries(allDeliveries);
 
         // Always reported: a poll that finds consignments and imports none of them is
         // the failure mode that looks exactly like success from the outside.
-        LogEvent.logInfo(this.getClass().getSimpleName(), "importFromRemote", "Polled " + remoteStorePath + ": "
-                + allDeliveries.size() + " in-progress deliveries, " + imported + " imported");
+        LogEvent.logInfo(this.getClass().getSimpleName(), "importFromRemote",
+                "Polled " + remoteStorePath + ": " + allDeliveries.size() + " in-progress deliveries, "
+                        + report.imported() + " imported, " + report.failures().size() + " refused");
 
-        return imported;
+        return report;
     }
 
     private void extractSupplyDeliveries(Bundle bundle, List<SupplyDelivery> target) {
@@ -215,20 +214,32 @@ public class ShipmentFhirImportService {
         }
     }
 
-    @Transactional
     public ShipmentImportReport importDeliveries(List<SupplyDelivery> deliveries) {
         int imported = 0;
+        List<ShipmentImportReport.Failure> failures = new ArrayList<>();
         for (SupplyDelivery delivery : deliveries) {
-            if (importSupplyDelivery(delivery)) {
-                imported++;
+            String boxId = extractBoxId(delivery);
+            try {
+                if (self.importSupplyDelivery(delivery)) {
+                    imported++;
+                }
+            } catch (ShipmentRefusal e) {
+                failures.add(new ShipmentImportReport.Failure(boxId, e.messageKey(), e.messageArgs()));
+            } catch (RuntimeException e) {
+                String label = boxId == null ? delivery.getIdElement().getIdPart() : boxId;
+                LogEvent.logError(this.getClass().getSimpleName(), "importDeliveries",
+                        "Could not import box " + label + ": " + e.getMessage());
+                failures.add(new ShipmentImportReport.Failure(boxId, "shipment.import.error.unexpected",
+                        Map.of("boxId", String.valueOf(label))));
             }
         }
-        return new ShipmentImportReport(imported, List.of());
+        return new ShipmentImportReport(imported, failures);
     }
 
     /**
-     * Import a single SupplyDelivery resource as a local ShippingBox. Skips if the
-     * box already exists locally (matched by FHIR UUID or box ID).
+     * Import a single SupplyDelivery resource as a local ShippingBox. Skips a box
+     * already imported (matched by FHIR id); refuses one whose box ID is taken
+     * here.
      *
      * @return true if a new box was created
      */
@@ -237,11 +248,12 @@ public class ShipmentFhirImportService {
         try {
             // Extract box identifier
             String boxId = extractBoxId(delivery);
+            String deliveryId = delivery.getIdElement().getIdPart();
             if (boxId == null || boxId.isBlank()) {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "importSupplyDelivery",
-                        "SupplyDelivery has no box ID identifier, skipping");
-                return false;
+                throw new ShipmentRefusal("SupplyDelivery " + deliveryId + " has no box ID",
+                        "shipment.import.error.noBoxId", Map.of("deliveryId", String.valueOf(deliveryId)));
             }
+            refuseWhatDoesNotFit(delivery, boxId);
 
             // Check if already imported — by FHIR UUID
             UUID fhirUuid = extractFhirUuid(delivery);
@@ -255,7 +267,8 @@ public class ShipmentFhirImportService {
             // Check by box ID
             ShippingBox existingByBoxId = shippingBoxDAO.findByBoxId(boxId);
             if (existingByBoxId != null) {
-                return false; // Already exists
+                throw new ShipmentRefusal("Box " + boxId + " already exists here", "shipment.import.error.boxIdTaken",
+                        Map.of("boxId", boxId));
             }
 
             // Staleness window. A consignment sent long ago whose status never
@@ -278,6 +291,9 @@ public class ShipmentFhirImportService {
             box.setBoxId(boxId);
             if (fhirUuid != null) {
                 box.setFhirUuid(fhirUuid);
+                if (!fhirUuid.toString().equalsIgnoreCase(deliveryId)) {
+                    box.setSenderFhirId(deliveryId);
+                }
             }
             box.setState(BoxState.IN_TRANSIT);
             box.setCreatedDate(new Timestamp(System.currentTimeMillis()));
@@ -393,10 +409,25 @@ public class ShipmentFhirImportService {
             persistSupplyDeliveryLocally(delivery);
 
             return true;
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
             LogEvent.logError(this.getClass().getSimpleName(), "importSupplyDelivery",
                     "Error importing SupplyDelivery: " + e.getMessage());
-            return false;
+            throw e;
+        }
+    }
+
+    private void refuseWhatDoesNotFit(SupplyDelivery delivery, String boxId) {
+        refuseIfLonger(boxId, 50, "shipment.import.error.boxIdTooLong", boxId);
+        refuseIfLonger(extractExtensionString(delivery, EXT_TEMPERATURE), 50,
+                "shipment.import.error.temperatureTooLong", boxId);
+        refuseIfLonger(extractExtensionString(delivery, EXT_SOURCE_ORG), 255, "shipment.import.error.originTooLong",
+                boxId);
+    }
+
+    private static void refuseIfLonger(String value, int max, String messageKey, String boxId) {
+        if (value != null && value.length() > max) {
+            throw new ShipmentRefusal("Box " + boxId + ": a value is longer than " + max + " characters", messageKey,
+                    Map.of("boxId", boxId, "max", String.valueOf(max)));
         }
     }
 
@@ -473,7 +504,7 @@ public class ShipmentFhirImportService {
             try {
                 IGenericClient remoteClient = fhirUtil.getFhirClient(remoteStorePath);
                 SupplyDelivery delivery = remoteClient.read().resource(SupplyDelivery.class)
-                        .withId(box.getFhirUuidAsString()).execute();
+                        .withId(box.getFhirResourceId()).execute();
                 if (delivery.getStatus() == SupplyDeliveryStatus.COMPLETED) {
                     return;
                 }
@@ -542,8 +573,8 @@ public class ShipmentFhirImportService {
                 continue;
             }
             try {
-                SupplyDelivery delivery = ownStore.read().resource(SupplyDelivery.class)
-                        .withId(box.getFhirUuidAsString()).execute();
+                SupplyDelivery delivery = ownStore.read().resource(SupplyDelivery.class).withId(box.getFhirResourceId())
+                        .execute();
                 if (delivery.getStatus() != SupplyDeliveryStatus.COMPLETED) {
                     continue;
                 }
@@ -612,15 +643,15 @@ public class ShipmentFhirImportService {
     }
 
     private UUID extractFhirUuid(SupplyDelivery delivery) {
-        try {
-            String id = delivery.getIdElement().getIdPart();
-            if (id != null && !id.isBlank()) {
-                return UUID.fromString(id);
-            }
-        } catch (IllegalArgumentException e) {
-            // Not a valid UUID, ignore
+        String id = delivery.getIdElement().getIdPart();
+        if (id == null || id.isBlank()) {
+            return null;
         }
-        return null;
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            return UUID.nameUUIDFromBytes(("SupplyDelivery/" + id).getBytes(StandardCharsets.UTF_8));
+        }
     }
 
     /**

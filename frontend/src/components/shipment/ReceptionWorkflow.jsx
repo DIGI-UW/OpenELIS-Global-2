@@ -38,6 +38,7 @@ import { NotificationContext } from "../layout/Layout";
 import { AlertDialog } from "../common/CustomNotification";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import ShipmentNavigation from "./ShipmentNavigation";
+import { refusalMessage } from "./utils/refusalMessage";
 import "./ReceptionWorkflow.css";
 
 import useInAppNavigation from "../common/useInAppNavigation";
@@ -96,6 +97,7 @@ const ReceptionWorkflow = () => {
   const [generalNotes, setGeneralNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importRefusals, setImportRefusals] = useState([]);
   const [sampleScanInput, setSampleScanInput] = useState("");
   const [validationErrors, setValidationErrors] = useState({});
   const [expectedSpecimens, setExpectedSpecimens] = useState([]);
@@ -143,6 +145,7 @@ const ReceptionWorkflow = () => {
           if (response.ok) {
             const result = await response.json();
             const count = result.imported || 0;
+            setImportRefusals(result.failures || []);
             addNotification({
               kind: count > 0 ? "success" : "info",
               title: intl.formatMessage({ id: "notification.success" }),
@@ -714,6 +717,35 @@ const ReceptionWorkflow = () => {
           </Button>
         </Column>
       </Grid>
+
+      {importRefusals.length > 0 && (
+        <Grid fullWidth>
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="warning"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage(
+                { id: "shipment.import.refused" },
+                { count: importRefusals.length },
+              )}
+              subtitle={
+                <ul>
+                  {importRefusals.map((refusal, index) => (
+                    <li key={index}>
+                      {refusalMessage(
+                        intl,
+                        refusal,
+                        "shipment.import.error.unexpected",
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+          </Column>
+        </Grid>
+      )}
 
       {!box && incomingBoxes.length > 0 && (
         <Grid fullWidth className="incoming-boxes-section">
