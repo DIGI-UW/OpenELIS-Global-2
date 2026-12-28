@@ -16,7 +16,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
-import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.paging.PagingProperties;
@@ -27,8 +26,8 @@ import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.dao.UserModuleService;
 import org.openelisglobal.login.valueholder.UserSessionData;
-import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.service.HeaderNotificationService;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.referral.service.ReferralTypeService;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
@@ -43,12 +42,10 @@ import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.search.service.SearchResultsService;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.spring.util.SpringContext;
-import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testsupport.SliceSecurityConfig;
-import org.openelisglobal.userrole.service.UserRoleService;
 import org.openelisglobal.view.PageBuilderService;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
 import org.springframework.context.MessageSource;
@@ -203,11 +200,6 @@ public class LogbookResultsRestControllerSecurityTest extends SecuritySliceMockM
         }
 
         @Bean
-        AnalysisAnchorService analysisAnchorService() {
-            return mock(AnalysisAnchorService.class);
-        }
-
-        @Bean
         FhirTransformService fhirTransformService() {
             return mock(FhirTransformService.class);
         }
@@ -238,23 +230,13 @@ public class LogbookResultsRestControllerSecurityTest extends SecuritySliceMockM
         }
 
         @Bean
-        UserRoleService userRoleService() {
-            return mock(UserRoleService.class);
-        }
-
-        @Bean
         SampleHumanService sampleHumanService() {
             return mock(SampleHumanService.class);
         }
 
         @Bean
-        NotificationDAO notificationDAO() {
-            return mock(NotificationDAO.class);
-        }
-
-        @Bean
-        SystemUserService systemUserService() {
-            return mock(SystemUserService.class);
+        StatPriorityNotificationService statPriorityNotificationService() {
+            return mock(StatPriorityNotificationService.class);
         }
 
         @Bean
