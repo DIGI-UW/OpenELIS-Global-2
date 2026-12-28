@@ -34,6 +34,10 @@ import {
 } from "../addOrder/orderSamples";
 import useSampleTypeNames from "../addOrder/useSampleTypeNames";
 import { xmlAttribute } from "../utils/xmlAttribute";
+import {
+  choicesForSave,
+  testsOfModifiedOrder,
+} from "../order/patientMessageChoices";
 /**
  * The edit page of the workflow an order was entered in, when that is not the
  * clinical one. Environmental and vector orders have no patient, so the
@@ -311,6 +315,12 @@ const ModifyOrder = () => {
     orderFormValues.sampleOrderItems.providersList = [];
     orderFormValues.sampleOrderItems.paymentOptions = [];
     orderFormValues.sampleOrderItems.testLocationCodeList = [];
+    orderFormValues.patientMessageChoices = orderFormValues.patientId
+      ? choicesForSave(
+          testsOfModifiedOrder(orderFormValues, samples),
+          orderFormValues.patientMessageChoices,
+        )
+      : undefined;
     postToOpenElisServerFullResponse(
       "/rest/SampleEdit",
       JSON.stringify(orderFormValues),

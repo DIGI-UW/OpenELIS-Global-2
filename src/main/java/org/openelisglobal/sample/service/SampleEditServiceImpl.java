@@ -37,6 +37,7 @@ import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.valueholder.Panel;
@@ -87,6 +88,8 @@ public class SampleEditServiceImpl implements SampleEditService {
 
     @Autowired
     private SampleItemService sampleItemService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private SampleService sampleService;
     @Autowired
@@ -407,9 +410,14 @@ public class SampleEditServiceImpl implements SampleEditService {
         if (orderArtifacts.getSampleOrganizationRequester() != null) {
             if (orderArtifacts.getProviderOrganization() != null) {
                 orderArtifacts.getSampleOrganizationRequester()
-                        .setRequesterId(orderArtifacts.getProviderOrganization().getId());
+                        .moveTo(orderArtifacts.getProviderOrganization().getId());
             }
-            sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            if (orderArtifacts.getStoredSampleOrganizationRequester() == null) {
+                sampleRequesterService.save(orderArtifacts.getSampleOrganizationRequester());
+            } else {
+                sampleRequesterService.updateAgainst(orderArtifacts.getSampleOrganizationRequester(),
+                        orderArtifacts.getStoredSampleOrganizationRequester());
+            }
         }
 
         if (orderArtifacts.getSampleOrganizationDepartRequester() != null) {
@@ -429,6 +437,8 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         persistSampleStorageLocation(addedSamples);
+
+        orderPatientMessageService.saveChoices(updatedSample.getId(), form.getPatientMessageChoices(), sysUserId);
 
         Sample versioned = entityManager.find(Sample.class, updatedSample.getId());
         if (versioned != null) {
