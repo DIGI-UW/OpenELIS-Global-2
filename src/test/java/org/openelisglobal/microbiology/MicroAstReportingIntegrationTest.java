@@ -11,7 +11,9 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroAstRunForm;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.form.MicroBreakpointRuleAdminForm;
 import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
 import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed;
@@ -2296,6 +2298,48 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("SUSCEPTIBLE",
                 ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("6"), writer)
                         .getInterpretation());
+    }
+
+    @Test
+    public void anMgitRunStartedFromTheWorkspaceReadsAtTheWhoCriticalConcentration() {
+        var run = startFromWorkspace("MGIT", criticalConcentrationOfFive("WHO"));
+
+        assertEquals("MGIT", run.technique);
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("5"), writer)
+                        .getInterpretation());
+        assertEquals("RESISTANT", ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                .getInterpretation());
+    }
+
+    @Test
+    public void aProportionRunReadsAgainstTheCutOffSetForItsMethod() {
+        var lj = new MicroBreakpointRuleAdminForm();
+        lj.organismId = reference.organism().getId();
+        lj.antibioticId = reference.antibiotic().getId();
+        lj.method = "LJ";
+        lj.breakpointType = "MIC";
+        lj.susceptibleValue = new BigDecimal("1");
+        lj.resistantValue = new BigDecimal("1");
+        lj.resistantInclusive = false;
+        lj.units = "mg/L";
+        String ljRuleId = breakpointAdminService.saveRule(reference.standard().getId(), null, lj, writer).id;
+        var run = startFromWorkspace("LJ", reference.standard().getId());
+
+        var reading = ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("2"), writer);
+
+        assertEquals(ljRuleId, reading.getBreakpointRuleId());
+        assertEquals("RESISTANT", reading.getInterpretation());
+    }
+
+    private MicroAstRunForm startFromWorkspace(String technique, String standardId) {
+        var start = new MicroAstWorkspaceForm.Action();
+        start.isolateId = isolate;
+        start.action = "start";
+        start.technique = technique;
+        start.breakpointStandardId = standardId;
+        return workspace.act(c.getId(), start, writer, false).isolates.stream().flatMap(i -> i.runs().stream())
+                .filter(r -> technique.equals(r.technique)).findFirst().orElseThrow();
     }
 
     private String criticalConcentrationOfFive(String publisher) {
