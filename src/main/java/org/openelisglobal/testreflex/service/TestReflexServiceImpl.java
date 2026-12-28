@@ -1,14 +1,17 @@
 package org.openelisglobal.testreflex.service;
 
+import jakarta.persistence.OptimisticLockException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.StaleStateException;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.analyte.service.AnalyteService;
 import org.openelisglobal.analyte.valueholder.Analyte;
@@ -35,6 +38,7 @@ import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -288,7 +292,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         if (stored == null || !sameVersion(reflexRule.getLastupdated(), stored.getLastupdated())) {
             throw changedSinceRead(reflexRule.getRuleName());
         }
-        clearTestReflexes(stored.getConditions());
+        clearRuleTestReflexes(stored);
         processReflexRule(reflexRule);
         reflexRuleDAO.update(reflexRule);
     }
@@ -321,6 +325,28 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         }
     }
 
+    /**
+     * Deletes every reflex row the stored rule fires: those of its conditions, and
+     * those its analyte still fires for conditions taken off it, in the rule
+     * builder or by a configuration file whose loader replaced the conditions on
+     * this same stored copy (OGC-1821). A row whose test analyte a condition of
+     * another rule holds stays.
+     */
+    private void clearRuleTestReflexes(ReflexRule stored) {
+        Map<String, TestReflex> rows = new LinkedHashMap<>();
+        baseObjectDAO.getTestReflexesOfRule(stored.getAnalyteId(), stored.getId())
+                .forEach(row -> rows.put(row.getId(), row));
+        if (stored.getConditions() != null) {
+            for (ReflexRuleCondition condition : stored.getConditions()) {
+                if (condition.getId() != null && condition.getTestAnalyteId() != null) {
+                    baseObjectDAO.getTestReflexsByTestAnalyteId(condition.getTestAnalyteId().toString())
+                            .forEach(row -> rows.putIfAbsent(row.getId(), row));
+                }
+            }
+        }
+        rows.values().forEach(baseObjectDAO::delete);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<ReflexRule> getAllReflexRules() {
@@ -338,10 +364,15 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     public boolean deactivateReflexRule(String id, Timestamp readVersion) {
         Optional<ReflexRule> rule = reflexRuleDAO.get(Integer.valueOf(id));
         if (rule.isPresent()) {
-            checkReadVersion(rule.get(), readVersion);
-            clearTestReflexes(rule.get().getConditions());
-            rule.get().setActive(false);
-            reflexRuleDAO.update(rule.get());
+            ReflexRule loaded = rule.get();
+            checkReadVersion(loaded, readVersion);
+            try {
+                clearRuleTestReflexes(loaded);
+                loaded.setActive(false);
+                reflexRuleDAO.update(loaded);
+            } catch (RuntimeException e) {
+                throw changedSinceReadOr(e, loaded.getRuleName());
+            }
             return true;
         }
         return false;
@@ -360,12 +391,32 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         if (rule.isPresent()) {
             ReflexRule loaded = rule.get();
             checkReadVersion(loaded, readVersion);
-            loaded.setActive(true);
-            processReflexRule(loaded);
-            reflexRuleDAO.update(loaded);
+            try {
+                clearRuleTestReflexes(loaded);
+                loaded.setActive(true);
+                processReflexRule(loaded);
+                reflexRuleDAO.update(loaded);
+            } catch (RuntimeException e) {
+                throw changedSinceReadOr(e, loaded.getRuleName());
+            }
             return true;
         }
         return false;
+    }
+
+    /**
+     * The refusal a switch gets when another save or switch of the rule committed
+     * while it ran, so the two read the same version and only one could write
+     * (OGC-1821); any other failure as it was.
+     */
+    private static RuntimeException changedSinceReadOr(RuntimeException failure, String ruleName) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof OptimisticLockException || cause instanceof StaleStateException
+                    || cause instanceof OptimisticLockingFailureException) {
+                return changedSinceRead(ruleName);
+            }
+        }
+        return failure;
     }
 
     private static void checkReadVersion(ReflexRule stored, Timestamp readVersion) {

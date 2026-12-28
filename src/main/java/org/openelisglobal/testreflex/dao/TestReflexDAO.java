@@ -154,4 +154,14 @@ public interface TestReflexDAO extends BaseDAO<TestReflex, String> {
 
     /** All reflex rules whose source (trigger) test is {@code testId}. */
     List<TestReflex> getTestReflexsByTestId(String testId) throws LIMSRuntimeException;
+
+    /**
+     * The reflex rows a reflex rule's analyte fires, those of conditions taken off
+     * the rule included, leaving out any row whose test analyte a condition of
+     * another rule holds (OGC-1821).
+     *
+     * @param analyteId the rule's own analyte
+     * @param ruleId    the rule
+     */
+    List<TestReflex> getTestReflexesOfRule(Integer analyteId, Integer ruleId) throws LIMSRuntimeException;
 }

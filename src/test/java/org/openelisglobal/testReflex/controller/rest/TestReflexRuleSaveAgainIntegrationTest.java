@@ -10,14 +10,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
+import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
+import org.w3c.dom.Document;
 
 /**
  * OGC-1821: Reflex Tests Management saves a rule, then saves it again without
@@ -33,6 +36,8 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     private static final long SPECIMEN = 96511L;
     private static final long TRIGGER = 96512L;
     private static final long ADDED = 96513L;
+    private static final String LEGACY_ANALYTE = "SaveAgainIT legacy";
+    private static final String CHANGESET = "liquibase/3.5.x.x/163-reflex-rows-of-removed-conditions.xml";
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -69,7 +74,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
                 + " (SELECT id FROM clinlims.reflex_rule WHERE rule_name = ?)", NAME);
         jdbcTemplate.update("DELETE FROM clinlims.reflex_rule WHERE rule_name = ?", NAME);
         jdbcTemplate.update("DELETE FROM clinlims.test_analyte WHERE test_id IN (?, ?)", TRIGGER, ADDED);
-        jdbcTemplate.update("DELETE FROM clinlims.analyte WHERE name = ?", NAME);
+        jdbcTemplate.update("DELETE FROM clinlims.analyte WHERE name IN (?, ?)", NAME, LEGACY_ANALYTE);
         jdbcTemplate.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?)", TRIGGER, ADDED);
         jdbcTemplate.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?)", TRIGGER, ADDED);
         jdbcTemplate.update("DELETE FROM clinlims.test WHERE id IN (?, ?)", TRIGGER, ADDED);
@@ -176,12 +181,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
      */
     @Test
     public void aConditionTakenOffTheRuleStopsFiring() throws Exception {
-        ObjectNode rule = (ObjectNode) json.readTree(newRule());
-        ObjectNode second = ((ObjectNode) rule.get("conditions").get(0)).deepCopy();
-        second.put("value", "800000");
-        ((ArrayNode) rule.get("conditions")).add(second);
-        save(rule.toString()).andExpect(status().isOk());
-        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+        saveWithTwoConditions();
 
         ObjectNode stored = (ObjectNode) read(storedId());
         ArrayNode kept = json.createArrayNode();
@@ -195,6 +195,111 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         save(stored.toString()).andExpect(status().isOk());
 
         assertEquals(List.of("800000.0"), reflexValues());
+    }
+
+    /**
+     * A reflex row a removed condition left behind, as saves before this change
+     * left them, goes at the rule's next save: the rule's rows are found by the
+     * rule's analyte, not only by the conditions it still has.
+     */
+    @Test
+    public void aRowARemovedConditionLeftBehindGoesAtTheRulesNextSave() throws Exception {
+        saveWithTwoConditions();
+        detachTheConditionAbove5();
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+
+        save(read(storedId()).toString()).andExpect(status().isOk());
+
+        assertEquals(List.of("800000.0"), reflexValues());
+    }
+
+    @Test
+    public void aRowARemovedConditionLeftBehindGoesWhenTheRuleIsSwitchedOff() throws Exception {
+        saveWithTwoConditions();
+        detachTheConditionAbove5();
+
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+
+        assertEquals(List.of(), reflexValues());
+    }
+
+    /**
+     * A rule saved while switched off keeps its rows, so a condition removed then
+     * left one behind; switching the rule on writes only the conditions it has.
+     */
+    @Test
+    public void aRowARemovedConditionLeftBehindGoesWhenTheRuleIsSwitchedOn() throws Exception {
+        saveWithTwoConditions();
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        save(read(storedId()).toString()).andExpect(status().isOk());
+        detachTheConditionAbove5();
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+
+        switchRule("activate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+
+        assertEquals(List.of("800000.0"), reflexValues());
+    }
+
+    /**
+     * The upgrade clears the rows removed conditions left behind on a site. It
+     * keeps the rows of every condition still on a rule, and a reflex row written
+     * outside the rule builder, whose analyte is no rule's.
+     */
+    @Test
+    public void theUpgradeClearsOnlyTheRowsRemovedConditionsLeftBehind() throws Exception {
+        saveWithTwoConditions();
+        detachTheConditionAbove5();
+        insertReflexRowOutsideTheRuleBuilder("42");
+
+        jdbcTemplate.update(changesetSql());
+
+        assertEquals(List.of("42", "800000.0"), reflexValues());
+    }
+
+    /** Saves TRIGGER above 5 or above 800000 adds ADDED, one reflex row each. */
+    private void saveWithTwoConditions() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ObjectNode second = ((ObjectNode) rule.get("conditions").get(0)).deepCopy();
+        second.put("value", "800000");
+        ((ArrayNode) rule.get("conditions")).add(second);
+        save(rule.toString()).andExpect(status().isOk());
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+    }
+
+    /**
+     * Takes "above 5" off the rule as saves before this change did: the condition
+     * is detached from the rule and its reflex row stays.
+     */
+    private void detachTheConditionAbove5() {
+        assertEquals(1, jdbcTemplate.update("UPDATE clinlims.reflex_rule_condition SET reflex_rule_id = NULL"
+                + " WHERE reflex_rule_id = ? AND CAST(value AS numeric) < 100", storedId()));
+    }
+
+    /** A reflex row on TRIGGER whose test analyte belongs to no rule. */
+    private void insertReflexRowOutsideTheRuleBuilder(String value) {
+        long analyte = jdbcTemplate.queryForObject("SELECT nextval('clinlims.analyte_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, ?, 'Y', NOW())",
+                analyte, LEGACY_ANALYTE);
+        long testAnalyte = jdbcTemplate.queryForObject("SELECT nextval('clinlims.test_analyte_seq')", Long.class);
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, sort_order,"
+                        + " testalyt_type, lastupdated) VALUES (?, ?, ?, 1, '1', 'R', NOW())",
+                testAnalyte, TRIGGER, analyte);
+        jdbcTemplate.update("INSERT INTO clinlims.test_reflex (id, tst_rslt_id, test_analyte_id, test_id, add_test_id,"
+                + " non_dictionary_value, relation, lastupdated) VALUES (nextval('clinlims.test_reflex_seq'),"
+                + " (SELECT min(id) FROM clinlims.test_result WHERE test_id = ?), ?, ?, ?, ?, 'GREATER_THAN', NOW())",
+                TRIGGER, testAnalyte, TRIGGER, ADDED, value);
+    }
+
+    /** The statement the changeset ships, so the test runs what a site runs. */
+    private static String changesetSql() throws Exception {
+        try (InputStream xml = TestReflexRuleSaveAgainIntegrationTest.class.getClassLoader()
+                .getResourceAsStream(CHANGESET)) {
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            Document changeset = factory.newDocumentBuilder().parse(xml);
+            return changeset.getElementsByTagName("sql").item(0).getTextContent();
+        }
     }
 
     private ResultActions switchRule(String action, long readVersion) throws Exception {

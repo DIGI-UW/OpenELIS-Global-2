@@ -421,4 +421,25 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
         }
         return new ArrayList<>();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestReflex> getTestReflexesOfRule(Integer analyteId, Integer ruleId) throws LIMSRuntimeException {
+        if (analyteId == null || ruleId == null) {
+            return new ArrayList<>();
+        }
+        try {
+            String sql = "SELECT tr.* FROM clinlims.test_reflex tr"
+                    + " JOIN clinlims.test_analyte ta ON ta.id = tr.test_analyte_id"
+                    + " WHERE ta.analyte_id = :analyteId AND NOT EXISTS (SELECT 1 FROM clinlims.reflex_rule_condition c"
+                    + " WHERE c.test_analyte_id = ta.id AND c.reflex_rule_id <> :ruleId)";
+            Query<TestReflex> query = entityManager.unwrap(Session.class).createNativeQuery(sql, TestReflex.class);
+            query.setParameter("analyteId", analyteId);
+            query.setParameter("ruleId", ruleId);
+            return query.list();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getTestReflexesOfRule(Integer analyteId, Integer ruleId)", e);
+        }
+    }
 }

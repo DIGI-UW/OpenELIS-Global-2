@@ -23,6 +23,7 @@ const GLUCOSE = "7";
 const UREA = "8";
 const HBA1C = "9";
 const CREATININE = "10";
+const WBC = "11";
 const name = (n) => `Rule ${String(n).padStart(3, "0")}`;
 
 const rules = () =>
@@ -66,6 +67,16 @@ const testsOfSample = {
     { id: UREA, value: "Urea", resultType: "N", components: [] },
     { id: HBA1C, value: "HbA1c", resultType: "N", components: [] },
     { id: CREATININE, value: "Creatinine", resultType: "N", components: [] },
+  ],
+  2: [
+    {
+      id: WBC,
+      value: "WBC",
+      resultType: "N",
+      components: [
+        { id: "wbc-count", value: "WBC count", resultType: "N", primary: true },
+      ],
+    },
   ],
 };
 
@@ -144,16 +155,27 @@ vi.mock("../../../common/CustomNotification", () => ({
   NotificationKinds: { success: "success", error: "error" },
 }));
 
-vi.mock("../../../common/AutoComplete", () => ({
-  default: ({ id, suggestions }) => (
-    <input
-      data-testid="autocomplete-mock"
-      id={id}
-      data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
-      readOnly
-    />
-  ),
-}));
+/**
+ * Keeps the value it was first drawn with, as the real search box keeps the
+ * text typed into it, so a box handed to another row shows it.
+ */
+vi.mock("../../../common/AutoComplete", async () => {
+  const { useState } = await import("react");
+  return {
+    default: ({ id, suggestions, value }) => {
+      const [firstValue] = useState(value);
+      return (
+        <input
+          data-testid="autocomplete-mock"
+          id={id}
+          data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
+          data-first-value={firstValue ?? ""}
+          readOnly
+        />
+      );
+    },
+  };
+});
 
 import ReflexRule from "../ReflexRuleForm";
 import {
@@ -683,6 +705,115 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
       { id: 92, testAnalyteId: 602, testId: GLUCOSE },
     ]);
     expect(resent.actions[0]).toMatchObject({ id: 71, testReflexId: 81 });
+  });
+
+  test("keeps a condition's own tests when the condition above it is removed", async () => {
+    savesAnswerWithId(1);
+    const first = rules()[0];
+    server.rules = () => [
+      {
+        ...first,
+        conditions: [
+          { ...first.conditions[0], id: 1, sampleId: "1", testId: GLUCOSE },
+          { ...first.conditions[0], id: 2, sampleId: "2", testId: WBC },
+        ],
+      },
+    ];
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    expect(
+      container.querySelector('[id="0_1_conditionTestId"]'),
+    ).toHaveAttribute("data-suggestions", "WBC");
+
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["rulebuilder.label.removeCondition"],
+      })[0],
+    );
+
+    expect(container.querySelector('[id="0_1_conditionTestId"]')).toBeNull();
+    expect(
+      container.querySelector('[id="0_0_conditionTestId"]'),
+    ).toHaveAttribute("data-suggestions", "WBC");
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+    expect(sentRules()[0].conditions).toEqual([
+      expect.objectContaining({
+        id: 2,
+        sampleId: "2",
+        testId: WBC,
+        componentId: "wbc-count",
+      }),
+    ]);
+  });
+
+  test("keeps an action's own tests when the action above it is removed", async () => {
+    const first = rules()[0];
+    server.rules = () => [
+      {
+        ...first,
+        actions: [
+          { ...first.actions[0], id: 1, sampleId: "1", reflexTestId: HBA1C },
+          { ...first.actions[0], id: 2, sampleId: "2", reflexTestId: WBC },
+        ],
+      },
+    ];
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["rulebuilder.label.removeAction"],
+      })[0],
+    );
+
+    expect(container.querySelector('[id="0_1_reflexTestId"]')).toBeNull();
+    expect(container.querySelector('[id="0_0_reflexTestId"]')).toHaveAttribute(
+      "data-suggestions",
+      "WBC",
+    );
+  });
+
+  test("keeps each row's own search box with it when a row above is removed", async () => {
+    const first = rules()[0];
+    server.rules = () => [
+      {
+        ...first,
+        conditions: [
+          { ...first.conditions[0], id: 1, sampleId: "1", testId: GLUCOSE },
+          { ...first.conditions[0], id: 2, sampleId: "2", testId: WBC },
+        ],
+        actions: [
+          { ...first.actions[0], id: 1, sampleId: "1", reflexTestId: HBA1C },
+          { ...first.actions[0], id: 2, sampleId: "2", reflexTestId: WBC },
+        ],
+      },
+    ];
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["rulebuilder.label.removeCondition"],
+      })[0],
+    );
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["rulebuilder.label.removeAction"],
+      })[0],
+    );
+
+    expect(
+      container.querySelector('[id="0_0_conditionTestId"]'),
+    ).toHaveAttribute("data-first-value", WBC);
+    expect(container.querySelector('[id="0_0_reflexTestId"]')).toHaveAttribute(
+      "data-first-value",
+      WBC,
+    );
   });
 
   test("holds Submit and the switches until a saved rule's stored copy is in", async () => {

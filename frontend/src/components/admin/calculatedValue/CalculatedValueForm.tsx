@@ -22,6 +22,7 @@ import {
   Search,
 } from "@carbon/react";
 import AutoComplete from "../../common/AutoComplete";
+import { rowKey, withoutRow, withRowAt } from "../../utils/rowKey";
 import { Add, Subtract, Save } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -331,12 +332,32 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     //list[index]['operations'].push(operation);
     list[index]["operations"].splice(operationIndex + 1, 0, operation);
     setCalculationList(list);
+    shiftOperandTests(index, (tests) => withRowAt(tests, operationIndex + 1));
   };
 
+  /**
+   * Takes out an operation, moving the operand tests of the ones after it up
+   * with them (OGC-1821).
+   */
   const removeOperation = (index: number, operationIndex: number) => {
     const list = [...calculationList];
     list[index]["operations"].splice(operationIndex, 1);
     setCalculationList(list);
+    shiftOperandTests(index, (tests) => withoutRow(tests, operationIndex));
+  };
+
+  /**
+   * Moves one calculation's operand tests, kept per operation place, as its
+   * operations move, so each operation keeps the tests of its own sample type.
+   */
+  const shiftOperandTests = (index: number, shift: (tests: any) => any) => {
+    setSampleTestList((current) => ({
+      ...current,
+      TEST_RESULT: {
+        ...current.TEST_RESULT,
+        [index]: shift(current.TEST_RESULT[index]),
+      },
+    }));
   };
 
   const handleSampleSelected = (
@@ -1180,7 +1201,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                               &nbsp;{" "}
                               {calculation.operations.map(
                                 (operation, operationIndex) => (
-                                  <div key={index + "_" + operationIndex}>
+                                  <div key={rowKey(operation)}>
                                     {operation.type === "TEST_RESULT" &&
                                     operation.value
                                       ? "'"
@@ -1234,7 +1255,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                           </Grid>
                           {calculation.operations.map(
                             (operation, operation_index) => (
-                              <Grid key={index + "_" + operation_index}>
+                              <Grid key={rowKey(operation)}>
                                 {getOperationInputByType(
                                   index,
                                   operation_index,

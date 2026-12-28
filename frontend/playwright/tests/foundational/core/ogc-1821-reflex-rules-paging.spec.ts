@@ -643,6 +643,41 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     await expect(resultRow(page, TARGET_TWO)).toHaveCount(0);
   });
 
+  test("the condition below a removed one keeps its own test and value and saves", async ({
+    page,
+  }) => {
+    const name = `PW1821 kept below ${STAMP}`;
+    await openRules(page);
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = ruleCards(page).last();
+    await card.getByRole("textbox", { name: "Rule Name" }).fill(name);
+    await card.getByRole("button", { name: "View Rule" }).click();
+    await card.locator('select[id$="_overall"]').selectOption("ANY");
+    await fillCondition(page, card, 0, SCREEN, "Positive");
+    await card.getByRole("button", { name: "Add Condition" }).click();
+    await fillCondition(page, card, 1, TARGET, "Reactive");
+    await fillAction(page, card, TARGET_TWO);
+    expect((await submitCard(page, card)).response.status()).toBe(200);
+
+    await card
+      .getByRole("button", { name: "Remove Condition" })
+      .first()
+      .click();
+
+    await expect(card.locator('select[id$="_1_value"]')).toHaveCount(0);
+    await expect(card.locator('input[id$="_0_conditionTestId"]')).toHaveValue(
+      `${TARGET}(Serum)`,
+    );
+    await expect(
+      card.locator('select[id$="_0_value"] option:checked'),
+    ).toHaveText("Reactive");
+    expect((await submitCard(page, card)).response.status()).toBe(200);
+    const stored = await ruleNamed(page, name);
+    expect(stored.conditions.map((c) => String(c.testId))).toEqual([
+      String(testIds[TARGET]),
+    ]);
+  });
+
   test("a refused save says why", async ({ page }) => {
     await openRules(page);
     await searchBox(page).fill(ruleName(SEEDED - 1));

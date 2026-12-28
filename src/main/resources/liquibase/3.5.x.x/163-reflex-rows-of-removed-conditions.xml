@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!-- OGC-1821: a condition taken off a reflex rule, in the rule builder or
+         by a configuration file, left its reflex row behind, and that row went
+         on adding its test while the rule was on. The rule builder and the
+         loader now clear those rows when the rule is saved or switched; this
+         clears the ones installed sites already hold. Only rows of a rule's own
+         analyte whose test analyte no condition of any rule still holds are
+         removed; reflexes made outside the rule builder have their own analyte
+         and stay. -->
+    <changeSet id="163-reflex-rows-of-removed-conditions" author="oe">
+        <preConditions onFail="MARK_RAN">
+            <tableExists schemaName="clinlims" tableName="test_reflex"/>
+            <tableExists schemaName="clinlims" tableName="test_analyte"/>
+            <tableExists schemaName="clinlims" tableName="reflex_rule"/>
+            <tableExists schemaName="clinlims" tableName="reflex_rule_condition"/>
+        </preConditions>
+        <sql>
+            DELETE FROM clinlims.test_reflex tr
+            USING clinlims.test_analyte ta
+            WHERE ta.id = tr.test_analyte_id
+              AND ta.analyte_id IN (SELECT r.analyte_id FROM clinlims.reflex_rule r WHERE r.analyte_id IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM clinlims.reflex_rule_condition c
+                              WHERE c.test_analyte_id = ta.id AND c.reflex_rule_id IS NOT NULL)
+        </sql>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>

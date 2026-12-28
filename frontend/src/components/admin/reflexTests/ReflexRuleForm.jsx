@@ -20,6 +20,7 @@ import {
 } from "@carbon/react";
 import { Add, Subtract } from "@carbon/react/icons";
 import AutoComplete from "../../common/AutoComplete";
+import { keepRowKey, rowKey, withoutRow } from "../../utils/rowKey";
 import RuleBuilderFormValues from "../../formModel/innitialValues/RuleBuilderFormValues";
 import {
   getFromOpenElisServer,
@@ -72,7 +73,7 @@ const withStoredIds = (items, storedItems, fields, ids) => {
       return item;
     }
     const [stored] = unpaired.splice(at, 1);
-    const paired = { ...item };
+    const paired = keepRowKey(item, { ...item });
     ids.forEach((id) => {
       paired[id] = stored[id];
     });
@@ -647,10 +648,34 @@ function ReflexRule() {
     setRuleList(list);
   };
 
+  /**
+   * Takes one condition or action off a rule. The tests and results the page
+   * keeps for each row are keyed by the row's place, so the rows after the
+   * removed one move up with their own lists (OGC-1821). The row that took the
+   * removed row's place read the removed row's tests: a condition on another
+   * sample type lost its test, component, relation and value, and its rule
+   * could not be saved.
+   */
   const handleRuleFieldItemRemove = (index, itemIndex, field) => {
     const list = [...ruleList];
     list[index][field].splice(itemIndex, 1);
     setRuleList(list);
+    const current = sampleTestListRef.current;
+    const updated = {
+      ...current,
+      [field]: {
+        ...current[field],
+        [index]: withoutRow(current[field][index], itemIndex),
+      },
+    };
+    sampleTestListRef.current = updated;
+    setSampleTestList(updated);
+    if (field === FIELD.conditions) {
+      setTestResultList((results) => ({
+        ...results,
+        [index]: withoutRow(results[index], itemIndex),
+      }));
+    }
   };
 
   /**
@@ -952,7 +977,7 @@ function ReflexRule() {
                           </Grid>
                           {rule.conditions.map((condition, condition_index) => {
                             return (
-                              <Grid key={index + "_" + condition_index}>
+                              <Grid key={rowKey(condition)}>
                                 <Column lg={2} md={2} sm={4}>
                                   <Select
                                     data-cy="addSample"
@@ -1426,7 +1451,7 @@ function ReflexRule() {
                             </div>
                           </div>
                           {rule.actions.map((action, action_index) => (
-                            <Grid key={index + "_" + action_index}>
+                            <Grid key={rowKey(action)}>
                               <Column lg={3} sm={4}>
                                 <Select
                                   data-cy="selectSample"
