@@ -393,6 +393,25 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(first, corrected.getIdElement().getIdPart());
     }
 
+    @Test
+    public void aShippedIsolateLeavesOutAnAgentWhoseReportChoiceNoLongerHolds() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        assertEquals(1, selectedReadingIds(id).size());
+        em.createQuery("update MicroAstRun set status = 'INVALIDATED' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
     private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
         breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
                 fixtures.defaultUserId());
