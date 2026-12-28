@@ -25,6 +25,8 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     private MicroCaseAuthorizationService authorization;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatures;
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
     private final MicroCaseReadinessService readinessService;
@@ -89,6 +91,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        requireReleaseSignature(current, signatureId, performedBy);
         if ("AMENDMENT_IN_PROGRESS".equals(current.getFinalReleaseState()))
             throw new MicroAmendmentConflictException("AMENDED_RELEASE_REQUIRED");
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
@@ -138,7 +141,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
             java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
-        authorization.requireWrite(caseId, performedBy, org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        var current = authorization.requireWrite(caseId, performedBy,
+                org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        requireReleaseSignature(current, signatureId, performedBy);
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
                 astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
@@ -157,6 +162,26 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
         MicroReportProjectionResult projection = reportProjectionService.releaseAmended(caseId, performedBy);
         amendmentService.completeAmendment(caseId, projection, performedBy);
         return getCase(caseId);
+    }
+
+    private void requireReleaseSignature(MicroCase microCase, Long signatureId, String performedBy) {
+        if (!electronicSignatures.isEsigEnabled())
+            return;
+        if (signatureId == null)
+            throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED");
+        var signature = electronicSignatures.getMatch("id", signatureId).orElse(null);
+        var oldest = java.sql.Timestamp.from(java.time.Instant.now()
+                .minus(org.openelisglobal.esig.service.ElectronicSignatureService.SIGNING_GRANT_LIFETIME));
+        var lastRelease = reportVersionService.getVersions(microCase.getId()).stream()
+                .map(org.openelisglobal.microbiology.valueholder.MicroReportVersion::getReleasedAt)
+                .filter(java.util.Objects::nonNull).max(java.util.Comparator.naturalOrder()).orElse(null);
+        if (signature == null || !String.valueOf(signature.getSignerId()).equals(performedBy) || signature
+                .getSignatureMeaning() != org.openelisglobal.esig.valueholder.SignatureMeaning.VALIDATED_AND_RELEASED
+                || !"REPORT".equals(signature.getRecordType()) || microCase.getSampleItemId() == null
+                || !Long.valueOf(microCase.getSampleItemId()).equals(signature.getRecordId())
+                || signature.getSignedAt().before(oldest)
+                || lastRelease != null && !signature.getSignedAt().after(lastRelease))
+            throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID");
     }
 
     private MicroCase getCase(String caseId) {

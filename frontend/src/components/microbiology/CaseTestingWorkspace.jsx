@@ -772,6 +772,7 @@ export default function CaseTestingWorkspace({
                 {placement === "AMENDMENT" && (
                   <AmendmentHistoryPanel
                     caseId={detail.id}
+                    sampleItemId={detail.sampleItemId}
                     finalReleaseState={detail.finalReleaseState}
                     service={service}
                     canAmend={detail.canAmend}

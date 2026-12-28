@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import ESignatureButton from "../esignature/ESignatureButton";
 import ReactDOM from "react-dom";
 import { useIntl } from "react-intl";
 import {
@@ -7,6 +8,7 @@ import {
   InlineLoading,
   InlineNotification,
   Modal,
+  ButtonSet,
 } from "@carbon/react";
 import { returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
@@ -75,7 +77,12 @@ export default function CaseReleaseActions({
       ? "microbiology.case.serverUnreachable"
       : error?.response?.message === "MICROBIOLOGY_AST_NOT_PERFORMED_INVALID"
         ? "microbiology.release.astNotPerformed.invalid"
-        : "microbiology.release.failed",
+        : error?.response?.message === "MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED"
+          ? "microbiology.release.signatureRequired"
+          : error?.response?.message ===
+              "MICROBIOLOGY_RELEASE_SIGNATURE_INVALID"
+            ? "microbiology.release.signatureInvalid"
+            : "microbiology.release.failed",
   });
 
   const load = () =>
@@ -118,18 +125,23 @@ export default function CaseReleaseActions({
     load();
   };
 
-  const release = async (type) => {
+  const release = async (type, signatureId) => {
     const trigger = document.activeElement;
     setBusy(true);
     setError(null);
     try {
-      await service.releaseReport(
-        detail.id,
-        type,
-        type === "preliminary" ? [] : pendingIncomingIds,
-        type === "preliminary" ? [] : newerIds,
-        type === "preliminary" ? [] : astReasonPayload(astMissing, astReasons),
-      );
+      if (type === "preliminary") {
+        await service.releaseReport(detail.id, type, [], [], []);
+      } else {
+        await service.releaseReport(
+          detail.id,
+          type,
+          pendingIncomingIds,
+          newerIds,
+          astReasonPayload(astMissing, astReasons),
+          signatureId ?? null,
+        );
+      }
       await onReleased?.();
       return true;
     } catch (releaseError) {
@@ -149,10 +161,23 @@ export default function CaseReleaseActions({
     }
   };
 
-  const confirmRelease = async () => {
-    if (await release(detail.amendmentOpen ? "amended" : "final"))
+  const confirmRelease = async (signatureId) => {
+    if (await release(detail.amendmentOpen ? "amended" : "final", signatureId))
       setOpen(false);
   };
+  const confirmBlocked =
+    busy ||
+    !online ||
+    !summary ||
+    (pendingIncomingIds.length > 0 && !confirmIncoming) ||
+    (unselected > 0 && !confirmUnselected) ||
+    (newerIds.length > 0 && !confirmNewer) ||
+    !astMissing.every((i) => astReasonComplete(astReasons[i.id]));
+  const confirmLabel = intl.formatMessage({
+    id: detail.amendmentOpen
+      ? "microbiology.m6.amendedRelease"
+      : "microbiology.release.final.confirm",
+  });
 
   return (
     <>
@@ -189,26 +214,8 @@ export default function CaseReleaseActions({
                 ? "microbiology.release.amended.confirmTitle"
                 : "microbiology.release.final.confirmTitle",
             })}
-            primaryButtonText={intl.formatMessage({
-              id: detail.amendmentOpen
-                ? "microbiology.m6.amendedRelease"
-                : "microbiology.release.final.confirm",
-            })}
-            secondaryButtonText={intl.formatMessage({
-              id: "common.cancel",
-            })}
-            primaryButtonDisabled={
-              busy ||
-              !online ||
-              !summary ||
-              (pendingIncomingIds.length > 0 && !confirmIncoming) ||
-              (unselected > 0 && !confirmUnselected) ||
-              (newerIds.length > 0 && !confirmNewer) ||
-              !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
-            }
+            passiveModal
             onRequestClose={() => setOpen(false)}
-            onSecondarySubmit={() => setOpen(false)}
-            onRequestSubmit={confirmRelease}
           >
             {summary ? (
               <p>
@@ -288,6 +295,21 @@ export default function CaseReleaseActions({
                 ))}
               </ul>
             )}
+            <ButtonSet>
+              <Button kind="secondary" onClick={() => setOpen(false)}>
+                {intl.formatMessage({ id: "common.cancel" })}
+              </Button>
+              <ESignatureButton
+                meaning="VALIDATED_AND_RELEASED"
+                recordType="REPORT"
+                recordId={Number(detail.sampleItemId)}
+                context={confirmLabel}
+                label={confirmLabel}
+                kind="primary"
+                disabled={confirmBlocked}
+                onSign={(signature) => confirmRelease(signature?.signatureId)}
+              />
+            </ButtonSet>
           </Modal>,
           document.body,
         )}

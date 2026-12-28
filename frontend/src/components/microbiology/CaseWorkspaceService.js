@@ -136,11 +136,13 @@ export const releaseReport = (
   confirmedIncomingIds = [],
   confirmedNewerReadingIds = [],
   astNotPerformed = [],
+  signatureId = null,
 ) =>
   mutate(`${caseUrl(id)}/release/${encodeURIComponent(type)}`, {
     confirmedIncomingIds,
     confirmedNewerReadingIds,
     astNotPerformed,
+    signatureId,
   });
 export const getIncoming = (id) => read(`${caseUrl(id)}/incoming`);
 export const placeIncoming = (id, item, body) =>

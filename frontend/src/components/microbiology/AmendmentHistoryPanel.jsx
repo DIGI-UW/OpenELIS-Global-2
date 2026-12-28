@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import ESignatureButton from "../esignature/ESignatureButton";
 import {
   Button,
   InlineNotification,
@@ -20,6 +21,7 @@ const isErrorResponse = (response) =>
 
 const AmendmentHistoryPanel = ({
   caseId,
+  sampleItemId,
   finalReleaseState,
   service = MicrobiologyService,
   onCaseUpdated,
@@ -189,19 +191,29 @@ const AmendmentHistoryPanel = ({
                     id: "microbiology.amendment.cancel",
                   })}
                 </Button>
-                <Button
+                <ESignatureButton
+                  meaning="VALIDATED_AND_RELEASED"
+                  recordType="REPORT"
+                  recordId={Number(sampleItemId)}
+                  kind="primary"
                   disabled={saving}
-                  onClick={() =>
+                  context={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  label={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  onSign={(signature) =>
                     runAction(
-                      () => service.releaseAmendedReport(caseId),
+                      () =>
+                        service.releaseAmendedReport(
+                          caseId,
+                          signature?.signatureId ?? null,
+                        ),
                       "microbiology.amendment.released",
                     )
                   }
-                >
-                  {intl.formatMessage({
-                    id: "microbiology.amendment.release",
-                  })}
-                </Button>
+                />
               </>
             ) : (
               <Button
