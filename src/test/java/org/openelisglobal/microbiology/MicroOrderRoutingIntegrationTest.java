@@ -26,6 +26,7 @@ import org.openelisglobal.microbiology.service.MicroOrderRoutingService;
 import org.openelisglobal.microbiology.service.MicroWorklistService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.service.OrganizationTypeService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.organization.valueholder.OrganizationType;
 import org.openelisglobal.requester.service.SampleRequesterService;
@@ -88,6 +89,8 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     private TypeOfSampleService sampleTypes;
     @Autowired
     private OrganizationService organizations;
+    @Autowired
+    private OrganizationTypeService organizationTypes;
     @Autowired
     private SampleRequesterService requesters;
     private Sample order;
@@ -313,24 +316,33 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
         type = fixtures.createTypeOfSample();
         type.setMicrobiologyIsolate(true);
         sampleTypes.update(type);
-        String referringClinic = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
-        jdbcTemplate.update("INSERT INTO clinlims.organization_type (id, short_name, description, lastupdated)"
-                + " VALUES (?, 'referring clinic', 'Name of org who can order lab tests', now())"
-                + " ON CONFLICT (id) DO NOTHING", Long.valueOf(referringClinic));
-        var lab = new Organization();
-        lab.setOrganizationName("Referring lab " + UUID.randomUUID().toString().substring(0, 8));
-        lab.setMlsSentinelLabFlag("N");
-        lab.setIsActive("Y");
-        lab.setOrganizationTypes(Set.of(em.find(OrganizationType.class, referringClinic)));
-        organizations.insert(lab);
-        var requester = new SampleRequester();
-        requester.setSampleId(Long.parseLong(order.getId()));
-        requester.setRequesterId(lab.getId());
-        requester.setRequesterTypeId(TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
-        requesters.insert(requester);
-        request(test.getId());
+        var referringClinic = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (referringClinic == null) {
+            referringClinic = new OrganizationType();
+            referringClinic.setName("referring clinic");
+            referringClinic.setSysUserId(actor);
+            organizationTypes.insert(referringClinic);
+        }
+        String startupReferringClinic = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
+        TableIdService.getInstance().REFERRING_ORG_TYPE_ID = referringClinic.getId();
+        try {
+            var lab = new Organization();
+            lab.setOrganizationName("Referring lab " + UUID.randomUUID().toString().substring(0, 8));
+            lab.setMlsSentinelLabFlag("N");
+            lab.setIsActive("Y");
+            lab.setOrganizationTypes(Set.of(referringClinic));
+            organizations.insert(lab);
+            var requester = new SampleRequester();
+            requester.setSampleId(Long.parseLong(order.getId()));
+            requester.setRequesterId(lab.getId());
+            requester.setRequesterTypeId(TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+            requesters.insert(requester);
+            request(test.getId());
 
-        routing.routeOrder(order, actor);
+            routing.routeOrder(order, actor);
+        } finally {
+            TableIdService.getInstance().REFERRING_ORG_TYPE_ID = startupReferringClinic;
+        }
 
         assertEquals("CONFIRMATORY_TESTING", cases.getByOrder(order.getId()).getFirst().getCulturePurpose());
     }
