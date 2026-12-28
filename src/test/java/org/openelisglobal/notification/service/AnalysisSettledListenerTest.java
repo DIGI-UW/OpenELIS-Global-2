@@ -8,7 +8,9 @@ import static org.mockito.Mockito.verify;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -18,10 +20,12 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -54,6 +58,8 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
     private IStatusService statusService;
     @Autowired
     private PlatformTransactionManager transactionManager;
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
 
     @Before
     public void loadOrder() throws Exception {
@@ -77,6 +83,50 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
                 analysisService.update(analysis);
             }
         });
+    }
+
+    /**
+     * Result validation finalizes the tests and announces them in the same save, as
+     * ResultValidationServiceImpl does.
+     */
+    private void validate(String... analysisIds) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Set<Long> ids = new HashSet<>();
+            for (String analysisId : analysisIds) {
+                Analysis analysis = analysisService.get(analysisId);
+                analysis.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+                analysis.setSysUserId(ADMIN);
+                analysisService.update(analysis);
+                ids.add(Long.valueOf(analysisId));
+            }
+            eventPublisher.publishEvent(new ResultsValidatedEvent(Set.of(9301L), ids));
+        });
+    }
+
+    @Test
+    public void aTestReleasedByResultValidationIsLeftToTheRelease() {
+        validate(UREA);
+
+        assertEquals("the release was written", statusService.getStatusID(AnalysisStatus.Finalized), String.valueOf(
+                jdbcTemplate.queryForObject("SELECT status_id FROM clinlims.analysis WHERE id = 9302", Integer.class)));
+        verify(testNotificationService, never()).notifyOrdersSettled(any());
+    }
+
+    @Test
+    public void aSaveThatValidatesOneTestAndCancelsAnotherHandsOverOnlyTheCancel() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Analysis urea = analysisService.get(UREA);
+            urea.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+            urea.setSysUserId(ADMIN);
+            analysisService.update(urea);
+            Analysis glucose = analysisService.get(GLUCOSE);
+            glucose.setStatusId(statusService.getStatusID(AnalysisStatus.Canceled));
+            glucose.setSysUserId(ADMIN);
+            analysisService.update(glucose);
+            eventPublisher.publishEvent(new ResultsValidatedEvent(Set.of(9301L), Set.of(Long.valueOf(UREA))));
+        });
+
+        verify(testNotificationService, times(1)).notifyOrdersSettled(List.of(GLUCOSE));
     }
 
     @Test

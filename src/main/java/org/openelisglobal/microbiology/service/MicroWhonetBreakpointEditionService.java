@@ -141,6 +141,17 @@ public class MicroWhonetBreakpointEditionService {
             rule.setIntermediateLowerValue(number(row.getI()));
             rule.setIntermediateUpperValue(number(row.getI()));
         }
+        String sdd = row.getSdd() == null ? "" : row.getSdd();
+        Matcher sddRange = RANGE.matcher(sdd);
+        if (sddRange.matches()) {
+            rule.setSddLowerValue(new BigDecimal(sddRange.group(1)));
+            rule.setSddUpperValue(new BigDecimal(sddRange.group(2)));
+        } else if (sdd.startsWith("<=")) {
+            rule.setSddUpperValue(number(sdd.substring(2)));
+        } else {
+            rule.setSddLowerValue(number(sdd));
+            rule.setSddUpperValue(number(sdd));
+        }
         rule.setNotes(row.getComments());
         rule.setSeeded(true);
         rule.setLocallyCustomized(false);

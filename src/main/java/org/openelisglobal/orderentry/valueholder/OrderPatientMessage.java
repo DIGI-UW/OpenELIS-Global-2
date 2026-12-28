@@ -42,6 +42,13 @@ public class OrderPatientMessage extends BaseObject<Integer> {
     @Column(name = "email", nullable = false)
     private boolean email;
 
+    /**
+     * OGC-1506 FR-F3: the patient also agreed to receive the test's result. Only
+     * kept with a ticked box, for a test whose setting allows it.
+     */
+    @Column(name = "include_result", nullable = false)
+    private boolean includeResult;
+
     @Column(name = "sys_user_id")
     private Integer recordedById;
 
@@ -85,6 +92,14 @@ public class OrderPatientMessage extends BaseObject<Integer> {
 
     public void setEmail(boolean email) {
         this.email = email;
+    }
+
+    public boolean isIncludeResult() {
+        return includeResult;
+    }
+
+    public void setIncludeResult(boolean includeResult) {
+        this.includeResult = includeResult;
     }
 
     public Integer getRecordedById() {
