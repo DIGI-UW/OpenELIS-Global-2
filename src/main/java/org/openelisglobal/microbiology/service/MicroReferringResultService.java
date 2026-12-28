@@ -54,7 +54,7 @@ public class MicroReferringResultService {
         for (var row : rows == null ? List.<MicroIsolateWorkspaceRequestForm.ReferringAst>of() : rows) {
             if (row == null || row.antibioticId() == null || !seen.add(row.antibioticId())
                     || antibiotics.get(row.antibioticId()).isEmpty()
-                    || row.method() != null && !METHODS.contains(row.method())
+                    || row.method() != null && !METHODS.contains(row.method()) || row.interpretation() == null
                     || !INTERPRETATIONS.contains(row.interpretation()) || !validValue(row.rawValue())
                     || row.standard() != null && row.standard().length() > 100)
                 throw new IllegalArgumentException("MICROBIOLOGY_ISOLATE_REFERRING_AST");
