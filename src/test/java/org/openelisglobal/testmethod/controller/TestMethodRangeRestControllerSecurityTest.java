@@ -1,6 +1,7 @@
 package org.openelisglobal.testmethod.controller;
 
 import static org.mockito.Mockito.mock;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,7 +39,7 @@ public class TestMethodRangeRestControllerSecurityTest extends SecuritySliceMock
 
     private MockHttpServletRequestBuilder call(String[] endpoint) {
         return request(HttpMethod.valueOf(endpoint[0]), endpoint[1]).contentType(MediaType.APPLICATION_JSON)
-                .content("{}");
+                .content("{}").with(csrf());
     }
 
     @Test
@@ -61,8 +62,7 @@ public class TestMethodRangeRestControllerSecurityTest extends SecuritySliceMock
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
