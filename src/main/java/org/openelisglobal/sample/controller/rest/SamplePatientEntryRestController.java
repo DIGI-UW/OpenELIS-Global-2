@@ -3,7 +3,6 @@ package org.openelisglobal.sample.controller.rest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.Pattern;
 import java.lang.reflect.InvocationTargetException;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +19,6 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.services.SampleOrderService;
@@ -35,8 +33,7 @@ import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.eqa.service.EQAOrderEntryValidator;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.labelpreset.service.LabelQuantityRefusedException;
-import org.openelisglobal.notifications.dao.NotificationDAO;
-import org.openelisglobal.notifications.entity.Notification;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.patient.action.IPatientUpdate;
@@ -64,9 +61,7 @@ import org.openelisglobal.sample.valueholder.SampleAdditionalField;
 import org.openelisglobal.sample.valueholder.SampleAdditionalField.AdditionalFieldName;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
-import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
-import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
@@ -191,11 +186,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
     @Autowired
     private FhirUtil fhirUtil;
     @Autowired
-    private NotificationDAO notificationDAO;
-    @Autowired
-    private UserRoleService userRoleService;
-    @Autowired
-    private SystemUserService systemUserService;
+    private StatPriorityNotificationService statPriorityNotificationService;
     @Autowired
     private SampleService sampleService;
     @Autowired
@@ -779,42 +770,18 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         }
     }
 
+    /**
+     * The order is already saved here, so a notice that cannot be sent is logged
+     * and never turns the save into a failure.
+     */
     void sendStatOrderNotifications(SampleOrderItem sampleOrder) {
         if (sampleOrder == null || !OrderPriority.STAT.equals(sampleOrder.getPriority())) {
             return;
         }
-        Sample statSample = sampleService.getSampleByAccessionNumber(sampleOrder.getLabNo());
-        if (statSample == null) {
-            return;
-        }
-        List<Analysis> analyses = sampleService.getAnalysis(statSample);
-        if (analyses == null || analyses.isEmpty()) {
-            return;
-        }
-        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_RESULTS);
-        if (systemUserIds == null || systemUserIds.isEmpty()) {
-            return;
-        }
-        String message = MessageUtil.getMessage("notification.order.stat",
-                AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(sampleOrder.getLabNo()));
-        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
-        for (String userId : systemUserIds) {
-            List<Analysis> userAnalyses = userService.filterAnalysesByLabUnitRoles(userId, analyses,
-                    Constants.ROLE_RESULTS);
-            if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                List<String> tests = userAnalyses.stream().map(a -> a.getTest().getLocalizedName())
-                        .collect(Collectors.toList());
-                String testString = String.join(", ", tests);
-                try {
-                    Notification notification = new Notification();
-                    notification.setMessage(prefix + testString);
-                    notification.setUser(systemUserService.getUserById(userId));
-                    notification.setCreatedDate(OffsetDateTime.now());
-                    notification.setReadAt(null);
-                    notificationDAO.save(notification);
-                } catch (Exception e) {
-                }
-            }
+        try {
+            statPriorityNotificationService.notifyStatOrder(sampleOrder.getLabNo());
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT order notices for " + sampleOrder.getLabNo(), e);
         }
     }
 

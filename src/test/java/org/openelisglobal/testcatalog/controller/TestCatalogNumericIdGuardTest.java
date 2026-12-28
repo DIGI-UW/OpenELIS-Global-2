@@ -16,6 +16,8 @@ import java.util.TreeSet;
 import org.junit.Before;
 import org.openelisglobal.analyzer.service.AnalyzerService;
 import org.openelisglobal.config.ControllerSetup;
+import org.openelisglobal.notification.controller.rest.TestPatientMessagesRestController;
+import org.openelisglobal.notification.service.TestNotificationConfigService;
 import org.openelisglobal.panel.service.PanelService;
 import org.openelisglobal.panelitem.service.PanelItemService;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
@@ -118,7 +120,10 @@ public class TestCatalogNumericIdGuardTest {
         TestStorageHistoryRestController storageHistory = new TestStorageHistoryRestController(handlingService,
                 mock(TestSampleHandlingHistoryService.class), testService);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(editor, activation, reflexCalc, storageHistory)
+        TestPatientMessagesRestController patientMessages = new TestPatientMessagesRestController(
+                mock(TestNotificationConfigService.class), testService);
+
+        mockMvc = MockMvcBuilders.standaloneSetup(editor, activation, reflexCalc, storageHistory, patientMessages)
                 .addMappedInterceptors(new String[] { TestCatalogNumericIdGuard.GUARDED_PATH_PATTERN },
                         new TestCatalogNumericIdGuard())
                 .setControllerAdvice(new ControllerSetup()).build();
@@ -157,6 +162,18 @@ public class TestCatalogNumericIdGuardTest {
     @org.junit.Test
     public void nonNumericTestId_storageHistory_returns404() throws Exception {
         mockMvc.perform(get("/rest/test-catalog/abc/storage/history")).andExpect(status().isNotFound());
+    }
+
+    /** The Patient messages setting (OGC-1506 FR-F4) carries {testId} too. */
+    @org.junit.Test
+    public void nonNumericTestId_patientMessages_returns404() throws Exception {
+        mockMvc.perform(get("/rest/test-catalog/abc/patient-messages")).andExpect(status().isNotFound());
+    }
+
+    @org.junit.Test
+    public void numericButAbsentTestId_patientMessages_stillReturns404() throws Exception {
+        mockMvc.perform(get("/rest/test-catalog/" + ABSENT_TEST_ID + "/patient-messages"))
+                .andExpect(status().isNotFound());
     }
 
     /** {@code -1} answered 404 before the guard existed; it still must. */
@@ -278,8 +295,8 @@ public class TestCatalogNumericIdGuardTest {
         assertEquals("the classpath scan must find every controller on the guarded prefix, not pass vacuously",
                 Set.of("TestAlertRuleRestController", "TestCatalogActivationRestController",
                         "TestCatalogEditorRestController", "TestCatalogQcTargetsRestController",
-                        "TestReagentLinkRestController", "TestReflexCalcRestController",
-                        "TestStorageHistoryRestController"),
+                        "TestPatientMessagesRestController", "TestReagentLinkRestController",
+                        "TestReflexCalcRestController", "TestStorageHistoryRestController"),
                 scanned);
         assertEquals(
                 "unclassified /rest/test-catalog path variables — guard them in"
