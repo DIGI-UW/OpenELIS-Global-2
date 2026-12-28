@@ -256,6 +256,10 @@ const MacroLibraryPage = () => {
       key: "contextDisplay",
       header: intl.formatMessage({ id: "textMacro.contexts" }),
     },
+    {
+      key: "sourceDisplay",
+      header: intl.formatMessage({ id: "textMacro.source" }),
+    },
     { key: "status", header: intl.formatMessage({ id: "textMacro.status" }) },
     { key: "actions", header: "" },
   ];
@@ -274,6 +278,10 @@ const MacroLibraryPage = () => {
         intl.formatMessage({ id: `textMacro.context.${context}` }),
       )
       .join(", "),
+    sourceDisplay:
+      macro.source === "PACKAGED"
+        ? `${macro.packageName} ${macro.packageVersion}`
+        : intl.formatMessage({ id: "textMacro.source.local" }),
     status: macro.active ? "active" : "inactive",
     actions: macro.id,
   }));
@@ -512,6 +520,36 @@ const MacroLibraryPage = () => {
                               value="all"
                               text={intl.formatMessage({
                                 id: "textMacro.status.all",
+                              })}
+                            />
+                          </Select>
+                          <Select
+                            id="text-macro-source-filter"
+                            hideLabel
+                            labelText={intl.formatMessage({
+                              id: "textMacro.source",
+                            })}
+                            value={query.source}
+                            onChange={(event) =>
+                              setQuery({ source: event.target.value })
+                            }
+                          >
+                            <SelectItem
+                              value="all"
+                              text={intl.formatMessage({
+                                id: "textMacro.source.all",
+                              })}
+                            />
+                            <SelectItem
+                              value="packaged"
+                              text={intl.formatMessage({
+                                id: "textMacro.source.packaged",
+                              })}
+                            />
+                            <SelectItem
+                              value="local"
+                              text={intl.formatMessage({
+                                id: "textMacro.source.local",
                               })}
                             />
                           </Select>
