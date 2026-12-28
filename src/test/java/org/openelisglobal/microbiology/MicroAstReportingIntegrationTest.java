@@ -528,7 +528,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void aSignificantIsolateWhoseRepeatMarksEveryAgentNotTestedIsReleasedWithAnAstNotPerformedReason() {
+    public void anIsolateTestedWithNoReportableResultIsReleasedWithoutSayingTheLaboratoryDidNotTest() {
+        markEveryAgentNotTestedOnARepeat();
+        significantReadiness(isolate);
+
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "NO_REPORTABLE_RESULT", null, null));
+
+        assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+        assertEquals(List.of("Susceptibility testing was performed but gave no reportable result."),
+                reports.preview(c.getId()).notes.stream()
+                        .filter(n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId())).map(n -> n.text())
+                        .toList());
+    }
+
+    private void markEveryAgentNotTestedOnARepeat() {
         var run = start(isolate);
         enter(run, "4");
         ast.reviewRun(run.getId(), validator);
@@ -540,6 +554,11 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         ast.reviewRun(repeat.getId(), validator);
         for (String agent : agents)
             ast.selectNotTested(repeat.getId(), agent, "Repeat is reliable", validator);
+    }
+
+    @Test
+    public void aSignificantIsolateWhoseRepeatMarksEveryAgentNotTestedIsReleasedWithAnAstNotPerformedReason() {
+        markEveryAgentNotTestedOnARepeat();
 
         var state = significantReadiness(isolate);
         assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
