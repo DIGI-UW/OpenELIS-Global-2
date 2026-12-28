@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.List;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService;
 
 public class MicroIsolateWorkspaceForm {
     public List<Isolate> isolates;
@@ -16,9 +17,9 @@ public class MicroIsolateWorkspaceForm {
             Timestamp identifiedAt, String createdBy, Timestamp createdAt, boolean received,
             String sendingOrganizationId, String sendingOrganizationName, String originalSpecimenTypeId,
             String reportedOrganismId, String reportedOrganismText, String reportedOrganismName, boolean mismatch,
-            String organismDiscrepancy, String mismatchAcknowledgedBy, Timestamp mismatchAcknowledgedAt,
-            boolean canIdentify, boolean canReidentify, boolean canAcknowledge, String version,
-            List<Identification> history) {
+            String organismDiscrepancy, List<MicroReferralDiscrepancyService.Comparison> referralAgents,
+            String mismatchAcknowledgedBy, Timestamp mismatchAcknowledgedAt, boolean canIdentify, boolean canReidentify,
+            boolean canAcknowledge, String version, List<Identification> history) {
     }
 
     public record Identification(String id, String organismId, String organismName, String status, String method,

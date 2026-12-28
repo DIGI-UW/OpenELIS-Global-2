@@ -369,6 +369,14 @@ export default function CaseIsolateWorkspace({
       { id: labels[key] || `microbiology.isolateWorkspace.${key}` },
       values,
     );
+  const interpretation = (value) =>
+    intl.formatMessage({ id: `microbiology.enum.${value}` });
+  const reading = (value, method) =>
+    !value
+      ? t("comparison.notTested")
+      : method
+        ? t("comparison.reading", { value: interpretation(value), method })
+        : interpretation(value);
   const [data, setData] = useState(null);
   const [options, setOptions] = useState(null);
   const [cultures, setCultures] = useState([]);
@@ -604,6 +612,61 @@ export default function CaseIsolateWorkspace({
                       {t("reportNce")}
                     </Link>
                   </p>
+                )}
+                {isolate.referralAgents?.length > 0 && (
+                  <TableContainer>
+                    <Table size="sm" aria-label={t("comparison.title")}>
+                      <TableHead>
+                        <TableRow>
+                          {["agent", "site", "cphl", "grade"].map((key) => (
+                            <TableHeader key={key}>
+                              {t(`comparison.${key}`)}
+                            </TableHeader>
+                          ))}
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {isolate.referralAgents.map((row) => (
+                          <TableRow key={row.agent}>
+                            <TableCell>{row.agent}</TableCell>
+                            <TableCell>
+                              {reading(row.site, row.siteMethod)}
+                            </TableCell>
+                            <TableCell>
+                              {reading(row.cphl, row.cphlMethod)}
+                            </TableCell>
+                            <TableCell>
+                              {row.grade && (
+                                <>
+                                  {t(`grade.${row.grade}`)}{" "}
+                                  <Link
+                                    href={nceLink({
+                                      labNumber: detail.accessionNumber,
+                                      category: "nce.category.analysis",
+                                      title: t("nce.agentTitle", {
+                                        label: isolate.label,
+                                        agent: row.agent,
+                                      }),
+                                      description: t("nce.agentDescription", {
+                                        label: isolate.label,
+                                        lab: isolate.sendingOrganizationName,
+                                        agent: row.agent,
+                                        site: interpretation(row.site),
+                                        cphl: interpretation(row.cphl),
+                                        grade: row.grade,
+                                      }),
+                                    })}
+                                  >
+                                    {t("reportNce")}
+                                  </Link>
+                                </>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
                 )}
                 <Grid condensed>
                   {isolate.canIdentify && (
