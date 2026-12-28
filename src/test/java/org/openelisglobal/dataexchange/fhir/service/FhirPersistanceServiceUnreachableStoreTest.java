@@ -8,6 +8,9 @@ import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
 import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import org.hl7.fhir.r4.model.Organization;
 import org.junit.Before;
 import org.junit.Test;
@@ -62,5 +65,46 @@ public class FhirPersistanceServiceUnreachableStoreTest {
                 () -> service.createFhirResourceInFhirStore(organization));
 
         assertTrue(failure.getCause() instanceof FhirClientConnectionException);
+    }
+
+    /**
+     * Referrals kept as not sent are sent again once the store answers (OGC-1802);
+     * a store that cannot be reached is asked once, not once per referral.
+     */
+    @Test
+    public void aStoreThatCannotBeReachedIsNotReachable() {
+        assertFalse(service.storeReachable());
+    }
+
+    @Test
+    public void aSiteWithNoStoreHasNoStoreToReach() {
+        ReflectionTestUtils.setField(service, "localFhirClient", null);
+
+        assertFalse(service.storeReachable());
+    }
+
+    @Test
+    public void aStoreThatAnswersIsReachable() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] capabilities = ("{\"resourceType\":\"CapabilityStatement\",\"status\":\"active\","
+                + "\"date\":\"2026-12-20\",\"kind\":\"instance\",\"fhirVersion\":\"4.0.1\"," + "\"format\":[\"json\"]}")
+                .getBytes(StandardCharsets.UTF_8);
+        server.createContext("/fhir/metadata", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
+            exchange.sendResponseHeaders(200, capabilities.length);
+            exchange.getResponseBody().write(capabilities);
+            exchange.close();
+        });
+        server.start();
+        try {
+            FhirContext context = FhirContext.forR4();
+            context.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+            ReflectionTestUtils.setField(service, "localFhirClient",
+                    context.newRestfulGenericClient("http://127.0.0.1:" + server.getAddress().getPort() + "/fhir/"));
+
+            assertTrue(service.storeReachable());
+        } finally {
+            server.stop(0);
+        }
     }
 }
