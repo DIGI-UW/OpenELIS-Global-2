@@ -50,6 +50,12 @@ public class TextMacro extends BaseObject<String> {
     @Column(name = "last_updated_by", nullable = false, length = 20)
     private String lastUpdatedBy;
 
+    @Column(name = "package_name", length = 100)
+    private String packageName;
+
+    @Column(name = "package_version", length = 40)
+    private String packageVersion;
+
     @ElementCollection(fetch = FetchType.LAZY)
     @BatchSize(size = 100)
     @CollectionTable(name = "text_macro_context", schema = "clinlims", joinColumns = @JoinColumn(name = "macro_id"))
@@ -113,5 +119,21 @@ public class TextMacro extends BaseObject<String> {
 
     public void setContexts(Set<TextMacroContext> contexts) {
         this.contexts = contexts == null ? new LinkedHashSet<>() : new LinkedHashSet<>(contexts);
+    }
+
+    public String getPackageName() {
+        return packageName;
+    }
+
+    public void setPackageName(String packageName) {
+        this.packageName = packageName;
+    }
+
+    public String getPackageVersion() {
+        return packageVersion;
+    }
+
+    public void setPackageVersion(String packageVersion) {
+        this.packageVersion = packageVersion;
     }
 }
