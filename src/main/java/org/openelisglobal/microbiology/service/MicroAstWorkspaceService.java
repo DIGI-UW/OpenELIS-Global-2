@@ -108,8 +108,12 @@ public class MicroAstWorkspaceService {
             case "override" -> ast.overrideReading(request.readingId,
                     MicroAstInterpretation.valueOf(request.interpretation), request.reason, actor);
             case "revert" -> ast.revertOverride(request.readingId, request.reason, actor);
-            case "select" ->
-                choices.select(isolate.getId(), request.antibioticId, request.readingId, request.reason, actor);
+            case "select" -> {
+                if (request.readingId == null)
+                    ast.selectNotTested(request.runId, request.antibioticId, request.reason, actor);
+                else
+                    choices.select(isolate.getId(), request.antibioticId, request.readingId, request.reason, actor);
+            }
             case "acknowledge" -> ast.acknowledgeAnalyzerFlags(request.runId, request.reason, actor);
             case "qc-override" -> ast.overrideQcFailure(request.runId, request.reason, actor);
             case "report" -> ast.setReported(request.runId, request.antibioticId, request.reported, actor);

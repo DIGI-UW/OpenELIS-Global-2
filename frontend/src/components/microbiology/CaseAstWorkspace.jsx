@@ -541,7 +541,8 @@ export default function CaseAstWorkspace({
                                   (r) => r.id === choice.readingId,
                                 ),
                               ) + 1;
-                            const showTick = selected || !choice;
+                            const showTick =
+                              selected || (!choice && !agent.notTestedReason);
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
@@ -722,6 +723,17 @@ export default function CaseAstWorkspace({
                                     run.status === "REVIEWED" &&
                                     !selected &&
                                     button("select", isolate, run, reading)}
+                                  {canValidate &&
+                                    agent.notTestedReason &&
+                                    run.status === "REVIEWED" &&
+                                    choice &&
+                                    button(
+                                      "select",
+                                      isolate,
+                                      run,
+                                      null,
+                                      agent.antibioticId,
+                                    )}
                                 </TableCell>
                               </TableRow>
                             );

@@ -1702,3 +1702,83 @@ it("shows a not-tested agent with its reason on the run and the DST list", async
     ),
   ).toBeVisible();
 });
+const withNotTestedRepeat = (choices) => {
+  const data = workspace();
+  const isolate = data.isolates[0];
+  isolate.runs[0].orderedAntibiotics.push({
+    antibioticId: "c",
+    antibioticName: "Cycloserine",
+  });
+  isolate.runs[0].readings.push(reading("r-c", "c", 4));
+  isolate.choices = choices;
+  isolate.runs.push({
+    ...isolate.runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+    orderedAntibiotics: [
+      ...isolate.runs[0].orderedAntibiotics.slice(0, 2),
+      {
+        antibioticId: "c",
+        antibioticName: "Cycloserine",
+        notTestedReason: "CONTAMINATED",
+        reported: true,
+      },
+    ],
+    readings: [reading("r-a2", "a", 4), reading("r-b2", "b", 2)],
+  });
+  return data;
+};
+const repeatRow = async (name) =>
+  within(await screen.findByTestId("ast-run-repeat"))
+    .getByText(name)
+    .closest("tr");
+it("uses a validated repeat's not-tested agent for the report in place of the earlier attempt's result", async () => {
+  const service = show(
+    withNotTestedRepeat([
+      { antibioticId: "a", readingId: "r-a2" },
+      { antibioticId: "b", readingId: "r-b2" },
+      { antibioticId: "c", readingId: "r-c" },
+    ]),
+  );
+  const cycloserine = await repeatRow("Cycloserine");
+  expect(within(cycloserine).queryByRole("checkbox")).toBeNull();
+  fireEvent.click(
+    within(cycloserine).getByRole("button", { name: t("action.select") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Repeat is reliable" } },
+  );
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "select",
+        runId: "repeat",
+        antibioticId: "c",
+        readingId: undefined,
+        reason: "Repeat is reliable",
+      }),
+      true,
+    ),
+  );
+});
+it("leaves a not-tested agent unticked and offers nothing once no result of it is on the report", async () => {
+  show(
+    withNotTestedRepeat([
+      { antibioticId: "a", readingId: "r-a2" },
+      { antibioticId: "b", readingId: "r-b2" },
+    ]),
+  );
+  const cycloserine = await repeatRow("Cycloserine");
+
+  expect(within(cycloserine).queryByRole("checkbox")).toBeNull();
+  expect(
+    within(cycloserine).queryByRole("button", { name: t("action.select") }),
+  ).toBeNull();
+});

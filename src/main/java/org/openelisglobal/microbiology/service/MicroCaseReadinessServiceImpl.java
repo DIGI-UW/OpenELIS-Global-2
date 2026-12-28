@@ -139,9 +139,7 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 readiness.finalReleaseReady = false;
                 addBlocker(readiness, "ISOLATE_IDENTIFICATION_REQUIRED");
             } else {
-                var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
-                readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
-                        .filter(id -> !chosen.contains(id)).count();
+                readiness.astResultsNotSelected += choices.getUnselectedValidatedAntibioticIds(isolate.getId()).size();
                 readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
             }
             boolean unreviewedWork = activeRuns.stream()

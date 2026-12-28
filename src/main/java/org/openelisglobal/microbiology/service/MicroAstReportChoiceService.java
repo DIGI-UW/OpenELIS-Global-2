@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
+import java.util.function.Predicate;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
@@ -57,6 +58,17 @@ public class MicroAstReportChoiceService {
         return ids;
     }
 
+    public Set<String> getUnselectedValidatedAntibioticIds(String isolateId) {
+        Set<String> ids = new HashSet<>();
+        for (var run : runs.getByIsolateId(isolateId))
+            if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())) {
+                latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
+                runAntibiotics.getNotTestedByRunIds(List.of(run.getId())).forEach(a -> ids.remove(a.getAntibioticId()));
+            }
+        getChoices(isolateId).forEach(c -> ids.remove(c.getAntibioticId()));
+        return ids;
+    }
+
     public record AstNotPerformedRecord(MicroReportReleaseRequestForm.AstNotPerformed reason, String statement,
             String amendmentId) {
     }
@@ -99,9 +111,9 @@ public class MicroAstReportChoiceService {
     }
 
     @Transactional
-    public List<String> dropNotTested(MicroAstRun run) {
+    public List<String> dropNotTested(MicroAstRun run, Predicate<String> antibioticIds) {
         var notTested = runAntibiotics.getNotTestedByRunIds(List.of(run.getId())).stream()
-                .map(MicroAstRunAntibiotic::getAntibioticId).toList();
+                .map(MicroAstRunAntibiotic::getAntibioticId).filter(antibioticIds).toList();
         var dropped = new ArrayList<String>();
         for (var choice : choices.getByIsolateId(run.getIsolateId()))
             if (notTested.contains(choice.getAntibioticId())) {
