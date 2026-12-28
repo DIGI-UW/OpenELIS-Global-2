@@ -681,3 +681,61 @@ it("names the level of a sender mismatch and reports it as an NCE against the se
     "ISO-1 from Lae Provincial Lab: the referring lab identified Klebsiella oxytoca, this laboratory identified Klebsiella pneumoniae (species-level difference).",
   );
 });
+
+it("shows each agent beside the referring lab's result and reports a graded disagreement as an NCE", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      sendingOrganizationName: "Lae Provincial Lab",
+      referralAgents: [
+        {
+          agent: "Ciprofloxacin",
+          siteMethod: "DISK",
+          site: "RESISTANT",
+          cphlMethod: "MIC",
+          cphl: "SUSCEPTIBLE",
+          grade: "MAJOR",
+        },
+        {
+          agent: "Meropenem",
+          siteMethod: null,
+          site: "SUSCEPTIBLE",
+          cphlMethod: null,
+          cphl: null,
+          grade: null,
+        },
+      ],
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  const table = await screen.findByRole("table", {
+    name: "Referring lab comparison",
+  });
+  const cipro = within(table).getByRole("row", { name: /Ciprofloxacin/ });
+  expect(within(cipro).getByText("Resistant (DISK)")).toBeInTheDocument();
+  expect(within(cipro).getByText("Susceptible (MIC)")).toBeInTheDocument();
+  expect(within(cipro).getByText("Major error")).toBeInTheDocument();
+  const link = new URL(
+    within(cipro)
+      .getByRole("link", { name: "Report NCE" })
+      .getAttribute("href"),
+    "http://lab",
+  );
+  expect(link.searchParams.get("category")).toBe("nce.category.analysis");
+  expect(link.searchParams.get("description")).toBe(
+    "ISO-1 from Lae Provincial Lab, Ciprofloxacin: the referring lab read Resistant, this laboratory read Susceptible (major error).",
+  );
+  const meropenem = within(table).getByRole("row", { name: /Meropenem/ });
+  expect(within(meropenem).getByText("Not tested")).toBeInTheDocument();
+  expect(within(meropenem).queryByRole("link")).toBeNull();
+});

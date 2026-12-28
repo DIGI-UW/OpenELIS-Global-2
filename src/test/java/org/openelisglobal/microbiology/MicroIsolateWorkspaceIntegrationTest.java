@@ -1388,6 +1388,36 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertNull(isolates.get(isolate.getId()).orElseThrow().getOrganismId());
     }
 
+    @Test
+    public void aReferredIsolateShowsEachAgentBesideTheReferringLabsResultAndGradesTheDisagreement() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        var zone = new org.openelisglobal.microbiology.valueholder.MicroReferringAstResult();
+        zone.setIsolateId(id);
+        zone.setAntibioticId(ref.antibiotic().getId());
+        zone.setMethod("DISK");
+        zone.setRawValue(new BigDecimal("14"));
+        zone.setInterpretation("RESISTANT");
+        zone.setEnteredBy(writer);
+        zone.setEnteredAt(Timestamp.from(Instant.now()));
+        zone.setSysUserId(writer);
+        referringResults.insert(zone);
+        em.flush();
+        em.clear();
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
+
+        assertEquals(
+                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Comparison(
+                        ref.antibiotic().getDisplayName(), "DISK", "RESISTANT", "MIC", "SUSCEPTIBLE", "MAJOR")),
+                isolate.referralAgents());
+    }
+
     private MicroCaseInoculation existingReceivedCulture() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);

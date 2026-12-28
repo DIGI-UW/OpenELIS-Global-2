@@ -11,7 +11,7 @@ import org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.C
 
 public class MicroReferralDiscrepancyServiceTest {
 
-    private final MicroReferralDiscrepancyService grading = new MicroReferralDiscrepancyService();
+    private final MicroReferralDiscrepancyService grading = new MicroReferralDiscrepancyService(null, null, null);
 
     @Test
     public void theSameOrganismIsNoDiscrepancy() {
@@ -43,10 +43,12 @@ public class MicroReferralDiscrepancyServiceTest {
         cphl.put("MEM", "SUSCEPTIBLE");
         cphl.put("VAN", "SUSCEPTIBLE");
 
-        assertEquals(List.of(new Comparison("AMP", "S", "RESISTANT", "VERY_MAJOR"),
-                new Comparison("CIP", "R", "SUSCEPTIBLE", "MAJOR"), new Comparison("GEN", "I", "RESISTANT", "MINOR"),
-                new Comparison("MEM", "S", "SUSCEPTIBLE", null), new Comparison("TZP", "S", null, null),
-                new Comparison("VAN", null, "SUSCEPTIBLE", null)), grading.agents(site, cphl));
+        assertEquals(List.of(new Comparison("AMP", null, "S", null, "RESISTANT", "VERY_MAJOR"),
+                new Comparison("CIP", null, "R", null, "SUSCEPTIBLE", "MAJOR"),
+                new Comparison("GEN", null, "I", null, "RESISTANT", "MINOR"),
+                new Comparison("MEM", null, "S", null, "SUSCEPTIBLE", null),
+                new Comparison("TZP", null, "S", null, null, null),
+                new Comparison("VAN", null, null, null, "SUSCEPTIBLE", null)), grading.agents(site, cphl));
     }
 
     @Test
