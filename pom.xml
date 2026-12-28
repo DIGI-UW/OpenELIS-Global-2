@@ -1317,6 +1317,8 @@
                                             failifexecutionfails="false" if:set="git.hooksPath.unset">
                                             <arg line="config core.hooksPath .githooks" />
                                         </exec>
+                                        <echo if:set="git.hooksPath.unset"
+                                            message="Git hooks: core.hooksPath set to .githooks, so hooks in .git/hooks no longer run (see .githooks/README.md)" />
                                     </target>
                                 </configuration>
                             </execution>
