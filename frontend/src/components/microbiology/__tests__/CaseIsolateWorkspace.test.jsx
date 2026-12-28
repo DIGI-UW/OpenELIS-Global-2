@@ -643,3 +643,41 @@ it("keeps the isolate Save disabled and says why while the browser is offline", 
     onLine.mockRestore();
   }
 });
+
+it("names the level of a sender mismatch and reports it as an NCE against the sending lab", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      received: true,
+      sendingOrganizationName: "Lae Provincial Lab",
+      organismName: "Klebsiella pneumoniae",
+      reportedOrganismName: "Klebsiella oxytoca",
+      organismDiscrepancy: "SPECIES",
+      mismatch: true,
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  expect(
+    await screen.findByText(/Species-level difference/),
+  ).toBeInTheDocument();
+  const link = new URL(
+    screen.getByRole("link", { name: "Report NCE" }).getAttribute("href"),
+    "http://lab",
+  );
+  expect(link.pathname).toBe("/ReportNonConformingEvent");
+  expect(link.searchParams.get("labNumber")).toBe("DEV01");
+  expect(link.searchParams.get("category")).toBe("nce.category.analysis");
+  expect(link.searchParams.get("description")).toBe(
+    "ISO-1 from Lae Provincial Lab: the referring lab identified Klebsiella oxytoca, this laboratory identified Klebsiella pneumoniae (species-level difference).",
+  );
+});

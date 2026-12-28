@@ -482,6 +482,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(organismA, i.reportedOrganismId());
         assertEquals(organismB, i.organismId());
         assertTrue(i.mismatch());
+        assertTrue(i.reportedOrganismName().startsWith("M5 organism A"));
+        assertEquals("SPECIES", i.organismDiscrepancy());
         assertTrue(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         var ack = identification(i.id(), organismB);
         ack.reason = "Sender result reviewed";
