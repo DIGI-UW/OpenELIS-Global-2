@@ -237,6 +237,76 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         assertEquals(fits.notifyRoleId, controller.create(testId(), fits, authedRequest()).getBody().notifyRoleId);
     }
 
+    /**
+     * OGC-1506 FR-E2: the patient is sent the rule's instruction, so a rule that is
+     * on and messages the patient on a channel needs one. A rule turned off, or one
+     * with no channel ticked, sends the patient nothing and may be saved without.
+     */
+    @Test
+    public void create_aRuleThatMessagesThePatient_needsAnInstruction() {
+        AlertRuleRequest missing = req("Patient", "ALL", null);
+        missing.notifyPatient = true;
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> controller.create(testId(), missing, authedRequest()));
+        assertEquals("patientInstruction is required when the rule messages the patient", ex.getReason());
+        missing.patientInstruction = "   ";
+        assertThrows(ResponseStatusException.class, () -> controller.create(testId(), missing, authedRequest()));
+        assertTrue(controller.list(testId()).isEmpty());
+
+        AlertRuleRequest off = req("Patient off", "ALL", null);
+        off.notifyPatient = true;
+        off.enabled = false;
+        AlertRuleRequest noChannel = req("Patient no channel", "ALL", null);
+        noChannel.notifyPatient = true;
+        noChannel.notifyEmail = false;
+        controller.create(testId(), off, authedRequest());
+        controller.create(testId(), noChannel, authedRequest());
+
+        AlertRuleRequest given = req("Patient told", "ALL", null);
+        given.notifyPatient = true;
+        given.patientInstruction = "  Please stay at home for 7 days and call 1800 200 for advice. ";
+        assertEquals("Please stay at home for 7 days and call 1800 200 for advice.",
+                controller.create(testId(), given, authedRequest()).getBody().patientInstruction);
+        assertEquals(3, controller.list(testId()).size());
+    }
+
+    @Test
+    public void create_anInstructionLongerThan500Characters_isRefused() {
+        AlertRuleRequest body = req("Long", "ALL", null);
+        body.notifyPatient = true;
+        body.patientInstruction = "a".repeat(501);
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class,
+                () -> controller.create(testId(), body, authedRequest()));
+        assertEquals("patientInstruction holds at most 500 characters", ex.getReason());
+
+        body.patientInstruction = "a".repeat(500);
+        assertEquals(500, controller.create(testId(), body, authedRequest()).getBody().patientInstruction.length());
+    }
+
+    /**
+     * A save that leaves the instruction out, such as the list's on/off switch on a
+     * page loaded before the field existed, keeps it; an empty one clears it.
+     */
+    @Test
+    public void update_keepsTheInstructionWhenTheRequestLeavesItOut_andAnEmptyOneClearsIt() {
+        AlertRuleRequest body = req("Kept", "ALL", null);
+        body.notifyPatient = true;
+        body.patientInstruction = "Call 1800 200.";
+        AlertRuleDto created = controller.create(testId(), body, authedRequest()).getBody();
+
+        AlertRuleRequest leftOut = req("Kept", "ALL", null);
+        leftOut.notifyPatient = true;
+        leftOut.version = created.version;
+        AlertRuleDto kept = (AlertRuleDto) controller.update(testId(), created.id, leftOut, authedRequest()).getBody();
+        assertEquals("Call 1800 200.", kept.patientInstruction);
+
+        AlertRuleRequest cleared = req("Kept", "ALL", null);
+        cleared.patientInstruction = "";
+        cleared.version = kept.version;
+        AlertRuleDto after = (AlertRuleDto) controller.update(testId(), created.id, cleared, authedRequest()).getBody();
+        assertEquals(null, after.patientInstruction);
+    }
+
     @Test
     public void create_unknownTest_throwsNotFound() {
         ResponseStatusException ex = assertThrows(ResponseStatusException.class,
@@ -335,11 +405,13 @@ public class TestAlertRuleRestControllerIntegrationTest extends BaseWebContextSe
         rule.put("notifyCustomPhone", "+256700000000");
         rule.put("notifyCustomEmail", "lab@example.org");
         rule.put("acknowledgmentRequired", true);
+        rule.put("patientInstruction", "Call 1800 200 for advice.");
 
         mockMvc.perform(put(alertsPath() + "/" + id).contentType(MediaType.APPLICATION_JSON).content(rule.toString())
                 .session(session)).andExpect(status().isOk());
 
         mockMvc.perform(get(alertsPath()).session(session)).andExpect(jsonPath("$[0].name").value("Fields v2"))
+                .andExpect(jsonPath("$[0].patientInstruction").value("Call 1800 200 for advice."))
                 .andExpect(jsonPath("$[0].triggerType").value("SPECIFIC_VALUE"))
                 .andExpect(jsonPath("$[0].triggerValue").value("Positive"))
                 .andExpect(jsonPath("$[0].enabled").value(false)).andExpect(jsonPath("$[0].notifySms").value(true))
