@@ -193,7 +193,9 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        action === "start" && panelsWithRuns(isolate).has(defaultPanel)
+        (action === "start" && panelsWithRuns(isolate).has(defaultPanel)) ||
+        (action === "assign" &&
+          isolate?.assignments?.some((a) => a.panelId === defaultPanel))
           ? ""
           : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
