@@ -262,7 +262,7 @@ const StatisticsReport = () => {
                   </h5>
                 </Section>
               </Column>
-              <Column lg={2} md={2} sm={2}>
+              <Column lg={4} md={4} sm={4}>
                 <Dropdown
                   id="year-picker"
                   label="Select Year"
