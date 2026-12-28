@@ -1819,7 +1819,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 value(csv, "phone", row.matched == null ? null : row.matched.getPhone()),
                 value(csv, "email", row.matched == null ? null : row.matched.getEmail()),
                 decimal(csv, "gpsLatitude", row.matched == null ? null : row.matched.getGpsLatitude()),
-                decimal(csv, "gpsLongitude", row.matched == null ? null : row.matched.getGpsLongitude()), null);
+                decimal(csv, "gpsLongitude", row.matched == null ? null : row.matched.getGpsLongitude()), null, null);
     }
 
     /**
@@ -1880,7 +1880,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 value(csv, "phone", current == null ? null : current.phone()), current == null ? null : current.fax(),
                 value(csv, "email", current == null ? null : current.email()),
                 value(csv, "internetAddress", current == null ? null : current.internetAddress()), identifiers,
-                referral, site, null, null, null);
+                referral, site, null, null, null, null, null);
     }
 
     /**

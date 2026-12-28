@@ -296,6 +296,78 @@ describe("PatientSearchSection", () => {
     expect(screen.queryByRole("heading", { name: "Mary Kila" })).toBeNull();
   });
 
+  it("forgets the patient's message ticks when the patient is cleared (OGC-1506 FR-F1)", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Host
+        onChange={onChange}
+        initial={{
+          patientProperties: {
+            patientPK: "115",
+            firstName: "Nia",
+            lastName: "Qadup",
+          },
+          patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+        }}
+      />,
+    );
+
+    await user.click(screen.getByText("Clear"));
+
+    expect(onChange.mock.calls.at(-1)[0].patientMessageChoices).toEqual([]);
+  });
+
+  it("forgets the message ticks when another patient is picked (OGC-1506 FR-F1)", async () => {
+    const onChange = vi.fn();
+    let setOrderData;
+    const user = userEvent.setup();
+    render(<Host onChange={onChange} expose={(set) => (setOrderData = set)} />);
+    act(() => {
+      setOrderData((prev) => ({
+        ...prev,
+        patientProperties: { patientPK: "", firstName: "Typed" },
+        patientMessageChoices: [{ testId: "5", sms: true, email: true }],
+      }));
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "shared search pick" }),
+    );
+
+    const order = onChange.mock.calls.at(-1)[0];
+    expect(order.patientProperties.patientPK).toBe("12");
+    expect(order.patientMessageChoices).toEqual([]);
+  });
+
+  it("keeps the message ticks when the same patient is picked again", async () => {
+    const onChange = vi.fn();
+    render(
+      <Host
+        onChange={onChange}
+        initial={{
+          patientProperties: { patientPK: "12", firstName: "Mary" },
+          patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+        }}
+      />,
+    );
+
+    act(() => {
+      searchFormProps.current.getSelectedPatient({
+        patientPK: "12",
+        firstName: "Mary",
+        lastName: "Kila",
+      });
+    });
+
+    expect(onChange.mock.calls.at(-1)[0].patientProperties.lastName).toBe(
+      "Kila",
+    );
+    expect(onChange.mock.calls.at(-1)[0].patientMessageChoices).toEqual([
+      { testId: "5", sms: true, email: false },
+    ]);
+  });
+
   it("opens New Patient pre-filled with the selected patient", async () => {
     const user = userEvent.setup();
     render(<Host />);
