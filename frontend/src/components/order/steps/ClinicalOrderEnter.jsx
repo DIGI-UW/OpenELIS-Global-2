@@ -124,10 +124,18 @@ const ClinicalOrderEnter = () => {
         noPatientReasonCode: "EQA",
       },
     }));
-    eqaFieldsForCycle(
-      params.get("cycleId"),
-      configurationProperties.DEFAULT_DATE_LOCALE || "en-US",
-    ).then((fields) => {
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const dateLocale = configurationProperties.DEFAULT_DATE_LOCALE;
+  useEffect(() => {
+    if (!isNewOrder || dateLocale === undefined) {
+      return;
+    }
+    const params = new URLSearchParams(location.search);
+    if (params.get("eqa") !== "true") {
+      return;
+    }
+    eqaFieldsForCycle(params.get("cycleId"), dateLocale).then((fields) => {
       if (!fields) {
         return;
       }
@@ -141,7 +149,7 @@ const ClinicalOrderEnter = () => {
           : prev,
       );
     });
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dateLocale]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Seed workflowType into orderData on mount (or when editing an existing order
   // that already has a workflowType — keep it so it is not reset on re-render).
