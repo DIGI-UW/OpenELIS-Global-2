@@ -98,6 +98,17 @@ public final class DefaultPayloadTemplates {
         return GenericValidator.isBlankOrNull(tag) ? Locale.ENGLISH : Locale.forLanguageTag(tag);
     }
 
+    /**
+     * The site name, or "The laboratory" in the site's language when no name is
+     * set, so a message never opens with an empty name.
+     */
+    public static String labName(ConfigurationProperties properties) {
+        String siteName = properties.getPropertyValue(Property.SiteName);
+        return GenericValidator.isBlankOrNull(siteName)
+                ? MessageUtil.getMessage("notification.template.labName.unset", siteLocale(properties))
+                : siteName;
+    }
+
     public static boolean hasDefault(NotificationPayloadType type) {
         return DEFAULTS.containsKey(type);
     }
