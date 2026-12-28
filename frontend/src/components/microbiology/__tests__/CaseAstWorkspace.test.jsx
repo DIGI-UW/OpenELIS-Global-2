@@ -1611,6 +1611,28 @@ it("names the attempt that is reported on a validated repeat's row", async () =>
   ).toHaveTextContent("Attempt 1");
 });
 
+const runHeading = (id) =>
+  within(screen.getByTestId(`ast-run-${id}`)).getAllByRole("button")[0];
+
+it("keeps a single run's header free of an attempt number", async () => {
+  show(workspace());
+  await screen.findByTestId("ast-run-run");
+  expect(runHeading("run")).not.toHaveTextContent("Attempt");
+});
+
+it("names the attempt in each run's header when the isolate has a repeat", async () => {
+  const data = workspace();
+  data.isolates[0].runs.push({
+    ...data.isolates[0].runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+  });
+  show(data);
+  await screen.findByTestId("ast-run-repeat");
+  expect(runHeading("run")).toHaveTextContent(/^Attempt 1 · /);
+  expect(runHeading("repeat")).toHaveTextContent(/^Attempt 2 · /);
+});
+
 const withCycloserine = (agent = {}) => {
   const data = workspace("IN_PROGRESS");
   const run = data.isolates[0].runs[0];

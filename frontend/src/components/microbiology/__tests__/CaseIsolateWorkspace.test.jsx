@@ -408,7 +408,22 @@ it("offers real growth cultures but excludes the automatic received-isolate row"
   service.getCultures.mockResolvedValue([received]);
   show(service);
   expect(
-    await screen.findByRole("button", { name: "Pick isolate" }),
+    await screen.findByRole("button", {
+      name: "Pick isolate (no culture with growth yet)",
+    }),
+  ).toBeDisabled();
+});
+
+it("says Pick isolate waits for a culture with growth", async () => {
+  const service = api([]);
+  service.getCultures.mockResolvedValue([
+    { id: "r1", containerIdentifier: "PLATE-1", sourceSampleItemId: "s1" },
+  ]);
+  show(service);
+  expect(
+    await screen.findByRole("button", {
+      name: "Pick isolate (no culture with growth yet)",
+    }),
   ).toBeDisabled();
 });
 
