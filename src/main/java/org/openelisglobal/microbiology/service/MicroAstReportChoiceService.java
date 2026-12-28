@@ -50,14 +50,6 @@ public class MicroAstReportChoiceService {
         return choices.getByIsolateId(isolateId);
     }
 
-    public Set<String> getValidatedAntibioticIds(String isolateId) {
-        Set<String> ids = new HashSet<>();
-        for (var run : runs.getByIsolateId(isolateId))
-            if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
-                latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
-        return ids;
-    }
-
     public Set<String> getUnselectedValidatedAntibioticIds(String isolateId) {
         Set<String> ids = new HashSet<>();
         for (var run : runs.getByIsolateId(isolateId))

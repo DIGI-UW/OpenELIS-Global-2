@@ -469,8 +469,11 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_INDICATED", null, null));
         assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
         String statement = "Susceptibility testing not performed in this laboratory: not indicated for this organism.";
-        assertTrue(reports.preview(c.getId()).notes.stream().anyMatch(
+        var preview = reports.preview(c.getId());
+        assertTrue(preview.notes.stream().anyMatch(
                 n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId()) && statement.equals(n.text())));
+        assertEquals(0,
+                preview.isolates.stream().filter(i -> isolate.equals(i.id())).findFirst().orElseThrow().tested());
     }
 
     private org.openelisglobal.organization.valueholder.Organization referenceLab() {
