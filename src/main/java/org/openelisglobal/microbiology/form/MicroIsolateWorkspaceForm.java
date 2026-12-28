@@ -9,6 +9,7 @@ public class MicroIsolateWorkspaceForm {
     public List<Isolate> isolates;
     public List<Referral> referrals;
     public boolean referred;
+    public String referringOrganizationId;
 
     public record Isolate(String id, String label, String cultureId, String cultureLabel, String sourceSampleItemId,
             String sampleItemId, String sampleItemLabel, String gramStain, String colonyMorphology, String significance,

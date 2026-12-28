@@ -135,6 +135,31 @@ it("renders history for an outside reader without mutation controls", async () =
   );
   expect(screen.getByText("Initial local identification")).toBeVisible();
 });
+it("opens the sender identification with the order's referring lab chosen", async () => {
+  const service = api([{ ...isolate, received: true }]);
+  service.getIsolates.mockResolvedValue({
+    isolates: [{ ...isolate, received: true }],
+    referrals: [],
+    referred: false,
+    referringOrganizationId: "lab-13",
+  });
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    organizations: [
+      { id: "lab-9", value: "Coastal laboratory" },
+      { id: "lab-13", value: "Provincial laboratory" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record sender identification" }),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByRole("combobox", {
+      name: "Sending organization",
+    }),
+  ).toHaveValue("Provincial laboratory");
+});
 it("a validator must provide a reason to acknowledge the sender mismatch", async () => {
   const service = api([
     {

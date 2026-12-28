@@ -97,6 +97,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private org.openelisglobal.microbiology.service.MicroReferringResultService referring;
     @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private org.openelisglobal.referral.service.ReferralReasonService reasons;
@@ -226,6 +228,38 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(ids.contains(allowed.getId()));
         assertFalse(ids.contains(unset.getId()));
         assertFalse(ids.contains(disabled.getId()));
+    }
+
+    @Test
+    public void theWorkspaceNamesTheOrdersReferringLabAsTheReceivedIsolatesSender() {
+        var referringClinic = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (referringClinic == null) {
+            referringClinic = new org.openelisglobal.organization.valueholder.OrganizationType();
+            referringClinic.setName("referring clinic");
+            referringClinic.setSysUserId(writer);
+            organizationTypes.insert(referringClinic);
+        }
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupReferringClinic = tableIds.REFERRING_ORG_TYPE_ID;
+        tableIds.REFERRING_ORG_TYPE_ID = referringClinic.getId();
+        try {
+            var lab = new org.openelisglobal.organization.valueholder.Organization();
+            lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+            lab.setMlsSentinelLabFlag("N");
+            lab.setIsActive("Y");
+            organizations.insert(lab);
+            organizations.linkOrganizationAndType(lab, referringClinic.getId());
+            var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+            requester.setSampleId(Long.parseLong(source.getSample().getId()));
+            requester.setRequesterId(lab.getId());
+            requester.setRequesterTypeId(tableIds.ORGANIZATION_REQUESTER_TYPE_ID);
+            requester.setSysUserId(writer);
+            sampleRequesters.insert(requester);
+
+            assertEquals(lab.getId(), reload().referringOrganizationId);
+        } finally {
+            tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinic;
+        }
     }
 
     private MicroIsolateWorkspaceForm reload() {
