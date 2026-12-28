@@ -135,6 +135,24 @@ describe("OGC-1587: a refused rule says why", () => {
     expect(lastMessage()).toBe("Pick the test this rule writes its result to.");
   });
 
+  test("a save with a test its sample type does not offer names the test (OGC-1821)", async () => {
+    answer.status = 400;
+    answer.body = {
+      messageKey: "calculation.error.testNotOnSampleType",
+      messageArgs: { test: "Glucose" },
+    };
+    renderForm();
+    await flush();
+
+    fireEvent.submit(document.querySelector("form") as HTMLFormElement);
+    await flush();
+    await flush();
+
+    expect(lastMessage()).toBe(
+      "Glucose is not offered on the sample type chosen for it. Pick the test again.",
+    );
+  });
+
   test("a save refused without a reason keeps the old message", async () => {
     answer.status = 500;
     renderForm();

@@ -3369,6 +3369,8 @@
   "calculation.error.duplicateDestination": "{test} already gets its value from the active rule \"{other}\". Switch that rule off first.",
   "calculation.error.cycle": "These active rules would feed each other in a loop: {cycle}.",
   "calculation.error.finalResultRequired": "Pick the test this rule writes its result to.",
+  "calculation.error.finalSampleTypeRequired": "Pick the sample type of the test this rule writes its result to.",
+  "calculation.error.testNotOnSampleType": "{test} is not offered on the sample type chosen for it. Pick the test again.",
   "calculation.error.destinationNotComponent": "The chosen result component is not an active component of the resulting test.",
   "reflex.error.nameRequired": "Give the rule a name.",
   "reflex.error.conditionsRequired": "Add at least one condition for the rule to check.",

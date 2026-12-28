@@ -829,6 +829,170 @@ test.describe("OGC-1821 reflex rules a page at a time", () => {
     );
   });
 
+  test("a calculation asks for each operation's test, and a sample type left out or named oddly is refused with the reason", async ({
+    page,
+  }) => {
+    const loaded = page.waitForResponse((r) =>
+      r.url().includes("/rest/test-calculations"),
+    );
+    await page.goto("/MasterListsPage/calculatedValue", {
+      waitUntil: "domcontentloaded",
+    });
+    await loaded;
+    await page.getByRole("button", { name: "Add Rule" }).click();
+    const card = page.locator("div.rules").last();
+    await card.locator(".cds--accordion__heading").first().click();
+    await card.getByRole("button", { name: "Test Result" }).click();
+    await expect(card.locator('input[id$="_0_testresult"]')).toHaveJSProperty(
+      "required",
+      true,
+    );
+
+    const answers = await page.evaluate(
+      async ({ api, name, screen }) => {
+        const post = async (path: string, body: unknown) => {
+          const res = await fetch(`${api}${path}`, {
+            method: "POST",
+            credentials: "include",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": localStorage.getItem("CSRF") || "",
+            },
+            body: JSON.stringify(body),
+          });
+          return { status: res.status, body: await res.json() };
+        };
+        return {
+          calculation: await post("/rest/test-calculation", {
+            id: null,
+            name,
+            testId: Number(screen),
+            active: false,
+            toggled: false,
+            operations: [{ id: null, order: 0, type: "INTEGER", value: "2" }],
+          }),
+          reflex: await post("/rest/reflexrule", {
+            id: null,
+            ruleName: name,
+            overall: "ANY",
+            toggled: false,
+            active: false,
+            conditions: [
+              {
+                sampleId: "serum",
+                testId: screen,
+                relation: "EQUALS",
+                value: "Positive",
+                value2: "0",
+              },
+            ],
+            actions: [{ sampleId: "2", reflexTestId: screen }],
+          }),
+        };
+      },
+      {
+        api: API,
+        name: `PW1821 odd sample type ${STAMP}`,
+        screen: testIds[SCREEN],
+      },
+    );
+    expect(answers.calculation.status).toBe(400);
+    expect(answers.calculation.body.messageKey).toBe(
+      "calculation.error.finalSampleTypeRequired",
+    );
+    expect(answers.reflex.status).toBe(400);
+    expect(answers.reflex.body.messageKey).toBe(
+      "reflex.error.testNotOnSampleType",
+    );
+    expect(answers.reflex.body.messageArgs.test).toBe(SCREEN);
+  });
+
+  test("a rule whose watched test was retired while it was off is refused when switched on, and says why", async ({
+    page,
+  }) => {
+    const retired = `PW1821 retired ${STAMP}`;
+    const name = `PW1821 watches retired ${STAMP}`;
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await createSelectTest(page, retired, ["Positive", "Negative"]);
+    const setUp = await page.evaluate(
+      async ({ api, catalog, name, watched, added, serum }) => {
+        const headers = {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": localStorage.getItem("CSRF") || "",
+        };
+        const saved = await fetch(`${api}/rest/reflexrule`, {
+          method: "POST",
+          credentials: "include",
+          headers,
+          body: JSON.stringify({
+            id: null,
+            ruleName: name,
+            overall: "ANY",
+            toggled: false,
+            active: false,
+            conditions: [
+              {
+                sampleId: serum,
+                testId: watched,
+                relation: "EQUALS",
+                value: "Positive",
+                value2: "0",
+              },
+            ],
+            actions: [{ sampleId: serum, reflexTestId: added }],
+          }),
+        });
+        const info = await (
+          await fetch(`${catalog}/tests/${watched}/basic-info`, {
+            credentials: "include",
+          })
+        ).json();
+        const retiredTest = await fetch(
+          `${catalog}/tests/${watched}/basic-info`,
+          {
+            method: "PUT",
+            credentials: "include",
+            headers,
+            body: JSON.stringify({ ...info, active: false, orderable: false }),
+          },
+        );
+        return { saved: saved.status, retired: retiredTest.status };
+      },
+      {
+        api: API,
+        catalog: CATALOG,
+        name,
+        watched: testIds[retired],
+        added: testIds[TARGET],
+        serum: SERUM_SAMPLE_TYPE_ID,
+      },
+    );
+    expect(setUp).toEqual({ saved: 200, retired: 200 });
+    const rule = await ruleNamed(page, name);
+    expect(rule.active).toBe(false);
+
+    await openRules(page);
+    await searchBox(page).fill(name);
+    const card = ruleCards(page).first();
+    await expect(nameBox(page).first()).toHaveValue(name);
+    const refused = await switchCard(
+      page,
+      card,
+      `/rest/activate-reflexrule/${rule.id}`,
+    );
+
+    expect(refused.status()).toBe(409);
+    await expect(
+      page
+        .getByText(
+          `${retired} is not offered on the sample type chosen for it. Pick the test again.`,
+        )
+        .first(),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+    await expect(card.getByRole("switch")).not.toBeChecked();
+    expect((await ruleNamed(page, name)).active).toBe(false);
+  });
+
   test("a rule made from Add Rule opens on the last page and fires at results entry", async ({
     page,
   }) => {

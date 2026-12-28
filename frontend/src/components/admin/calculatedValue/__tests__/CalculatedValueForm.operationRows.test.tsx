@@ -372,4 +372,12 @@ describe("A calculation's operations keep their own tests as rows move (OGC-1821
 
     expect(finalResult(container)).toHaveAttribute("data-required", "true");
   });
+
+  test("asks for each operation's test, which the server refuses without", async () => {
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+
+    expect(operand(container, 0)).toHaveAttribute("data-required", "true");
+    expect(operand(container, 1)).toHaveAttribute("data-required", "true");
+  });
 });

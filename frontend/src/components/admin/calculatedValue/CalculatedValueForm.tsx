@@ -828,6 +828,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 onSelect={(id) =>
                   handleOperationTestSelection(id, index, operationIndex)
                 }
+                required
                 suggestions={
                   sampleTestList["TEST_RESULT"][index]
                     ? sampleTestList["TEST_RESULT"][index][operationIndex]

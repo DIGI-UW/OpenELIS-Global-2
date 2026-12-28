@@ -263,7 +263,6 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         assertEquals(List.of("42", "800000.0"), reflexValues());
     }
 
-    /** Saves TRIGGER above 5 or above 800000 adds ADDED, one reflex row each. */
     /**
      * An action with no test saved a reflex row that adds nothing, and every result
      * then entered for the trigger test failed with a server error (OGC-1821).
@@ -321,11 +320,70 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         assertEquals(0, reflexRowsOnTrigger());
     }
 
+    /**
+     * A condition whose test its sample type stopped offering while the rule was
+     * off wrote no reflex row, so switching the rule on showed it as on while it
+     * never fired.
+     */
+    @Test
+    public void aStoredRuleWhoseConditionTestItsSampleTypeNoLongerOffersIsRefusedWhenSwitchedOnAndStaysOff()
+            throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE clinlims.reflex_rule_condition SET test_id = ? WHERE reflex_rule_id = ?",
+                String.valueOf(NOT_ON_SWAB), storedId());
+
+        switchRule("activate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.testNotOnSampleType"))
+                .andExpect(jsonPath("$.messageArgs.test").value("SaveAgainIT not on swab"));
+
+        assertEquals(Boolean.FALSE, active());
+        assertEquals(0,
+                (int) jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.test_reflex WHERE test_id IN (?, ?)",
+                        Integer.class, TRIGGER, NOT_ON_SWAB));
+    }
+
+    /**
+     * The page sends the test names as ""; a request that left them out passed
+     * every check and then failed with a server error on the NOT NULL columns.
+     */
+    @Test
+    public void aRuleSentWithoutTheTestNamesSaves() throws Exception {
+        save(newRule().replace("\"testName\":\"\",", "").replace("\"reflexTestName\":\"\",", ""))
+                .andExpect(status().isOk());
+
+        assertEquals("",
+                jdbcTemplate.queryForObject(
+                        "SELECT test_name FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", String.class,
+                        storedId()));
+        assertEquals("",
+                jdbcTemplate.queryForObject(
+                        "SELECT reflex_test_name FROM clinlims.reflex_rule_action WHERE reflex_rule_id = ?",
+                        String.class, storedId()));
+        assertEquals(1, reflexRowsOnTrigger());
+    }
+
+    /** A sample type id that is no number was a server error, not a reason. */
+    @Test
+    public void aSampleTypeIdThatIsNoNumberIsRefusedWithTheReason() throws Exception {
+        save(newRule().replaceFirst("\"sampleId\":\"" + SPECIMEN + "\"", "\"sampleId\":\"swab\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.testNotOnSampleType"))
+                .andExpect(jsonPath("$.messageArgs.test").value("SaveAgainIT" + TRIGGER));
+        save(newRule().replace("\"sampleId\":\"" + SPECIMEN + "\",\"reflexTestName\"",
+                "\"sampleId\":\"swab\",\"reflexTestName\"")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.testNotOnSampleType"))
+                .andExpect(jsonPath("$.messageArgs.test").value("SaveAgainIT" + ADDED));
+
+        assertEquals(0, rulesNamed());
+    }
+
     private int reflexRowsOnTrigger() {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM clinlims.test_reflex WHERE test_id = ?", Integer.class,
                 TRIGGER);
     }
 
+    /** Saves TRIGGER above 5 or above 800000 adds ADDED, one reflex row each. */
     private void saveWithTwoConditions() throws Exception {
         ObjectNode rule = (ObjectNode) json.readTree(newRule());
         ObjectNode second = ((ObjectNode) rule.get("conditions").get(0)).deepCopy();

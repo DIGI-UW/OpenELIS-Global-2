@@ -9,6 +9,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.test.service.TestService;
@@ -17,6 +19,7 @@ import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testcalculated.dao.TestCalculationDAO;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +35,8 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
     public static final String DUPLICATE_DESTINATION = "calculation.error.duplicateDestination";
     public static final String CYCLE = "calculation.error.cycle";
     public static final String FINAL_RESULT_REQUIRED = "calculation.error.finalResultRequired";
+    public static final String FINAL_SAMPLE_TYPE_REQUIRED = "calculation.error.finalSampleTypeRequired";
+    public static final String TEST_NOT_ON_SAMPLE_TYPE = "calculation.error.testNotOnSampleType";
 
     @Autowired
     TestCalculationDAO testCalculationDAOdao;
@@ -41,6 +46,9 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
 
     @Autowired
     private TestService testService;
+
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
 
     public TestCalculationServiceImpl() {
         super(Calculation.class);
@@ -71,6 +79,18 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
         }
         if (calculation.getTestId() == null) {
             throw new CalculationRuleViolation(FINAL_RESULT_REQUIRED, Map.of());
+        }
+        if (calculation.getSampleId() == null) {
+            throw new CalculationRuleViolation(FINAL_SAMPLE_TYPE_REQUIRED, Map.of());
+        }
+        requireTestOnSampleType(String.valueOf(calculation.getTestId()), calculation.getSampleId().toString());
+        if (calculation.getOperations() != null) {
+            for (Operation operation : calculation.getOperations()) {
+                if (Operation.OperationType.TEST_RESULT.equals(operation.getType())
+                        && StringUtils.isNotBlank(operation.getValue()) && operation.getScopedSampleTypeId() != null) {
+                    requireTestOnSampleType(operation.getValue().trim(), operation.getScopedSampleTypeId());
+                }
+            }
         }
         Map<String, String> primaries = new HashMap<>();
         Measurement destination = destinationOf(calculation, primaries);
@@ -167,6 +187,38 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
         }
         return primaries.computeIfAbsent(testId,
                 id -> StringUtils.defaultString(ruleResultScope.primaryComponentId(id)));
+    }
+
+    /**
+     * Refuses a test its sample type does not offer, as the reflex rules do
+     * (OGC-1821): a final result test there was written to a specimen that does not
+     * offer it, and an operand there matched no result, so the rule looked
+     * configured and never ran. An operand with no sample type reads every specimen
+     * and is not checked.
+     */
+    private void requireTestOnSampleType(String testId, String sampleTypeId) {
+        if (typeOfSampleService == null) {
+            return;
+        }
+        boolean offered = GenericValidator.isInt(sampleTypeId)
+                && typeOfSampleService.getActiveTestsBySampleTypeId(sampleTypeId, false).stream()
+                        .anyMatch(test -> testId.equals(test.getId()));
+        if (!offered) {
+            throw new CalculationRuleViolation(TEST_NOT_ON_SAMPLE_TYPE, Map.of("test", shownName(testId)));
+        }
+    }
+
+    /**
+     * The test's name as the user sees it, or its id when there is no such test.
+     */
+    private String shownName(String testId) {
+        try {
+            Test test = testService.getTestById(testId);
+            return test == null ? testId : TestServiceImpl.getUserLocalizedTestName(test);
+        } catch (RuntimeException e) {
+            LogEvent.logDebug(getClass().getSimpleName(), "shownName", "no test " + testId + ": " + e.getMessage());
+            return testId;
+        }
     }
 
     private boolean readsCodedResult(Operation operation) {

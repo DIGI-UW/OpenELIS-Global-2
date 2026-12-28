@@ -329,6 +329,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     @Override
     @Transactional()
     public void saveOrUpdateReflexRule(ReflexRule reflexRule) {
+        fillMissingTestNames(reflexRule);
         if (reflexRule.getId() == null) {
             processReflexRule(reflexRule);
             reflexRuleDAO.insert(reflexRule);
@@ -341,6 +342,22 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         clearRuleTestReflexes(stored);
         processReflexRule(reflexRule);
         reflexRuleDAO.update(reflexRule);
+    }
+
+    /**
+     * Stores a test name a request left out as the page sends it, "": the columns
+     * are NOT NULL, and a rule sent without them failed with a server error after
+     * passing every check (OGC-1821). The rules are read by test id.
+     */
+    private static void fillMissingTestNames(ReflexRule rule) {
+        if (rule.getConditions() != null) {
+            rule.getConditions().stream().filter(c -> c != null && c.getTestName() == null)
+                    .forEach(c -> c.setTestName(""));
+        }
+        if (rule.getActions() != null) {
+            rule.getActions().stream().filter(a -> a != null && a.getReflexTestName() == null)
+                    .forEach(a -> a.setReflexTestName(""));
+        }
     }
 
     /**
@@ -437,6 +454,7 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
         if (rule.isPresent()) {
             ReflexRule loaded = rule.get();
             checkReadVersion(loaded, readVersion);
+            requireRunnable(loaded);
             try {
                 clearRuleTestReflexes(loaded);
                 loaded.setActive(true);
@@ -463,6 +481,28 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             }
         }
         return failure;
+    }
+
+    /**
+     * Refuses to switch on a stored rule a condition of which names no test or
+     * sample type, or a test its sample type no longer offers, as after the test
+     * was retired or taken off the sample type while the rule was off. Such a
+     * condition writes no reflex row, so the rule showed as on and never fired
+     * (OGC-1821). The action's test is checked as the rows are written.
+     */
+    private void requireRunnable(ReflexRule rule) {
+        if (rule.getConditions() == null) {
+            return;
+        }
+        for (ReflexRuleCondition condition : rule.getConditions()) {
+            if (GenericValidator.isBlankOrNull(condition.getTestId())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "test"));
+            }
+            if (GenericValidator.isBlankOrNull(condition.getSampleId())) {
+                throw new ReflexRuleViolation(CONDITION_INCOMPLETE, Map.of("missing", "sample type"));
+            }
+            requireTestOnSampleType(condition.getTestId(), condition.getSampleId());
+        }
     }
 
     private static void checkReadVersion(ReflexRule stored, Timestamp readVersion) {
@@ -641,7 +681,15 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
                 .anyMatch(c -> componentId.equals(c.getId()));
     }
 
+    /**
+     * Whether the sample type offers the test. A sample type id given that is not a
+     * number names no sample type; looking it up failed with a server error
+     * (OGC-1821).
+     */
     private Boolean testAndSampleMatches(String testId, String sampleTypeId) {
+        if (!GenericValidator.isBlankOrNull(sampleTypeId) && !GenericValidator.isInt(sampleTypeId)) {
+            return false;
+        }
         List<Test> testList = typeOfSampleService.getActiveTestsBySampleTypeId(sampleTypeId, false);
         List<String> testIdList = new ArrayList<>();
         testList.forEach(test -> {
