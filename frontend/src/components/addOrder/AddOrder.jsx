@@ -1813,6 +1813,7 @@ const AddOrder = (props) => {
                   }))
                 }
                 hasContact={orderFormValues.patientHasContact}
+                hasPhone={orderFormValues.patientHasPhone === true}
               />
             </div>
           )}

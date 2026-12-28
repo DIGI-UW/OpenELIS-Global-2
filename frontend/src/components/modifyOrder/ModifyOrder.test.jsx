@@ -617,7 +617,13 @@ describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
       { testId: "8", testName: "Sodium", add: false },
     ],
     patientMessageChoices: [
-      { testId: "5", testName: "Amylase", sms: true, email: false },
+      {
+        testId: "5",
+        testName: "Amylase",
+        sms: true,
+        email: false,
+        includeResult: true,
+      },
       { testId: "7", testName: "Glucose", sms: true, email: true },
     ],
   });
@@ -641,8 +647,8 @@ describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
     const body = await submitted(orderWith("1261"));
 
     expect(body.patientMessageChoices).toEqual([
-      { testId: "5", sms: true, email: false },
-      { testId: "6", sms: false, email: false },
+      { testId: "5", sms: true, email: false, includeResult: true },
+      { testId: "6", sms: false, email: false, includeResult: false },
     ]);
   });
 

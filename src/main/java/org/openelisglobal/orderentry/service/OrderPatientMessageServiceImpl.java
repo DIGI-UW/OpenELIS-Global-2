@@ -1,6 +1,7 @@
 package org.openelisglobal.orderentry.service;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -21,6 +22,7 @@ import org.openelisglobal.notification.service.TestNotificationConfigService;
 import org.openelisglobal.notification.valueholder.NotificationConfig;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig;
+import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
 import org.openelisglobal.orderentry.dao.OrderPatientMessageAskedDAO;
 import org.openelisglobal.orderentry.dao.OrderPatientMessageDAO;
 import org.openelisglobal.orderentry.dao.OrderPatientMessageEventDAO;
@@ -77,7 +79,8 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
         List<PatientMessageChoice> choices = new ArrayList<>();
         for (OrderPatientMessage row : messageDAO.forSample(sample)) {
             String testId = String.valueOf(row.getTestId());
-            choices.add(new PatientMessageChoice(testId, testName(testId), row.isSms(), row.isEmail()));
+            choices.add(new PatientMessageChoice(testId, testName(testId), row.isSms(), row.isEmail(),
+                    row.isIncludeResult()));
         }
         return choices.isEmpty() && !isMarked(sample) ? earlierChoices(sampleId) : choices;
     }
@@ -203,7 +206,9 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
             OrderPatientMessage row = stored.get(test);
             boolean hadSms = row != null && row.isSms();
             boolean hadEmail = row != null && row.isEmail();
-            if (row != null && hadSms == choice.isSms() && hadEmail == choice.isEmail()) {
+            boolean hadResult = row != null && row.isIncludeResult();
+            boolean includeResult = keepsIncludeResult(choice, testId);
+            if (row != null && hadSms == choice.isSms() && hadEmail == choice.isEmail() && hadResult == includeResult) {
                 continue;
             }
             boolean isNew = row == null;
@@ -214,6 +219,7 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
             }
             row.setSms(choice.isSms());
             row.setEmail(choice.isEmail());
+            row.setIncludeResult(includeResult);
             row.setRecordedById(user);
             row.setSysUserId(sysUserId);
             if (isNew) {
@@ -227,7 +233,20 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
             if (hadEmail != choice.isEmail()) {
                 record(sample, test, Channel.EMAIL, choice.isEmail(), user, sysUserId);
             }
+            if (hadResult != includeResult) {
+                record(sample, test, Channel.RESULT, includeResult, user, sysUserId);
+            }
         }
+    }
+
+    /**
+     * OGC-1506 FR-F3: "Include the result" holds only beside a ticked box, since it
+     * rides on that message, and never for a test the lab sends to patients as a
+     * ready notice only (FR-F4).
+     */
+    private boolean keepsIncludeResult(PatientMessageChoice choice, String testId) {
+        return choice.isIncludeResult() && (choice.isSms() || choice.isEmail())
+                && !PatientMessages.NOTICE_ONLY.equals(testNotificationConfigService.getPatientMessages(testId));
     }
 
     private void record(Integer sample, Integer test, Channel channel, boolean ticked, Integer user, String sysUserId) {
@@ -250,9 +269,32 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
         }
         for (OrderPatientMessage row : messageDAO.forSample(Integer.valueOf(sampleId))) {
             String testId = String.valueOf(row.getTestId());
-            choices.put(testId, new PatientMessageChoice(testId, null, row.isSms(), row.isEmail()));
+            choices.put(testId,
+                    new PatientMessageChoice(testId, null, row.isSms(), row.isEmail(), row.isIncludeResult()));
         }
         return choices;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Set<Channel>> resultChannelsSent(String sampleId) {
+        Map<String, Set<Channel>> sent = new HashMap<>();
+        if (!GenericValidator.isInt(sampleId)) {
+            return sent;
+        }
+        for (String[] row : messageDAO.resultsSent(Integer.valueOf(sampleId))) {
+            sent.computeIfAbsent(row[0], analysisId -> EnumSet.noneOf(Channel.class)).add(Channel.valueOf(row[1]));
+        }
+        return sent;
+    }
+
+    @Override
+    @Transactional
+    public void recordResultSent(String analysisId, Channel channel) {
+        if (!GenericValidator.isInt(analysisId) || (channel != Channel.SMS && channel != Channel.EMAIL)) {
+            return;
+        }
+        messageDAO.recordResultSent(Integer.valueOf(analysisId), channel.name());
     }
 
     @Override
@@ -265,16 +307,19 @@ public class OrderPatientMessageServiceImpl implements OrderPatientMessageServic
         Map<Integer, String> users = new HashMap<>();
         for (OrderPatientMessageEvent event : eventDAO.forSample(Integer.valueOf(sampleId))) {
             String test = testName(String.valueOf(event.getTestId()));
-            String channel = MessageUtil
-                    .getMessage(Channel.SMS.equals(event.getChannel()) ? "auditTrail.patientMessages.channel.sms"
-                            : "auditTrail.patientMessages.channel.email");
+            boolean includeResult = Channel.RESULT.equals(event.getChannel());
+            String channel = includeResult ? ""
+                    : MessageUtil.getMessage(
+                            Channel.SMS.equals(event.getChannel()) ? "auditTrail.patientMessages.channel.sms"
+                                    : "auditTrail.patientMessages.channel.email");
             AuditTrailItem item = new AuditTrailItem();
             item.setTimeStamp(event.getLastupdated());
             item.setDate(DateUtil.convertTimestampToStringDate(event.getLastupdated()));
             item.setTime(DateUtil.convertTimestampToStringTime(event.getLastupdated()));
             item.setAction("I");
             item.setUser(users.computeIfAbsent(event.getRecordedById(), this::userName));
-            item.setItem(MessageUtil.getMessage("auditTrail.patientMessages"));
+            item.setItem(MessageUtil.getMessage(
+                    includeResult ? "auditTrail.patientMessages.includeResult" : "auditTrail.patientMessages"));
             item.setAttribute(MessageUtil.getMessage(
                     event.isTicked() ? "auditTrail.patientMessages.ticked" : "auditTrail.patientMessages.unticked"));
             item.setIdentifier(test);

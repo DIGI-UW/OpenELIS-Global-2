@@ -32,6 +32,7 @@ import PatientMessagesSection from "./sections/PatientMessagesSection";
 import {
   asksPatientMessages,
   patientHasContact,
+  patientHasPhone,
   testsOfSamples,
 } from "../patientMessageChoices";
 import MicroOrderPreview, {
@@ -518,6 +519,7 @@ const ClinicalOrderEnter = () => {
                   setOrderData((prev) => ({ ...prev, patientMessageChoices }))
                 }
                 hasContact={patientHasContact(orderData?.patientProperties)}
+                hasPhone={patientHasPhone(orderData?.patientProperties)}
                 isReadOnly={isReadOnly && !isEditMode}
               />
             </Tile>
