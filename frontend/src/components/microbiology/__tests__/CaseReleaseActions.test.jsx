@@ -367,6 +367,16 @@ it("offers susceptibility testing not indicated as a reason", async () => {
   ).toHaveValue("NOT_INDICATED");
 });
 
+it("offers tested with no reportable result as a reason", async () => {
+  reasonDialog(vi.fn());
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("option", {
+      name: "Tested, no reportable result",
+    }),
+  ).toHaveValue("NO_REPORTABLE_RESULT");
+});
+
 it("offers the reason recorded at the last release", async () => {
   const previous = {
     isolateId: "i1",

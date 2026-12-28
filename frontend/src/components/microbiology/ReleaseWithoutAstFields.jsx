@@ -8,6 +8,7 @@ const REASONS = [
   "REFERENCE_LAB",
   "REFERRED",
   "NOT_INDICATED",
+  "NO_REPORTABLE_RESULT",
   "OTHER",
 ];
 
