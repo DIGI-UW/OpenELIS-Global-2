@@ -105,27 +105,17 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         if (request == null) {
             throw new TextMacroRequestException("INVALID_MACRO_REQUEST", "Macro is required");
         }
-        String code = normalizeCode(request.code);
-        String expansion = requireText(request.expansionText, "MACRO_TEXT_REQUIRED", "Macro text is required");
-        if (expansion.length() > MAX_EXPANSION_LENGTH) {
-            throw new TextMacroRequestException("MACRO_TEXT_TOO_LONG",
-                    "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
-        }
-        TextMacroCategory category = parseCategory(request.category);
-        EnumSet<TextMacroContext> contexts = parseContexts(request.contexts, category);
-        List<TextMacro> sameCode = macroDAO.findByCode(code).stream().filter(macro -> !macro.getId().equals(id))
-                .toList();
-        if (sameCode.stream().anyMatch(macro -> macro.getCategory() == category)) {
+        Content content = content(request);
+        List<TextMacro> sameCode = macroDAO.findByCode(content.code()).stream()
+                .filter(macro -> !macro.getId().equals(id)).toList();
+        if (sameCode.stream().anyMatch(macro -> macro.getCategory() == content.category())) {
             throw new TextMacroConflictException("Macro code is already in use");
         }
         List<String> sharedCodeCategories = sameCode.stream().map(macro -> macro.getCategory().name()).sorted()
                 .toList();
 
         TextMacro macro = id == null ? new TextMacro() : detach(requireExisting(id));
-        macro.setCode(code);
-        macro.setExpansionText(expansion);
-        macro.setCategory(category);
-        macro.setContexts(contexts);
+        content.applyTo(macro);
         macro.setActive(request.active);
         macro.setLastUpdatedBy(actor);
         macro.setSysUserId(actor);
@@ -233,29 +223,19 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
             throw new TextMacroRequestException("MACRO_PACKAGE_TOO_LONG",
                     "Package name must be 100 characters or fewer and its version 40");
         }
-        String code = normalizeCode(phrase.code);
-        String expansion = requireText(phrase.expansionText, "MACRO_TEXT_REQUIRED", "Macro text is required");
-        if (expansion.length() > MAX_EXPANSION_LENGTH) {
-            throw new TextMacroRequestException("MACRO_TEXT_TOO_LONG",
-                    "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
-        }
-        TextMacroCategory category = parseCategory(phrase.category);
-        EnumSet<TextMacroContext> contexts = parseContexts(phrase.contexts, category);
-        TextMacro existing = macroDAO.findByCode(code).stream().filter(macro -> macro.getCategory() == category)
-                .findFirst().orElse(null);
+        Content content = content(phrase);
+        TextMacro existing = macroDAO.findByCode(content.code()).stream()
+                .filter(macro -> macro.getCategory() == content.category()).findFirst().orElse(null);
         if (existing != null && existing.getPackageName() == null) {
-            return LoadedRow.skipped("Local phrase " + code + " in " + category.name()
+            return LoadedRow.skipped("Local phrase " + content.code() + " in " + content.category().name()
                     + " is kept; the package's phrase with that code was not adopted");
         }
-        if (existing != null && expansion.equals(existing.getExpansionText()) && contexts.equals(existing.getContexts())
-                && name.equals(existing.getPackageName()) && version.equals(existing.getPackageVersion())) {
-            return LoadedRow.unchanged("Packaged phrase " + code + " is already at " + name + " " + version);
+        if (existing != null && content.matches(existing) && name.equals(existing.getPackageName())
+                && version.equals(existing.getPackageVersion())) {
+            return LoadedRow.unchanged("Packaged phrase " + content.code() + " is already at " + name + " " + version);
         }
         TextMacro macro = existing == null ? new TextMacro() : detach(existing);
-        macro.setCode(code);
-        macro.setExpansionText(expansion);
-        macro.setCategory(category);
-        macro.setContexts(contexts);
+        content.applyTo(macro);
         if (existing == null) {
             macro.setActive(phrase.active);
         }
@@ -268,6 +248,32 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
             return LoadedRow.created(macro);
         }
         return LoadedRow.updated(update(macro));
+    }
+
+    private record Content(String code, String expansion, TextMacroCategory category,
+            EnumSet<TextMacroContext> contexts) {
+        boolean matches(TextMacro macro) {
+            return code.equals(macro.getCode()) && expansion.equals(macro.getExpansionText())
+                    && category == macro.getCategory() && contexts.equals(macro.getContexts());
+        }
+
+        void applyTo(TextMacro macro) {
+            macro.setCode(code);
+            macro.setExpansionText(expansion);
+            macro.setCategory(category);
+            macro.setContexts(contexts);
+        }
+    }
+
+    private Content content(TextMacroAdminForm form) {
+        String code = normalizeCode(form.code);
+        String expansion = requireText(form.expansionText, "MACRO_TEXT_REQUIRED", "Macro text is required");
+        if (expansion.length() > MAX_EXPANSION_LENGTH) {
+            throw new TextMacroRequestException("MACRO_TEXT_TOO_LONG",
+                    "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
+        }
+        TextMacroCategory category = parseCategory(form.category);
+        return new Content(code, expansion, category, parseContexts(form.contexts, category));
     }
 
     private String normalizeSource(String value) {
