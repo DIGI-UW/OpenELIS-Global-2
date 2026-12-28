@@ -265,4 +265,54 @@ describe("Dictionary menu deactivate gate", () => {
     fireEvent.click(deactivateButton());
     expect(postToOpenElisServer).toHaveBeenCalledOnce();
   });
+
+  it("clears the selection when the search query changes so Modify cannot open a hidden row", async () => {
+    const modifyButton = () =>
+      document.querySelector('[data-cy="modifyButton"]');
+    menuList = { menuList: [entry(1, "Entry A"), entry(2, "Entry B")] };
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/DictionaryMenu")) return callback(menuList);
+      if (url.startsWith("/rest/SearchDictionaryMenu")) {
+        return callback({
+          menuList: url.includes("searchString=Entry B")
+            ? [entry(2, "Entry B")]
+            : menuList.menuList,
+        });
+      }
+      if (url === "/rest/dictionary-categories") return callback([]);
+      return callback([]);
+    });
+
+    renderScreen();
+    await screen.findByText("Entry A");
+
+    selectRowOf("Entry A");
+    expect(modifyButton()).toBeEnabled();
+    expect(deactivateButton()).toBeEnabled();
+
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Entry B" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText("Entry A")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Entry B")).toBeInTheDocument();
+    expect(modifyButton()).toBeDisabled();
+    expect(deactivateButton()).toBeDisabled();
+
+    fireEvent.click(modifyButton());
+    expect(
+      getFromOpenElisServer.mock.calls.some(([url]) =>
+        url.startsWith("/rest/Dictionary?"),
+      ),
+    ).toBe(false);
+
+    // Selecting a visible row after searching must not carry over the old row.
+    selectRowOf("Entry B");
+    fireEvent.click(deactivateButton());
+    expect(postToOpenElisServer).toHaveBeenCalledOnce();
+    expect(postToOpenElisServer.mock.calls[0][0]).toBe(
+      "/rest/DeleteDictionary?ID=2",
+    );
+  });
 });
