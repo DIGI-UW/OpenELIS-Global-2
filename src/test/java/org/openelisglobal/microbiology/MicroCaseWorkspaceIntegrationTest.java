@@ -26,6 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService signatures;
+    @Autowired
     private MicrobiologyTestFixtures fixtures;
     @Autowired
     private MicroCaseDAO cases;
@@ -416,6 +418,49 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
             q.caseStatus = filter;
             assertEquals(filter, filter.equals(status) || List.of(tags).contains(filter),
                     workspace.search(q, viewer).rows.stream().anyMatch(r -> r.id.equals(own.getId())));
+        }
+    }
+
+    @Test
+    public void withSignaturesOnTheFinalReleaseEndpointPassesTheSignatureToTheCheck() throws Exception {
+        grantRole(Constants.ROLE_VALIDATION, source.getId());
+        own.setSampleItemId(fixtures.createSampleWithSampleItem("M2-SIGN").getId());
+        cases.update(own);
+        em.flush();
+        org.openelisglobal.common.util.ConfigurationProperties.getInstance().setPropertyValue(
+                org.openelisglobal.common.util.ConfigurationProperties.Property.ELECTRONIC_SIGNATURE_ENABLED, "true");
+        try {
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .post("/rest/microbiology/cases/" + own.getId() + "/release/final")
+                    .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, sessionActor())
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(
+                            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                            .value("MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED"));
+            var signature = new org.openelisglobal.esig.valueholder.ElectronicSignature();
+            signature.setSignerId(Long.valueOf(viewer));
+            signature.setSignerNamePrinted("Workspace Validator");
+            signature.setSignatureMeaning(org.openelisglobal.esig.valueholder.SignatureMeaning.VALIDATED_AND_RELEASED);
+            signature.setSignedAt(new java.sql.Timestamp(System.currentTimeMillis()));
+            signature.setRecordType("REPORT");
+            signature.setRecordId(Long.valueOf(own.getSampleItemId()));
+            signature.setSessionSigningSequence(1);
+            signature.setAuthMethod(org.openelisglobal.esig.valueholder.AuthMethod.LOCAL);
+            Long signatureId = signatures.insert(signature);
+
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .post("/rest/microbiology/cases/" + own.getId() + "/release/final")
+                    .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, sessionActor())
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .content("{\"signatureId\":" + signatureId + "}"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isConflict())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.error")
+                            .value("MICROBIOLOGY_RELEASE_BLOCKED"));
+        } finally {
+            org.openelisglobal.common.util.ConfigurationProperties.getInstance().setPropertyValue(
+                    org.openelisglobal.common.util.ConfigurationProperties.Property.ELECTRONIC_SIGNATURE_ENABLED,
+                    "false");
         }
     }
 
