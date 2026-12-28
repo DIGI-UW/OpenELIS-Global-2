@@ -1277,6 +1277,54 @@
     </build>
 
     <profiles>
+        <!-- Points core.hooksPath at .githooks, so the pre-commit formatters run
+            without a manual setup step. Active only where .git exists (a directory in
+            a clone, a file in a worktree), so a Docker build or source archive skips
+            it. A path that is already set is kept, and a missing or failing git never
+            fails the build. The path is relative because worktrees share this setting. -->
+        <profile>
+            <id>install-git-hooks</id>
+            <activation>
+                <file>
+                    <exists>${basedir}/.git</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <version>3.2.0</version>
+                        <executions>
+                            <execution>
+                                <id>set-git-hooks-path</id>
+                                <goals>
+                                    <goal>run</goal>
+                                </goals>
+                                <phase>initialize</phase>
+                                <configuration>
+                                    <target xmlns:if="ant:if">
+                                        <!-- git exits with 1 when the key is not set -->
+                                        <exec dir="${project.basedir}" executable="git"
+                                            failifexecutionfails="false" outputproperty="git.hooksPath"
+                                            resultproperty="git.hooksPath.result">
+                                            <arg line="config --get core.hooksPath" />
+                                        </exec>
+                                        <condition property="git.hooksPath.unset">
+                                            <equals arg1="${git.hooksPath.result}" arg2="1" />
+                                        </condition>
+                                        <exec dir="${project.basedir}" executable="git"
+                                            failifexecutionfails="false" if:set="git.hooksPath.unset">
+                                            <arg line="config core.hooksPath .githooks" />
+                                        </exec>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <!-- The Eclipse formatter is fetched from download.eclipse.org; while
             that site is down CI fetches the same pinned release from an Eclipse mirror. -->
         <profile>
