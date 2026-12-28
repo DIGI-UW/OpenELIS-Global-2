@@ -124,6 +124,25 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aSusceptibleDoseDependentReadingPrintsItsClsiName() throws Exception {
+        var micro = row(ORDER, "Microbiology", "Culture anchor", "", "");
+        var report = new org.openelisglobal.microbiology.form.MicroPatientReportForm();
+        report.classification = "NOT_APPLICABLE";
+        report.isolates.add(new org.openelisglobal.microbiology.form.MicroPatientReportForm.Isolate("i", "ISO-1",
+                "Candida albicans",
+                List.of(new org.openelisglobal.microbiology.form.MicroPatientReportForm.Susceptibility("a",
+                        "Fluconazole", "a", "run", "4", "mg/L", "SUSCEPTIBLE_DOSE_DEPENDENT", "CLSI", "2026", "EXACT")),
+                1));
+        micro.setMicrobiologyRows(org.openelisglobal.microbiology.service.MicroPatientReportRows.of(report));
+
+        String text = PdfText.of(render(List.of(micro), Map.of(ORDER, order()))).replaceAll("\\s+", " ");
+
+        assertTrue(text, text.contains("Fluconazole 4 mg/L Susceptible-dose"));
+        assertTrue(text, text.contains("dependent"));
+        org.junit.Assert.assertFalse(text, text.contains("SUSCEPTIBLE_DOSE_DEPENDENT"));
+    }
+
+    @Test
     public void negativeCalculatedLogarithmAndOriginalMeasurementRemainReadable() throws Exception {
         var result = new org.openelisglobal.result.valueholder.Result();
         result.setResultType("N");

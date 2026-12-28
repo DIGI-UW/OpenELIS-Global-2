@@ -153,4 +153,5 @@
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
   <!-- #5436: correct the shipped adult MCH and RBC reference ranges without overwriting local edits. -->
   <include relativeToChangelogFile="true" file="083-correct-hematology-reference-ranges.xml"/>
+  <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
 </databaseChangeLog>
