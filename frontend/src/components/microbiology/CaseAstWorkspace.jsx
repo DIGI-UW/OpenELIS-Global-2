@@ -410,11 +410,11 @@ export default function CaseAstWorkspace({
               </div>
             )}
             <Accordion>
-              {isolate.runs.map((run) => (
+              {isolate.runs.map((run, index) => (
                 <AccordionItem
                   key={run.id}
                   data-testid={`ast-run-${run.id}`}
-                  title={`${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
+                  title={`${isolate.runs.length > 1 ? `${intl.formatMessage({ id: "microbiology.ast.attemptNumber" }, { number: index + 1 })} · ` : ""}${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
                   open
                 >
                   <Stack gap={4}>
