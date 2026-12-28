@@ -815,6 +815,64 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(Set.of("MOLECULAR:RESISTANT", "PHENOTYPIC:SUSCEPTIBLE"), sources(rif));
     }
 
+    @Test
+    public void aMolecularResultKeptInTheLabStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        var report = reports.preview(tb.caseId());
+        assertEquals("INCOMPLETE", report.classification);
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .noneMatch(row -> "Rifampicin resistant".equals(row.getText())));
+    }
+
+    @Test
+    public void anAgentLeftOffTheReportStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        var run = start(tb.isolateId());
+        enter(run, "64");
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        assertEquals("RR", reports.preview(tb.caseId()).classification);
+
+        ast.setReported(run.getId(), reference.antibiotic().getId(), false, validator);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        assertEquals("INCOMPLETE", reports.preview(tb.caseId()).classification);
+    }
+
+    @Test
+    public void aDiscordanceResolvedAgainstTheVisibleResultPrintsTheResolution() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        var run = start(tb.isolateId());
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var request = new MicroDstForm.ResolutionRequest();
+        request.antibioticId = reference.antibiotic().getId();
+        request.evidenceFingerprint = rifampicin(tb.caseId()).evidenceFingerprint();
+        request.interpretation = "RESISTANT";
+        request.reason = "Molecular result confirmed by the reference laboratory";
+
+        dst.resolve(tb.caseId(), request, validator);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", reports.preview(tb.caseId()).classification);
+    }
+
+    private void keepInTheLab(TbCase tb) {
+        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId()).getTest()
+                .setInLabOnly(true);
+        em.flush();
+    }
+
     private record TbCase(String caseId, String isolateId, MicroCaseAnalysis xpert) {
     }
 
