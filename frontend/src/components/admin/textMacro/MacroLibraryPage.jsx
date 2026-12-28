@@ -347,6 +347,9 @@ const MacroLibraryPage = () => {
                     page.items.find((item) => item.id === selected.id),
                   )
                   .filter(Boolean);
+                const localMacros = selectedMacros.filter(
+                  (macro) => macro.source !== "PACKAGED",
+                );
                 return (
                   <TableContainer
                     title={intl.formatMessage({
@@ -413,8 +416,9 @@ const MacroLibraryPage = () => {
                               title={intl.formatMessage({
                                 id: "textMacro.bulk.remove",
                               })}
+                              disabled={localMacros.length === 0}
                               onClick={() =>
-                                beginBulkAction("DELETE_LOCAL", selectedMacros)
+                                beginBulkAction("DELETE_LOCAL", localMacros)
                               }
                             >
                               <span className="text-macro-admin__batch-label">
