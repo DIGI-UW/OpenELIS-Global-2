@@ -399,12 +399,14 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
      * @throws SQLException if any truncation fails
      */
     private void truncateTablesInConnection(Connection conn, String[] tableNames) throws SQLException {
+        if (tableNames.length == 0) {
+            return;
+        }
+        String tables = String.join(", ", tableNames);
         try (Statement stmt = conn.createStatement()) {
             stmt.setQueryTimeout(30);
-            for (String tableName : tableNames) {
-                stmt.execute("TRUNCATE TABLE " + tableName + " RESTART IDENTITY CASCADE");
-                logger.debug("Truncating table: {}", tableName);
-            }
+            stmt.execute("TRUNCATE TABLE " + tables + " RESTART IDENTITY CASCADE");
+            logger.debug("Truncated tables: {}", tables);
         }
     }
 
