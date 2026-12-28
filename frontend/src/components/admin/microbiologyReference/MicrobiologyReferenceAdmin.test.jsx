@@ -1190,6 +1190,7 @@ describe("microbiology reference administration", () => {
           {
             id: "rule-1",
             method: "MIC",
+            breakpointType: "MIC",
             organismName: "Synthetic organism",
             antibioticName: "Synthetic agent",
             susceptibleValue: 0.0001,

@@ -8,6 +8,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -28,6 +29,7 @@ import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.form.MicroBreakpointImportErrorForm;
 import org.openelisglobal.microbiology.form.MicroBreakpointImportPreviewForm;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
+import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
@@ -42,7 +44,6 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
             "antibiotic_whonet_code", "method", "specimen_type_id", "breakpoint_type", "susceptible_value",
             "intermediate_lower_value", "intermediate_upper_value", "resistant_value", "units");
     private static final List<String> AUTHORITIES = List.of("CLSI", "EUCAST", "WHO");
-    private static final List<String> METHODS = List.of("MIC", "ZONE", "DISK_DIFFUSION", "ETEST");
     private static final List<String> BREAKPOINT_TYPES = List.of("MIC", "ZONE");
 
     private final MicroOrganismDAO organismDAO;
@@ -267,19 +268,12 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
         }
         row.antibioticId = antibiotic.getId();
 
-        String rawMethod = required(record, "method").toUpperCase(Locale.ROOT);
-        if (!METHODS.contains(rawMethod)) {
-            throw new IllegalArgumentException("Unsupported method: " + rawMethod);
-        }
-        row.method = switch (rawMethod) {
-        case "DISK_DIFFUSION" -> "ZONE";
-        case "ETEST" -> "MIC";
-        default -> rawMethod;
-        };
+        row.method = required(record, "method").toUpperCase(Locale.ROOT);
+        row.measurement = measurement(row.method);
         row.clinicalContext = MicroBreakpointClinicalContext
                 .validate(record.isMapped("clinical_context") ? record.get("clinical_context") : null);
         row.diskContent = record.isMapped("disk_content") ? blankToNull(record.get("disk_content")) : null;
-        if (row.diskContent != null && !"ZONE".equals(row.method)) {
+        if (row.diskContent != null && !"ZONE".equals(row.measurement)) {
             throw new IllegalArgumentException("Disk content applies only to zone breakpoints");
         }
         if (row.diskContent != null && row.diskContent.length() > 40) {
@@ -311,11 +305,21 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
         return row;
     }
 
+    private static String measurement(String method) {
+        if (BREAKPOINT_TYPES.contains(method)) {
+            return method;
+        }
+        return Arrays.stream(MicroAstTechnique.values())
+                .filter(technique -> !technique.isLegacyUnspecified() && technique.name().equals(method)).findFirst()
+                .map(technique -> technique.measurementType().name())
+                .orElseThrow(() -> new IllegalArgumentException("Unsupported method: " + method));
+    }
+
     private void validateThresholds(ImportRow row) {
-        if (!row.method.equals(row.breakpointType)) {
+        if (!row.measurement.equals(row.breakpointType)) {
             throw new IllegalArgumentException("Method and breakpoint type must agree");
         }
-        if (!("MIC".equals(row.method) ? List.of("mg/L", "ug/mL").contains(row.units) : "mm".equals(row.units))) {
+        if (!("MIC".equals(row.measurement) ? List.of("mg/L", "ug/mL").contains(row.units) : "mm".equals(row.units))) {
             throw new IllegalArgumentException("Unsupported measurement units");
         }
         var values = java.util.stream.Stream
@@ -327,7 +331,7 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
             throw new IllegalArgumentException("A nonempty rule needs a susceptible threshold, and a resistant"
                     + " threshold when it has an intermediate interval");
         }
-        if (!values.isEmpty() && row.diskContent == null && "ZONE".equals(row.method)) {
+        if (!values.isEmpty() && row.diskContent == null && "ZONE".equals(row.measurement)) {
             throw new IllegalArgumentException("Disk content is required for zone breakpoints");
         }
         for (BigDecimal value : values) {
@@ -338,7 +342,7 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
         }
         if (row.susceptibleValue != null && row.resistantValue != null) {
             int comparison = row.susceptibleValue.compareTo(row.resistantValue);
-            if (("MIC".equals(row.method) ? comparison > 0 : comparison < 0)
+            if (("MIC".equals(row.measurement) ? comparison > 0 : comparison < 0)
                     || (comparison == 0 && row.resistantInclusive)) {
                 throw new IllegalArgumentException("Thresholds are out of order");
             }
@@ -349,7 +353,7 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
             throw new IllegalArgumentException("Intermediate interval must have ordered lower and upper bounds");
         }
         if (row.intermediateLowerValue != null) {
-            boolean mic = "MIC".equals(row.method);
+            boolean mic = "MIC".equals(row.measurement);
             BigDecimal susceptibleEnd = mic ? row.intermediateLowerValue : row.intermediateUpperValue;
             BigDecimal resistantEnd = mic ? row.intermediateUpperValue : row.intermediateLowerValue;
             if (row.susceptibleValue != null && (mic ? susceptibleEnd.compareTo(row.susceptibleValue) <= 0
@@ -532,6 +536,7 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
         private String organismGroup;
         private String antibioticId;
         private String method;
+        private String measurement;
         private String specimenTypeId;
         private String clinicalContext;
         private String diskContent;
