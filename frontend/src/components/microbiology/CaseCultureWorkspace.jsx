@@ -7,6 +7,7 @@ import {
   extendedEnd,
 } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
+import PerformingLabFields, { performingLab } from "./PerformingLabFields";
 import React, { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
@@ -82,6 +83,7 @@ const applyMediumDefaults = (previous, selected, link, requireTrackedMedia) => {
 function CultureActionForm({
   action,
   options,
+  labs,
   detail,
   rows,
   onSave,
@@ -190,11 +192,10 @@ function CultureActionForm({
         const value = e.target.value;
         if (key === "sourceSampleItemId") chooseSource(value);
         else if (key === "parentId") {
-          chooseSource(
-            eligibleParents.find((row) => row.id === value)
-              ?.sourceSampleItemId || "",
-          );
+          const parent = eligibleParents.find((row) => row.id === value);
+          chooseSource(parent?.sourceSampleItemId || "");
           change(key, value);
+          setDraft((previous) => ({ ...previous, ...performingLab(parent) }));
         } else change(key, value);
       }}
     >
@@ -245,6 +246,14 @@ function CultureActionForm({
     />
   );
   const unitChoices = units.map((id) => ({ id, value: t(`unit.${id}`) }));
+  const labFields = (
+    <PerformingLabFields
+      id="culture"
+      labs={labs}
+      value={draft}
+      onChange={(lab) => setDraft((previous) => ({ ...previous, ...lab }))}
+    />
+  );
   let valid = true;
   if (action.kind === "inoculate")
     valid =
@@ -357,6 +366,7 @@ function CultureActionForm({
               </>
             )}
             {input("containerIdentifier", "text", "containerIdentifier", true)}
+            {labFields}
             <ComboBox
               id="culture-mediumItemId"
               {...requiredProps()}
@@ -406,6 +416,7 @@ function CultureActionForm({
             {input("inoculatedAt", "datetime-local", "inoculatedAt", true)}
           </>
         )}
+        {action.kind === "performing-lab" && labFields}
         {action.kind === "reading" && (
           <>
             {select("readingId", options.readings)}
@@ -518,6 +529,7 @@ export default function CaseCultureWorkspace({
   }, []);
   const [rows, setRows] = useState([]);
   const [options, setOptions] = useState(null);
+  const [labs, setLabs] = useState(null);
   const [error, setError] = useState("");
   const [action, setAction] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -614,6 +626,14 @@ export default function CaseCultureWorkspace({
   const numeric = (value) =>
     value == null ? t("notAvailable") : intl.formatNumber(Number(value));
   const open = (kind, row = null, draft = {}, chooseParent = false) => {
+    if (["inoculate", "performing-lab"].includes(kind) && !labs)
+      service
+        .getIsolateOptions(detail.id)
+        .then(
+          (config) =>
+            live.current && setLabs(config.referralOrganizations || []),
+        )
+        .catch(() => live.current && setLabs([]));
     if (kind === "inoculate") {
       const previous = row || rows[rows.length - 1];
       const source =
@@ -648,6 +668,7 @@ export default function CaseCultureWorkspace({
           link?.checkIntervalHours ?? previous?.checkIntervalHours ?? "",
         loopVolume: link?.loopVolume ?? previous?.loopVolume ?? "",
         inoculatedAt: localTime(),
+        ...performingLab(row),
         ...draft,
       };
     }
@@ -771,6 +792,21 @@ export default function CaseCultureWorkspace({
                     })
                   : row.mediumName}
               </h3>
+              {row.performingLabId && (
+                <p>
+                  {intl.formatMessage(
+                    {
+                      id: row.referenceLabNumber
+                        ? "microbiology.m6.performedAtNumber"
+                        : "microbiology.m6.performedAt",
+                    },
+                    {
+                      lab: row.performingLabName,
+                      number: row.referenceLabNumber,
+                    },
+                  )}
+                </p>
+              )}
               <Tag type={row.outcome === "GROWTH" ? "green" : "gray"}>
                 {row.receivedIsolate
                   ? intl.formatMessage({
@@ -913,6 +949,18 @@ export default function CaseCultureWorkspace({
                       {t("action.inoculated-time")}
                     </Button>
                   )}
+                  {!row.receivedIsolate &&
+                    !["NO_GROWTH", "CONTAMINATED"].includes(row.outcome) && (
+                      <Button
+                        size="sm"
+                        kind="ghost"
+                        onClick={() =>
+                          open("performing-lab", row, performingLab(row))
+                        }
+                      >
+                        {t("action.performing-lab")}
+                      </Button>
+                    )}
                   {!row.receivedIsolate && row.positiveAt && (
                     <Button
                       size="sm"
@@ -1076,6 +1124,7 @@ export default function CaseCultureWorkspace({
           key={`${action.kind}-${action.row?.id || "new"}`}
           action={action}
           options={options}
+          labs={labs || []}
           detail={detail}
           rows={rows}
           saving={saving}

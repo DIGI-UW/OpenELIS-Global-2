@@ -111,7 +111,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(), mismatch(i),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
-                    validator && identified(i), validator && mismatch(i), version(i), history, null);
+                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i));
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
@@ -323,6 +323,14 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 + Objects.requireNonNullElse(specimen.getExternalId(), specimen.getSample().getAccessionNumber()),
                 "sampleItemId", specimen.getId(), actor);
         return get(caseId, actor);
+    }
+
+    private static MicroPerformingLab performingLab(MicroIsolate i) {
+        if (identified(i))
+            return new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber());
+        var culture = i.getSourceCulture();
+        return culture == null ? new MicroPerformingLab(null, null)
+                : new MicroPerformingLab(culture.getPerformingLabId(), culture.getReferenceLabNumber());
     }
 
     private List<org.openelisglobal.organization.valueholder.Organization> referralLabs() {

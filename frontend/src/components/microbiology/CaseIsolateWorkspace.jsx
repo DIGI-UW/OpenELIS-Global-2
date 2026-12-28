@@ -39,6 +39,7 @@ import OrderReferOutForm from "../order/steps/referOut/OrderReferOutForm";
 import { MODAL_FIRST_FIELD, useReturnFocus } from "./returnFocus";
 import OfflineNotice, { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
+import PerformingLabFields, { performingLab } from "./PerformingLabFields";
 
 const labels = {
   referred: "label.results.history.event.REFERRAL",
@@ -114,6 +115,7 @@ function IsolateAction({
     reportedOrganismText: isolate?.reportedOrganismText || "",
     sampleItemId: "",
     testId: "",
+    ...performingLab(isolate?.performingLab),
   }));
   const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
   const input = (key, type = "text") => (
@@ -292,6 +294,12 @@ function IsolateAction({
                 "UNKNOWN",
               ].map((id) => ({ id, value: t(id) })),
             )}
+            <PerformingLabFields
+              id="isolate"
+              labs={options.referralOrganizations}
+              value={draft}
+              onChange={(lab) => setDraft((old) => ({ ...old, ...lab }))}
+            />
           </>
         )}
         {["identify", "reidentify", "acknowledge"].includes(action.kind) && (
@@ -533,6 +541,28 @@ export default function CaseIsolateWorkspace({
                   <dd>{isolate.method || t("notAvailable")}</dd>
                   <dt>{t("identifiedAt")}</dt>
                   <dd>{date(isolate.identifiedAt)}</dd>
+                  {isolate.organismId &&
+                    isolate.performingLab?.performingLabId && (
+                      <>
+                        <dt>
+                          {intl.formatMessage({
+                            id: "microbiology.performingLab.label",
+                          })}
+                        </dt>
+                        <dd>
+                          {[
+                            options.referralOrganizations.find(
+                              (lab) =>
+                                lab.id ===
+                                isolate.performingLab.performingLabId,
+                            )?.value || isolate.performingLab.performingLabId,
+                            isolate.performingLab.referenceLabNumber,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </dd>
+                      </>
+                    )}
                   <dt>{t("confidence")}</dt>
                   <dd>
                     {isolate.confidence == null

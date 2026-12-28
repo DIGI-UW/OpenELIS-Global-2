@@ -79,6 +79,7 @@ const api = (rows = [row]) => ({
   getCultureOptions: vi.fn().mockResolvedValue(options),
   inoculateCulture: vi.fn().mockResolvedValue(rows),
   cultureAction: vi.fn().mockResolvedValue(rows),
+  getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
 });
 const show = (service, extra = {}) =>
   render(
@@ -1130,7 +1131,7 @@ it("a subculture of a culture done at a reference laboratory defaults to that la
   const dialog = within(screen.getByRole("dialog"));
   await waitFor(() =>
     expect(
-      dialog.getByLabelText(messages["microbiology.performingLab.label"]),
+      dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
     ).toHaveValue("7"),
   );
   expect(
@@ -1162,7 +1163,7 @@ it("records a different performing laboratory for a culture", async () => {
   const dialog = within(screen.getByRole("dialog"));
   await dialog.findByRole("option", { name: "QMRL" });
   fireEvent.change(
-    dialog.getByLabelText(messages["microbiology.performingLab.label"]),
+    dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
     { target: { value: "7" } },
   );
   fireEvent.change(

@@ -617,6 +617,7 @@ it("lets Results users save a manual reading without requesting the analyzer lis
       .fn()
       .mockResolvedValue({ requirements: [], usages: [] }),
     getAnalyzers: vi.fn().mockRejectedValue(new Error("Forbidden")),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -673,6 +674,7 @@ it("loads analyzer choices when the session has analyzer import rights", async (
     getAnalyzers: vi
       .fn()
       .mockResolvedValue([{ id: "instrument", name: "Instrument" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -1745,7 +1747,7 @@ it("a run on an isolate identified at a reference laboratory starts at that labo
   const modal = within(screen.getByRole("dialog"));
   await waitFor(() =>
     expect(
-      modal.getByLabelText(messages["microbiology.performingLab.label"]),
+      modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
     ).toHaveValue("7"),
   );
   expect(

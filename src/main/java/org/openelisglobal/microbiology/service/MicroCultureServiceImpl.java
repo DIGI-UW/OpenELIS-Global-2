@@ -455,6 +455,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.containerIdentifier = row.getContainerIdentifier();
         f.performingLabId = row.getPerformingLabId();
         f.referenceLabNumber = row.getReferenceLabNumber();
+        var lab = row.getPerformingLabId() == null ? null : organizations.getOrganizationById(row.getPerformingLabId());
+        f.performingLabName = lab == null ? row.getPerformingLabId() : lab.getOrganizationName();
         f.mediumItemId = row.getMediumItemId();
         f.mediumName = row.getMedia();
         f.lotId = row.getLotId();

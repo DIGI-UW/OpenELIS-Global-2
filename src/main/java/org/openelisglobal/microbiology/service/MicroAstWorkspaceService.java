@@ -82,7 +82,8 @@ public class MicroAstWorkspaceService {
                             .toList();
                     return new MicroAstWorkspaceForm.Isolate(i.getId(), i.getIsolateLabel(), o.getDisplayName(),
                             o.getSusceptibilityProtocol(), MicroAstPanelAssignmentService.defaultPanelId(o), catalog,
-                            assigned, responses.runs(i.getId()), selected, null);
+                            assigned, responses.runs(i.getId()), selected,
+                            new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber()));
                 }).toList();
         form.dst = dst.evaluate(caseId);
         return form;

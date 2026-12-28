@@ -657,7 +657,7 @@ it("an isolate from a culture done at a reference laboratory is identified at th
   show(service);
   const fields = await identify();
   expect(
-    fields.getByLabelText(messages["microbiology.performingLab.label"]),
+    fields.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
   ).toHaveValue("7");
   expect(
     fields.getByLabelText(messages["microbiology.performingLab.number"]),

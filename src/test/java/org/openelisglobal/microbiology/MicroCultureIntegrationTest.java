@@ -1211,6 +1211,7 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
 
         assertEquals(lab.getId(), reload().get(0).performingLabId);
         assertEquals("QM-2041", reload().get(0).referenceLabNumber);
+        assertEquals(lab.getOrganizationName(), reload().get(0).performingLabName);
         var text = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
                 .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
         assertTrue(text.contains("Performed at " + lab.getOrganizationName() + ", lab number QM-2041"));

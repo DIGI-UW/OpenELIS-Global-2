@@ -3,6 +3,7 @@ import ReagentUsageHistory from "./ReagentUsageHistory";
 import CaseAstRunQc from "./CaseAstRunQc";
 import { useLabTimestamp } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
+import PerformingLabFields, { performingLab } from "./PerformingLabFields";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
@@ -148,6 +149,7 @@ export default function CaseAstWorkspace({
       live = false;
     };
   }, [detail.id, detail.canWrite, detail.canValidate, service]);
+  const [labs, setLabs] = useState(null);
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -185,6 +187,11 @@ export default function CaseAstWorkspace({
       isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
+    if (action === "start" && !labs)
+      service
+        .getIsolateOptions(detail.id)
+        .then((config) => setLabs(config.referralOrganizations || []))
+        .catch(() => setLabs([]));
     setDraft({
       action,
       label: actionLabel(action, run),
@@ -214,6 +221,7 @@ export default function CaseAstWorkspace({
       interpretation: "",
       reason: "",
       note: "",
+      ...(action === "start" ? performingLab(isolate?.performingLab) : {}),
     });
   };
   const consumedEntry = useRef(null);
@@ -1037,6 +1045,12 @@ export default function CaseAstWorkspace({
                     text={t("clinicalContext.notStated")}
                   />
                 </Select>
+                <PerformingLabFields
+                  id="case-ast"
+                  labs={labs || []}
+                  value={draft}
+                  onChange={(lab) => setDraft({ ...draft, ...lab })}
+                />
                 <ReagentLotPicker
                   id="case-ast-lots"
                   requirements={lots.requirements}
