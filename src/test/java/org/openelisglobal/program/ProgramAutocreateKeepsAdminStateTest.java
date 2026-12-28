@@ -19,6 +19,9 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
+import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.microbiology.service.MicroProgramReportingTrackConfigurationHandler;
+import org.openelisglobal.microbiology.service.MicroReportingTrackConfigurationHandler;
 import org.openelisglobal.program.service.ProgramAutocreateService;
 import org.openelisglobal.program.service.ProgramPickerRules;
 import org.openelisglobal.program.service.ProgramService;
@@ -57,6 +60,12 @@ public class ProgramAutocreateKeepsAdminStateTest extends BaseWebContextSensitiv
     private FhirUtil fhirUtil;
     @Autowired
     private DataSource dataSource;
+    @Autowired
+    private MicroReportingTrackConfigurationHandler reportingTracks;
+    @Autowired
+    private MicroProgramReportingTrackConfigurationHandler programTracks;
+    @Autowired
+    private DictionaryService dictionary;
 
     private ProgramAutocreateService target;
     private List<String> bundledCodes;
@@ -87,6 +96,28 @@ public class ProgramAutocreateKeepsAdminStateTest extends BaseWebContextSensitiv
         ReflectionTestUtils.setField(target, "autocreateOn", false);
         reset(fhirConfig, fhirUtil);
         removeSeededRows();
+    }
+
+    @Test
+    public void reseeding_keepsTheReportingTrackAndMicrobiologyCaseMarkTheTracksFileGave() throws Exception {
+        assertTrue(bundledCodes.contains("MICROBIOLOGY"));
+        try (InputStream csv = getClass()
+                .getResourceAsStream("/configuration/microbiology-reporting-tracks/default.csv")) {
+            reportingTracks.processConfiguration(csv, "default.csv");
+        }
+        ReflectionTestUtils.setField(target, "autocreateOn", true);
+        ReflectionTestUtils.invokeMethod(target, "doAutocreateProgram");
+        programTracks.processConfiguration(new java.io.ByteArrayInputStream(
+                "programCode,reportingTrack,showOnMicroCase\nMICROBIOLOGY,Bacterial,true\n"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
+                "tracks.csv");
+
+        ReflectionTestUtils.invokeMethod(target, "doAutocreateProgram");
+
+        Program after = programService.getMatch("code", "MICROBIOLOGY").orElseThrow();
+        assertTrue("Show on Microbiology case survives the reseed", after.isShowOnMicroCase());
+        assertEquals(dictionary.getDictionaryEntryByNameAndCategoryName("Bacterial", "Reporting track").getId(),
+                after.getReportingTrackId());
     }
 
     @Test
