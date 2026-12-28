@@ -169,8 +169,9 @@ database, about 20 minutes instead of one hour. Every test class runs in exactly
 one shard. The `mode` line in `.github/ci/backend-test-shards.json` decides
 which result gates a run:
 
-- `required` (current): the shards and `Backend shard report` decide. The single
-  full run (`Build + Test`) runs on a pull request only when it carries the
+- `required` (current): the shards and the shard report decide. The report is a
+  step of the `01 Checkpoint - Backend` job. The single full run
+  (`Build + Test`) runs on a pull request only when it carries the
   `ci:full-backend` label, and the report then lists every test whose outcome
   differs. The label is read when a run starts: add it, then push.
 - `shadow`: `Build + Test` decides; the shards run beside it for comparison.

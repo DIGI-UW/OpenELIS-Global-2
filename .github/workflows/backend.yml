@@ -380,45 +380,6 @@ jobs:
           path: target/jacoco.exec
           if-no-files-found: warn
 
-  # One summary for all shards: totals, failures, skipped tests with reasons,
-  # and a check that every planned class ran exactly once. In shadow mode it
-  # also lists every test whose outcome differs from the single full run.
-  backend-shard-report:
-    name: Backend shard report
-    needs: [changes, backend-verify, backend-isolated, backend-shard]
-    if: always() && needs.changes.outputs.backend == 'true' && needs.changes.outputs.shards == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout OpenELIS-Global2
-        uses: actions/checkout@v7
-
-      - name: Download shard reports
-        uses: actions/download-artifact@v8
-        with:
-          pattern: backend-test-reports-*
-          path: reports
-
-      - name: Download the single full run's reports
-        if: needs.changes.outputs.full == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: backend-test-reports
-          path: reports/baseline
-
-      - name: Summarize
-        env:
-          MATRIX: ${{ needs.changes.outputs.matrix }}
-          REQUIRED: ${{ needs.changes.outputs.shards_required }}
-          FULL: ${{ needs.changes.outputs.full }}
-        run: |
-          args=(--summary "$GITHUB_STEP_SUMMARY" --shard "isolated=reports/backend-test-reports-isolated")
-          for shard in $(jq -r '.[]' <<< "$MATRIX"); do
-            args+=(--shard "$shard=reports/backend-test-reports-shard-$shard")
-          done
-          if [[ "$FULL" == "true" ]]; then args+=(--baseline reports/baseline); fi
-          if [[ "$REQUIRED" == "true" ]]; then args+=(--strict); fi
-          python3 .github/scripts/backend_test_report.py "${args[@]}"
-
   # Develop pushes publish the coverage badge from the shards' merged JaCoCo
   # data, as the single run did before. Nothing waits for this job.
   backend-coverage:
@@ -516,6 +477,12 @@ jobs:
             trivy-results.txt
             sbom.spdx.json
 
+  # The shard report and the required check share one job, so the verdict does
+  # not wait for a second runner. The report is one summary for all shards:
+  # totals, failures, skipped tests with reasons, and a check that every planned
+  # class ran exactly once. In shadow mode it also lists every test whose outcome
+  # differs from the single full run. A report step that fails does not stop the
+  # job; the last step reads its outcome and decides.
   backend-checkpoint:
     name: 01 Checkpoint - Backend
     if: always()
@@ -529,11 +496,59 @@ jobs:
         backend-verify,
         backend-isolated,
         backend-shard,
-        backend-shard-report,
         backend-package,
       ]
     runs-on: ubuntu-latest
+    env:
+      WRITE_REPORT: ${{ needs.changes.outputs.backend == 'true' && needs.changes.outputs.shards == 'true' }}
     steps:
+      - name: Checkout OpenELIS-Global2
+        id: checkout
+        if: env.WRITE_REPORT == 'true'
+        continue-on-error: true
+        uses: actions/checkout@v7
+
+      - name: Download shard reports
+        id: shard-reports
+        if: env.WRITE_REPORT == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: backend-test-reports-*
+          path: reports
+
+      - name: Download the single full run's reports
+        id: full-reports
+        if: env.WRITE_REPORT == 'true' && needs.changes.outputs.full == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: backend-test-reports
+          path: reports/baseline
+
+      # Skipped when a step above failed, which the check below counts as a
+      # failed report.
+      - name: Backend shard report
+        id: report
+        if: >-
+          env.WRITE_REPORT == 'true' &&
+          steps.checkout.outcome == 'success' &&
+          steps.shard-reports.outcome == 'success' &&
+          (needs.changes.outputs.full != 'true' || steps.full-reports.outcome == 'success')
+        continue-on-error: true
+        env:
+          MATRIX: ${{ needs.changes.outputs.matrix }}
+          REQUIRED: ${{ needs.changes.outputs.shards_required }}
+          FULL: ${{ needs.changes.outputs.full }}
+        run: |
+          args=(--summary "$GITHUB_STEP_SUMMARY" --shard "isolated=reports/backend-test-reports-isolated")
+          for shard in $(jq -r '.[]' <<< "$MATRIX"); do
+            args+=(--shard "$shard=reports/backend-test-reports-shard-$shard")
+          done
+          if [[ "$FULL" == "true" ]]; then args+=(--baseline reports/baseline); fi
+          if [[ "$REQUIRED" == "true" ]]; then args+=(--strict); fi
+          python3 .github/scripts/backend_test_report.py "${args[@]}"
+
       - name: Check backend result
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -549,7 +564,7 @@ jobs:
           BACKEND_RESULT: ${{ needs.backend-verify.result }}
           ISOLATED_RESULT: ${{ needs.backend-isolated.result }}
           SHARD_RESULT: ${{ needs.backend-shard.result }}
-          REPORT_RESULT: ${{ needs.backend-shard-report.result }}
+          REPORT_RESULT: ${{ steps.report.outcome }}
           PACKAGE_RESULT: ${{ needs.backend-package.result }}
         run: |
           if [[ "$CHANGES_RESULT" != "success" ]]; then
