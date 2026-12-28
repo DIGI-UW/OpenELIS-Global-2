@@ -448,13 +448,12 @@ test.describe("A re-exported analyser result leaves review with its test", () =>
     await expect(box).toHaveCount(0);
 
     await openValidationQueue(page, order.accession);
-    const nothingLeft = page
-      .getByRole("main")
-      .getByText("There are no records to display");
-    for (let part = 0; part < 8 && !(await nothingLeft.isVisible()); part++) {
+    for (let left = PARTS_BY_OUTCOME["not-detected"]; left > 0; left--) {
       await validateAndReleaseFirst(page);
     }
-    await expect(nothingLeft).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText("There are no records to display"),
+    ).toBeVisible();
 
     const report = await reportText(await printedReport(page, order.accession));
     expect(report).toContain("Not detected");

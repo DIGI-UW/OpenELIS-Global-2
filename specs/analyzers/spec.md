@@ -281,7 +281,9 @@ The lab's existing release-blocking setting is unchanged.
   [DIGI-UW/openelis-analyzer-bridge](https://github.com/DIGI-UW/openelis-analyzer-bridge):
   the profile contract (`contracts/analyzer/v1/analyzer-profile.schema.json`),
   the shipped profiles (`src/main/resources/analyzer-profiles/`), the profile
-  authoring guide and each profile's evidence note (`docs/`).
+  authoring guide and each profile's evidence note (`docs/`). OpenELIS keeps no
+  copy of a Bridge profile: its tests read the Bridge's example profiles
+  (`contracts/analyzer/v1/fixtures/`) from the pinned submodule.
 - The mock, in
   [DIGI-UW/analyzer-mock-server](https://github.com/DIGI-UW/analyzer-mock-server).
 - OpenELIS operator documentation in [docs/analyzers](../../docs/analyzers/).

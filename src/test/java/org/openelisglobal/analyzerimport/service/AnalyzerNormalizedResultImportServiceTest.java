@@ -577,6 +577,38 @@ public class AnalyzerNormalizedResultImportServiceTest {
         assertEquals("Anemia, Hypochromia", updated.getValue().getInstrumentSampleFlags());
     }
 
+    /**
+     * Apply and retry reads the analyzer's mapping in force, its confirmation and
+     * the catalog once for all its held results. Read again for each one, a retry
+     * took about 0.8 s a held result, so a few dozen of them outlasted a proxy's 60
+     * s timeout.
+     */
+    @Test
+    public void aRetryReadsTheMappingInForceOnceForAllItsHeldResults() throws Exception {
+        analyzer = analyzer("site.unknown-capable", 3);
+        when(analyzerService.findByBridgeConnectionIdForUpdate("bridge-connection-7f3c"))
+                .thenReturn(Optional.of(analyzer));
+        arrangeBinding(List.of(), List.of());
+        service.importBundle(fixture("normalized-unknown-test.fhir.json"), "7", "local");
+        AnalyzerResults arrived = capturedRow();
+        List<AnalyzerResults> held = new java.util.ArrayList<>();
+        for (String id : List.of("9001", "9002", "9003")) {
+            AnalyzerResults row = (AnalyzerResults) arrived.clone();
+            row.setId(id);
+            held.add(row);
+        }
+        arrangeBinding(List.of(boundTest("VENDOR-NEW-42", "501")), List.of());
+        when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(analyzer));
+        when(analyzerResultsService.findHeldMappingResultsByAnalyzer("42")).thenReturn(held);
+        org.mockito.Mockito.clearInvocations(mappingService, confirmationService, mappingCatalogService);
+
+        assertEquals(3, service.recoverHeldMappingResults("42", "7"));
+        verify(analyzerResultsService, times(3)).update(any(AnalyzerResults.class));
+        verify(mappingService).findById(revision.getId());
+        verify(confirmationService).hasMatchingConfirmation(any());
+        verify(mappingCatalogService).searchActiveTests(null);
+    }
+
     @Test
     public void aHeldResultWhoseCodeTheLabNowExcludesLeavesTheReviewScreen() throws IOException {
         analyzer = analyzer("site.unknown-capable", 3);
