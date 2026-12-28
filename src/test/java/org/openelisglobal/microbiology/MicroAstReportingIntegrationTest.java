@@ -1652,6 +1652,30 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var reading = readings.get(entered.get(1).getId()).orElseThrow();
         assertNull(reading.getOverrideInterpretation());
         assertNull(reading.getOverrideRuleId());
+        assertNull(reading.getOverrideRuleVersion());
+    }
+
+    @Test
+    public void reapplyingRulesAfterTheOrganismChangedRevertsTheRuleOverrideNamingItsVersion() {
+        var escherichia = fixtures.createOrganism("Escherichia " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var reading = enter(run, "4").get(1);
+        var changed = isolates.get(isolate).orElseThrow();
+        changed.setOrganismId(escherichia.getId());
+        isolates.update(changed);
+        em.flush();
+
+        ast.reapplyRulesForIsolate(isolate, validator);
+        em.flush();
+        em.clear();
+
+        assertNull(readings.get(reading.getId()).orElseThrow().getOverrideRuleVersion());
+        var revert = ast.getOverrideHistoryForRun(run.getId()).stream()
+                .filter(e -> reading.getId().equals(e.readingId) && "REVERT".equals(e.action)).findFirst()
+                .orElseThrow();
+        assertEquals(Integer.valueOf(1), revert.ruleVersion);
     }
 
     @Test
@@ -1912,6 +1936,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
         assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleId());
+        assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleVersion());
         ast.reviewRun(run.getId(), validator);
     }
 

@@ -539,6 +539,7 @@ it("shows how an interpretation rule changed in its history", async () => {
   expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
   expect(getInterpretationRuleHistory).toHaveBeenCalledWith("i1");
   const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Version 2")).toBeInTheDocument();
   expect(
     within(dialog).getByText(/EUCAST expected phenotypes 2026/),
   ).toBeInTheDocument();
