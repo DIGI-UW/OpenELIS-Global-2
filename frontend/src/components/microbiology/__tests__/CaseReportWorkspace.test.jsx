@@ -160,6 +160,15 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
+it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
+  show(undefined, undefined, {
+    ...report(),
+    classification: "FIRST_LINE_SUSCEPTIBLE",
+  });
+  expect(
+    await screen.findByText("Susceptible to first-line drugs tested"),
+  ).toBeInTheDocument();
+});
 it("allows partial release by a results technician without final-release rights", async () => {
   const service = show({ canWrite: true, canValidate: false });
   service.releaseReport.mockResolvedValue({});
@@ -232,7 +241,7 @@ it("identifies the program and missing question when final release is blocked", 
 });
 
 const unavailable =
-  "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.";
+  "No Program for this order's domain is shown on microbiology cases. In Admin > Program, give a Program this domain and turn on 'Show on Microbiology case'.";
 it("links an administrator to Admin > Program when no Program is available", async () => {
   show(undefined, { blockers: ["PROGRAM_UNAVAILABLE"] }, undefined, [
     "Global Administrator",
