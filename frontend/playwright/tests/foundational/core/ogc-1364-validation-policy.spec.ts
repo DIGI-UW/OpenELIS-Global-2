@@ -709,11 +709,18 @@ test.describe("OGC-1364 validation policy", () => {
           timeout: LONG_TIMEOUT,
         });
         await release.click();
+        const reread = second.page.waitForResponse(
+          (response) =>
+            response.url().includes("/rest/AccessionValidation") &&
+            response.request().method() === "GET",
+          { timeout: LONG_TIMEOUT },
+        );
         await second.page
           .getByTestId("release-all-clear-sign")
           .getByRole("button")
           .click();
         await signIfAsked(second.page);
+        await reread;
         await openQueueFor(second.page, accession);
         await expect(
           second.page.getByTestId("release-all-clear-why-queueEmpty"),

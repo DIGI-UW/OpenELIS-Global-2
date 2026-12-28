@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.Test;
+import org.openelisglobal.analyzer.valueholder.AnalyzerMapping;
 import org.openelisglobal.terminology.Coding;
 
 public class BridgeAnalyzerProfileTest {
@@ -88,11 +89,31 @@ public class BridgeAnalyzerProfileTest {
         assertEquals(null, test.loinc());
     }
 
-    @Test(expected = IllegalArgumentException.class)
-    public void rejectsATestNamedByNoCoding() throws Exception {
-        BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
+    @Test
+    public void readsATestNamedByNoCodingWithNoCodings() throws Exception {
+        BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
                 {"test_code":"VL","result_type":"quantitative"}
                 """)));
+
+        BridgeAnalyzerProfile.TestDefinition test = profile.testDefinitions().get(0);
+        assertEquals("VL", test.analyzerCode());
+        assertEquals(List.of(), test.codings());
+        assertEquals(null, test.loinc());
+    }
+
+    @Test
+    public void aTestNamedByNoCodingKeepsNoCodingInTheSavedMappingDefinition() throws Exception {
+        BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(objectMapper.readTree(withTest("""
+                {"test_code":"VL","result_type":"quantitative"}
+                """)));
+        AnalyzerMapping mapping = new AnalyzerMapping();
+        mapping.setSourceDefinitionJson(AnalyzerMappingDefinition.from(profile).toJson());
+
+        BridgeAnalyzerProfile.TestDefinition saved = AnalyzerMappingDefinition.of(mapping).testDefinitions().get(0);
+
+        assertEquals("VL", saved.analyzerCode());
+        assertEquals(List.of(), saved.codings());
+        assertEquals(null, saved.loinc());
     }
 
     private static String withTest(String test) {

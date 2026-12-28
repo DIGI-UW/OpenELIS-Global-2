@@ -145,6 +145,11 @@ public class AnalyzerResultItem implements Serializable {
     /** A later reading of the test with another value than the ones before it. */
     private boolean differentReading;
     private String assayName;
+    /**
+     * A probe or cycle reading the instrument sent with an assay's result, not a
+     * result of the sample.
+     */
+    private boolean instrumentReading;
     private String assayVersion;
     private String instrumentOperator;
 
@@ -714,6 +719,14 @@ public class AnalyzerResultItem implements Serializable {
 
     public void setAssayName(String assayName) {
         this.assayName = assayName;
+    }
+
+    public boolean isInstrumentReading() {
+        return instrumentReading;
+    }
+
+    public void setInstrumentReading(boolean instrumentReading) {
+        this.instrumentReading = instrumentReading;
     }
 
     public String getAssayVersion() {

@@ -168,7 +168,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             result += "\n\n" + MessageUtil.getMessage("electronic.order.message.suggestion");
             xml.append("empty");
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     /**

@@ -25,6 +25,19 @@ public interface QCStatisticsService extends BaseObjectService<QCStatistics, Str
             throws IllegalArgumentException;
 
     /**
+     * Calculate statistics from initial runs method with explicit user attribution.
+     * Collects first N results and calculates mean/SD.
+     *
+     * @param controlLotId The control lot ID
+     * @param requiredRuns Number of runs required
+     * @param systemUserId System user ID attributing the statistics calculation
+     * @return Calculated statistics
+     * @throws IllegalArgumentException if insufficient data
+     */
+    QCStatistics calculateInitialRunsStatistics(String controlLotId, Integer requiredRuns, Integer systemUserId)
+            throws IllegalArgumentException;
+
+    /**
      * Calculate rolling window statistics. Uses most recent N results to calculate
      * mean/SD.
      *
@@ -34,6 +47,19 @@ public interface QCStatisticsService extends BaseObjectService<QCStatistics, Str
      * @throws IllegalArgumentException if insufficient data
      */
     QCStatistics calculateRollingStatistics(String controlLotId, Integer windowSize) throws IllegalArgumentException;
+
+    /**
+     * Calculate rolling window statistics with explicit user attribution. Uses most
+     * recent N results to calculate mean/SD.
+     *
+     * @param controlLotId The control lot ID
+     * @param windowSize   Number of recent results to include
+     * @param systemUserId System user ID attributing the statistics calculation
+     * @return Calculated statistics
+     * @throws IllegalArgumentException if insufficient data
+     */
+    QCStatistics calculateRollingStatistics(String controlLotId, Integer windowSize, Integer systemUserId)
+            throws IllegalArgumentException;
 
     /**
      * Get the latest (current) statistics for a control lot.

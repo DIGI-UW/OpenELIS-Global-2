@@ -154,10 +154,18 @@ test.describe("A test created by Import Catalog (OGC-1798)", () => {
       await rulesLoaded;
       const addRule = page.locator('[data-cy="calcRule"]');
       await expect(addRule).toBeVisible({ timeout: NAV_TIMEOUT });
-      const sampleSelects = page.locator('[data-cy="calc-sample"]');
-      const before = await sampleSelects.count();
+      const itemRange = page
+        .locator(".cds--pagination__left .cds--pagination__text")
+        .last();
+      await expect(itemRange).toHaveText(/of \d+ items$/);
+      const before = Number(
+        ((await itemRange.innerText()).match(/of (\d+) items$/) || [])[1],
+      );
       await addRule.click();
-      await expect(sampleSelects).toHaveCount(before + 1);
+      await expect(itemRange).toHaveText(
+        new RegExp(`-${before + 1} of ${before + 1} items$`),
+      );
+      const sampleSelects = page.locator('[data-cy="calc-sample"]');
       await page.getByRole("button", { name: "View Rule" }).last().click();
       await expect(sampleSelects.last()).toBeVisible();
       const testsLoaded = page.waitForResponse((response) =>
