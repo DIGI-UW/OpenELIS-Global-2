@@ -736,4 +736,71 @@ public class LabUnitImportExportServiceTest {
         assertEquals(List.of(), plan.errors());
         assertEquals(Integer.valueOf(1), plan.counts().get(LabUnitImportExportApi.OUTCOME_UNCHANGED));
     }
+
+    private PlanRow previewOne(String content, String fileName) {
+        ImportPlan plan = service.preview(utf8(content), fileName, "both");
+        assertTrue(plan.errors().toString(), plan.errors().isEmpty());
+        assertEquals(1, plan.rows().size());
+        return plan.rows().get(0);
+    }
+
+    @Test
+    public void fullExportOfUnitWithoutGramStain_clearsItOnAConfiguredUnit() {
+        String json = service.exportJson(LabUnitImportExportApi.SCOPE_FULL);
+        String csv = service.exportCsv(LabUnitImportExportApi.SCOPE_FULL);
+        assertEquals("unchanged", previewOne(json, "units.json").outcome());
+        assertEquals("unchanged", previewOne(csv, "units.csv").outcome());
+
+        hematology.setGramStainTestId("101");
+        for (String[] file : new String[][] { { json, "units.json" }, { csv, "units.csv" } }) {
+            PlanRow row = previewOne(file[0], file[1]);
+            assertEquals(file[1], "updated", row.outcome());
+            assertEquals("gramStainTestId", row.diffs().get(0).field());
+            assertEquals("101", row.diffs().get(0).oldValue());
+            assertEquals("", row.diffs().get(0).newValue());
+        }
+
+        service.apply(utf8(json), "units.json", "both", "1");
+        assertNull(hematology.getGramStainTestId());
+    }
+
+    @Test
+    public void importWithoutGramStainValue_keepsTheConfiguredTest() {
+        String configJson = service.exportJson(LabUnitImportExportApi.SCOPE_CONFIG);
+        String configCsv = service.exportCsv(LabUnitImportExportApi.SCOPE_CONFIG);
+        hematology.setGramStainTestId("101");
+
+        assertEquals("unchanged", previewOne(configJson, "units.json").outcome());
+        assertEquals("unchanged", previewOne(configCsv, "units.csv").outcome());
+
+        service.apply(utf8("[{\"name\":\"Hematology\",\"description\":\"Changed\",\"domain\":\"CLINICAL\"}]"),
+                "units.json", "both", "1");
+        assertEquals("Changed", hematology.getDescription());
+        assertEquals("101", hematology.getGramStainTestId());
+    }
+
+    @Test
+    public void importMatchedByInternalName_keepsTheDisplayName() {
+        hematology.setTestSectionName("HEMA_LEGACY");
+
+        PlanRow row = previewOne("name,description,domain\nHEMA_LEGACY,Blood counts,CLINICAL\n", "units.csv");
+        assertEquals("unchanged", row.outcome());
+        assertEquals("1", row.existingId());
+
+        service.apply(utf8("name,description,domain\nHEMA_LEGACY,New text,CLINICAL\n"), "units.csv", "both", "1");
+        assertEquals("New text", hematology.getDescription());
+        assertEquals("Hematology", hematology.getLocalization().getLocalizedValue("en"));
+    }
+
+    @Test
+    public void jsonExport_leavesOutInactiveLocalesSoItCanBeImportedAgain() throws Exception {
+        hematology.getLocalization().setLocalizedValue("fr", "Hématologie");
+        hematology.getLocalization().setLocalizedValue("es", "Hematología");
+
+        String json = service.exportJson(LabUnitImportExportApi.SCOPE_FULL);
+        JsonNode names = JSON.readTree(json).get("labUnits").get(0).get("names");
+        assertEquals("Hématologie", names.get("fr").asText());
+        assertFalse(names.has("es"));
+        assertEquals("unchanged", previewOne(json, "units.json").outcome());
+    }
 }

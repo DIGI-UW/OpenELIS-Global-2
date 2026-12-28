@@ -82,9 +82,14 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
     @Autowired
     private TestSectionTestAssignService testSectionTestAssignService;
 
+    /**
+     * One unit of the file. {@code clearGramStain} is true only when the file gives
+     * an empty gram stain test: a missing field or a JSON null (what a Config
+     * export writes) leaves the unit's gram stain test as it is.
+     */
     private record ParsedUnit(int line, String name, Map<String, String> names, String description, String domain,
             Boolean isActive, Boolean isExternal, Boolean requireTrackedMedia, Integer sortOrder,
-            String gramStainTestName, List<String> testRefs, List<String> validationErrors) {
+            String gramStainTestName, boolean clearGramStain, List<String> testRefs, List<String> validationErrors) {
     }
 
     private record EvaluatedRow(PlanRow planRow, ParsedUnit parsed, TestSection existingSection, Domain parsedDomain,
@@ -393,6 +398,8 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         }
         if (row.gramStainTest() != null) {
             section.setGramStainTestId(row.gramStainTest().getId());
+        } else if (parsed.clearGramStain()) {
+            section.setGramStainTestId(null);
         }
         section.setSysUserId(sysUserId);
         testSectionService.update(section);
@@ -436,7 +443,9 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         if (identifyingName == null) {
             identifyingName = trimToNull(resolvedNames.get(ctx.fallbackLocale()));
         }
-        if (identifyingName != null && !resolvedNames.containsKey(ctx.fallbackLocale())) {
+        boolean fallbackNameFromIdentifier = identifyingName != null
+                && !resolvedNames.containsKey(ctx.fallbackLocale());
+        if (fallbackNameFromIdentifier) {
             resolvedNames.put(ctx.fallbackLocale(), identifyingName);
         }
 
@@ -467,6 +476,10 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         // Match existing unit by name (case-insensitive) before applying name-length
         // checks so unchanged legacy names > 20 chars are accepted as unchanged.
         TestSection existing = ctx.existingByName().get(normalizedKey);
+        if (existing != null && fallbackNameFromIdentifier
+                && !identifyingName.equalsIgnoreCase(sectionIdentifyingName(existing, ctx.fallbackLocale()))) {
+            resolvedNames.remove(ctx.fallbackLocale());
+        }
         Map<String, String> existingNames = existing == null || existing.getLocalization() == null ? Map.of()
                 : existing.getLocalization().getValuesAsMap();
 
@@ -682,6 +695,8 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         if (gramStainTest != null && !gramStainTest.getId().equals(existing.getGramStainTestId())) {
             diffs.add(new FieldDiff("gramStainTestId", nullToEmpty(existing.getGramStainTestId()),
                     gramStainTest.getId()));
+        } else if (unit.clearGramStain() && trimToNull(existing.getGramStainTestId()) != null) {
+            diffs.add(new FieldDiff("gramStainTestId", existing.getGramStainTestId(), ""));
         }
 
         return diffs;
@@ -750,6 +765,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
         boolean includeTests = !LabUnitImportExportApi.SCOPE_CONFIG.equals(scope);
         boolean isFull = LabUnitImportExportApi.SCOPE_FULL.equals(scope);
         String fallback = fallbackLocaleCode();
+        Set<String> activeLocales = activeLocaleCodes();
 
         Map<String, String> testNameById = isFull ? testLabelsById() : Map.of();
 
@@ -758,6 +774,9 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             String name = sectionIdentifyingName(section, fallback);
             Map<String, String> names = section.getLocalization() == null ? new LinkedHashMap<>()
                     : new LinkedHashMap<>(section.getLocalization().getValuesAsMap());
+            if (!activeLocales.isEmpty()) {
+                names.keySet().removeIf(code -> !code.equals(fallback) && !activeLocales.contains(code));
+            }
             if (!names.containsKey(fallback) && !name.isEmpty()) {
                 names.put(fallback, name);
             }
@@ -776,11 +795,14 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             result.add(new ExportLabUnit(name, names, section.getDescription(), Domain.normalize(section.getDomain()),
                     "Y".equals(section.getIsActive()), isFull ? "Y".equals(section.getIsExternal()) : null,
                     isFull ? section.getSortOrderInt() : null, isFull ? section.isRequireTrackedMedia() : null,
-                    isFull && section.getGramStainTestId() != null ? testNameById.get(section.getGramStainTestId())
-                            : null,
-                    testRefs));
+                    isFull ? gramStainExportName(section, testNameById) : null, testRefs));
         }
         return result;
+    }
+
+    /** The gram stain test's name; empty when the unit has none. */
+    private static String gramStainExportName(TestSection section, Map<String, String> testNameById) {
+        return trimToNull(section.getGramStainTestId()) == null ? "" : testNameById.get(section.getGramStainTestId());
     }
 
     private Map<String, String> testLabelsById() {
@@ -885,6 +907,9 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             Boolean requireTrackedMedia = boolOrNull(node, "requireTrackedMedia", validationErrors);
             Integer sortOrder = intOrNull(node, "sortOrder", validationErrors);
             String gramStainTestName = textOrNull(node, "gramStainTestName");
+            JsonNode gramStainNode = node.get("gramStainTestName");
+            boolean clearGramStain = gramStainNode != null && gramStainNode.isTextual()
+                    && gramStainNode.asText().isBlank();
 
             List<String> testRefs = new ArrayList<>();
             JsonNode testsNode = node.get("tests");
@@ -905,7 +930,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             }
 
             units.add(new ParsedUnit(index, name, names, description, domain, isActive, isExternal, requireTrackedMedia,
-                    sortOrder, gramStainTestName, testRefs, validationErrors));
+                    sortOrder, gramStainTestName, clearGramStain, testRefs, validationErrors));
         }
         return units;
     }
@@ -959,6 +984,9 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
                     "requireTrackedMedia", validationErrors);
             Integer sortOrder = parseInt(cell(values, indices, "sortorder"), "sortOrder", validationErrors);
             String gramStainTestName = cell(values, indices, "gramstaintestname");
+            Integer gramStainColumn = indices.get("gramstaintestname");
+            boolean clearGramStain = gramStainColumn != null && gramStainColumn < values.length
+                    && trimToNull(gramStainTestName) == null;
 
             List<String> testRefs = new ArrayList<>();
             String testsCell = cell(values, indices, "tests");
@@ -972,7 +1000,7 @@ public class LabUnitImportExportServiceImpl implements LabUnitImportExportServic
             }
 
             units.add(new ParsedUnit(lineNumber, name, names, description, domain, isActive, isExternal,
-                    requireTrackedMedia, sortOrder, gramStainTestName, testRefs, validationErrors));
+                    requireTrackedMedia, sortOrder, gramStainTestName, clearGramStain, testRefs, validationErrors));
         }
         return units;
     }
