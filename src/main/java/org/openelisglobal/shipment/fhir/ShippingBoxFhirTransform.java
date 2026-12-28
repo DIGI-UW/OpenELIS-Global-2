@@ -115,12 +115,9 @@ public class ShippingBoxFhirTransform {
         // Status mapping: BoxState → SupplyDeliveryStatus
         supplyDelivery.setStatus(mapBoxStateToFhirStatus(box.getState()));
 
-        // Type — specimen shipment
-        CodeableConcept type = new CodeableConcept();
-        type.addCoding(new Coding().setSystem("http://terminology.hl7.org/CodeSystem/supply-item-type")
-                .setCode("medication").setDisplay("Specimen Shipment"));
-        type.setText("Specimen Shipment Box");
-        supplyDelivery.setType(type);
+        // Type is intentionally omitted: FHIR R4's required SupplyDeliveryType binding
+        // allows only medication or device, and a specimen shipment is neither. The
+        // element is optional (FHIR Known Issue #4 / OGC-1397).
 
         // Load box sample items to get specimen count and references
         List<BoxSampleItem> boxSampleItems = boxSampleItemDAO.findByShippingBoxId(box.getId());
