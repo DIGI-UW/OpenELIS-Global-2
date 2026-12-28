@@ -77,6 +77,15 @@ public class TestRejectionNceServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void createForRejection_isFoundByTheSpecimensLabNumber() {
+        NcEvent nce = testRejectionNceService.createForRejection(rejectionNote("2", "Hemolyzed specimen"));
+
+        assertTrue("View New Non-Conforming Events finds the rejection by its lab number",
+                ncEventService.getAllMatching(Map.<String, Object>of("labOrderNumber", "13333", "status", "Pending"))
+                        .stream().anyMatch(found -> found.getId().equals(nce.getId())));
+    }
+
+    @Test
     public void createForRejection_isIdempotentPerAnalysis() {
         NcEvent first = testRejectionNceService.createForRejection(rejectionNote("2", "Hemolyzed specimen"));
         // a second reason on the same analysis reuses the same NCE

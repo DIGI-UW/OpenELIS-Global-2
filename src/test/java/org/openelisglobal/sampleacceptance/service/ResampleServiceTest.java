@@ -228,6 +228,16 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
                 nce.getNceNumber());
     }
 
+    @Test
+    public void resample_recordsAPendingNceThatTheRejectedSpecimensLabNumberFinds() {
+        ResampleResult result = resampleService.resample(firstItemId(), REASON, TEST_USER_ID);
+
+        List<NcEvent> found = ncEventService
+                .getAllMatching(Map.<String, Object>of("labOrderNumber", ORIGINAL_ACCESSION, "status", "Pending"));
+        assertEquals("View New Non-Conforming Events finds the resample by its lab number", 1, found.size());
+        assertEquals(result.getNceId(), found.get(0).getId());
+    }
+
     /**
      * Per-specimen (S-09 decision): a resample rejects only the failed
      * {@code sample_item} and cancels its analyses — the parent order is NOT
