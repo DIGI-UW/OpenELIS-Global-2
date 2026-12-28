@@ -23,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
@@ -48,6 +49,8 @@ public class ServiceRequestBasedOnTest {
     private static final String ORDER_NUMBER = "ORD-1396";
     private static final String EMR_REQUEST_ID = "6f1c9d2e-1396-4e0b-9a51-2f8e7c0d1b34";
 
+    @Mock
+    private ClinicalFindingService clinicalFindingService;
     @Mock
     private FhirConfig fhirConfig;
     @Mock

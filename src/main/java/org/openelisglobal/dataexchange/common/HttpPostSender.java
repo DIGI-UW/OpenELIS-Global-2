@@ -22,6 +22,7 @@ import org.apache.http.client.methods.HttpPost;
 import org.apache.http.entity.ContentType;
 import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.http.util.EntityUtils;
 import org.openelisglobal.common.log.LogEvent;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -38,8 +39,8 @@ public class HttpPostSender extends HttpSender {
         errors = new ArrayList<>();
 
         if (GenericValidator.isBlankOrNull(message) || GenericValidator.isBlankOrNull(url)) {
-            LogEvent.logWarn("HttpPutSender", "send message",
-                    "The " + message == null ? " message " : "url" + " is null");
+            LogEvent.logWarn("HttpPostSender", "send message",
+                    "The " + (message == null ? "message" : "url") + " is null");
             errors.add("send message The " + (message == null ? " message " : "url") + " is null");
             errors.add("Application not configured correctly for sending results");
             return false;
@@ -47,9 +48,9 @@ public class HttpPostSender extends HttpSender {
 
         HttpPost httpPost = new HttpPost(url);
         httpPost.setEntity(new StringEntity(message, ContentType.TEXT_PLAIN));
-        try {
-            CloseableHttpResponse response = httpClient.execute(httpPost);
+        try (CloseableHttpResponse response = httpClient.execute(httpPost)) {
             returnStatus = response.getStatusLine().getStatusCode();
+            EntityUtils.consumeQuietly(response.getEntity());
             return returnStatus == HttpStatus.SC_OK;
         } catch (IOException e1) {
             LogEvent.logError(e1);
