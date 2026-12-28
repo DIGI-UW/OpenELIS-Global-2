@@ -118,6 +118,47 @@ describe("AlertsSection", () => {
     );
   });
 
+  /**
+   * OGC-1506 FR-E2: a rule saved before rules had an instruction to the patient
+   * is not turned back on to message the patient without one.
+   */
+  it("asks for an instruction to the patient before turning such a rule on", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    getFromOpenElisServer.mockImplementation((url, cb) =>
+      cb([
+        {
+          ...RULES[1],
+          id: "rule-3",
+          name: "Patient Email",
+          notifyPatient: true,
+          patientInstruction: null,
+          version: "7",
+        },
+      ]),
+    );
+    renderSection();
+    showInactive();
+    const row = await screen.findByTestId("alert-row-rule-3");
+
+    fireEvent.click(
+      within(row).getByRole("button", {
+        name: messages["label.testCatalog.alerts.turnOn"],
+      }),
+    );
+
+    expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        messages["label.testCatalog.alerts.instructionNeededToTurnOn"].replace(
+          "{name}",
+          "Patient Email",
+        ),
+      ),
+    ).toBeInTheDocument();
+    expect(scrolled).toHaveBeenCalledWith({ block: "center" });
+    scrolled.mockRestore();
+  });
+
   it("does not call a disabled rule Enabled beside its switch", async () => {
     getFromOpenElisServer.mockImplementation((url, cb) => cb(RULES));
     renderSection();
@@ -237,6 +278,56 @@ describe("AlertsSection", () => {
     expect(await screen.findByTestId("alerts-stale-save")).toHaveTextContent(
       messages["error.staleSave.section"],
     );
+  });
+
+  /**
+   * OGC-1506 FR-F4: the Patient messages setting stays mounted while the rules
+   * reload, so a save in flight is not overwritten by a fresh read.
+   */
+  it("keeps the Patient messages setting on screen while the rules reload", async () => {
+    let rulesReads = 0;
+    let finishReload;
+    getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.endsWith("/patient-messages")) {
+        cb({ testId: "42", patientMessages: "BY_DEFAULT" });
+        return;
+      }
+      if (url.endsWith("/alerts")) {
+        rulesReads += 1;
+        if (rulesReads > 1) {
+          finishReload = () => cb([{ ...RULES[0], version: "v9" }]);
+          return;
+        }
+      }
+      cb([{ ...RULES[0], version: "v1" }]);
+    });
+    putToOpenElisServerFullResponse.mockImplementation((url, body, cb) =>
+      cb({
+        status: 409,
+        json: () => Promise.resolve({ conflict: "stale", version: "v9" }),
+      }),
+    );
+    renderSection();
+    await screen.findByText("Critical SMS");
+    fireEvent.click(document.getElementById("enabled-rule-1"));
+    const stale = await screen.findByTestId("alerts-stale-save");
+
+    fireEvent.click(
+      within(stale).getByRole("button", {
+        name: messages["label.results.refresh"],
+      }),
+    );
+
+    expect(await screen.findByTestId("alerts-skeleton")).toBeInTheDocument();
+    expect(document.getElementById("test-patient-messages")).toHaveValue(
+      "BY_DEFAULT",
+    );
+    finishReload();
+    await screen.findByText("Critical SMS");
+    const settingReads = getFromOpenElisServer.mock.calls.filter(([url]) =>
+      url.endsWith("/patient-messages"),
+    );
+    expect(settingReads).toHaveLength(1);
   });
 
   it("offers Turn off rule instead of Delete, and a turned-off rule leaves the list saying where it went", async () => {
