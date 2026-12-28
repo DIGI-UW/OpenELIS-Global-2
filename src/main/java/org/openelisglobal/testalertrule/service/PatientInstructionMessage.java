@@ -1,13 +1,9 @@
 package org.openelisglobal.testalertrule.service;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.notification.service.PatientMessageText;
 
 /**
  * OGC-1506 FR-E2, FR-D2: what an alert rule sends the patient, the rule's
@@ -26,24 +22,24 @@ final class PatientInstructionMessage {
     static final String TEXT = "message.delivery.template.alert.patientInstruction.text";
     static final String TEXT_NO_NAME = "message.delivery.template.alert.patientInstruction.text.noName";
 
-    private static final Pattern FIELD = Pattern.compile("\\[(\\w+)\\]");
-
     private final Map<String, String> fields;
     private final Locale locale;
 
     PatientInstructionMessage(String labName, String patientFirstName, String instruction, String labContact,
             Locale locale) {
-        this.fields = Map.of("labName", orEmpty(labName), "patientFirstName", orEmpty(patientFirstName), "instruction",
-                orEmpty(instruction), "labContact", orEmpty(labContact));
+        this.fields = Map.of("labName", PatientMessageText.orEmpty(labName), "patientFirstName",
+                PatientMessageText.orEmpty(patientFirstName), "instruction", PatientMessageText.orEmpty(instruction),
+                "labContact", PatientMessageText.orEmpty(labContact));
         this.locale = locale;
     }
 
     String emailSubject() {
-        return hasInstruction() ? render(MessageUtil.getMessage(EMAIL_SUBJECT, locale), "\n") : null;
+        return hasInstruction() ? PatientMessageText.email(MessageUtil.getMessage(EMAIL_SUBJECT, locale), fields)
+                : null;
     }
 
     String emailBody() {
-        return hasInstruction() ? render(MessageUtil.getMessage(EMAIL_BODY, locale), "\n") : null;
+        return hasInstruction() ? PatientMessageText.email(MessageUtil.getMessage(EMAIL_BODY, locale), fields) : null;
     }
 
     /**
@@ -55,42 +51,10 @@ final class PatientInstructionMessage {
             return null;
         }
         String key = fields.get("patientFirstName").isEmpty() ? TEXT_NO_NAME : TEXT;
-        return render(MessageUtil.getMessage(key, locale), " ");
+        return PatientMessageText.text(MessageUtil.getMessage(key, locale), fields);
     }
 
     private boolean hasInstruction() {
         return !fields.get("instruction").isEmpty();
-    }
-
-    private String render(String template, String joiner) {
-        List<String> lines = new ArrayList<>();
-        for (String line : template.split("\n", -1)) {
-            Matcher matcher = FIELD.matcher(line);
-            StringBuilder rendered = new StringBuilder();
-            boolean hasField = false;
-            boolean anyFilled = false;
-            while (matcher.find()) {
-                String value = fields.get(matcher.group(1));
-                if (value == null) {
-                    matcher.appendReplacement(rendered, Matcher.quoteReplacement(matcher.group()));
-                    continue;
-                }
-                hasField = true;
-                anyFilled |= !value.isEmpty();
-                matcher.appendReplacement(rendered, Matcher.quoteReplacement(value));
-            }
-            matcher.appendTail(rendered);
-            if (!hasField || anyFilled) {
-                lines.add(rendered.toString());
-            }
-        }
-        if (" ".equals(joiner)) {
-            return String.join(" ", lines.stream().map(String::strip).filter(line -> !line.isEmpty()).toList());
-        }
-        return String.join(joiner, lines).replaceAll("\n{3,}", "\n\n").strip();
-    }
-
-    private static String orEmpty(String value) {
-        return GenericValidator.isBlankOrNull(value) ? "" : value.strip();
     }
 }

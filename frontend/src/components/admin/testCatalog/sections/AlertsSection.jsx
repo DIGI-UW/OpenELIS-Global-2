@@ -21,6 +21,7 @@ import {
   getFromOpenElisServer,
   putToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
+import PatientMessagesSetting from "./PatientMessagesSetting";
 import AlertRuleModal, { messagesThePatient } from "./AlertRuleModal";
 import StaleSaveNotice, {
   isStaleConflict,
@@ -266,20 +267,27 @@ const AlertsSection = ({ testId }) => {
     actions: "",
   }));
 
+  const withPatientMessages = (body) => (
+    <Stack gap={6}>
+      <PatientMessagesSetting key={testId} testId={testId} />
+      {body}
+    </Stack>
+  );
+
   if (loading) {
-    return (
+    return withPatientMessages(
       <DataTableSkeleton
         columnCount={headers.length}
         rowCount={3}
         showHeader={false}
         showToolbar={false}
         data-testid="alerts-skeleton"
-      />
+      />,
     );
   }
 
   if (error) {
-    return (
+    return withPatientMessages(
       <InlineNotification
         kind="error"
         lowContrast
@@ -288,11 +296,11 @@ const AlertsSection = ({ testId }) => {
         subtitle={intl.formatMessage({
           id: "label.testCatalog.alerts.loadError",
         })}
-      />
+      />,
     );
   }
 
-  return (
+  return withPatientMessages(
     <Stack gap={6} data-testid="alerts-section">
       {stale && (
         <StaleSaveNotice
@@ -499,7 +507,7 @@ const AlertsSection = ({ testId }) => {
           load();
         }}
       />
-    </Stack>
+    </Stack>,
   );
 };
 
