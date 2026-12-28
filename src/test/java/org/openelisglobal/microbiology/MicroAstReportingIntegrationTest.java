@@ -909,6 +909,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aSecondPartialReleaseWithNothingChangedIsRefusedAndAddsNoVersion() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        releases.releasePreliminary(c.getId(), writer);
+
+        var refusal = assertThrows(MicroAstConflictException.class,
+                () -> releases.releasePreliminary(c.getId(), writer));
+
+        assertEquals("PARTIAL_REPORT_UNCHANGED", refusal.getMessage());
+        assertEquals(List.of(1),
+                versions.getVersions(c.getId()).stream().map(MicroReportVersion::getVersionNumber).toList());
+    }
+
+    @Test
     public void aManualOverrideIsMarkedOnTheIssuedReportWithoutItsStandardOrReason() {
         var run = start(isolate);
         var entered = enter(run, "4");
