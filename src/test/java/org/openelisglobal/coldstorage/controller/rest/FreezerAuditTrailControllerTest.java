@@ -4,6 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -72,5 +75,29 @@ public class FreezerAuditTrailControllerTest {
         assertTrue("details should carry the readable timestamp but were: " + details,
                 details.contains("Completed: " + expected + "\n"));
         assertFalse("details must not expose the raw ISO value: " + details, details.contains(completedAt.toString()));
+    }
+
+    @Test
+    public void testParseXmlChanges_ValidXml_ExtractsAllChangeEntries() {
+        Map<String, String> changes = new FreezerAuditTrailController()
+                .parseXmlChanges("<warningThreshold>-15.0 -> -10.0</warningThreshold><name>Freezer A</name>");
+
+        assertEquals(Map.of("warningThreshold", "-15.0 -> -10.0", "name", "Freezer A"), changes);
+    }
+
+    @Test
+    public void testParseXmlChanges_DoctypeXxePayload_IsRejectedWithoutExpandingEntity() throws Exception {
+        Path secret = Files.createTempFile("xxe-secret", ".txt");
+        try {
+            Files.writeString(secret, "SECRET_TOKEN_VALUE", StandardCharsets.UTF_8);
+            String xxePayload = "<!DOCTYPE foo [<!ENTITY xxe SYSTEM \"" + secret.toUri() + "\">]>"
+                    + "<warningThreshold>&xxe;</warningThreshold>";
+
+            Map<String, String> changes = new FreezerAuditTrailController().parseXmlChanges(xxePayload);
+
+            assertTrue("XXE payload must be rejected with no parsed entries", changes.isEmpty());
+        } finally {
+            Files.deleteIfExists(secret);
+        }
     }
 }
