@@ -562,7 +562,8 @@ export default function CaseAstWorkspace({
                                       {t(
                                         `interpretation.${reading.overrideInterpretation || reading.interpretation}`,
                                       )}
-                                      {reading.breakpointSiteOfInfection &&
+                                      {!reading.overrideInterpretation &&
+                                        reading.breakpointSiteOfInfection &&
                                         ` (${reading.breakpointSiteOfInfection})`}
                                       {reading.instrumentInterpretation && (
                                         <p>
