@@ -24,7 +24,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
-  putToOpenElisServer,
+  putToOpenElisServerJsonResponse,
   deleteFromOpenElisServer,
   toLocalIsoDate,
   parseIsoDate,
@@ -134,46 +134,34 @@ function CalendarManagement() {
       isRecurring: editForm.recurring,
     };
 
+    const onAnswer = (res) => {
+      // A refusal always has a statusCode, but not always an error.
+      if (res && !res.error && !res.statusCode) {
+        fetchHolidays();
+        setIsAdding(false);
+        setEditingId(null);
+        setEditForm({ date: "", name: "", recurring: false });
+      } else {
+        addNotification({
+          kind: "error",
+          title: intl.formatMessage({ id: "calendar.management.saveError" }),
+          message: res?.error || "",
+        });
+        setNotificationVisible(true);
+      }
+    };
+
     if (isAdding) {
       postToOpenElisServerJsonResponse(
         "/rest/calendar/holidays",
         JSON.stringify(body),
-        (res) => {
-          if (res && !res.error) {
-            fetchHolidays();
-            setIsAdding(false);
-            setEditForm({ date: "", name: "", recurring: false });
-          } else {
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({
-                id: "calendar.management.saveError",
-              }),
-              message: res?.error || "",
-            });
-            setNotificationVisible(true);
-          }
-        },
+        onAnswer,
       );
     } else {
-      putToOpenElisServer(
+      putToOpenElisServerJsonResponse(
         `/rest/calendar/holidays/${editingId}`,
         JSON.stringify(body),
-        (status) => {
-          if (status === 200) {
-            fetchHolidays();
-            setEditingId(null);
-            setEditForm({ date: "", name: "", recurring: false });
-          } else {
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({
-                id: "calendar.management.saveError",
-              }),
-            });
-            setNotificationVisible(true);
-          }
-        },
+        onAnswer,
       );
     }
   };

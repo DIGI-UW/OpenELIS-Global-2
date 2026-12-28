@@ -54,6 +54,15 @@ function CsvImportPreview({ year, onClose, onImportComplete }) {
     reader.readAsText(uploadedFile);
   };
 
+  const showError = (message = "") => {
+    addNotification({
+      kind: "error",
+      title: intl.formatMessage({ id: "calendar.management.saveError" }),
+      message,
+    });
+    setNotificationVisible(true);
+  };
+
   const handleImport = async () => {
     if (!file) return;
     setImporting(true);
@@ -75,7 +84,9 @@ function CsvImportPreview({ year, onClose, onImportComplete }) {
       );
       const data = await response.json();
       setResult(data);
-      if (data.imported > 0) {
+      if (!response.ok) {
+        showError(data.error);
+      } else if (data.imported > 0) {
         addNotification({
           kind: "success",
           title: intl.formatMessage(
@@ -87,11 +98,7 @@ function CsvImportPreview({ year, onClose, onImportComplete }) {
         onImportComplete();
       }
     } catch {
-      addNotification({
-        kind: "error",
-        title: intl.formatMessage({ id: "calendar.management.saveError" }),
-      });
-      setNotificationVisible(true);
+      showError();
     }
     setImporting(false);
   };
