@@ -741,7 +741,7 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         var issueContext = new PatientCILNSPClinical_vreduit.IssueContext(number, amended, summary, replaced,
                 issueTime(now));
         byte[] pdf = render(sample, sysUserId, issueContext);
-        number = Math.max(number, issueContext.printedVersion());
+        number = issueContext.printedVersion();
 
         ReportVersion version = new ReportVersion();
         version.setSampleId(sampleId);
