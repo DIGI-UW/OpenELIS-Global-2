@@ -1,6 +1,7 @@
 package org.openelisglobal.textmacro;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -103,6 +104,23 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
         assertEquals("2026.2", phrase(untouched).packageVersion);
         assertEquals(1, packages.getLastSummary().getUpdated());
         assertEquals(1, packages.getLastSummary().getSkipped());
+    }
+
+    @Test
+    public void aPackagedPhraseTurnedOffHereStaysPackagedAndOffWhenANewerPackageLoads() throws Exception {
+        String code = ".a" + suffix;
+        loadPackage("2026.1", code + ",First text,CULTURE," + READING);
+        TextMacroAdminForm off = phrase(code);
+        off.active = false;
+        service.save(off.id, off, TEST_SYS_USER_ID);
+
+        loadPackage("2026.2", code + ",Second text,CULTURE," + READING);
+
+        TextMacroAdminForm updated = phrase(code);
+        assertEquals("PACKAGED", updated.source);
+        assertEquals("Second text", updated.expansionText);
+        assertEquals("2026.2", updated.packageVersion);
+        assertFalse(updated.active);
     }
 
     @Test

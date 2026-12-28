@@ -114,13 +114,17 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         List<String> sharedCodeCategories = sameCode.stream().map(macro -> macro.getCategory().name()).sorted()
                 .toList();
 
-        TextMacro macro = id == null ? new TextMacro() : detach(requireExisting(id));
+        TextMacro stored = id == null ? null : requireExisting(id);
+        boolean contentChanged = stored != null && !content.matches(stored);
+        TextMacro macro = stored == null ? new TextMacro() : detach(stored);
         content.applyTo(macro);
         macro.setActive(request.active);
         macro.setLastUpdatedBy(actor);
         macro.setSysUserId(actor);
-        macro.setPackageName(null);
-        macro.setPackageVersion(null);
+        if (contentChanged) {
+            macro.setPackageName(null);
+            macro.setPackageVersion(null);
+        }
         TextMacroAdminForm saved;
         try {
             if (id != null) {
