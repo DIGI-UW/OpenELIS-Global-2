@@ -151,6 +151,5 @@
   <include relativeToChangelogFile="true" file="080-order-patient-message-include-result.xml"/>
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
-  <!-- OGC-916: WHO critical concentrations load as their own breakpoint publisher -->
-  <include relativeToChangelogFile="true" file="068-microbiology-breakpoint-who-authority.xml"/>
+  <include relativeToChangelogFile="true" file="083-microbiology-breakpoint-who-authority.xml"/>
 </databaseChangeLog>
