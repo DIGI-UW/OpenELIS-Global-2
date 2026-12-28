@@ -56,8 +56,36 @@ const PAGE = {
       status: "SENT",
       channels: [{ channel: "EMAIL", status: "SUCCESS", attempts: 1 }],
     },
+    {
+      id: 45,
+      product: "NOTICE",
+      eventCode: "RESULT_MESSAGE",
+      firedAt: "2026-10-16T09:33:00+03:00",
+      sentBy: "Lab Clerk",
+      automatic: false,
+      recipientType: "PATIENT",
+      recipientDisplayName: "Mary Kila",
+      recipientEmail: "mary.kila@patients.example.net",
+      labNumber: "CPHL-26-004213",
+      status: "SENT",
+      channels: [{ channel: "EMAIL", status: "SUCCESS", attempts: 1 }],
+    },
+    {
+      id: 46,
+      product: "NOTICE",
+      eventCode: "READY_NOTICE",
+      firedAt: "2026-10-16T09:34:00+03:00",
+      sentBy: "Lab Clerk",
+      automatic: false,
+      recipientType: "PATIENT",
+      recipientDisplayName: "Mary Kila",
+      recipientEmail: "mary.kila@patients.example.net",
+      labNumber: "CPHL-26-004213",
+      status: "SENT",
+      channels: [{ channel: "EMAIL", status: "SUCCESS", attempts: 1 }],
+    },
   ],
-  total: 3,
+  total: 5,
   page: 1,
   pageSize: 20,
 };
@@ -152,6 +180,14 @@ describe("SentMessages", () => {
     expect(screen.getByText("Could not reach smtp.health.gov.pg on port 587")).toBeInTheDocument();
     expect(screen.getByText("Automatic")).toBeInTheDocument();
     expect(screen.getAllByText("Open ELIS").length).toBe(2);
+  });
+
+  it("names a patient's result message apart from the ready notice", async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("sent-row-45")).toBeInTheDocument());
+    expect(screen.getByTestId("sent-product-45")).toHaveTextContent("Result message");
+    expect(screen.getByTestId("sent-product-46")).toHaveTextContent("Ready notice");
+    expect(screen.getByTestId("sent-product-41")).toHaveTextContent("Alert");
   });
 
   it("shows a typed address once, masked", async () => {

@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <person id="1" last_name="Mobile" first_name="Only"
+        cell_phone="+256 700 000002" lastUpdated="2026-12-28 09:00:00" />
+    <person id="2" last_name="Work" first_name="Only"
+        work_phone="+256 700 000003" lastUpdated="2026-12-28 09:00:00" />
+    <person id="3" last_name="Primary" first_name="Only"
+        primary_phone="+256 700 000001" lastUpdated="2026-12-28 09:00:00" />
+    <patient id="1" person_id="1" gender="F"
+        birth_date="1990-02-01 00:00:00" entered_birth_date="01/02/1990"
+        lastUpdated="2026-12-28 09:00:00" />
+    <patient id="2" person_id="2" gender="M"
+        birth_date="1991-03-01 00:00:00" entered_birth_date="01/03/1991"
+        lastUpdated="2026-12-28 09:00:00" />
+    <patient id="3" person_id="3" gender="F"
+        birth_date="1992-04-01 00:00:00" entered_birth_date="01/04/1992"
+        lastUpdated="2026-12-28 09:00:00" />
+</dataset>

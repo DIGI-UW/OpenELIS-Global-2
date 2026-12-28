@@ -37,6 +37,7 @@ import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.valueholder.Panel;
@@ -87,6 +88,8 @@ public class SampleEditServiceImpl implements SampleEditService {
 
     @Autowired
     private SampleItemService sampleItemService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private SampleService sampleService;
     @Autowired
@@ -434,6 +437,8 @@ public class SampleEditServiceImpl implements SampleEditService {
         }
 
         persistSampleStorageLocation(addedSamples);
+
+        orderPatientMessageService.saveChoices(updatedSample.getId(), form.getPatientMessageChoices(), sysUserId);
 
         Sample versioned = entityManager.find(Sample.class, updatedSample.getId());
         if (versioned != null) {

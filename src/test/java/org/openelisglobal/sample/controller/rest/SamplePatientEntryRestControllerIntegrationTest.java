@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Map;
@@ -540,6 +541,199 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                         Integer.class, sampleId));
     }
 
+    /**
+     * OGC-1506 FR-F1: Enter Order saves the patient's agreement to messages for
+     * each test of the order, ticked or not, before any sample is collected, and
+     * records who ticked each box.
+     */
+    @Test
+    public void post_orderEntryOnly_recordsThePatientsMessageChoicesForEachTest() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = orderEntryOnly(labNo);
+        ArrayNode choices = order.putArray("patientMessageChoices");
+        choices.addObject().put("testId", "1").put("sms", true).put("email", false);
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals(List.of("1 sms=true email=false"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    @Test
+    public void post_withoutPatientMessageChoices_recordsNone() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+
+        save(orderEntryOnly(labNo), 200);
+
+        assertEquals(List.of(), patientMessageRows(sampleIdFor(labNo)));
+        assertFalse(markedAsMadeWithTheBlock(sampleIdFor(labNo)));
+    }
+
+    /**
+     * OGC-1506 FR-F1: an order Enter Order saves before it has a test is marked as
+     * made with the patient messages block, so a test added later follows the
+     * patient's boxes, not its earlier settings.
+     */
+    @Test
+    public void post_orderEntryOnly_withNoTestYet_marksTheOrderAsMadeWithTheBlock() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.put("orderEntryOnly", true);
+        order.put("sampleXML", emptySampleManifest());
+        order.putArray("patientMessageChoices");
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals(List.of(), patientMessageRows(sampleId));
+        assertTrue(markedAsMadeWithTheBlock(sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Modify Order lists the tests of an order entered but not yet
+     * collected, so their boxes can be changed there too.
+     */
+    @Test
+    public void modifyOrder_listsTheTestsOfAnOrderNotYetCollectedAndSavesTheirBoxes() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        save(orderEntryOnly(labNo), 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.existingTests").isEmpty())
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].id").value("1"))
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].value").isNotEmpty()).andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        edit.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", true);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+    }
+
+    @Test
+    public void post_aLaterSaveOfTheOrder_recordsOnlyTheBoxesThatChanged() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = orderEntryOnly(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", false);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = orderEntryOnly(labNo);
+        resave.set("patientProperties", order.get("patientProperties"));
+        ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
+        resave.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", true);
+        save(resave, 200);
+
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 EMAIL ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Modify Order reads the order's patient boxes with its tests,
+     * and its save stores what the user changed. The edit form used to carry the
+     * boxes and drop them.
+     */
+    @Test
+    public void modifyOrder_readsThePatientBoxesAndSavesWhatChanged() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", true).put("email", false);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].testId").value("1"))
+                .andExpect(jsonPath("$.patientMessageChoices[0].sms").value(true))
+                .andExpect(jsonPath("$.patientMessageChoices[0].testName").isNotEmpty())
+                .andExpect(jsonPath("$.patientHasContact").value(false))
+                .andExpect(jsonPath("$.patientHasPhone").value(false)).andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        ObjectNode box = (ObjectNode) edit.get("patientMessageChoices").get(0);
+        box.put("sms", false);
+        box.put("email", true);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID, "1 SMS unticked by " + TEST_SYS_USER_ID,
+                "1 EMAIL ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    @Test
+    public void modifyOrder_saysWhetherThePatientHasAPhoneOrEmail() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ((ObjectNode) order.get("patientProperties")).put("primaryPhone", "+256 700 000 001");
+        save(order, 200);
+
+        mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(true));
+    }
+
+    @Test
+    public void modifyOrder_anEmailIsAContactButNotAPhone() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ((ObjectNode) order.get("patientProperties")).put("email", "opm.patient@example.org");
+        save(order, 200);
+
+        mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(false));
+    }
+
+    /**
+     * OGC-1506 FR-F3: "Include the result" is read back and saved with the boxes in
+     * Modify Order.
+     */
+    @Test
+    public void modifyOrder_readsAndSavesIncludeTheResult() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", true).put("email", false)
+                .put("includeResult", true);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].includeResult").value(true))
+                .andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        ((ObjectNode) edit.get("patientMessageChoices").get(0)).put("includeResult", false);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID, "1 RESULT ticked by " + TEST_SYS_USER_ID,
+                "1 RESULT unticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
     @Test
     public void post_emptyBody_isRejectedAsBadRequest_notAsAServerError() throws Exception {
         MvcResult result = save("{}", 400)
@@ -944,6 +1138,42 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                         + " JOIN clinlims.sample_requester sr ON sr.id = h.reference_id"
                         + " WHERE upper(r.name) = 'SAMPLE_REQUESTER' AND h.activity = 'U' AND sr.sample_id = ?::numeric"
                         + " AND sr.requester_id = 1", String.class, sampleIdFor(accessionNumber)));
+    }
+
+    /** Enter Order's save: the order and its requested test 1, no sample yet. */
+    private ObjectNode orderEntryOnly(String labNo) {
+        ObjectNode order = clinicalOrder(labNo);
+        order.put("orderEntryOnly", true);
+        order.put("sampleXML", emptySampleManifest());
+        order.putArray("requestedSampleTypes").addObject().put("typeOfSampleId", "1").put("requestedTests", "1");
+        return order;
+    }
+
+    private void clearPatientMessages() {
+        jdbc.update("DELETE FROM clinlims.order_patient_message_event");
+        jdbc.update("DELETE FROM clinlims.order_patient_message");
+        jdbc.update("DELETE FROM clinlims.order_patient_message_asked");
+    }
+
+    private boolean markedAsMadeWithTheBlock(String sampleId) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.order_patient_message_asked WHERE sample_id = ?::numeric", Integer.class,
+                sampleId) == 1;
+    }
+
+    private List<String> patientMessageRows(String sampleId) {
+        return jdbc.queryForList(
+                "SELECT test_id::text || ' sms=' || sms || ' email=' || email"
+                        + " FROM clinlims.order_patient_message WHERE sample_id = ?::numeric ORDER BY test_id",
+                String.class, sampleId);
+    }
+
+    private List<String> patientMessageEvents(String sampleId) {
+        return jdbc.queryForList(
+                "SELECT test_id::text || ' ' || channel || ' ' || CASE WHEN ticked THEN 'ticked'"
+                        + " ELSE 'unticked' END || ' by ' || COALESCE(sys_user_id::text, '-')"
+                        + " FROM clinlims.order_patient_message_event WHERE sample_id = ?::numeric ORDER BY id",
+                String.class, sampleId);
     }
 
     private String sampleIdFor(String accessionNumber) {

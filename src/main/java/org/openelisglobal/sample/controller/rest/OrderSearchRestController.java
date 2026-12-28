@@ -56,6 +56,7 @@ import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.service.PanelService;
@@ -143,6 +144,8 @@ public class OrderSearchRestController extends BaseRestController {
     @Lazy
     @Autowired
     private ContainerTypeService containerTypeService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Lazy
     @Autowired
     private FhirTransformService fhirTransformService;
@@ -744,6 +747,7 @@ public class OrderSearchRestController extends BaseRestController {
                 Map<String, Object> orderData = new HashMap<>();
                 orderData.put("patientProperties", patientData);
                 orderData.put("patientUpdateStatus", "UPDATE");
+                orderData.put("patientMessageChoices", orderPatientMessageService.choicesFor(sample.getId()));
                 response.put("orderData", orderData);
             }
 
