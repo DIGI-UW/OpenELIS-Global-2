@@ -16,6 +16,10 @@ import { NotificationContext } from "../../layout/Layout";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import { hasRole, Roles } from "../../utils/Utils";
 
+// The fields hold the typed text, because converting on each keystroke would
+// drop the start of a value such as -0.5.
+const toNumber = (value) => parseFloat(value) || 0;
+
 function TemperatureThresholds() {
   const intl = useIntl();
   const { setNotificationVisible, addNotification } =
@@ -54,9 +58,9 @@ function TemperatureThresholds() {
       const initialThresholds = {};
       deviceList.forEach((device) => {
         initialThresholds[device.id] = {
-          targetTemperature: device.targetTemperature || -20,
-          warningThreshold: device.warningThreshold || -18,
-          criticalThreshold: device.criticalThreshold || -15,
+          targetTemperature: device.targetTemperature ?? -20,
+          warningThreshold: device.warningThreshold ?? -18,
+          criticalThreshold: device.criticalThreshold ?? -15,
           pollInterval: device.pollingIntervalSeconds || 60,
         };
       });
@@ -83,7 +87,7 @@ function TemperatureThresholds() {
       ...prev,
       [deviceId]: {
         ...prev[deviceId],
-        [field]: parseFloat(value) || 0,
+        [field]: value,
       },
     }));
   };
@@ -97,10 +101,10 @@ function TemperatureThresholds() {
         if (deviceThresholds) {
           await updateDeviceThresholds(
             device.id,
-            deviceThresholds.targetTemperature,
-            deviceThresholds.warningThreshold,
-            deviceThresholds.criticalThreshold,
-            deviceThresholds.pollInterval,
+            toNumber(deviceThresholds.targetTemperature),
+            toNumber(deviceThresholds.warningThreshold),
+            toNumber(deviceThresholds.criticalThreshold),
+            toNumber(deviceThresholds.pollInterval),
           );
         }
       }
@@ -202,7 +206,7 @@ function TemperatureThresholds() {
                         })}
                         type="number"
                         step="0.1"
-                        value={deviceThresholds.targetTemperature || ""}
+                        value={deviceThresholds.targetTemperature ?? ""}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -219,7 +223,7 @@ function TemperatureThresholds() {
                         })}
                         type="number"
                         step="0.1"
-                        value={deviceThresholds.warningThreshold || ""}
+                        value={deviceThresholds.warningThreshold ?? ""}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -236,7 +240,7 @@ function TemperatureThresholds() {
                         })}
                         type="number"
                         step="0.1"
-                        value={deviceThresholds.criticalThreshold || ""}
+                        value={deviceThresholds.criticalThreshold ?? ""}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -252,7 +256,7 @@ function TemperatureThresholds() {
                           id: "coldStorage.pollInterval",
                         })}
                         type="number"
-                        value={deviceThresholds.pollInterval || ""}
+                        value={deviceThresholds.pollInterval ?? ""}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
