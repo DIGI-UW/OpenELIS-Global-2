@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="074-order-site-contact" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <and>
+    <tableExists schemaName="clinlims" tableName="sample_requester"/>
+    <not>
+     <columnExists schemaName="clinlims" tableName="sample_requester" columnName="contact_email"/>
+    </not>
+   </and>
+  </preConditions>
+  <comment>OGC-1506 FR-B8: a phone, fax or email typed for the referring site at order entry is kept for that order only, on the order's link to the site, instead of rewriting the organization record. Empty means the order uses the organization's own. Sized as the organization's own columns.</comment>
+  <addColumn schemaName="clinlims" tableName="sample_requester">
+   <column name="contact_phone" type="VARCHAR(20)"/>
+   <column name="contact_fax" type="VARCHAR(20)"/>
+   <column name="contact_email" type="VARCHAR(255)"/>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="sample_requester" columnName="contact_phone"/>
+   <dropColumn schemaName="clinlims" tableName="sample_requester" columnName="contact_fax"/>
+   <dropColumn schemaName="clinlims" tableName="sample_requester" columnName="contact_email"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

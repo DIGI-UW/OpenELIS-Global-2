@@ -530,3 +530,35 @@ describe("the patient column of an order taken without a patient (OGC-1239)", ()
     ).not.toBeInTheDocument();
   });
 });
+
+describe("leaving the dashboard before its list arrives", () => {
+  it("drops the late list instead of updating a dashboard that has closed", () => {
+    const pending = [];
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/dashboard")) {
+        pending.push(callback);
+      }
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { unmount } = renderDashboard();
+      unmount();
+
+      pending.forEach((callback) =>
+        callback({
+          orders: ORDERS,
+          paging: { currentPage: 1, totalPages: 1 },
+        }),
+      );
+
+      expect(pending.length).toBeGreaterThan(0);
+      expect(
+        error.mock.calls.filter((call) =>
+          String(call[0]).includes("unmounted component"),
+        ),
+      ).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+});

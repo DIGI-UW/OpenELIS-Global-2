@@ -133,6 +133,7 @@ vi.mock("../../nonconform/common/InlineNceForm", () => ({
 
 import UnifiedResults, { RunEntry } from "./UnifiedResults";
 import { chooseLabUnit } from "./chooseLabUnit.test-utils";
+import { clearMethodChoices } from "./methodChoices";
 
 const row = (overrides: Record<string, unknown>) => ({
   id: null,
@@ -300,6 +301,36 @@ const answerSaves = (byAnalysis: Record<string, unknown> = {}) =>
         },
       );
     },
+  );
+
+/** Saves answer as answerSaves does; a disposition call gets the given answer. */
+const answerSavesAndDisposition = (disposition: unknown) =>
+  utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+    (url: string, _body: string, callback: (data: unknown) => void) =>
+      callback(
+        String(url).startsWith("/rest/sample-management/")
+          ? disposition
+          : {
+              resultId: `r${String(url).split("/")[4]}`,
+              analysisStatusId: "15",
+            },
+      ),
+  );
+
+const dispositionCalls = () =>
+  utilsMock.postToOpenElisServerJsonResponse.mock.calls
+    .map(([url]: [string]) => url)
+    .filter((url: string) => url.startsWith("/rest/sample-management/"));
+
+const worklistLoads = () =>
+  utilsMock.getFromOpenElisServer.mock.calls.filter(([url]: [string]) =>
+    url.startsWith("/rest/LogbookResults"),
+  ).length;
+
+const notices = () =>
+  notify.addNotification.mock.calls.map(
+    ([notification]: unknown[]) =>
+      notification as { kind: string; message: string },
   );
 
 const summary = () =>
@@ -1051,7 +1082,7 @@ describe("OGC-1766: Save all on the unified Results page", () => {
   it("keeps the other rows' changes when an NCE cancels a test and the rows reload", () => {
     const withItem = { ...GLUCOSE, sampleItemId: "41" };
     renderPage([withItem, UREA]);
-    answerSaves();
+    answerSavesAndDisposition({ success: true, analysisId: "801" });
 
     type("802-primary", "7");
     fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
@@ -1071,6 +1102,56 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     ).toHaveLength(2);
     expect(field("802-primary").value).toBe("7");
     expect(saveAll()).toHaveTextContent("Save all (1)");
+  });
+
+  it("orders a retest in one call and reloads the rows", () => {
+    renderPage([{ ...GLUCOSE, sampleItemId: "41" }, UREA]);
+    answerSavesAndDisposition({ success: true, analysisId: "901" });
+    const loaded = worklistLoads();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByTestId("nce-toggle-801-primary"));
+    fireEvent.click(screen.getByTestId("disposition-RETEST"));
+    fireEvent.click(screen.getByTestId("nce-filed"));
+
+    expect(dispositionCalls()).toEqual(["/rest/sample-management/retest-test"]);
+    expect(
+      JSON.parse(
+        utilsMock.postToOpenElisServerJsonResponse.mock.calls.find(
+          ([url]: [string]) => url === "/rest/sample-management/retest-test",
+        )[1],
+      ),
+    ).toEqual({ analysisId: "801", sampleItemId: "41" });
+    expect(notices()).toContainEqual(
+      expect.objectContaining({ kind: "success", message: "Retest ordered." }),
+    );
+    expect(worklistLoads()).toBe(loaded + 1);
+  });
+
+  it("says why a refused retest was not ordered and does not claim it was", () => {
+    renderPage([{ ...GLUCOSE, sampleItemId: "41" }, UREA]);
+    answerSavesAndDisposition({
+      status: 400,
+      error: "Invalid State",
+      message: "Cannot retest on sample item 41: all volume has been dispensed",
+    });
+    const loaded = worklistLoads();
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Expand row/i })[0]);
+    fireEvent.click(screen.getByTestId("nce-toggle-801-primary"));
+    fireEvent.click(screen.getByTestId("disposition-RETEST"));
+    fireEvent.click(screen.getByTestId("nce-filed"));
+
+    expect(notices()).toContainEqual({
+      kind: "error",
+      title: expect.any(String),
+      message:
+        "The result disposition was not applied. Cannot retest on sample item 41: all volume has been dispensed",
+    });
+    expect(notices().map((notice) => notice.message)).not.toContain(
+      "Retest ordered.",
+    );
+    expect(worklistLoads()).toBe(loaded);
   });
 
   it("saves two parts of one analysis in turn, the second under the version the first save returned", async () => {
@@ -1214,5 +1295,94 @@ describe("OGC-1766: Save all on the unified Results page", () => {
     fireEvent.click(saveAll());
     await waitFor(() => expect(savesTo("801")).toHaveLength(1));
     expect(payload("801").testResult.note).toBe("Repeated and confirmed.");
+  });
+});
+
+describe("#2891: the test's default method on a saved result", () => {
+  /** Glucose links EIA and PCR; PCR is its default. */
+  const answerGlucoseMethods = () => {
+    const page = utilsMock.getFromOpenElisServer.getMockImplementation()!;
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (endPoint: string, callback: (data: unknown) => void) =>
+        endPoint === "/rest/methods-for-test/31"
+          ? callback({
+              methods: [
+                { id: "39", value: "EIA" },
+                { id: "40", value: "PCR" },
+              ],
+              defaultMethodId: "40",
+            })
+          : page(endPoint, callback),
+    );
+  };
+
+  const method = () =>
+    document.getElementById("method-801-primary") as HTMLSelectElement;
+
+  const expandGlucose = () =>
+    fireEvent.click(screen.getAllByRole("button", { name: "Expand row" })[0]);
+
+  beforeEach(() => {
+    cleanup();
+    clearMethodChoices();
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerJsonResponse.mockReset();
+    notify.addNotification.mockReset();
+    esig.isEsigEnabled.mockReset().mockResolvedValue({ enabled: false });
+    esig.isUserCertified.mockReset().mockResolvedValue({ certified: true });
+    rowButton.runsBeforeSign = false;
+    rowButton.grants = null;
+    rowButton.results = [];
+    window.localStorage.clear();
+  });
+
+  it("saves the default the row showed when the user left Method alone", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    expect(saveAll()).toHaveTextContent("Save all (0)");
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("40");
+  });
+
+  it("saves no method when the user cleared it, and does not offer the default again", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    fireEvent.change(method(), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Collapse row" }));
+    expect(method()).toBeNull();
+    expandGlucose();
+    await waitFor(() => expect(method()).toBeInTheDocument());
+    expect(method()).toHaveValue("");
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("");
+  });
+
+  it("saves the method the user picked over the default", async () => {
+    renderPage([{ ...GLUCOSE, testMethod: "" }]);
+    answerGlucoseMethods();
+    answerSaves();
+
+    expandGlucose();
+    await waitFor(() => expect(method()).toHaveValue("40"));
+    fireEvent.change(method(), { target: { value: "39" } });
+    type("801-primary", "50");
+    fireEvent.click(screen.getAllByTestId("save-button")[0]);
+
+    await waitFor(() => expect(savesTo("801")).toHaveLength(1));
+    expect(payload("801").testResult.testMethod).toBe("39");
   });
 });

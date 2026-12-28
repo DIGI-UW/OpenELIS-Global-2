@@ -52,9 +52,7 @@ public class OrderProgramsDashboardController extends BaseRestController {
         if (requestedPage == null || requestedPage.isBlank()) {
 
             List<ProgramSample> samples = programSampleLabUnitScope.visible(getSysUserId(request),
-                    (filter != null && !filter.isEmpty())
-                            ? programSampleService.getProgramSamplesByAccessionNumberOrProgramName(filter)
-                            : programSampleService.getAll());
+                    programSampleService.getOrderProgramEntries(filter));
 
             orderPrograms = samples.stream().map(this::convertToOrderPrograms).toList();
 
