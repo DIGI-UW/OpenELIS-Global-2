@@ -201,6 +201,13 @@ it("does not offer to add a panel the isolate already has", async () => {
     within(panel).getByRole("option", { name: /Gram-negative/ }),
   ).toBeDisabled();
   expect(within(panel).getByRole("option", { name: "Urine v1" })).toBeEnabled();
+  expect(panel).toHaveValue("");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: t("save"),
+      exact: true,
+    }),
+  ).toBeDisabled();
 });
 it("starts a run with no technique chosen and keeps Save off until one is", async () => {
   const { modal, indication, save } = await startDialog(
