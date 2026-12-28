@@ -3,7 +3,6 @@ package org.openelisglobal.result.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.InvocationTargetException;
-import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
@@ -18,7 +17,6 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
-import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
@@ -27,7 +25,6 @@ import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.paging.PagingUtility;
-import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.registration.ResultUpdateRegister;
@@ -43,8 +40,7 @@ import org.openelisglobal.eqa.service.EQACycleSubmissionService;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
-import org.openelisglobal.notifications.dao.NotificationDAO;
-import org.openelisglobal.notifications.entity.Notification;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.referral.service.ReferralTypeService;
@@ -68,19 +64,16 @@ import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.resultrun.service.RunQcService;
 import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
 import org.openelisglobal.sample.service.SampleService;
-import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.search.service.SearchResultsService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.statusofsample.util.StatusRules;
-import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.valueholder.TestSection;
-import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -152,8 +145,6 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     @Autowired
     private RunQcService runQcService;
     @Autowired
-    private AnalysisAnchorService analysisAnchorService;
-    @Autowired
     private FhirTransformService fhirTransformService;
     @Autowired
     private UserService userService;
@@ -166,13 +157,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
     @Autowired
     SampleItemService sampleItemService;
     @Autowired
-    private UserRoleService userRoleService;
-    @Autowired
     private SampleHumanService sampleHumanService;
     @Autowired
-    private NotificationDAO notificationDAO;
-    @Autowired
-    private SystemUserService systemUserService;
+    private StatPriorityNotificationService statPriorityNotificationService;
     @Autowired
     private org.openelisglobal.notifications.service.HeaderNotificationService headerNotificationService;
     @Autowired
@@ -567,6 +554,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
         updaters.add(acknowledgementService.acknowledgementRecorder(alerts,
                 ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY, getSysUserId(request)));
 
+        Set<String> raised = priorityRaisedBefore(actionDataSet.getModifiedItems().stream()
+                .map(TestResultItem::getAnalysisId).filter(Objects::nonNull).toList());
         ResultUtil.createResultsFromItems(actionDataSet, supportReferrals, alwaysValidate, useTechnicianName,
                 statusRuleSet, request);
         ResultUtil.createAnalysisOnlyUpdates(actionDataSet, request);
@@ -591,9 +580,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             } catch (FhirTransformationException | FhirPersistanceException e) {
                 LogEvent.logError(e);
             }
-            List<Analysis> newResultAnalyses = actionDataSet.getNewResults().stream().map(a -> a.result.getAnalysis())
-                    .collect(Collectors.toList());
-            sendStatResultNotifications(newResultAnalyses);
+            sendStatResultNotifications(
+                    actionDataSet.getNewResults().stream().map(rs -> rs.result).collect(Collectors.toList()));
 
             String currentUser = getSysUserId(request);
             // Reflex / calculated tests triggered by this result entry: surface in
@@ -617,7 +605,6 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
                 // original value did not.
                 List<ResultSet> alertable = new ArrayList<>(actionDataSet.getNewResults());
                 alertable.addAll(actionDataSet.getModifiedResults());
-                Set<String> raised = new HashSet<>();
                 alertable.forEach(rs -> {
                     try {
                         testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
@@ -837,45 +824,33 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
         }
     }
 
-    void sendStatResultNotifications(List<Analysis> newResultAnalyses) {
-        if (newResultAnalyses == null || newResultAnalyses.isEmpty()) {
-            return;
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results, whose validators were told when they became one (OGC-1506).
+     * A read that fails leaves the set empty, so the save goes ahead and at worst
+     * repeats a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
         }
-        List<String> systemUserIds = userRoleService.getUserIdsForRole(Constants.ROLE_VALIDATION);
-        if (systemUserIds == null || systemUserIds.isEmpty()) {
-            return;
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
         }
-        String message = MessageUtil.getMessage("notification.result.stat");
-        String prefix = (message != null && message.endsWith(" ")) ? message : message + " ";
-        for (String userId : systemUserIds) {
-            // Pool-anchored analyses have analysis.sampleItem == null; resolve
-            // the owning Sample via AnalysisAnchorService so vector orders
-            // don't NPE in this STAT-notification path.
-            List<Analysis> userAnalyses = userService
-                    .filterAnalysesByLabUnitRoles(userId, newResultAnalyses, Constants.ROLE_VALIDATION).stream()
-                    .filter(a -> {
-                        Sample s = analysisAnchorService.resolveSample(a);
-                        return s != null && OrderPriority.STAT.equals(s.getPriority());
-                    }).collect(Collectors.toList());
+    }
 
-            if (userAnalyses != null && !userAnalyses.isEmpty()) {
-                List<String> userTests = userAnalyses.stream().map(a -> {
-                    Sample s = analysisAnchorService.resolveSample(a);
-                    String accession = s != null ? s.getAccessionNumber() : "";
-                    return AlphanumAccessionValidator.convertAlphaNumLabNumForDisplay(accession) + " - "
-                            + a.getTest().getLocalizedName();
-                }).collect(Collectors.toList());
-                String testString = String.join(", ", userTests);
-                try {
-                    Notification notification = new Notification();
-                    notification.setMessage(prefix + testString);
-                    notification.setUser(systemUserService.getUserById(userId));
-                    notification.setCreatedDate(OffsetDateTime.now());
-                    notification.setReadAt(null);
-                    notificationDAO.save(notification);
-                } catch (Exception e) {
-                }
-            }
+    /**
+     * The results are already saved here, so a notice that cannot be sent is logged
+     * and never turns the save into a failure.
+     */
+    void sendStatResultNotifications(List<Result> newResults) {
+        try {
+            statPriorityNotificationService.notifyStatResults(newResults);
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT result notices", e);
         }
     }
 }

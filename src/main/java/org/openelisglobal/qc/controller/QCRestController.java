@@ -290,9 +290,15 @@ public class QCRestController extends BaseRestController {
      */
     @PostMapping("/controlLot/{id}/statistics/initialRuns")
     public ResponseEntity<Object> calculateInitialRunsStatistics(@PathVariable("id") String id,
-            @RequestParam Integer requiredRuns) {
+            @RequestParam Integer requiredRuns, HttpServletRequest request) {
         try {
-            QCStatistics statistics = statisticsService.calculateInitialRunsStatistics(id, requiredRuns);
+            String sysUserIdStr = getSysUserId(request);
+            if (sysUserIdStr == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(MessageUtil.getMessage("error.unauthorized"));
+            }
+            Integer systemUserId = Integer.parseInt(sysUserIdStr);
+            QCStatistics statistics = statisticsService.calculateInitialRunsStatistics(id, requiredRuns, systemUserId);
             return ResponseEntity.ok(statistics);
         } catch (IllegalArgumentException e) {
             LogEvent.logWarn("QCRestController", "calculateInitialRunsStatistics", e.getMessage());
@@ -310,9 +316,15 @@ public class QCRestController extends BaseRestController {
      */
     @PostMapping("/controlLot/{id}/statistics/rolling")
     public ResponseEntity<Object> calculateRollingStatistics(@PathVariable("id") String id,
-            @RequestParam Integer windowSize) {
+            @RequestParam Integer windowSize, HttpServletRequest request) {
         try {
-            QCStatistics statistics = statisticsService.calculateRollingStatistics(id, windowSize);
+            String sysUserIdStr = getSysUserId(request);
+            if (sysUserIdStr == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(MessageUtil.getMessage("error.unauthorized"));
+            }
+            Integer systemUserId = Integer.parseInt(sysUserIdStr);
+            QCStatistics statistics = statisticsService.calculateRollingStatistics(id, windowSize, systemUserId);
             return ResponseEntity.ok(statistics);
         } catch (IllegalArgumentException e) {
             LogEvent.logWarn("QCRestController", "calculateRollingStatistics", e.getMessage());

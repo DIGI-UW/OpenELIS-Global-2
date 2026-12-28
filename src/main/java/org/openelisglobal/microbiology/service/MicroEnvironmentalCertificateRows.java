@@ -38,9 +38,11 @@ public final class MicroEnvironmentalCertificateRows {
                 table.addCell(style.column(message(key)));
             for (var test : java.util.stream.Stream.concat(report.initial.stream(), report.additional.stream())
                     .toList()) {
+                String name = test.performingLab() == null ? test.name()
+                        : test.name() + " ("
+                                + MessageUtil.getMessage("microbiology.m6.performedAt", test.performingLab()) + ")";
                 for (var value : test.values())
-                    row(table, style, test.name() + " / " + value.component(), value.value(), "\u2014",
-                            message("released"));
+                    row(table, style, name + " / " + value.component(), value.value(), "\u2014", message("released"));
                 notes(table, style, report, "RESULT", test.analysisId());
             }
             for (var culture : report.cultures) {
