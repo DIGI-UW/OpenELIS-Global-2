@@ -2,20 +2,32 @@ package org.openelisglobal.workplan.controller;
 
 import static org.junit.Assert.assertTrue;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.workplan.form.WorkplanForm;
+import org.springframework.context.MessageSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.validation.BeanPropertyBindingResult;
 
 public class PrintWorkplanReportControllerUnitTest {
 
+    private Object originalMessageSource;
+
     @Before
     public void setUp() {
+        Object messageUtil = ReflectionTestUtils.getField(MessageUtil.class, "instance");
+        originalMessageSource = messageUtil == null ? null : ReflectionTestUtils.getField(messageUtil, "messageSource");
         MessageUtil.setMessageSource(new StaticMessageSource());
+    }
+
+    @After
+    public void restoreMessageSource() {
+        MessageUtil.setMessageSource((MessageSource) originalMessageSource);
     }
 
     @Test
