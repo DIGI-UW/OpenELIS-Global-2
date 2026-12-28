@@ -69,6 +69,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstService ast;
     @Autowired
+    private MicroShippedIsolateFhirService shippedResults;
+    @Autowired
     private MicrobiologyReferenceAdminService referenceAdmin;
     @Autowired
     private MicroAstPanelAssignmentService panelAssignments;
@@ -291,6 +293,48 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             assertThrows(IllegalArgumentException.class, () -> workspace.pick(c.getId(), r, writer));
         }
         assertTrue(reload().isolates.isEmpty());
+    }
+
+    @Test
+    public void aShippedIsolateCarriesItsIdentificationAndAstAsObservationsOnItsSpecimen() {
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String id = pick();
+        var r = new MicroIsolateWorkspaceRequestForm();
+        r.sampleTypeId = isolateType.getId();
+        r.purpose = "LABEL";
+        workspace.act(c.getId(), id, "sample-item", r, writer);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        em.flush();
+        em.clear();
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String specimen = "Specimen/" + item.getFhirUuidAsString();
+
+        var observations = shippedResults.observations(item);
+
+        assertEquals(2, observations.size());
+        var organism = observations.get(0);
+        assertEquals("11475-1", organism.getCode().getCodingFirstRep().getCode());
+        assertEquals(ref.organism().getWhonetCode(), organism.getValueCodeableConcept().getCodingFirstRep().getCode());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, organism.getStatus());
+        assertEquals(specimen, organism.getSpecimen().getReference());
+        var reading = observations.get(1);
+        assertEquals(ref.antibiotic().getWhonetCode(), reading.getCode().getCodingFirstRep().getCode());
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals("S", reading.getInterpretationFirstRep().getCodingFirstRep().getCode());
+        assertEquals("MIC", reading.getMethod().getText());
+        assertEquals(ref.standard().getAuthority() + " " + ref.standard().getVersion(),
+                reading.getExtensionByUrl(shippedResults.standardExtension()).getValue().primitiveValue());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.PRELIMINARY, reading.getStatus());
+        assertEquals(specimen, reading.getSpecimen().getReference());
+    }
+
+    @Test
+    public void aShippedSampleThatIsNotAnIsolateCarriesNoResults() {
+        assertTrue(shippedResults.observations(sampleItems.get(source.getId())).isEmpty());
     }
 
     @Test
