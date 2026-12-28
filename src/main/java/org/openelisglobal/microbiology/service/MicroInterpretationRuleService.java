@@ -63,6 +63,10 @@ public class MicroInterpretationRuleService {
         return rule;
     }
 
+    public List<org.openelisglobal.microbiology.form.MicroInterpretationRuleHistoryForm> getHistory(String ruleId) {
+        return List.of();
+    }
+
     public List<MicroInterpretationRuleForm> getRules() {
         return rules.getAll().stream().map(rule -> {
             MicroInterpretationRuleForm form = toForm(rule);

@@ -1572,6 +1572,46 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anAlwaysResistantRuleStartsAtVersionOneAndEachChangeAddsAVersionToItsHistory() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        assertEquals(1, rule.getVersion());
+
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        interpretationRules.save(form, writer);
+        em.flush();
+
+        assertEquals(Integer.valueOf(2), interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id))
+                .findFirst().orElseThrow().version);
+        var history = interpretationRules.getHistory(rule.getId());
+        assertEquals(List.of(1, 2), history.stream().map(h -> h.version()).toList());
+        assertNull(history.get(0).beforeValue());
+        assertTrue(history.get(1).beforeValue().contains("EUCAST expected phenotypes\""));
+        assertTrue(history.get(1).afterValue().contains("EUCAST expected phenotypes 2026"));
+    }
+
+    @Test
+    public void aReadingAnAlwaysResistantRuleForcesRecordsTheRuleVersion() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        em.flush();
+        var run = start(isolate);
+
+        var reading = readings.get(enter(run, "4").get(1).getId()).orElseThrow();
+
+        assertEquals(Integer.valueOf(2), reading.getOverrideRuleVersion());
+        assertTrue(reading.getOverrideReason(), reading.getOverrideReason().endsWith("(v2)"));
+        var event = ast.getOverrideHistoryForRun(run.getId()).stream().filter(e -> reading.getId().equals(e.readingId))
+                .findFirst().orElseThrow();
+        assertEquals(Integer.valueOf(2), event.ruleVersion);
+    }
+
+    @Test
     public void alwaysResistantRuleOverridesAMeasuredSusceptibleReadingAndBlocksReviewUntilChecked() {
         var rule = alwaysResistant(reference.organism().getId(), null);
         var run = start(isolate);

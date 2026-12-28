@@ -87,4 +87,8 @@ public class MicroInterpretationRule extends BaseObject<String> {
     public void setActive(boolean value) {
         active = value;
     }
+
+    public int getVersion() {
+        return 1;
+    }
 }
