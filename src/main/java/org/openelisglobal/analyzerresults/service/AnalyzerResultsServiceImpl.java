@@ -161,6 +161,17 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean differsFromEarlierReadings(AnalyzerResults row) {
+        if (!isUnheldCopy(row)) {
+            return false;
+        }
+        List<AnalyzerResults> earlier = otherReadingsOf(row).stream().filter(other -> stagedBefore(other, row))
+                .toList();
+        return !earlier.isEmpty() && earlier.stream().noneMatch(other -> sameValue(row, other));
+    }
+
+    @Override
     @Transactional
     public void removeFromReview(List<AnalyzerResults> rows, String sysUserId) {
         Set<String> handledIds = new HashSet<>();

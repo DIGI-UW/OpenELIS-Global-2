@@ -41,6 +41,7 @@ export interface RunExceptionRecord {
   mapping?: {
     analyzerId: string;
     focusTest: string;
+    focusSubIdentity?: string | null;
     focusValue?: string | null;
   } | null;
   hold?: {
@@ -83,6 +84,9 @@ export const mapNowUrl = (
     returnTo: `/Results?run=${runId}`,
     focusTest: mapping.focusTest,
   });
+  if (mapping.focusSubIdentity) {
+    query.set("focusSubIdentity", mapping.focusSubIdentity);
+  }
   if (mapping.focusValue) {
     query.set("focusValue", mapping.focusValue);
   }

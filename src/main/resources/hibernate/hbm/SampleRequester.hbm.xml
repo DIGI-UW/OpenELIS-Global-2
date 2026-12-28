@@ -20,5 +20,8 @@
         <property name="sampleId" column="sample_id" />
         <property name="requesterTypeId" column="requester_type_id" />
         <property name="requesterId" column="requester_id" />
+        <property name="contactPhone" column="contact_phone" />
+        <property name="contactFax" column="contact_fax" />
+        <property name="contactEmail" column="contact_email" />
     </class>
 </hibernate-mapping>
