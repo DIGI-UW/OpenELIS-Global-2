@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -9,9 +11,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.openelisglobal.microbiology.dao.MicroAntibioticDAO;
+import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
+import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
+import org.openelisglobal.microbiology.valueholder.MicroIsolate;
+import org.openelisglobal.microbiology.valueholder.MicroOrganism;
+import org.openelisglobal.organization.service.OrganizationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,24 +30,76 @@ public class MicroReferralDiscrepancyService {
             String grade) {
     }
 
+    public record Flags(String isolateLabel, String organism, List<Comparison> agents, Timestamp at) {
+    }
+
+    public record Count(String referringLabId, String referringLab, String grade, long count) {
+    }
+
     private static final Set<String> RETIRED_RUNS = Set.of("CANCELLED", "INVALIDATED");
 
     private final MicroReferringResultService referring;
     private final MicroAstService ast;
     private final MicroAntibioticDAO antibiotics;
+    private final MicroOrganismDAO organisms;
+    private final MicroIsolateDAO isolates;
+    private final OrganizationService organizations;
 
     public MicroReferralDiscrepancyService(MicroReferringResultService referring, MicroAstService ast,
-            MicroAntibioticDAO antibiotics) {
+            MicroAntibioticDAO antibiotics, MicroOrganismDAO organisms, MicroIsolateDAO isolates,
+            OrganizationService organizations) {
         this.referring = referring;
         this.ast = ast;
         this.antibiotics = antibiotics;
+        this.organisms = organisms;
+        this.isolates = isolates;
+        this.organizations = organizations;
     }
 
     @Transactional(readOnly = true)
     public List<Comparison> compare(String isolateId) {
-        var site = referring.get(isolateId).agents();
-        if (site.isEmpty())
-            return List.of();
+        return compare(isolateId, latestCphl(isolateId));
+    }
+
+    @Transactional(readOnly = true)
+    public Flags flags(MicroIsolate isolate) {
+        var cphl = latestCphl(isolate.getId());
+        var agents = compare(isolate.getId(), cphl).stream().filter(c -> c.grade() != null).toList();
+        var organism = organism(isolate);
+        if (organism == null && agents.isEmpty())
+            return null;
+        var at = Stream
+                .concat(Stream.ofNullable(isolate.getIdentifiedAt()),
+                        cphl.values().stream().map(MicroAstReading::getCreatedAt))
+                .max(Comparator.naturalOrder()).orElse(isolate.getCreatedAt());
+        return new Flags(isolate.getIsolateLabel(), organism, agents, at);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Count> counts(LocalDate from, LocalDate to) {
+        Map<List<String>, Long> tally = new HashMap<>();
+        for (var isolate : isolates.getReferredBetween(Timestamp.valueOf(from.atStartOfDay()),
+                Timestamp.valueOf(to.plusDays(1).atStartOfDay()))) {
+            var flags = flags(isolate);
+            if (flags == null)
+                continue;
+            Stream.concat(Stream.ofNullable(flags.organism()), flags.agents().stream().map(Comparison::grade)).forEach(
+                    grade -> tally.merge(List.of(isolate.getReceivedFromOrganizationId(), grade), 1L, Long::sum));
+        }
+        return tally.entrySet().stream().map(e -> {
+            var lab = organizations.get(e.getKey().get(0));
+            return new Count(e.getKey().get(0), lab == null ? null : lab.getOrganizationName(), e.getKey().get(1),
+                    e.getValue());
+        }).sorted(Comparator.comparing(Count::referringLab, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(Count::grade)).toList();
+    }
+
+    public String organism(MicroIsolate isolate) {
+        return organism(organismName(isolate.getReportedOrganismId(), isolate.getReportedOrganismText()),
+                organismName(isolate.getOrganismId(), isolate.getPreliminaryOrganismText()));
+    }
+
+    private Map<String, MicroAstReading> latestCphl(String isolateId) {
         Map<String, MicroAstReading> cphl = new HashMap<>();
         for (var run : ast.getRunsForIsolate(isolateId)) {
             if (RETIRED_RUNS.contains(run.getStatus()))
@@ -50,6 +110,13 @@ public class MicroReferralDiscrepancyService {
                             (a, b) -> b.getCreatedAt().after(a.getCreatedAt()) ? b : a);
             }
         }
+        return cphl;
+    }
+
+    private List<Comparison> compare(String isolateId, Map<String, MicroAstReading> cphl) {
+        var site = referring.get(isolateId).agents();
+        if (site.isEmpty())
+            return List.of();
         Map<String, String> siteResults = new LinkedHashMap<>();
         Map<String, String> siteMethods = new HashMap<>();
         Map<String, String> names = new HashMap<>();
@@ -84,6 +151,11 @@ public class MicroReferralDiscrepancyService {
                     grade(category(site.get(agent)), category(cphl.get(agent)))));
         }
         return rows;
+    }
+
+    private String organismName(String id, String text) {
+        var fallback = text == null || text.isBlank() ? null : text.trim();
+        return id == null ? fallback : organisms.get(id).map(MicroOrganism::getDisplayName).orElse(fallback);
     }
 
     private static String effective(MicroAstReading reading) {

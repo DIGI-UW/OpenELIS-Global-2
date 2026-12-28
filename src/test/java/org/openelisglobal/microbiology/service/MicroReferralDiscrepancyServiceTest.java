@@ -11,7 +11,8 @@ import org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.C
 
 public class MicroReferralDiscrepancyServiceTest {
 
-    private final MicroReferralDiscrepancyService grading = new MicroReferralDiscrepancyService(null, null, null);
+    private final MicroReferralDiscrepancyService grading = new MicroReferralDiscrepancyService(null, null, null, null,
+            null, null);
 
     @Test
     public void theSameOrganismIsNoDiscrepancy() {

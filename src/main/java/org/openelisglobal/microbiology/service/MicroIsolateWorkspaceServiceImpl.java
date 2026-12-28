@@ -112,14 +112,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                             && senderCarrier(i, all, sources).map(j -> j.getId().equals(i.getId())).orElse(true),
                     i.getReceivedFromOrganizationId(), organizationName(i.getReceivedFromOrganizationId()),
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(),
-                    reportedName(i), mismatch(i),
-                    mismatch(i)
-                            ? discrepancies.organism(reportedName(i),
-                                    organismName(i.getOrganismId(), i.getPreliminaryOrganismText()))
-                            : null,
-                    discrepancies.compare(i.getId()), i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(),
-                    writer && !identified(i), validator && identified(i), validator && mismatch(i), version(i),
-                    history);
+                    reportedName(i), mismatch(i), discrepancies.organism(i), discrepancies.compare(i.getId()),
+                    i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
+                    validator && identified(i), validator && mismatch(i), version(i), history);
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());

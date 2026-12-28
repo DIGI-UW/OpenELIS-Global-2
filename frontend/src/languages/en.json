@@ -15061,6 +15061,8 @@
   "microbiology.isolateWorkspace.grade.VERY_MAJOR": "Very major error",
   "microbiology.isolateWorkspace.grade.MAJOR": "Major error",
   "microbiology.isolateWorkspace.grade.MINOR": "Minor error",
+  "microbiology.case.history.discrepancyAgent": "{agent} ({grade})",
+  "microbiology.enum.REFERRAL_DISCREPANCY": "Referral discrepancy",
   "microbiology.isolateWorkspace.nce.agentTitle": "Referral discrepancy: {label}, {agent}",
   "microbiology.isolateWorkspace.nce.agentDescription": "{label} from {lab}, {agent}: the referring lab read {site}, this laboratory read {cphl} ({grade, select, VERY_MAJOR {very major error} MAJOR {major error} MINOR {minor error} other {discrepancy}}).",
   "microbiology.m6.manualInterpretation": "Interpreted by the laboratory",

@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.daoimpl;
 
+import java.sql.Timestamp;
 import java.util.List;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -56,5 +57,16 @@ public class MicroIsolateDAOImpl extends BaseDAOImpl<MicroIsolate, String> imple
                         + " order by i.isolateLabel", MicroIsolate.class);
         query.setParameter("amendmentId", amendmentId);
         return query.list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MicroIsolate> getReferredBetween(Timestamp from, Timestamp to) {
+        return entityManager
+                .createQuery(
+                        "from MicroIsolate i where i.receivedFromOrganizationId is not null and i.cancelledAt is null"
+                                + " and i.createdAt >= :from and i.createdAt < :to",
+                        MicroIsolate.class)
+                .setParameter("from", from).setParameter("to", to).getResultList();
     }
 }

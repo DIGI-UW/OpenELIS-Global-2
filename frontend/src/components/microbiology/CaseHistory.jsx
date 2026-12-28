@@ -19,6 +19,22 @@ export default function CaseHistory({ activities, open = false }) {
   const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const note = (activity) => {
+    if (activity.activityType === "REFERRAL_DISCREPANCY") {
+      const { isolateLabel, organism, agents } = JSON.parse(
+        activity.structuredData,
+      );
+      const flags = agents.map(({ agent, grade }) =>
+        t("microbiology.case.history.discrepancyAgent", {
+          agent,
+          grade: t(`microbiology.isolateWorkspace.grade.${grade}`),
+        }),
+      );
+      if (organism)
+        flags.unshift(
+          t(`microbiology.isolateWorkspace.discrepancy.${organism}`),
+        );
+      return `${isolateLabel}: ${flags.join(", ")}`;
+    }
     if (
       [
         "CULTURE_PURPOSE_CHANGED",
