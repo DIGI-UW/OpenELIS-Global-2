@@ -4,6 +4,8 @@
  * Common helper functions for QC dashboard components.
  */
 
+import { format } from "date-fns";
+import { labWallClock } from "../../utils/labClock";
 import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
@@ -102,19 +104,18 @@ export const getZScoreBadgeType = (zScore) => {
 };
 
 /**
- * Formats an ISO timestamp to a localized date/time string.
+ * Formats a stored time in the site's date format (the pattern from
+ * useSiteDateFormat) and a 24-hour time. An instant, sent as epoch milliseconds
+ * or as ISO text with a zone, is shown on the lab's clock. ISO text without a
+ * zone names no instant to convert, so its date and time are shown as sent.
  */
-export const formatTimestamp = (isoString) => {
-  if (!isoString) return "—";
-  const date = new Date(isoString);
+export const formatTimestamp = (value, datePattern) => {
+  if (!value) return "—";
+  const date = new Date(value);
   if (isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const isInstant =
+    typeof value !== "string" || /(Z|[+-]\d{2}:?\d{2})$/.test(value);
+  return format(isInstant ? labWallClock(date) : date, `${datePattern} HH:mm`);
 };
 
 /**

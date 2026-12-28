@@ -157,6 +157,6 @@ public class LabOrderSearchProviderCollectorTest {
         provider.processRequest(request, response);
 
         assertSame(collector, ReflectionTestUtils.getField(provider, "collector"));
-        verify(ajaxServlet).sendData(anyString(), anyString(), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(anyString(), anyString(), eq(request), eq(response));
     }
 }
