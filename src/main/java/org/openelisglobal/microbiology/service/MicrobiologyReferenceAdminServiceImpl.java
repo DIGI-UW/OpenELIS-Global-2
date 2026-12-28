@@ -597,7 +597,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             return organizationService
                     .getOrganizationsByTypeName("organizationName", new String[] { "referring clinic", "dept" })
                     .stream().filter(org -> "Y".equals(org.getIsActive()))
-                    .map(org -> option(org.getId(), org.getOrganizationName(), null)).toList();
+                    .map(org -> option(org.getId(), MicroReportingRuleService.locationLabel(org), null)).toList();
         }
         if ("ast-panels".equals(resource)) {
             return panelDAO.search("", "ACTIVE", null, "name", 0, 1000).stream()

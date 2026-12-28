@@ -10,5 +10,5 @@ public interface MicroReportingRuleDAO extends BaseDAO<MicroReportingRule, Strin
     List<MicroReportingRule> getAll();
 
     Optional<MicroReportingRule> findBest(String antibioticId, String organismId, Set<String> organismGroups,
-            String sampleTypeId, String clinicalContext, Set<String> locationIds);
+            String sampleTypeId, String clinicalContext, List<String> locationIds);
 }

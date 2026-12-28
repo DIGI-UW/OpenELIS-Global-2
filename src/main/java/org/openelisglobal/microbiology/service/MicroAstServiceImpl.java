@@ -1426,7 +1426,7 @@ public class MicroAstServiceImpl implements MicroAstService {
             sampleTypeId = sampleItem == null ? null : sampleItemService.getTypeOfSampleId(sampleItem);
         }
         return reportingRuleDAO.findBest(antibioticId, isolate.getOrganismId(), labGroups(organism), sampleTypeId,
-                run.getClinicalContext(), microCase == null || microCase.getSampleId() == null ? Set.of()
+                run.getClinicalContext(), microCase == null || microCase.getSampleId() == null ? List.of()
                         : caseContext.requestingLocationIds(microCase.getSampleId()));
     }
 
@@ -1439,7 +1439,8 @@ public class MicroAstServiceImpl implements MicroAstService {
         Set<String> organismGroups = labGroups(organism);
         String clinicalContext = MicroBreakpointClinicalContext.validate(request.clinicalContext);
         String sampleTypeId = trimToNull(request.sampleTypeId);
-        Set<String> locationIds = trimToNull(request.locationId) == null ? Set.of() : Set.of(request.locationId.trim());
+        List<String> locationIds = trimToNull(request.locationId) == null ? List.of()
+                : List.of(request.locationId.trim());
         String defaultPanelId = MicroAstPanelAssignmentService.defaultPanelId(organism);
         MicroReportingRulePreviewResultForm result = new MicroReportingRulePreviewResultForm();
         result.defaultPanelName = defaultPanelId == null ? null

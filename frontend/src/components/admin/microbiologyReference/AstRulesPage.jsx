@@ -371,6 +371,18 @@ export default function AstRulesPage() {
       }));
   };
 
+  const savedRule = rules.find((rule) => draft && rule.id === draft.id);
+  const locationItems = options.locations.concat(
+    (savedRule?.locationIds || [])
+      .map((id, index) => ({
+        id,
+        label: savedRule.locationNames?.[index] ?? id,
+      }))
+      .filter(
+        (item) => !options.locations.some((option) => option.id === item.id),
+      ),
+  );
+
   return (
     <Stack gap={5}>
       <Select
@@ -691,9 +703,9 @@ export default function AstRulesPage() {
                 id="reporting-rule-locations"
                 titleText={t("locations")}
                 label={t("chooseLocations")}
-                items={options.locations}
+                items={locationItems}
                 itemToString={(item) => item.label}
-                selectedItems={options.locations.filter((item) =>
+                selectedItems={locationItems.filter((item) =>
                   (draft.locationIds || []).includes(item.id),
                 )}
                 onChange={({ selectedItems }) =>

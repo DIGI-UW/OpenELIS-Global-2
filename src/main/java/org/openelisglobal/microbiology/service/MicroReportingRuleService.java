@@ -118,14 +118,15 @@ public class MicroReportingRuleService {
         Set<String> locationIds = form.locationIds == null ? new HashSet<>()
                 : form.locationIds.stream().map(this::trimToNull).filter(Objects::nonNull)
                         .collect(Collectors.toCollection(HashSet::new));
+        MicroReportingRule rule = form.id == null ? new MicroReportingRule()
+                : rules.get(form.id).orElseThrow(() -> new IllegalArgumentException("REPORTING_RULE_NOT_FOUND"));
         for (String locationId : locationIds) {
             var location = organizationService.getOrganizationById(locationId);
-            if (location == null || !"Y".equals(location.getIsActive())) {
+            if (location == null
+                    || !"Y".equals(location.getIsActive()) && !rule.getLocationIds().contains(locationId)) {
                 throw new IllegalArgumentException("REPORTING_RULE_LOCATION_INVALID");
             }
         }
-        MicroReportingRule rule = form.id == null ? new MicroReportingRule()
-                : rules.get(form.id).orElseThrow(() -> new IllegalArgumentException("REPORTING_RULE_NOT_FOUND"));
         if (organismGroup != null && !organismGroup.equals(rule.getOrganismGroup())
                 && !organisms.getLabGroupNames().contains(organismGroup)) {
             throw new IllegalArgumentException("REPORTING_RULE_GROUP_INVALID");
@@ -181,9 +182,13 @@ public class MicroReportingRuleService {
         for (MicroOrganism organism : organisms.getAll()) {
             groupsByOrganismId.put(organism.getId(), Set.copyOf(organism.getLabGroups()));
         }
-        if (conflicts.find(groupsByOrganismId, getRules()).stream().anyMatch(
+        List<MicroReportingRuleForm> all = getRules();
+        if (conflicts.find(groupsByOrganismId, all).stream().anyMatch(
                 conflict -> saved.getId().equals(conflict.first().id) || saved.getId().equals(conflict.second().id))) {
             throw new IllegalArgumentException("REPORTING_RULE_GROUP_CONFLICT");
+        }
+        if (conflicts.tiesWithAnother(toForm(saved), all)) {
+            throw new IllegalArgumentException("REPORTING_RULE_TIE");
         }
         return saved;
     }
@@ -205,12 +210,17 @@ public class MicroReportingRuleService {
                 }
             }
             form.sampleTypeNames = sampleTypeNames;
-            form.locationNames = rule.getLocationIds().stream().map(organizationService::getOrganizationById)
-                    .filter(Objects::nonNull)
-                    .map(org.openelisglobal.organization.valueholder.Organization::getOrganizationName).sorted()
+            form.locationNames = form.locationIds.stream()
+                    .map(id -> java.util.Optional.ofNullable(organizationService.getOrganizationById(id))
+                            .map(MicroReportingRuleService::locationLabel).orElse(id))
                     .toList();
             return form;
         }).toList();
+    }
+
+    public static String locationLabel(org.openelisglobal.organization.valueholder.Organization location) {
+        return location.getOrganization() == null ? location.getOrganizationName()
+                : location.getOrganizationName() + " (" + location.getOrganization().getOrganizationName() + ")";
     }
 
     public String exportCsv() {

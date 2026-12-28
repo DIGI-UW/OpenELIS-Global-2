@@ -24,11 +24,7 @@ public class MicroGroupRuleConflictFinder {
             for (int j = i + 1; j < candidates.size(); j++) {
                 MicroReportingRuleForm first = candidates.get(i);
                 MicroReportingRuleForm second = candidates.get(j);
-                if (Objects.equals(first.organismGroup, second.organismGroup)
-                        || !Objects.equals(first.antibioticId, second.antibioticId)
-                        || !Objects.equals(first.clinicalContext, second.clinicalContext)
-                        || !sampleTypesTie(first, second) || !tie(first.locationIds, second.locationIds)
-                        || !disagree(first, second)) {
+                if (Objects.equals(first.organismGroup, second.organismGroup) || !tieAndDisagree(first, second)) {
                     continue;
                 }
                 String organismId = firstOrganism(groupsByOrganismId, first, second, speciesRules);
@@ -38,6 +34,19 @@ public class MicroGroupRuleConflictFinder {
             }
         }
         return conflicts;
+    }
+
+    public boolean tiesWithAnother(MicroReportingRuleForm rule, List<MicroReportingRuleForm> rules) {
+        return Boolean.TRUE.equals(rule.active) && rules.stream()
+                .anyMatch(other -> Boolean.TRUE.equals(other.active) && !Objects.equals(other.id, rule.id)
+                        && Objects.equals(other.organismId, rule.organismId)
+                        && Objects.equals(other.organismGroup, rule.organismGroup) && tieAndDisagree(rule, other));
+    }
+
+    private static boolean tieAndDisagree(MicroReportingRuleForm first, MicroReportingRuleForm second) {
+        return Objects.equals(first.antibioticId, second.antibioticId)
+                && Objects.equals(first.clinicalContext, second.clinicalContext) && sampleTypesTie(first, second)
+                && tie(first.locationIds, second.locationIds) && disagree(first, second);
     }
 
     private static String firstOrganism(Map<String, Set<String>> groupsByOrganismId, MicroReportingRuleForm first,

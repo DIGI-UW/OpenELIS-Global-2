@@ -3,7 +3,6 @@ package org.openelisglobal.microbiology.service;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.domain.Domain;
@@ -113,12 +112,11 @@ public class MicroCaseContextService {
     public record Requester(String name, String organization, String phone) {
     }
 
-    public Set<String> requestingLocationIds(String sampleId) {
+    public List<String> requestingLocationIds(String sampleId) {
         var order = samples.get(sampleId);
-        return java.util.stream.Stream.of(tableIds.REFERRING_ORG_TYPE_ID, tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID)
+        return java.util.stream.Stream.of(tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID, tableIds.REFERRING_ORG_TYPE_ID)
                 .map(type -> samples.getOrganizationRequester(order, type)).filter(Objects::nonNull)
-                .map(org.openelisglobal.organization.valueholder.Organization::getId)
-                .collect(java.util.stream.Collectors.toSet());
+                .map(org.openelisglobal.organization.valueholder.Organization::getId).toList();
     }
 
     public Requester requester(String sampleId) {
