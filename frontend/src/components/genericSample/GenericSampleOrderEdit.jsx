@@ -20,6 +20,7 @@ import { getFromOpenElisServer, labNumberForSearch } from "../utils/Utils";
 import config from "../../config.json";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext } from "../layout/Layout";
+import "./GenericSampleOrderEdit.scss";
 
 /**
  * GenericSampleOrderEdit - Configurable sample order edit component
@@ -411,13 +412,7 @@ export default function GenericSampleOrderEdit({
                     />
                   </Column>
                   <Column lg={4} md={2} sm={4}>
-                    <div
-                      style={{
-                        display: "flex",
-                        alignItems: "flex-end",
-                        height: "100%",
-                      }}
-                    >
+                    <div className="generic-sample-edit__search-action">
                       <Button type="submit" disabled={searching}>
                         {searching ? (
                           <InlineLoading description="Searching..." />
