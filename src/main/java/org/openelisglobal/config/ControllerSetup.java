@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.propertyeditor.CaseInsensitiveEnumPropertyEditor;
+import org.openelisglobal.common.rest.InvalidRequestFieldException;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.AuthType;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.ProgrammedConnection;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
@@ -88,19 +89,18 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
     }
 
     /**
-     * Keeps argument validation failures on 400: handleRuntimeException would
-     * otherwise claim them, since IllegalArgumentException is a RuntimeException.
-     * Logged as a warning with the exception type and the OpenELIS line that led to
-     * it: bad client input is not a server crash, but the same exception thrown by
-     * server code (a stored number that does not parse, for example) must still be
-     * traceable.
+     * Keeps request-field parsing failures on 400: {@code handleRuntimeException}
+     * would otherwise claim them, since {@link InvalidRequestFieldException}
+     * extends {@link IllegalArgumentException}. Plain
+     * {@link IllegalArgumentException}s from server code stay on 500.
      */
-    @ExceptionHandler(value = { IllegalArgumentException.class })
-    protected ResponseEntity<Object> handleIllegalArgumentException(IllegalArgumentException ex, WebRequest request) {
+    @ExceptionHandler(value = { InvalidRequestFieldException.class })
+    protected ResponseEntity<Object> handleInvalidRequestFieldException(InvalidRequestFieldException ex,
+            WebRequest request) {
         String origin = Arrays.stream(ex.getStackTrace())
                 .filter(frame -> frame.getClassName().startsWith("org.openelisglobal.")).findFirst()
                 .map(StackTraceElement::toString).orElse("outside OpenELIS code");
-        LogEvent.logWarn(this.getClass().getName(), "handleIllegalArgumentException", ex + " at " + origin);
+        LogEvent.logWarn(this.getClass().getName(), "handleInvalidRequestFieldException", ex + " at " + origin);
         Map<String, Object> body = buildGenericErrorBody(HttpStatus.BAD_REQUEST);
         body.put("message", ex.getMessage());
         return new ResponseEntity<>(body, new HttpHeaders(), HttpStatus.BAD_REQUEST);
