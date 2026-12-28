@@ -146,7 +146,8 @@ public class ShipmentFhirImportService {
         // With no site organization configured the addressed-to-us filter falls back
         // to remote.source.identifier. Said once per run so the log distinguishes
         // over-import from intent.
-        if (getSiteOrganizationFhirUuid() == null) {
+        boolean siteOrganizationMissing = getSiteOrganizationFhirUuid() == null;
+        if (siteOrganizationMissing) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "importShipments",
                     "site organization not configured — accepting all consignments (set siteOrganizationFhirUuid on"
                             + " Shipment Settings to filter to this site)");
@@ -171,7 +172,7 @@ public class ShipmentFhirImportService {
             LogEvent.logInfo(this.getClass().getSimpleName(), "importShipments",
                     "Total shipments imported: " + totalImported);
         }
-        return new ShipmentImportReport(totalImported, failures, false);
+        return new ShipmentImportReport(totalImported, failures, siteOrganizationMissing);
     }
 
     /**

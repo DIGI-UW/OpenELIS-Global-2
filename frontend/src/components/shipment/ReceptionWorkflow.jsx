@@ -98,6 +98,7 @@ const ReceptionWorkflow = () => {
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [importRefusals, setImportRefusals] = useState([]);
+  const [siteOrganizationMissing, setSiteOrganizationMissing] = useState(false);
   const [sampleScanInput, setSampleScanInput] = useState("");
   const [validationErrors, setValidationErrors] = useState({});
   const [expectedSpecimens, setExpectedSpecimens] = useState([]);
@@ -146,6 +147,7 @@ const ReceptionWorkflow = () => {
             const result = await response.json();
             const count = result.imported || 0;
             setImportRefusals(result.failures || []);
+            setSiteOrganizationMissing(Boolean(result.siteOrganizationMissing));
             addNotification({
               kind: count > 0 ? "success" : "info",
               title: intl.formatMessage({ id: "notification.success" }),
@@ -717,6 +719,21 @@ const ReceptionWorkflow = () => {
           </Button>
         </Column>
       </Grid>
+
+      {siteOrganizationMissing && (
+        <Grid fullWidth>
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="info"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({
+                id: "shipment.import.siteOrganizationMissing",
+              })}
+            />
+          </Column>
+        </Grid>
+      )}
 
       {importRefusals.length > 0 && (
         <Grid fullWidth>
