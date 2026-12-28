@@ -40,6 +40,21 @@ import { MODAL_FIRST_FIELD, useReturnFocus } from "./returnFocus";
 import OfflineNotice, { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
 
+const REFERRING_METHODS = ["DISK", "MIC"];
+const REFERRING_INTERPRETATIONS = [
+  "SUSCEPTIBLE",
+  "SUSCEPTIBLE_DOSE_DEPENDENT",
+  "INTERMEDIATE",
+  "RESISTANT",
+];
+const emptyReferringRow = {
+  antibioticId: "",
+  method: "",
+  rawValue: "",
+  interpretation: "",
+  standard: "",
+};
+
 const labels = {
   referred: "label.results.history.event.REFERRAL",
   unreachable: "microbiology.case.serverUnreachable",
@@ -77,6 +92,7 @@ function IsolateAction({
   error,
   amendmentOpen,
   referringOrganizationId,
+  referring,
   onSave,
   onClose,
 }) {
@@ -114,10 +130,37 @@ function IsolateAction({
       isolate?.sendingOrganizationId || referringOrganizationId || "",
     reportedOrganismId: isolate?.reportedOrganismId || "",
     reportedOrganismText: isolate?.reportedOrganismText || "",
+    reportedIdentificationMethod: referring?.identificationMethod || "",
+    reportedPerformer: referring?.performer || "",
+    referringAst: (referring?.agents || []).map((agent) => ({
+      antibioticId: agent.antibioticId,
+      method: agent.method || "",
+      rawValue: agent.rawValue ?? "",
+      interpretation: agent.interpretation,
+      standard: agent.standard || "",
+    })),
     sampleItemId: "",
     testId: "",
   }));
   const set = (key, value) => setDraft((old) => ({ ...old, [key]: value }));
+  const setRow = (index, key, value) =>
+    setDraft((old) => ({
+      ...old,
+      referringAst: old.referringAst.map((row, at) =>
+        at === index ? { ...row, [key]: value } : row,
+      ),
+    }));
+  const referringRows = draft.referringAst;
+  const referringValid =
+    referringRows.every(
+      (row) =>
+        row.antibioticId &&
+        row.interpretation &&
+        (row.rawValue === "" ||
+          (Number.isFinite(Number(row.rawValue)) && Number(row.rawValue) >= 0)),
+    ) &&
+    new Set(referringRows.map((row) => row.antibioticId)).size ===
+      referringRows.length;
   const input = (key, type = "text") => (
     <TextInput
       id={`isolate-${key}`}
@@ -203,28 +246,44 @@ function IsolateAction({
               Number(draft.confidence) >= 0 &&
               Number(draft.confidence) <= 100)) &&
           (!reasonRequired || !!draft.reason.trim())
-        : action.kind === "received-origin"
-          ? !!draft.originalSpecimenTypeId &&
-            !!draft.sendingOrganizationId &&
-            (!!draft.reportedOrganismId || !!draft.reportedOrganismText.trim())
-          : action.kind === "acknowledge"
-            ? !!draft.reason.trim()
-            : action.kind === "sample-item"
-              ? !needsSample || !!draft.sampleTypeId
-              : action.kind === "test"
-                ? !!draft.testId && (!needsSample || !!draft.sampleTypeId)
-                : !!draft.testId &&
-                  (action.kind !== "specimen-referral" ||
-                    !!draft.sampleItemId) &&
-                  (!needsSample || !!draft.sampleTypeId);
+        : action.kind === "referring-ast"
+          ? referringValid
+          : action.kind === "received-origin"
+            ? !!draft.originalSpecimenTypeId &&
+              !!draft.sendingOrganizationId &&
+              (!!draft.reportedOrganismId ||
+                !!draft.reportedOrganismText.trim())
+            : action.kind === "acknowledge"
+              ? !!draft.reason.trim()
+              : action.kind === "sample-item"
+                ? !needsSample || !!draft.sampleTypeId
+                : action.kind === "test"
+                  ? !!draft.testId && (!needsSample || !!draft.sampleTypeId)
+                  : !!draft.testId &&
+                    (action.kind !== "specimen-referral" ||
+                      !!draft.sampleItemId) &&
+                    (!needsSample || !!draft.sampleTypeId);
   const submit = () =>
-    onSave({
-      ...draft,
-      confidence: draft.confidence === "" ? null : Number(draft.confidence),
-      identifiedAt: isIdentification
-        ? labInputInstant(draft.identifiedAt)
-        : null,
-    });
+    onSave(
+      action.kind === "referring-ast"
+        ? {
+            referringAst: referringRows.map((row) => ({
+              antibioticId: row.antibioticId,
+              method: row.method || null,
+              rawValue: row.rawValue === "" ? null : Number(row.rawValue),
+              interpretation: row.interpretation,
+              standard: row.standard.trim() || null,
+            })),
+          }
+        : {
+            ...draft,
+            confidence:
+              draft.confidence === "" ? null : Number(draft.confidence),
+            identifiedAt: isIdentification
+              ? labInputInstant(draft.identifiedAt)
+              : null,
+          },
+    );
   const referral = ["referral", "specimen-referral"].includes(action.kind);
   return (
     <Modal
@@ -324,6 +383,105 @@ function IsolateAction({
             {combo("sendingOrganizationId", options.organizations)}
             {organism("reportedOrganismId")}
             {input("reportedOrganismText")}
+            {input("reportedIdentificationMethod")}
+            {input("reportedPerformer")}
+          </>
+        )}
+        {action.kind === "referring-ast" && (
+          <>
+            {referringRows.map((row, index) => {
+              const agents = options.antibiotics || [];
+              const agent = agents.find((a) => a.id === row.antibioticId);
+              return (
+                <Stack gap={3} key={index}>
+                  <ComboBox
+                    id={`referring-agent-${index}`}
+                    titleText={t("referringAgent")}
+                    items={agents}
+                    itemToString={(item) => item?.value || ""}
+                    selectedItem={agent || null}
+                    onChange={({ selectedItem }) =>
+                      setRow(index, "antibioticId", selectedItem?.id || "")
+                    }
+                  />
+                  <Select
+                    id={`referring-method-${index}`}
+                    labelText={t("referringMethod")}
+                    value={row.method}
+                    onChange={(e) => setRow(index, "method", e.target.value)}
+                  >
+                    <SelectItem value="" text={t("choose")} />
+                    {REFERRING_METHODS.map((method) => (
+                      <SelectItem
+                        key={method}
+                        value={method}
+                        text={t(`referringMethod.${method}`)}
+                      />
+                    ))}
+                  </Select>
+                  <TextInput
+                    id={`referring-value-${index}`}
+                    labelText={t("referringValue")}
+                    type="number"
+                    min="0"
+                    value={row.rawValue}
+                    onChange={(e) => setRow(index, "rawValue", e.target.value)}
+                  />
+                  <Select
+                    id={`referring-interpretation-${index}`}
+                    labelText={t("referringInterpretation")}
+                    value={row.interpretation}
+                    onChange={(e) =>
+                      setRow(index, "interpretation", e.target.value)
+                    }
+                  >
+                    <SelectItem value="" text={t("choose")} />
+                    {REFERRING_INTERPRETATIONS.map((value) => (
+                      <SelectItem
+                        key={value}
+                        value={value}
+                        text={intl.formatMessage({
+                          id: `microbiology.m6.interpretation.${value}`,
+                        })}
+                      />
+                    ))}
+                  </Select>
+                  <TextInput
+                    id={`referring-standard-${index}`}
+                    labelText={t("referringStandard")}
+                    maxLength={100}
+                    value={row.standard}
+                    onChange={(e) => setRow(index, "standard", e.target.value)}
+                  />
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    onClick={() =>
+                      set(
+                        "referringAst",
+                        referringRows.filter((_, at) => at !== index),
+                      )
+                    }
+                  >
+                    {t("removeReferringAgent", {
+                      agent: agent?.value || index + 1,
+                    })}
+                  </Button>
+                </Stack>
+              );
+            })}
+            <Button
+              kind="tertiary"
+              size="sm"
+              onClick={() =>
+                set("referringAst", [
+                  ...referringRows,
+                  { ...emptyReferringRow },
+                ])
+              }
+            >
+              {t("addReferringAgent")}
+            </Button>
           </>
         )}
         {needsSample && select("sampleTypeId", options.sampleTypes)}
@@ -407,6 +565,7 @@ export default function CaseIsolateWorkspace({
     setAction(null);
     onClosePick?.();
   };
+  const referringFor = (isolate) => data?.referringResults?.[isolate.id];
   const open = (kind, isolate) => {
     setError("");
     setAction({ kind, isolate });
@@ -565,7 +724,72 @@ export default function CaseIsolateWorkspace({
                           }
                         />
                       </dd>
+                      {referringFor(isolate) && (
+                        <>
+                          <dt>{t("reportedIdentificationMethod")}</dt>
+                          <dd>
+                            {referringFor(isolate).identificationMethod ||
+                              t("notAvailable")}
+                          </dd>
+                          <dt>{t("reportedPerformer")}</dt>
+                          <dd>
+                            {referringFor(isolate).performer ||
+                              t("notAvailable")}
+                          </dd>
+                        </>
+                      )}
                     </dl>
+                    {referringFor(isolate)?.agents?.length > 0 && (
+                      <TableContainer>
+                        <Table size="sm" aria-label={t("referringAst")}>
+                          <TableHead>
+                            <TableRow>
+                              {[
+                                "referringAgent",
+                                "referringValue",
+                                "referringInterpretation",
+                                "referringStandard",
+                              ].map((key) => (
+                                <TableHeader key={key}>{t(key)}</TableHeader>
+                              ))}
+                            </TableRow>
+                          </TableHead>
+                          <TableBody>
+                            {referringFor(isolate).agents.map((agent) => (
+                              <TableRow key={agent.antibioticId}>
+                                <TableCell>{agent.antibioticName}</TableCell>
+                                <TableCell>
+                                  {[
+                                    agent.method &&
+                                      t(`referringMethod.${agent.method}`),
+                                    agent.rawValue,
+                                  ]
+                                    .filter(
+                                      (part) => part != null && part !== "",
+                                    )
+                                    .join(" ")}
+                                </TableCell>
+                                <TableCell>
+                                  {intl.formatMessage({
+                                    id: `microbiology.m6.interpretation.${agent.interpretation}`,
+                                  })}
+                                </TableCell>
+                                <TableCell>{agent.standard}</TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
+                      </TableContainer>
+                    )}
+                    {detail.canWrite && referringFor(isolate) && (
+                      <Button
+                        kind="tertiary"
+                        size="sm"
+                        onClick={() => open("referring-ast", isolate)}
+                      >
+                        {t("referring-ast")}
+                      </Button>
+                    )}
                   </>
                 )}
                 {isolate.mismatch && (
@@ -770,6 +994,7 @@ export default function CaseIsolateWorkspace({
               error={error}
               amendmentOpen={detail.amendmentOpen}
               referringOrganizationId={data.referringOrganizationId}
+              referring={data.referringResults?.[action.isolate?.id]}
               onSave={save}
               onClose={close}
             />
