@@ -3,6 +3,7 @@ package org.openelisglobal.sample.override.controller.rest;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -64,14 +65,14 @@ public class SampleOrderOverrideRestControllerSecurityTest extends SecuritySlice
 
     @Test
     public void recordOverride_unauthenticated_returns401() throws Exception {
-        mockMvc.perform(post("/rest/order-override/LAB-001").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/rest/order-override/LAB-001").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"overrideType\":\"NO_PATIENT\",\"reason\":\"Emergency\"}"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     public void recordOverride_unrelatedRole_returns403() throws Exception {
-        mockMvc.perform(post("/rest/order-override/LAB-001").with(user("rep").roles("REPORTS"))
+        mockMvc.perform(post("/rest/order-override/LAB-001").with(csrf()).with(user("rep").roles("REPORTS"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"overrideType\":\"NO_PATIENT\",\"reason\":\"Emergency\"}"))
                 .andExpect(status().isForbidden());
@@ -79,7 +80,7 @@ public class SampleOrderOverrideRestControllerSecurityTest extends SecuritySlice
 
     @Test
     public void recordOverride_receptionRole_returns200() throws Exception {
-        mockMvc.perform(post("/rest/order-override/LAB-001").with(user("rec").roles("RECEPTION"))
+        mockMvc.perform(post("/rest/order-override/LAB-001").with(csrf()).with(user("rec").roles("RECEPTION"))
                 .session(sessionWithUser(7)).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"overrideType\":\"NO_PATIENT\",\"reason\":\"Emergency\"}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true)).andExpect(jsonPath("$.overrideUserId").value(7));
@@ -92,8 +93,7 @@ public class SampleOrderOverrideRestControllerSecurityTest extends SecuritySlice
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
