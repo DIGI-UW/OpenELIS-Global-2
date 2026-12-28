@@ -52,6 +52,29 @@ public class UnassignedSampleItemServiceIntegrationTest extends BaseWebContextSe
     }
 
     @Test
+    public void referralsTheReferenceLabRejectedOrAnsweredAreNotOfferedForShipping() {
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'REJECTED' WHERE id = 1");
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'COMPLETED' WHERE id = 2");
+
+        assertEquals(List.of(), unassignedSampleItemService.getAllUnassigned());
+        assertEquals(List.of(), unassignedSampleItemService.searchUnassignedByAccessionNumber("ACC-001"));
+    }
+
+    @Test
+    public void aSampleReferredAgainAfterARejectionIsOfferedWithOnlyItsOpenReferral() {
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'REJECTED' WHERE id = 1");
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
+                + " referral_reason_id, referral_type_id, requester_name, status, canceled, referral_request_date,"
+                + " lastupdated, fhir_uuid) VALUES (4, 1, 1, 'National Reference Lab', 1, 1, 'Dr. Kamau', 'DRAFT',"
+                + " false, now(), now(), '44444444-4444-4444-4444-444444444444')");
+
+        SampleItemDTO blood = unassignedSampleItemService.getAllUnassigned().stream()
+                .filter(dto -> "1".equals(dto.getSampleItemId())).findFirst().orElseThrow();
+
+        assertEquals(List.of("DRAFT"), blood.getReferralTests().stream().map(t -> t.getStatus()).toList());
+    }
+
+    @Test
     public void getAllUnassigned_shouldReturnOnlyUnassignedSampleItems() {
         List<SampleItemDTO> results = unassignedSampleItemService.getAllUnassigned();
         assertEquals("Exactly 2 sample items are unassigned in the fixture", 2, results.size());
