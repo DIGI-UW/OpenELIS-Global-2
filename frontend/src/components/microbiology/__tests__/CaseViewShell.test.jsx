@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
@@ -8,6 +9,16 @@ import { createMemoryHistory } from "history";
 import CaseViewShell from "../CaseViewShell";
 import messages from "../../../languages/en.json";
 import { ConfigurationContext } from "../../layout/Layout";
+import { getFromOpenElisServer } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 
 const baseline = {
   id: "case-1",
@@ -112,6 +123,28 @@ describe("canonical case workspace", () => {
     setup();
     expect(await screen.findByText("Program not set")).toBeInTheDocument();
   });
+  test("sums up set-collected bottles in the header with their sites", async () => {
+    const bottle = (id, cultureSetNumber, bodySite) => ({
+      id,
+      label: `M9-001-${id}`,
+      specimenType: "Blood",
+      bodySite,
+      collectedInSets: true,
+      cultureSetNumber,
+    });
+    setup("", {
+      samples: [
+        bottle("1", 1, "Left arm"),
+        bottle("2", 1, "Left arm"),
+        bottle("3", 2, "Right arm"),
+        bottle("4", 2, "Right arm"),
+      ],
+    });
+    const sets = await screen.findByRole("region", { name: "Culture sets" });
+    expect(sets).toHaveTextContent("2 sets, 4 bottles");
+    expect(sets).toHaveTextContent("Set 1: Left arm");
+    expect(sets).toHaveTextContent("Set 2: Right arm");
+  });
   test("names the case's Program instead of the not-set text", async () => {
     setup("", {
       programId: "7",
@@ -129,6 +162,30 @@ describe("canonical case workspace", () => {
     expect(
       await screen.findByText(/Date of birth: 12\/03\/1968/),
     ).toBeInTheDocument();
+  });
+  test("shows the specimen collection time in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      setup("?section=case-info", {
+        dateLocale: "fr-FR",
+        samples: [
+          {
+            id: "s1",
+            accessionNumber: "M9-001-1",
+            bodySite: "Blood",
+            collectionDate: "2026-11-05T08:27:00Z",
+          },
+        ],
+      });
+      expect(
+        await screen.findByText("05/11/2026 22:27 GMT+14"),
+      ).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
   });
   test.each([
     "",

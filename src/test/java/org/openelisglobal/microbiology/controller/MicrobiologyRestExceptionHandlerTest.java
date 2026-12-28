@@ -17,22 +17,13 @@ import org.openelisglobal.microbiology.controller.rest.MicrobiologyRestException
 import org.openelisglobal.microbiology.service.MicroAmendmentConflictException;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 public class MicrobiologyRestExceptionHandlerTest {
-
-    @Test
-    public void finalCaseMutationReturnsNamedConflict() {
-        ResponseEntity<Map<String, Object>> response = new MicrobiologyRestExceptionHandler()
-                .handleLockedCase(new MicroCaseLockedException("Final-released microbiology cases cannot be changed"));
-
-        assertEquals(409, response.getStatusCode().value());
-        assertEquals("MICROBIOLOGY_CASE_LOCKED", response.getBody().get("error"));
-        assertEquals("Final-released microbiology cases cannot be changed", response.getBody().get("message"));
-    }
 
     @Test
     public void amendmentConflictAndValidationReturnStableErrorCodes() {
@@ -50,6 +41,18 @@ public class MicrobiologyRestExceptionHandlerTest {
     }
 
     @Test
+    public void aTestThatCanNoLongerBeOrderedReturnsItsOwnCodeAndReason() {
+        ResponseEntity<Map<String, Object>> response = new MicrobiologyRestExceptionHandler()
+                .handleNotOrderable(new TestNotOrderableException(
+                        "Culture can no longer be ordered because the test is inactive. Take it off the order to save."));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals("TEST_NOT_ORDERABLE", response.getBody().get("error"));
+        assertEquals("Culture can no longer be ordered because the test is inactive. Take it off the order to save.",
+                response.getBody().get("message"));
+    }
+
+    @Test
     public void astConflictReturnsNamedConflict() {
         ResponseEntity<Map<String, Object>> response = new MicrobiologyRestExceptionHandler()
                 .handleAstConflict(new MicroAstConflictException("AST_SOURCE_RUN_REVIEW_REQUIRED"));
@@ -60,7 +63,7 @@ public class MicrobiologyRestExceptionHandlerTest {
     }
 
     @Test
-    public void moduleSpecificLockHandlerWinsOverGlobalRuntimeHandler() throws Exception {
+    public void aLockedCaseReturnsItsNamedConflictNotARuntimeError() throws Exception {
         var isolateService = org.mockito.Mockito
                 .mock(org.openelisglobal.microbiology.service.MicroIsolateWorkspaceService.class);
         when(isolateService.pick(any(), any(), any()))
@@ -80,6 +83,7 @@ public class MicrobiologyRestExceptionHandlerTest {
                           "significance": "UNKNOWN"
                         }
                         """)).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error").value("MICROBIOLOGY_CASE_LOCKED"));
+                .andExpect(jsonPath("$.error").value("MICROBIOLOGY_CASE_LOCKED"))
+                .andExpect(jsonPath("$.message").value("Final-released microbiology cases cannot be changed"));
     }
 }

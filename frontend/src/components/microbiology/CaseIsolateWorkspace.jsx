@@ -1,7 +1,7 @@
 import {
   labDateTimeInput as localTime,
   labInputInstant,
-  labTimestamp,
+  useLabTimestamp,
   labTimeZone,
 } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
@@ -50,7 +50,8 @@ const labels = {
   organismId: "microbiology.isolate.organism",
   identificationMethod: "microbiology.isolate.identificationMethod",
   confidence: "microbiology.isolate.identificationConfidence",
-  reason: "microbiology.isolate.identificationReason",
+  reason: "microbiology.isolate.reason",
+  reidentificationReason: "microbiology.isolate.identificationReason",
   identify: "microbiology.isolate.identify",
   reidentify: "microbiology.isolate.reidentify",
   history: "microbiology.isolate.identificationHistory",
@@ -298,7 +299,11 @@ function IsolateAction({
             id="isolate-reason"
             labelText={
               <>
-                {t("reason")}
+                {t(
+                  action.kind === "reidentify"
+                    ? "reidentificationReason"
+                    : "reason",
+                )}
                 <RequiredMarker required={reasonRequired} />
               </>
             }
@@ -356,6 +361,7 @@ export default function CaseIsolateWorkspace({
   onLogCritical,
 }) {
   const intl = useIntl();
+  const date = useLabTimestamp();
   const t = (key, values) =>
     intl.formatMessage(
       { id: labels[key] || `microbiology.isolateWorkspace.${key}` },
@@ -395,7 +401,6 @@ export default function CaseIsolateWorkspace({
       mounted.current = false;
     };
   }, [detail.id, detail.labUnitId, service]);
-  const date = (value) => labTimestamp(intl, value);
   const close = () => {
     setAction(null);
     onClosePick?.();

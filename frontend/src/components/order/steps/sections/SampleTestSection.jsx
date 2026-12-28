@@ -36,6 +36,7 @@ import {
 import SearchableSelect from "../../../common/SearchableSelect";
 import CustomDatePicker from "../../../common/CustomDatePicker";
 import { ConfigurationContext } from "../../../layout/Layout";
+import { withoutSample } from "../../qcSampleLinks";
 
 /**
  * An empty sample row as the manifest adds it, optionally of a sample type
@@ -91,7 +92,7 @@ const SampleTestSection = ({
   const [panelSearchTerms, setPanelSearchTerms] = useState({});
   const [lifecycleStagesPerSample, setLifecycleStagesPerSample] = useState({});
   const [trapTypesPerSample, setTrapTypesPerSample] = useState({});
-  const [isLoading, setIsLoading] = useState(true);
+  const [, setIsLoading] = useState(true);
   const [loadingPerSample, setLoadingPerSample] = useState({});
   const [loadFailedPerSample, setLoadFailedPerSample] = useState({});
 
@@ -347,6 +348,9 @@ const SampleTestSection = ({
    */
   const planAppliedRef = useRef({});
   const planKey = planTestIds ? planTestIds.map(String).join(",") : null;
+  const sampleTypesKey = samples
+    .map((sample) => sample?.sampleTypeId || "")
+    .join(",");
   useEffect(() => {
     if (!regulationDriven) {
       planAppliedRef.current = {};
@@ -398,7 +402,7 @@ const SampleTestSection = ({
     if (changed) {
       applySamples(updated);
     }
-  }, [planKey, testsPerSample, samples.length]);
+  }, [planKey, testsPerSample, sampleTypesKey]);
 
   const hasSetTest = (sample, index) =>
     (sample.tests || []).some((selected) => {
@@ -497,13 +501,52 @@ const SampleTestSection = ({
     return "purple";
   };
 
+  /**
+   * A sample already saved on the order is kept by the server when a save
+   * leaves it out, so removing it here would only hide it until the next load.
+   */
+  const isSavedSample = (sample) => Boolean(sample?.sampleItemId);
+
+  const removeSampleLabel = (sample) =>
+    isSavedSample(sample)
+      ? intl.formatMessage({
+          id: "sample.remove.savedSample",
+          defaultMessage:
+            "This sample is saved on the order and cannot be removed here",
+        })
+      : intl.formatMessage({
+          id: "sample.remove.action",
+          defaultMessage: "Remove Sample",
+        });
+
+  /**
+   * A disabled control gets no hover, so its Carbon tooltip never shows; the
+   * browser's own title tooltip still tells the user why Remove is off.
+   */
+  const savedSampleTitle = (sample) =>
+    isSavedSample(sample) ? removeSampleLabel(sample) : undefined;
+
   const handleRemoveSample = (index) => {
-    setSamples(samples.filter((_, i) => i !== index));
+    // Keep each surviving row's plan history when its array index shifts.
+    const remaining = {};
+    Object.entries(planAppliedRef.current).forEach(([key, state]) => {
+      const [row, type] = key.split(":");
+      const rowIndex = Number(row);
+      if (rowIndex !== index) {
+        remaining[`${rowIndex > index ? rowIndex - 1 : rowIndex}:${type}`] =
+          state;
+      }
+    });
+    planAppliedRef.current = remaining;
+    setSamples(withoutSample(samples, index));
   };
 
   const handleSampleTypeChange = (sampleIndex, sampleTypeId) => {
     const updated = cloneSamples();
     const currentSampleType = updated[sampleIndex]?.sampleTypeId;
+    if (currentSampleType !== sampleTypeId) {
+      delete planAppliedRef.current[`${sampleIndex}:${currentSampleType}`];
+    }
     const shouldClearSelections =
       currentSampleType && currentSampleType !== sampleTypeId;
     const selectedType = sampleTypes.find(
@@ -1318,13 +1361,11 @@ const SampleTestSection = ({
                           kind="ghost"
                           size="sm"
                           hasIconOnly
-                          iconDescription={intl.formatMessage({
-                            id: "sample.remove.action",
-                            defaultMessage: "Remove Sample",
-                          })}
+                          iconDescription={removeSampleLabel(sample)}
                           renderIcon={TrashCan}
                           onClick={() => handleRemoveSample(sampleIndex)}
-                          disabled={isReadOnly}
+                          disabled={isReadOnly || isSavedSample(sample)}
+                          title={savedSampleTitle(sample)}
                         />
                       </td>
                     </tr>
@@ -1393,13 +1434,11 @@ const SampleTestSection = ({
                               kind="ghost"
                               size="sm"
                               hasIconOnly
-                              iconDescription={intl.formatMessage({
-                                id: "sample.remove.action",
-                                defaultMessage: "Remove Sample",
-                              })}
+                              iconDescription={removeSampleLabel(qcSample)}
                               renderIcon={TrashCan}
                               onClick={() => handleRemoveSample(qcIndex)}
-                              disabled={isReadOnly}
+                              disabled={isReadOnly || isSavedSample(qcSample)}
+                              title={savedSampleTitle(qcSample)}
                             />
                           </td>
                         </tr>
@@ -1608,7 +1647,8 @@ const SampleTestSection = ({
               )}
               <Link
                 onClick={() => handleRemoveSample(sampleIndex)}
-                disabled={isReadOnly}
+                disabled={isReadOnly || isSavedSample(sample)}
+                title={savedSampleTitle(sample)}
               >
                 {workflowType === "vector" ? (
                   <FormattedMessage

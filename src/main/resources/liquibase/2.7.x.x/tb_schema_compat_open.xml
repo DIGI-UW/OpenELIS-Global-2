@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!--
+        The TB setup changesets that follow (context ci_TB) were written against
+        the 2.7 schema: they read and write localization.english and
+        localization.french and write test_result.significant_digits. 3.5.x.x
+        moved the names to localization_value, dropped those two columns and
+        renamed significant_digits to reporting_decimal_places, so ci_TB turned on
+        for a database past 3.5.x.x stopped the boot. On such a database this
+        changeset brings the old columns back for the TB changesets to run as
+        written, the names filled from localization_value;
+        tb_schema_compat_close.xml moves what they wrote to the current columns
+        and drops the old ones. A fresh install still has the old columns here, so
+        this changeset is marked ran and the 3.5.x.x migrations carry the TB setup
+        as before. 3.5.x.x drops the two columns in separate changesets, so a boot
+        that stopped between them has only french: either column missing opens.
+    -->
+    <changeSet author="openelisglobal" id="OGC-1738-tb-schema-compat-open" context="ci_TB">
+        <preConditions onFail="MARK_RAN">
+            <and>
+                <tableExists tableName="localization_value" schemaName="clinlims"/>
+                <or>
+                    <not>
+                        <columnExists tableName="localization" schemaName="clinlims" columnName="english"/>
+                    </not>
+                    <not>
+                        <columnExists tableName="localization" schemaName="clinlims" columnName="french"/>
+                    </not>
+                </or>
+            </and>
+        </preConditions>
+        <sql>
+            ALTER TABLE clinlims.localization ADD COLUMN IF NOT EXISTS english text;
+            ALTER TABLE clinlims.localization ADD COLUMN IF NOT EXISTS french text;
+            UPDATE clinlims.localization l SET english = v.value
+              FROM clinlims.localization_value v WHERE v.localization_id = l.id AND v.locale = 'en';
+            UPDATE clinlims.localization l SET french = v.value
+              FROM clinlims.localization_value v WHERE v.localization_id = l.id AND v.locale = 'fr';
+            ALTER TABLE clinlims.test_result ADD COLUMN IF NOT EXISTS significant_digits numeric;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

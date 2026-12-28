@@ -98,6 +98,25 @@ describe("ModuleHostProvider", () => {
     expect(screen.getByTestId("host")).toHaveTextContent("ready:registry");
   });
 
+  it("on the sign-in page waits for the session instead of reading the registry, and reads once it reports a sign-in", async () => {
+    window.history.pushState({}, "", "/login");
+    try {
+      const { session } = mount({});
+      expect(api.calls).toHaveLength(0);
+      expect(screen.getByTestId("host")).toHaveTextContent("idle:none");
+
+      session({ authenticated: false });
+      expect(api.calls).toHaveLength(0);
+
+      session({ authenticated: true });
+      expect(api.calls).toHaveLength(1);
+      await answer(api.calls[0], registry);
+      expect(screen.getByTestId("host")).toHaveTextContent("ready:registry");
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("reports an error only for a signed-in user whose read fails", async () => {
     const { session } = mount({});
     session({ authenticated: true });

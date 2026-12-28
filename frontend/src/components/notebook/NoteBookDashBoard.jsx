@@ -43,7 +43,6 @@ import {
   List,
 } from "@carbon/react/icons";
 import "./NoteBook.css";
-import { labNow } from "../utils/labClock";
 
 import useInAppNavigation from "../common/useInAppNavigation";
 function NoteBookDashBoard() {
@@ -153,7 +152,7 @@ function NoteBookDashBoard() {
       "&toDate=" +
       filters.todate +
       "&tags=" +
-      filters.tags;
+      encodeURIComponent(filters.tags);
 
     if (selectedNoteBook) {
       params += "&noteBookId=" + filters.notebookid;
@@ -161,10 +160,11 @@ function NoteBookDashBoard() {
     return params;
   };
 
-  const refreshItems = () => {
+  const refreshItems = (signal) => {
     getFromOpenElisServer(
       "/rest/notebook/dashboard/entries?" + filtersToParameters(),
       loadNoteBookEntries,
+      signal,
     );
   };
 
@@ -204,31 +204,6 @@ function NoteBookDashBoard() {
     setCounts(data);
   };
 
-  function formatDateToDDMMYYYY(date) {
-    var day = date.getDate();
-    var month = date.getMonth() + 1;
-    var year = date.getFullYear();
-
-    var formattedDay = (day < 10 ? "0" : "") + day;
-    var formattedMonth = (month < 10 ? "0" : "") + month;
-
-    var formattedDate = formattedDay + "/" + formattedMonth + "/" + year;
-    return formattedDate;
-  }
-
-  const getPastWeek = () => {
-    var currentDate = labNow();
-
-    var pastWeekDate = new Date(currentDate);
-    pastWeekDate.setDate(currentDate.getDate() - 7);
-
-    return (
-      formatDateToDDMMYYYY(pastWeekDate) +
-      " - " +
-      formatDateToDDMMYYYY(currentDate)
-    );
-  };
-
   const tileList = [
     {
       title: intl.formatMessage({ id: "notebook.label.total" }),
@@ -249,10 +224,11 @@ function NoteBookDashBoard() {
   ];
 
   useEffect(() => {
-    componentMounted.current = true;
-    refreshItems();
+    const controller = new AbortController();
+    refreshItems(controller.signal);
+
     return () => {
-      componentMounted.current = false;
+      controller.abort();
     };
   }, [filters]);
 
@@ -566,6 +542,7 @@ function NoteBookDashBoard() {
                     defaultMessage: "Start Date",
                   })}
                   autofillDate={true}
+                  updateStateValue={true}
                   value={filters.fromdate}
                   onChange={(date) =>
                     handleDatePickerChangeDate("startDate", date)
@@ -581,6 +558,7 @@ function NoteBookDashBoard() {
                     defaultMessage: "End Date",
                   })}
                   autofillDate={true}
+                  updateStateValue={true}
                   value={filters.todate}
                   onChange={(date) =>
                     handleDatePickerChangeDate("endDate", date)

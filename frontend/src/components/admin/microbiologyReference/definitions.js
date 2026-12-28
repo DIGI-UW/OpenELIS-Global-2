@@ -46,7 +46,7 @@ export const REFERENCE_DEFINITIONS = {
       {
         key: "whonetCode",
         label: "microbiology.admin.field.whonetCode",
-        required: true,
+        required: (stored) => !stored.id || Boolean(stored.whonetCode),
       },
       { key: "oclCode", label: "microbiology.admin.field.oclCode" },
       { key: "organismGroup", label: "microbiology.admin.field.group" },
@@ -54,6 +54,7 @@ export const REFERENCE_DEFINITIONS = {
         key: "susceptibilityProtocol",
         label: "microbiology.m6.protocol",
         type: "select",
+        required: true,
         defaultValue: "GENERAL",
         options: ["GENERAL", "TB", "NTM"].map((value) =>
           option(value, `microbiology.m6.protocol.${value}`),

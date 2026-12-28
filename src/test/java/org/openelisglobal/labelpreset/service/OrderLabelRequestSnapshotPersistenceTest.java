@@ -296,6 +296,56 @@ public class OrderLabelRequestSnapshotPersistenceTest extends BaseWebContextSens
         assertTrue("an unknown sample item id anchors nothing", persisted.isEmpty());
     }
 
+    // ── OGC-1445: a re-save keeps the snapshot of every label saved before ────
+
+    @Test
+    public void persistRequest_keepsTheSnapshotOfALabelSavedBeforeItsPresetWasEdited() {
+        LabelPreset addedLater = savePreset("T134-AddedLater", true, false, 1, 5);
+        OrderLabelPersistRequest first = new OrderLabelPersistRequest();
+        first.getOrderCells().add(new OrderLabelPersistRequest.PersistCell(orderPreset.getId(), 2));
+        OrderLabelPersistRequest.PersistSampleRow row = new OrderLabelPersistRequest.PersistSampleRow("S1");
+        row.getCells().add(new OrderLabelPersistRequest.PersistCell(specimenPreset.getId(), 1));
+        first.getSampleRows().add(row);
+        orderLabelRequestService.persistRequest(sampleId, Map.of("S1", sampleItemId), first, TEST_SYS_USER_ID,
+                Map.of("S1", List.of("1")));
+
+        jdbc.update("UPDATE label_preset SET width_mm = 40, barcode_type = 'QR' WHERE id IN (?, ?, ?)",
+                orderPreset.getId(), specimenPreset.getId(), addedLater.getId());
+
+        OrderLabelPersistRequest second = new OrderLabelPersistRequest();
+        second.getOrderCells().add(new OrderLabelPersistRequest.PersistCell(orderPreset.getId(), 2));
+        OrderLabelPersistRequest.PersistSampleRow again = new OrderLabelPersistRequest.PersistSampleRow(
+                "item-" + sampleItemId);
+        again.getCells().add(new OrderLabelPersistRequest.PersistCell(specimenPreset.getId(), 3));
+        again.getCells().add(new OrderLabelPersistRequest.PersistCell(addedLater.getId(), 1));
+        second.getSampleRows().add(again);
+        orderLabelRequestService.persistRequest(sampleId, Map.of(), second, TEST_SYS_USER_ID, Map.of());
+
+        List<OrderLabelRequest> rows = orderLabelRequestDAO.listByParentSampleId(sampleId);
+        assertEquals(3, rows.size());
+        PresetSnapshotDto orderLabel = snapshotOf(rows, orderPreset);
+        assertEquals("an order label keeps the size it was saved with", Integer.valueOf(60),
+                orderLabel.getPreset().getWidthMm());
+        assertEquals(BarcodeType.CODE_128.name(), orderLabel.getPreset().getBarcodeType());
+        OrderLabelRequest specimen = rows.stream().filter(r -> specimenPreset.getId().equals(r.getPreset().getId()))
+                .findFirst().orElseThrow(() -> new AssertionError("missing specimen row"));
+        assertEquals("the re-save's quantity applies", Integer.valueOf(3), specimen.getQty());
+        assertEquals("a sample label keeps the size it was saved with", Integer.valueOf(60),
+                specimen.getPresetSnapshot().getPreset().getWidthMm());
+        assertEquals(BarcodeType.CODE_128.name(), specimen.getPresetSnapshot().getPreset().getBarcodeType());
+        assertEquals("and the test link it was saved with", Integer.valueOf(1),
+                specimen.getPresetSnapshot().getTestLink().getTestId());
+        PresetSnapshotDto newLabel = snapshotOf(rows, addedLater);
+        assertEquals("a label new to the order takes the preset as it is now", Integer.valueOf(40),
+                newLabel.getPreset().getWidthMm());
+        assertEquals(BarcodeType.QR.name(), newLabel.getPreset().getBarcodeType());
+    }
+
+    private static PresetSnapshotDto snapshotOf(List<OrderLabelRequest> rows, LabelPreset preset) {
+        return rows.stream().filter(r -> preset.getId().equals(r.getPreset().getId())).findFirst()
+                .orElseThrow(() -> new AssertionError("missing row of " + preset.getName())).getPresetSnapshot();
+    }
+
     // ── OGC-1218: the snapshot freezes the field names a label prints ─────────
 
     @Test

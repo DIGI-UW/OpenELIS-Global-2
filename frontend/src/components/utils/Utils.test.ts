@@ -162,6 +162,21 @@ describe("fetchFromOpenElisServer", () => {
     ).rejects.toThrow("Request failed (500): /rest/TestActivation");
     expect(json).not.toHaveBeenCalled();
   });
+
+  it("names the HTTP status on the rejection, so a caller can read 404 as none on file", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        headers: new Headers({ "content-type": "application/json" }),
+      }),
+    );
+
+    await expect(
+      fetchFromOpenElisServer("/rest/eqa/cycles/31/receipt"),
+    ).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 describe("labNumberForSearch", () => {
@@ -374,5 +389,20 @@ describe("resolveApiErrorMessage", () => {
       "This print job has more than 1000 labels. Print fewer labels at a time.",
     );
     expect(singleRefusal).toBe("Each label quantity can be at most 100.");
+  });
+
+  it("shows a request refused for markup in a field as a sentence, not its key (#2492)", () => {
+    expect(
+      resolveApiErrorMessage(
+        intl,
+        {
+          error: "The request contains markup that is not allowed in a field.",
+          messageKey: "error.request.markupNotAllowed",
+        },
+        "server.error.msg",
+      ),
+    ).toBe(
+      "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
+    );
   });
 });

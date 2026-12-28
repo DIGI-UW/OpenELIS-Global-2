@@ -13,6 +13,7 @@
  */
 package org.openelisglobal.provider.valueholder;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 import org.openelisglobal.common.DesynchronousCapable;
 import org.openelisglobal.common.valueholder.BaseObject;
@@ -121,6 +122,18 @@ public class Provider extends BaseObject<String> implements DesynchronousCapable
 
     public void setActive(Boolean active) {
         this.active = active;
+    }
+
+    /**
+     * Whether the provider was turned off in Provider Management. A provider saved
+     * without the flag, as TB order entry and the non-conformity form do, was never
+     * turned off, although {@link #getActive()} reads it as false. Sent to the
+     * Provider Management screen as {@code deactivated}, so it shows such a
+     * provider as active and saving them there does not turn them off.
+     */
+    @JsonProperty(value = "deactivated", access = JsonProperty.Access.READ_ONLY)
+    public boolean wasDeactivated() {
+        return Boolean.FALSE.equals(active);
     }
 
     @Override

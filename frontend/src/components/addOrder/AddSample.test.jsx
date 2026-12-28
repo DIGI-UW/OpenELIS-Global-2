@@ -69,7 +69,7 @@ const emptySample = () => ({
 
 let latestSamples;
 
-function Harness({ initialSamples, showStep = true, allowReferral }) {
+function Harness({ initialSamples, showStep = true }) {
   const [samples, setSamples] = useState(initialSamples);
   latestSamples = samples;
   return (
@@ -80,7 +80,6 @@ function Harness({ initialSamples, showStep = true, allowReferral }) {
           setSamples={setSamples}
           error={() => null}
           domain="C"
-          allowReferral={allowReferral}
         />
       )}
     </IntlProvider>
@@ -135,8 +134,8 @@ describe("AddSample test search (OGC-1387)", () => {
   test("each sample's specimen labels are numbered by its place on the form", () => {
     render(<Harness initialSamples={[emptySample(), emptySample()]} />);
 
-    expect(screen.getByText("Specimen labels sample 1")).toBeInTheDocument();
-    expect(screen.getByText("Specimen labels sample 2")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 1")).toBeInTheDocument();
+    expect(screen.getByText("Sample labels sample 2")).toBeInTheDocument();
   });
 
   test("changing the sample type clears the search and its results", () => {
@@ -291,13 +290,16 @@ describe("AddSample carries what the step shows (OGC-1388)", () => {
     expect(latestSamples[0].sampleRejected).toBe(true);
   });
 
-  test("the reference-lab referral is offered unless the screen turns it off", () => {
-    const { unmount } = render(<Harness initialSamples={[emptySample()]} />);
-    expect(document.getElementById("useReferral_0")).toBeInTheDocument();
-    unmount();
+  test("the sample step offers no reference-lab referral and never fetches its lists (OGC-1239)", () => {
+    render(<Harness initialSamples={[emptySample()]} />);
 
-    render(<Harness initialSamples={[emptySample()]} allowReferral={false} />);
     expect(document.getElementById("useReferral_0")).not.toBeInTheDocument();
+    const fetched = utilsMock.getFromOpenElisServer.mock.calls.map(
+      ([url]) => url,
+    );
+    expect(fetched.some((url) => url.includes("REFERRAL"))).toBe(false);
+    expect(latestSamples[0].requestReferralEnabled).toBe(false);
+    expect(latestSamples[0].referralItems).toEqual([]);
   });
 
   test("the samples it starts from are never modified", () => {
@@ -311,14 +313,6 @@ describe("AddSample carries what the step shows (OGC-1388)", () => {
 });
 
 describe("AddSample when a request fails or is slow (OGC-1389)", () => {
-  const failing = (pattern) => (url, callback) => {
-    if (pattern.test(url)) {
-      callback(undefined);
-      return;
-    }
-    answerImmediately(url, callback);
-  };
-
   test("a failed test list keeps the step, names the sample type and retries", () => {
     let fail = true;
     utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
@@ -371,47 +365,6 @@ describe("AddSample when a request fails or is slow (OGC-1389)", () => {
     expect(screen.getAllByRole("menuitem").map((li) => li.textContent)).toEqual(
       ["TMCH"],
     );
-  });
-
-  test("failed referral lists disable the referral instead of crashing", () => {
-    let listsFail = true;
-    utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
-      if (/REFERRAL_(REASONS|ORGANIZATIONS)/.test(url) && listsFail) {
-        callback(undefined);
-        return;
-      }
-      if (/REFERRAL_(REASONS|ORGANIZATIONS)/.test(url)) {
-        callback([{ id: "1", value: "Test not performed" }]);
-        return;
-      }
-      answerImmediately(url, callback);
-    });
-    render(<Harness initialSamples={[emptySample()]} />);
-    chooseSampleType("4");
-    toggleTest("18");
-
-    expect(document.getElementById("useReferral_0")).toBeDisabled();
-    expect(
-      screen.getByText(
-        "The referral reasons or laboratories could not be loaded. Everything you entered is kept; press Retry to refer a test.",
-      ),
-    ).toBeInTheDocument();
-
-    listsFail = false;
-    act(() => {
-      fireEvent.click(
-        document
-          .querySelector('[data-testid="sample-referral-lists-failed-0"]')
-          .querySelector("button"),
-      );
-    });
-
-    expect(document.getElementById("useReferral_0")).toBeEnabled();
-    expect(
-      screen.queryByText(
-        "The referral reasons or laboratories could not be loaded. Everything you entered is kept; press Retry to refer a test.",
-      ),
-    ).not.toBeInTheDocument();
   });
 });
 

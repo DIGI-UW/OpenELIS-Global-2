@@ -53,6 +53,8 @@ fi
 GENEXPERT_PROFILE_ID="cepheid-genexpert-astm"
 FLUOROCYCLER_PROFILE_ID="hain-fluorocycler-xt-madagascar"
 QUANTSTUDIO_PROFILE_ID="thermo-quantstudio"
+BC5380_PROFILE_ID="mindray-bc5380"
+BC5380_LAB_UNIT_NAME="${BC5380_LAB_UNIT_NAME:-Hematology}"
 
 CATALOG_FILE="$(mktemp)"
 ANALYZERS_FILE="$(mktemp)"
@@ -104,7 +106,7 @@ PY
 }
 
 resolve_lab_unit_id() {
-  python3 - "$LAB_UNITS_FILE" "$HARNESS_LAB_UNIT_NAME" <<'PY'
+  python3 - "$LAB_UNITS_FILE" "$1" <<'PY'
 import json
 import sys
 
@@ -147,10 +149,11 @@ reconcile_profile_analyzer() {
   local profile_revision="$3"
   local connection_values="{}"
   [ "$#" -ge 4 ] && connection_values="$4"
+  local lab_unit_id="${5:-$LAB_UNIT_ID}"
 
   local payload
   payload="$(
-    python3 - "$name" "$profile_id" "$profile_revision" "$LAB_UNIT_ID" "$connection_values" <<'PY'
+    python3 - "$name" "$profile_id" "$profile_revision" "$lab_unit_id" "$connection_values" <<'PY'
 import json
 import sys
 
@@ -325,7 +328,7 @@ PY
 verify_profile_pins() {
   fetch_json "$ANALYZER_API" "$ANALYZERS_FILE" "Analyzer list"
   python3 - "$ANALYZERS_FILE" "$GENEXPERT_PROFILE_ID" "$GENEXPERT_REVISION" "$QUANTSTUDIO_PROFILE_ID" \
-    "$QUANTSTUDIO_REVISION" "$FLUOROCYCLER_PROFILE_ID" "$FLUOROCYCLER_REVISION" <<'PY'
+    "$QUANTSTUDIO_REVISION" "$FLUOROCYCLER_PROFILE_ID" "$FLUOROCYCLER_REVISION" "$BC5380_PROFILE_ID" "$BC5380_REVISION" <<'PY'
 import json
 import sys
 
@@ -335,11 +338,13 @@ with open(sys.argv[1], encoding="utf-8") as handle:
 genexpert = (sys.argv[2], int(sys.argv[3]))
 quantstudio = (sys.argv[4], int(sys.argv[5]))
 fluorocycler = (sys.argv[6], int(sys.argv[7]))
+bc5380 = (sys.argv[8], int(sys.argv[9]))
 expected = {
     "Cepheid GeneXpert (ASTM Mode)": genexpert,
     "QuantStudio 5": quantstudio,
     "QuantStudio 7": quantstudio,
     "FluoroCycler XT": fluorocycler,
+    "Mindray BC-5380": bc5380,
 }
 problems = []
 for name, pin in expected.items():
@@ -357,20 +362,6 @@ if problems:
 print("  Verified: all M1 harness analyzers persist their exact Bridge profile pins")
 PY
 }
-
-echo "Resolving priority profiles from $TYPE_API..."
-fetch_json "$TYPE_API" "$CATALOG_FILE" "Analyzer Types catalog"
-GENEXPERT_REVISION="$(resolve_active_revision "$GENEXPERT_PROFILE_ID")"
-FLUOROCYCLER_REVISION="$(resolve_active_revision "$FLUOROCYCLER_PROFILE_ID")"
-QUANTSTUDIO_REVISION="$(resolve_active_revision "$QUANTSTUDIO_PROFILE_ID")"
-echo "  $GENEXPERT_PROFILE_ID@$GENEXPERT_REVISION"
-echo "  $FLUOROCYCLER_PROFILE_ID@$FLUOROCYCLER_REVISION"
-echo "  $QUANTSTUDIO_PROFILE_ID@$QUANTSTUDIO_REVISION"
-
-echo "Resolving an active lab unit from $LAB_UNITS_API..."
-fetch_json "$LAB_UNITS_API" "$LAB_UNITS_FILE" "Active lab units"
-LAB_UNIT_ID="$(resolve_lab_unit_id)"
-echo "  lab unit $LAB_UNIT_ID"
 
 if [ "$MOCK_NETWORK" = true ]; then
   if [ "$ENSURE_CONNECTIONS" = false ]; then
@@ -391,11 +382,30 @@ if [ "$NETWORKS_ONLY" = true ]; then
   exit 0
 fi
 
+echo "Resolving priority profiles from $TYPE_API..."
+fetch_json "$TYPE_API" "$CATALOG_FILE" "Analyzer Types catalog"
+GENEXPERT_REVISION="$(resolve_active_revision "$GENEXPERT_PROFILE_ID")"
+FLUOROCYCLER_REVISION="$(resolve_active_revision "$FLUOROCYCLER_PROFILE_ID")"
+QUANTSTUDIO_REVISION="$(resolve_active_revision "$QUANTSTUDIO_PROFILE_ID")"
+BC5380_REVISION="$(resolve_active_revision "$BC5380_PROFILE_ID")"
+echo "  $GENEXPERT_PROFILE_ID@$GENEXPERT_REVISION"
+echo "  $FLUOROCYCLER_PROFILE_ID@$FLUOROCYCLER_REVISION"
+echo "  $QUANTSTUDIO_PROFILE_ID@$QUANTSTUDIO_REVISION"
+echo "  $BC5380_PROFILE_ID@$BC5380_REVISION"
+
+echo "Resolving active lab units from $LAB_UNITS_API..."
+fetch_json "$LAB_UNITS_API" "$LAB_UNITS_FILE" "Active lab units"
+LAB_UNIT_ID="$(resolve_lab_unit_id "$HARNESS_LAB_UNIT_NAME")"
+BC5380_LAB_UNIT_ID="$(resolve_lab_unit_id "$BC5380_LAB_UNIT_NAME")"
+echo "  $HARNESS_LAB_UNIT_NAME: lab unit $LAB_UNIT_ID"
+echo "  $BC5380_LAB_UNIT_NAME: lab unit $BC5380_LAB_UNIT_ID"
+
 echo "Creating profile-pinned analyzer instances..."
 reconcile_profile_analyzer "Cepheid GeneXpert (ASTM Mode)" "$GENEXPERT_PROFILE_ID" "$GENEXPERT_REVISION" '{"senderId":"OE2-TEST-GENEXPERT"}'
 reconcile_profile_analyzer "QuantStudio 5" "$QUANTSTUDIO_PROFILE_ID" "$QUANTSTUDIO_REVISION" '{"directory":"/data/analyzer-imports/quantstudio-5/incoming"}'
 reconcile_profile_analyzer "QuantStudio 7" "$QUANTSTUDIO_PROFILE_ID" "$QUANTSTUDIO_REVISION" '{"directory":"/data/analyzer-imports/quantstudio-7/incoming"}'
 reconcile_profile_analyzer "FluoroCycler XT" "$FLUOROCYCLER_PROFILE_ID" "$FLUOROCYCLER_REVISION" '{"directory":"/data/analyzer-imports/fluorocycler-xt/incoming"}'
+reconcile_profile_analyzer "Mindray BC-5380" "$BC5380_PROFILE_ID" "$BC5380_REVISION" '{"senderId":"OE2-TEST-BC5380"}' "$BC5380_LAB_UNIT_ID"
 
 if [ "$ENSURE_CONNECTIONS" = true ]; then
   echo "Done. Missing and unpinned harness connections set up; pinned connections and review data preserved."
@@ -403,4 +413,4 @@ if [ "$ENSURE_CONNECTIONS" = true ]; then
 fi
 
 verify_profile_pins
-echo "Done. Four instances use the three pinned Bridge profile families; mappings and traffic remain untouched."
+echo "Done. Five instances use the four pinned Bridge profile families; mappings and traffic remain untouched."

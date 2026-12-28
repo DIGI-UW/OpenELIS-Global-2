@@ -148,9 +148,12 @@ public class QaOverviewServiceImpl implements QaOverviewService {
     private void compileActivity(QaOverviewSummary summary, List<QCRuleViolation> violations, Timestamp dayAgo,
             Timestamp now) {
         List<ActivityItem> items = new ArrayList<>();
-        orWarn("Signatures", () -> electronicSignatureService.getSignaturesInDateRange(dayAgo, now),
-                List.<ElectronicSignature>of()).stream().limit(ACTIVITY_CAP)
-                .forEach(sig -> items.add(toActivityItem(sig)));
+        List<ElectronicSignature> signatures = orWarn("Signatures",
+                () -> electronicSignatureService.getSignaturesInDateRange(dayAgo, now), List.<ElectronicSignature>of())
+                .stream().limit(ACTIVITY_CAP).toList();
+        Map<Long, String> subjects = orWarn("Signature subjects",
+                () -> electronicSignatureService.describeSubjects(signatures), Map.<Long, String>of());
+        signatures.forEach(sig -> items.add(toActivityItem(sig, subjects.get(sig.getId()))));
         Map<String, String> instrumentNames = new HashMap<>();
         violations.stream().filter(v -> v.getViolationDateTime() != null && !v.getViolationDateTime().before(dayAgo))
                 .limit(ACTIVITY_CAP).forEach(v -> items.add(toActivityItem(v, instrumentNames)));
@@ -162,7 +165,7 @@ public class QaOverviewServiceImpl implements QaOverviewService {
         summary.activity = items.stream().limit(ACTIVITY_CAP).collect(Collectors.toList());
     }
 
-    private ActivityItem toActivityItem(ElectronicSignature sig) {
+    private ActivityItem toActivityItem(ElectronicSignature sig, String subject) {
         ActivityItem item = new ActivityItem();
         item.type = ActivityItem.TYPE_ESIG;
         item.timestamp = sig.getSignedAt() != null ? sig.getSignedAt().toInstant().toString() : null;
@@ -170,6 +173,7 @@ public class QaOverviewServiceImpl implements QaOverviewService {
         item.meaning = sig.getSignatureMeaning() != null ? sig.getSignatureMeaning().name() : null;
         item.recordType = sig.getRecordType();
         item.recordId = sig.getRecordId();
+        item.subject = subject;
         return item;
     }
 

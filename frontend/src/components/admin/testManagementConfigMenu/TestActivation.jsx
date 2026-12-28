@@ -237,10 +237,6 @@ function TestActivation() {
             let activeTests = [...sample.activeTests];
             let inactiveTests = [...sample.inactiveTests];
 
-            const originalState = testActivationData.activeTestList.find(
-              (sample) => sample.sampleType.id === sampleTypeId,
-            );
-
             if (activeTests.some((t) => t.id === test.id)) {
               if (isChecked === true) {
                 inactiveTests = inactiveTests.filter(
@@ -494,10 +490,6 @@ function TestActivation() {
           let activeTests = [...sample.activeTests];
           let inactiveTests = [...sample.inactiveTests];
 
-          const originalState = testActivationData.inactiveTestList.find(
-            (sample) => sample.sampleType.id === sampleTypeId,
-          );
-
           if (
             activeTests.some((t) => t.id === test.id) ||
             inactiveTests.some((t) => t.id === test.id)
@@ -612,10 +604,6 @@ function TestActivation() {
         if (sample.sampleType.id === sampleTypeId) {
           let activeTests = [...sample.activeTests];
           let inactiveTests = [...sample.inactiveTests];
-
-          const originalState = testActivationData.inactiveTestList.find(
-            (sample) => sample.sampleType.id === sampleTypeId,
-          );
 
           if (inactiveTests.some((t) => t.id === test.id)) {
             if (isChecked) {
@@ -856,7 +844,7 @@ function TestActivation() {
       setJsonChangeList((prevList) => ({
         ...prevList,
         activateSample: updatedSampleTypesList.map(
-          ({ value, ...rest }) => rest,
+          ({ value: _value, ...rest }) => rest,
         ),
       }));
     } else {
@@ -869,7 +857,9 @@ function TestActivation() {
 
       setJsonChangeList((prevList) => ({
         ...prevList,
-        activateSample: updatedSampleType.map(({ value, ...rest }) => rest),
+        activateSample: updatedSampleType.map(
+          ({ value: _value, ...rest }) => rest,
+        ),
       }));
     }
   };
@@ -1218,8 +1208,9 @@ function TestActivation() {
             <Column lg={16} md={8} sm={4}>
               <Section>
                 <Section>
-                  <Heading>Inactive Sample Types</Heading>
-                  {/* TODO : change this to formated message */}
+                  <Heading>
+                    <FormattedMessage id="configuration.test.activation.inactiveSampleTypes" />
+                  </Heading>
                 </Section>
               </Section>
             </Column>

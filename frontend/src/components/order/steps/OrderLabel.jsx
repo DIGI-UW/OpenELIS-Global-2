@@ -51,6 +51,7 @@ import {
   patchToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
 import { orderSavedMessage } from "../orderSavedMessage";
+import { orderStepLocation } from "../useNewOrderReset";
 
 /**
  * OrderLabel - Step 3: Label & Store
@@ -82,6 +83,7 @@ const OrderLabel = () => {
     setStorageSkipped,
     isLoading,
     setIsSubmitting,
+    orderSession,
   } = useOrderContext();
   const labelSaveInFlight = useRef(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
@@ -115,8 +117,10 @@ const OrderLabel = () => {
   useEffect(() => {
     if (orderId || labNumber || isLoading) return;
     if (urlLabNumber && !urlLoadSeen.current) return;
-    history.replace(`${workflowPrefix}/enter`);
-  }, [orderId, labNumber, isLoading, urlLabNumber, history]);
+    history.replace(
+      orderStepLocation(`${workflowPrefix}/enter`, null, orderSession),
+    );
+  }, [orderId, labNumber, isLoading, urlLabNumber, history, orderSession]);
 
   // Label printing state - order label + one entry per sample
   const [labelQuantities, setLabelQuantities] = useState(() => {
@@ -217,11 +221,9 @@ const OrderLabel = () => {
   useEffect(() => {
     const initialStorage = {};
     const initialNotes = {};
-    let hasAnyStorage = false;
 
     samples.forEach((sample, index) => {
       if (sample.storageLocationId) {
-        hasAnyStorage = true;
         initialStorage[index] = {
           locationId: sample.storageLocationId,
           locationType: sample.storageLocationType || "device",
@@ -469,7 +471,7 @@ const OrderLabel = () => {
   // hand back a stub window rather than null, which the old null-only check
   // read as success and reported labels as printed that never were.
   const openPrintWindow = (url) => {
-    let printWindow = null;
+    let printWindow;
     try {
       printWindow = window.open(url, "_blank");
     } catch {

@@ -150,7 +150,7 @@ async function expectSavedOrder(
     { waitUntil: "domcontentloaded" },
   );
   await expect(
-    page.getByRole("button", { name: `Accession Number : ${labNumber}` }),
+    page.getByRole("button", { name: `Lab Number : ${labNumber}` }),
   ).toBeVisible({ timeout: NAV_TIMEOUT });
   await expect(
     page.getByRole("button", { name: `National ID : ${patient.nationalId}` }),
@@ -382,7 +382,7 @@ test.describe("Batch order entry", () => {
         page.getByRole("button", { name: "Next Label" }),
       ).toBeDisabled();
       await page
-        .getByRole("button", { name: "Previously used Accession Number" })
+        .getByRole("button", { name: "Previously used Lab Number" })
         .click();
       await expect(
         main(page).getByRole("heading", { name: labNumber }),
@@ -430,7 +430,7 @@ test.describe("Batch order entry", () => {
         .getByRole("button", { name: "Save", exact: true })
         .click();
       await page
-        .getByRole("button", { name: "Previously used Accession Number" })
+        .getByRole("button", { name: "Previously used Lab Number" })
         .click();
       await expect(
         main(page).getByRole("heading", { name: labNumber }),

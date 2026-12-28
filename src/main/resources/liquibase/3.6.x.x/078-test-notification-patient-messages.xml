@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!--
+    OGC-1506 FR-F4: each test says whether messages to patients about it may
+    include the result: NOTICE_ONLY (ready notice only), ON_REQUEST (result when
+    the order asks for it) or BY_DEFAULT (result by default). Every existing
+    test becomes ON_REQUEST (FR-H1): no test sends results nobody asked for
+    through the upgrade. A test with no row reads as ON_REQUEST too.
+    -->
+
+    <changeSet id="ogc-1506-test-notification-patient-messages" author="mozzy">
+        <preConditions onFail="MARK_RAN">
+            <and>
+                <tableExists schemaName="clinlims" tableName="test_notification_config"/>
+                <not>
+                    <columnExists schemaName="clinlims" tableName="test_notification_config" columnName="patient_messages"/>
+                </not>
+            </and>
+        </preConditions>
+        <comment>A test's Patient messages setting</comment>
+        <addColumn schemaName="clinlims" tableName="test_notification_config">
+            <column name="patient_messages" type="VARCHAR(20)" defaultValue="ON_REQUEST">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+</databaseChangeLog>

@@ -1,5 +1,6 @@
 import CaseAttachmentNotes from "./CaseAttachmentNotes";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
+import useSiteDateFormat from "../common/useSiteDateFormat";
 import AmendmentHistoryPanel from "./AmendmentHistoryPanel";
 import CriticalCommunicationPanel from "./CriticalCommunicationPanel";
 import CaseNonconformancePanel from "./CaseNonconformancePanel";
@@ -345,6 +346,8 @@ export default function CaseTestingWorkspace({
     [],
   );
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  const { formatIsoDate } = useSiteDateFormat();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const online = useOnline();
   const [tests, setTests] = useState([]);
@@ -584,7 +587,9 @@ export default function CaseTestingWorkspace({
         test.analysisId,
         test.version,
       );
-      if (mounted.current) setTests(saved);
+      if (!mounted.current) return;
+      setTests(saved);
+      onCaseChanged?.();
     } catch {
       if (mounted.current) setError(true);
     }
@@ -652,11 +657,7 @@ export default function CaseTestingWorkspace({
                   <TableCell>
                     {test.performedByDisplay || t("not.available")}
                     {test.performedAt && (
-                      <p>
-                        {intl.formatDate(
-                          new Date(`${test.performedAt}T12:00:00`),
-                        )}
-                      </p>
+                      <p>{formatIsoDate(test.performedAt)}</p>
                     )}
                   </TableCell>
                   <TableCell>
@@ -680,7 +681,7 @@ export default function CaseTestingWorkspace({
                           size="sm"
                           kind="ghost"
                           meaning="VALIDATED_AND_RELEASED"
-                          recordType="VALIDATION_BATCH"
+                          recordType="VALIDATION"
                           recordId={Number(test.analysisId)}
                           context={t("microbiology.testing.validateContext", {
                             test: test.testName,
@@ -722,6 +723,7 @@ export default function CaseTestingWorkspace({
                           onSaved={(data, close) => {
                             setTests(data);
                             if (close) setEditor(null);
+                            onCaseChanged?.();
                           }}
                         />
                       </TableCell>
@@ -797,10 +799,13 @@ export default function CaseTestingWorkspace({
                     caseId={detail.id}
                     sampleItemId={detail.samples?.[0]?.sampleItemId}
                     isolates={auxiliaryIsolates}
-                    projectedResultIds={tests.flatMap((test) =>
+                    projectedResults={tests.flatMap((test) =>
                       test.components
-                        .map((component) => component.resultId)
-                        .filter(Boolean),
+                        .filter((component) => component.resultId)
+                        .map((component) => ({
+                          id: component.resultId,
+                          label: component.testName,
+                        })),
                     )}
                     entryTargetType={
                       scanParams.get("action") === "log-critical"
@@ -1046,9 +1051,7 @@ export default function CaseTestingWorkspace({
                   )
                   .map((item) => (
                     <TableRow key={item.id}>
-                      <TableCell>
-                        {labTimestamp(intl, item.occurredAt)}
-                      </TableCell>
+                      <TableCell>{labTimestamp(item.occurredAt)}</TableCell>
                       <TableCell>{item.performedByDisplay}</TableCell>
                       <TableCell>
                         {t(

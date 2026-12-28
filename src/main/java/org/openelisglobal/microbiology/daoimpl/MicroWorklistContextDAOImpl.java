@@ -29,7 +29,7 @@ public class MicroWorklistContextDAOImpl extends BaseDAOImpl<MicroCase, String> 
     static final String WHONET_PATIENT_CONTEXT_HQL = "select sampleItem.id, patient.id, patient.nationalId, "
             + "person.firstName, person.lastName, patient.gender, patient.birthDate, sample.accessionNumber, "
             + "sample.enteredDate, sampleItem.collectionDate, type.id, type.description, type.whonetCode, "
-            + "sample.gpsLatitude, sample.gpsLongitude from SampleItem sampleItem join sampleItem.sample sample "
+            + "sample.gpsLatitude, sample.gpsLongitude, sampleItem.sortOrder from SampleItem sampleItem join sampleItem.sample sample "
             + "left join SampleHuman sampleHuman on sampleHuman.sampleId = sample.id "
             + "left join Patient patient on patient.id = sampleHuman.patientId "
             + "left join patient.person person left join sampleItem.typeOfSample type "
@@ -79,7 +79,7 @@ public class MicroWorklistContextDAOImpl extends BaseDAOImpl<MicroCase, String> 
                 .map(values -> new MicroWhonetPatientContext(text(values[0]), text(values[1]), text(values[2]),
                         text(values[3]), text(values[4]), text(values[5]), timestampValue(values[6]), text(values[7]),
                         dateValue(values[8]), timestampValue(values[9]), text(values[10]), text(values[11]),
-                        text(values[12]), (Double) values[13], (Double) values[14]))
+                        text(values[12]), (Double) values[13], (Double) values[14], text(values[15])))
                 .toList();
     }
 

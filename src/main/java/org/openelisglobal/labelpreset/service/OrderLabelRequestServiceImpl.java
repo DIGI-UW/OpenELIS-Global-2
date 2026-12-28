@@ -1,6 +1,7 @@
 package org.openelisglobal.labelpreset.service;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -28,8 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Persistence implementation (OGC-285 M5). Writes one
  * {@code order_label_request} row per chosen per-order preset cell and one per
  * chosen (sample, preset) cell, each carrying a frozen
- * {@link PresetSnapshotDto} built from the <em>current</em> preset + link
- * state.
+ * {@link PresetSnapshotDto}: the one it was first saved with, or, for a label
+ * new to the order, one built from the <em>current</em> preset + link state.
  *
  * <p>
  * {@code @Transactional} — joins the caller's order-save transaction.
@@ -67,6 +68,7 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
         }
 
         validateQuantities(payload);
+        Map<String, PresetSnapshotDto> savedSnapshots = savedSnapshots(orderId);
         orderLabelRequestDAO.deleteByParentSampleId(orderId);
 
         Map<String, String> resolvedSampleIds = sampleIdMap == null ? Map.of() : sampleIdMap;
@@ -79,7 +81,10 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
                 continue;
             }
             LabelPreset preset = requirePreset(cell.getPresetId());
-            PresetSnapshotDto snapshot = buildSnapshot(preset, null);
+            PresetSnapshotDto snapshot = savedSnapshots.get(cellKey(null, preset.getId()));
+            if (snapshot == null) {
+                snapshot = buildSnapshot(preset, null);
+            }
             persisted.add(insertRow(parentSample, null, preset, qty, snapshot, sysUserId));
         }
 
@@ -100,8 +105,10 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
                     continue;
                 }
                 LabelPreset preset = requirePreset(cell.getPresetId());
-                TestLabelPresetLink sourceLink = resolveSourceLink(preset.getId(), testIds);
-                PresetSnapshotDto snapshot = buildSnapshot(preset, sourceLink);
+                PresetSnapshotDto snapshot = savedSnapshots.get(cellKey(sampleItem.getId(), preset.getId()));
+                if (snapshot == null) {
+                    snapshot = buildSnapshot(preset, resolveSourceLink(preset.getId(), testIds));
+                }
                 persisted.add(insertRow(parentSample, sampleItem, preset, qty, snapshot, sysUserId));
             }
         }
@@ -144,6 +151,28 @@ public class OrderLabelRequestServiceImpl implements OrderLabelRequestService {
         }
         return sampleItemService.getSampleItemsBySampleId(orderId).stream().filter(item -> id.equals(item.getId()))
                 .findFirst().orElse(null);
+    }
+
+    /**
+     * The snapshots of the labels already saved on the order, by sample item and
+     * preset. A re-save keeps each one, so a preset edited after the order was
+     * saved never changes that order's labels (OGC-285 US5); only a label new to
+     * the order takes its preset as it is now.
+     */
+    private Map<String, PresetSnapshotDto> savedSnapshots(String orderId) {
+        Map<String, PresetSnapshotDto> snapshots = new HashMap<>();
+        for (OrderLabelRequest saved : orderLabelRequestDAO.listByParentSampleId(orderId)) {
+            PresetSnapshotDto snapshot = saved.getPresetSnapshot();
+            if (snapshot != null && snapshot.getPreset() != null && saved.getPreset() != null) {
+                String sampleItemId = saved.getSampleItem() == null ? null : saved.getSampleItem().getId();
+                snapshots.putIfAbsent(cellKey(sampleItemId, saved.getPreset().getId()), snapshot);
+            }
+        }
+        return snapshots;
+    }
+
+    private static String cellKey(String sampleItemId, Integer presetId) {
+        return sampleItemId + "|" + presetId;
     }
 
     private OrderLabelRequest insertRow(Sample parentSample, SampleItem sampleItem, LabelPreset preset, int qty,

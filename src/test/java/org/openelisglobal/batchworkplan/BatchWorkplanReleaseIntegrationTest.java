@@ -210,7 +210,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
 
     @Test
     public void aPassingBenchRunTodayReleasesWithoutAnNce() {
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(5));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(5));
 
         assertEquals(BatchQcStatus.PASS, batchWorkplanService.getQcStatus(batchId, ACTOR).status());
         BatchWorkplanResponse released = batchWorkplanService.generate(batchId, false, null, false, ACTOR);
@@ -233,7 +233,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
     public void aReleasedBatchIsARunThatHoldsItsTestOnAFailedControlAndCompletesWithIt() {
         jdbcTemplate.update("UPDATE clinlims.batch_workplan SET test_section_id = CAST(? AS numeric) WHERE id = ?",
                 testSectionId, batchId);
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(5));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(5));
         BatchWorkplanResponse released = batchWorkplanService.generate(batchId, false, null, false, ACTOR);
 
         Long runId = released.getRunId();
@@ -319,7 +319,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
         assertFalse("the tile records a plain bench control while no run is open", draft.isRunOpen());
         assertTrue(resultRunService.activeBatchRunsOf(List.of(analysisId)).isEmpty());
 
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(1));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(1));
         BatchWorkplanResponse rereleased = batchWorkplanService.generate(batchId, false, null, false, ACTOR);
 
         Long freshRunId = rereleased.getRunId();
@@ -352,7 +352,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
                         + " WHERE d.run_id = ?", String.class, runId));
 
         batchWorkplanService.transitionBatch(batchId, BatchWorkplanStatus.DRAFT, ACTOR);
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(1));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(1));
         Long freshRunId = batchWorkplanService.generate(batchId, false, null, false, ACTOR).getRunId();
 
         runQcService.confirmRetest(freshRunId, testId, runId, ACTOR);
@@ -384,7 +384,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
                 resulted, firstRunId);
 
         batchWorkplanService.transitionBatch(batchId, BatchWorkplanStatus.DRAFT, ACTOR);
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(1));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(1));
         Long laterRunId = batchWorkplanService.generate(batchId, false, null, false, ACTOR).getRunId();
 
         org.openelisglobal.resultrun.form.ResultRunHeader first = resultRunService.getHeader(firstRunId, unitViewer())
@@ -778,7 +778,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
     private Long releaseIntoRun() {
         jdbcTemplate.update("UPDATE clinlims.batch_workplan SET test_section_id = CAST(? AS numeric) WHERE id = ?",
                 testSectionId, batchId);
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(5));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(5));
         return batchWorkplanService.generate(batchId, false, null, false, ACTOR).getRunId();
     }
 
@@ -811,7 +811,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
 
     @Test
     public void anOpenRejectionOnTheLotsRunIsAViolationUntilItIsAcknowledged() {
-        QCResult run = recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(5));
+        QCResult run = recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(5));
         QCRuleViolation warning = violation(run, "1-2s", "WARNING");
         QCRuleViolation rejection = violation(run, "1-3s", "REJECTION");
 
@@ -835,7 +835,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
      */
     @Test
     public void aFailedBenchRunHoldsTheBatch() {
-        recordBenchRun(QCQualitativeOutcome.FAIL, LocalDateTime.now().minusMinutes(5));
+        recordBenchRun(QCQualitativeOutcome.FAIL, earlierToday(5));
         BatchQcStatusResponse qc = batchWorkplanService.getQcStatus(batchId, ACTOR);
         assertTrue("was " + qc.status(), qc.status() == BatchQcStatus.FAILED || qc.status() == BatchQcStatus.VIOLATION);
         assertTrue(qc.overridable());
@@ -846,7 +846,7 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
     public void aPerRunLotNeedsAFreshRunAfterEachRelease() {
         benchLot.setQcFrequencyType(QCFrequencyType.PER_RUN);
         controlLotService.update(benchLot);
-        recordBenchRun(QCQualitativeOutcome.PASS, LocalDateTime.now().minusMinutes(5));
+        recordBenchRun(QCQualitativeOutcome.PASS, earlierToday(5));
         batchWorkplanService.generate(batchId, false, null, false, ACTOR);
 
         Long second = createDraftBatch(createAnalysis());
@@ -876,6 +876,19 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
     private String batchStatus() {
         return jdbcTemplate.queryForObject("SELECT status FROM clinlims.batch_workplan WHERE id = ?", String.class,
                 batchId);
+    }
+
+    /**
+     * A moment {@code minutes} ago that is still today. A daily lot's run covers
+     * only releases on the day it ran, so in the first minutes after midnight a
+     * plain {@code now().minusMinutes(5)} is yesterday's run and the batch reads
+     * OVERDUE.
+     */
+    private static LocalDateTime earlierToday(long minutes) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime startOfToday = now.toLocalDate().atStartOfDay();
+        LocalDateTime earlier = now.minusMinutes(minutes);
+        return earlier.isBefore(startOfToday) ? startOfToday : earlier;
     }
 
     private QCResult recordBenchRun(QCQualitativeOutcome outcome, LocalDateTime at) {

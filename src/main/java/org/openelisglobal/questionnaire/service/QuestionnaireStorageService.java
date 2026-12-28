@@ -45,9 +45,27 @@ public interface QuestionnaireStorageService {
      */
     QuestionnaireResponse storeQuestionnaireResponseLocally(QuestionnaireResponse response);
 
+    /**
+     * Sends the response to the FHIR store, when one is configured, once the
+     * caller's transaction commits, or at once when there is none. For a caller
+     * that stores the response locally inside its transaction and has no FHIR
+     * transform of its own to send it (Modify Order, OGC-1239): reads prefer the
+     * FHIR store's copy, and a save that rolls back must not leave its answers
+     * there.
+     */
+    void sendQuestionnaireResponseToFhirStoreAfterCommit(QuestionnaireResponse response);
+
     /** FHIR store first (when configured), then the local database. */
     Optional<QuestionnaireResponse> getQuestionnaireResponse(String uuid);
 
     /** Null-safe variant of {@link #getQuestionnaireResponse(String)}. */
     Optional<QuestionnaireResponse> getQuestionnaireResponse(UUID uuid);
+
+    /**
+     * Finds the QuestionnaireResponse for a given ServiceRequest (from an
+     * electronic order), checking the FHIR store first when configured, then
+     * matching local responses.
+     */
+    Optional<QuestionnaireResponse> getQuestionnaireResponseForServiceRequest(String serviceRequestId,
+            String patientFhirUuid);
 }

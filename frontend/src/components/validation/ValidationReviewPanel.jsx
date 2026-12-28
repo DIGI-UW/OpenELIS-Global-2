@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
   InlineNotification,
@@ -7,9 +7,9 @@ import {
   Select,
   SelectItem,
   Tag,
-  TextArea,
   TextInput,
 } from "@carbon/react";
+import MacroTextArea from "../common/textMacro/MacroTextArea";
 import { WarningAltFilled } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ESignatureButton, {
@@ -41,6 +41,7 @@ import "../resultPage/unified/unified-results.scss";
 import InlineNceForm from "../nonconform/common/InlineNceForm";
 import { reviewStateOf, triageRows } from "./validationTriage";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
@@ -172,6 +173,7 @@ const ValidationReviewPanel = ({
   qcAck,
   onActionDone,
   onNoteChange,
+  onNotePendingChange,
   onStale,
   onQcHold,
 }) => {
@@ -219,15 +221,29 @@ const ValidationReviewPanel = ({
     row.noteVisibility === NOTE_INTERNAL ? NOTE_INTERNAL : NOTE_EXTERNAL,
   );
   const [visibilityChosen, setVisibilityChosen] = useState(false);
+  const [notePending, setNotePending] = useState(false);
+  const [filedNce, setFiledNce] = useState(null);
+  const sentNceRef = useRef(null);
 
   const publishNote = (text, visibility) => {
     if (onNoteChange) {
       onNoteChange(row.id, text, visibility);
     }
   };
+  const mountedRef = useRef(true);
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
   const changeNoteText = (text) => {
-    setNoteText(text);
+    if (mountedRef.current) setNoteText(text);
     publishNote(text, noteVisibility);
+  };
+  const changeNotePending = (pending) => {
+    if (mountedRef.current) setNotePending(pending);
+    onNotePendingChange?.(row.id, pending);
   };
   const changeNoteVisibility = (visibility, chosen) => {
     setNoteVisibility(visibility);
@@ -320,6 +336,16 @@ const ValidationReviewPanel = ({
       nceNumber: nceNumber || "",
     });
 
+  /**
+   * A rejection is sent with the note as it reads once its NCE is filed; a
+   * phrase code still waiting in the note is expanded first.
+   */
+  useEffect(() => {
+    if (!filedNce || notePending || sentNceRef.current === filedNce) return;
+    sentNceRef.current = filedNce;
+    rejectWithNce(filedNce.nceNumber);
+  }, [filedNce, notePending]);
+
   const release = (signature) =>
     submit("release", {
       ...actionPayload(row, {
@@ -351,15 +377,20 @@ const ValidationReviewPanel = ({
   const reviewBlocked = Boolean(review.blockedReason) && !selfValidationBlocked;
   const releaseBlocked =
     busy ||
+    notePending ||
     qcHoldBlocksRelease ||
     selfValidationBlocked ||
     reviewBlocked ||
     (review.finalLevel && qcAckBlocksRelease);
   const reasonMissing = notesRequired && !noteText.trim();
   const modificationBlocked =
-    busy || !editableHere || !String(newValue ?? "").trim() || reasonMissing;
+    busy ||
+    notePending ||
+    !editableHere ||
+    !String(newValue ?? "").trim() ||
+    reasonMissing;
   const retestNoteMissing = retestNoteRequired && !noteText.trim();
-  const retestBlocked = busy || retestNoteMissing;
+  const retestBlocked = busy || notePending || retestNoteMissing;
   const inSideMode = modifying || retesting || rejecting;
 
   const signContext = review.finalLevel
@@ -391,6 +422,13 @@ const ValidationReviewPanel = ({
         <span className="unifiedContextPrimary">{accession}</span>
         {row.patientName && <span>{row.patientName}</span>}
         {row.patientInfo && <span>{row.patientInfo}</span>}
+        {row.noPatientReasonCode && (
+          <NoPatientTag
+            size="sm"
+            reasonCode={row.noPatientReasonCode}
+            reason={row.noPatientReason}
+          />
+        )}
         {row.sampleType && <span>{row.sampleType}</span>}
         {row.collectionDate && (
           <span>
@@ -636,14 +674,21 @@ const ValidationReviewPanel = ({
               }}
               accessionNumber={row.accessionNumber}
               onClose={() => setRejecting(false)}
-              onSubmitSuccess={(nceNumber) => rejectWithNce(nceNumber)}
+              onSubmitSuccess={(nceNumber) => setFiledNce({ nceNumber })}
             />
           </div>
         )}
 
         <div className="unifiedNoteComposer" data-testid="review-note-composer">
-          <TextArea
+          <MacroTextArea
             id={`review-note-${row.id}`}
+            context={
+              modifying
+                ? "VALIDATION_MODIFY_REASON"
+                : retesting
+                  ? "VALIDATION_RETEST_NOTE"
+                  : "VALIDATION_NOTE"
+            }
             labelText={intl.formatMessage({
               id: modifying
                 ? "label.validation.review.modify.reason"
@@ -657,6 +702,7 @@ const ValidationReviewPanel = ({
             rows={2}
             value={noteText}
             onChange={(event) => changeNoteText(event.target.value)}
+            onPendingChange={changeNotePending}
             invalid={
               (modifying && reasonMissing) || (retesting && retestNoteMissing)
             }
@@ -758,7 +804,7 @@ const ValidationReviewPanel = ({
                     : SignatureMeaning.REVIEWED
                 }
                 context={signContext}
-                recordType="VALIDATION_BATCH"
+                recordType="VALIDATION"
                 recordId={Number(row.analysisId)}
                 onBeforeSign={qcAck?.beforeSign}
                 onSign={release}
@@ -791,7 +837,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="tertiary"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setModifying(true);
                 if (!visibilityChosen) {
@@ -807,7 +853,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="danger--tertiary"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setRetesting(true);
                 if (!visibilityChosen) {
@@ -857,7 +903,7 @@ const ValidationReviewPanel = ({
               <Button
                 kind="ghost"
                 size="sm"
-                disabled={busy}
+                disabled={busy || notePending}
                 onClick={() => {
                   setRetesting(false);
                   setErrorKey("");
@@ -891,7 +937,7 @@ const ValidationReviewPanel = ({
             <Button
               kind="ghost"
               size="sm"
-              disabled={busy}
+              disabled={busy || notePending}
               onClick={() => {
                 setModifying(false);
                 setNewValue(modifyStartValue(row));
@@ -931,7 +977,7 @@ const ValidationReviewPanel = ({
               className="unifiedFieldHint"
               data-testid="review-qc-hold-hint"
             >
-              <FormattedMessage id="label.validation.review.error.qcHeld" />
+              <FormattedMessage id="label.validation.review.error.qcHeldQc" />
             </span>
           )}
         </div>

@@ -14,7 +14,7 @@ public class MicroPatientReportForm {
     public List<Note> notes = new ArrayList<>();
     public int validatedResults;
 
-    public record Test(String analysisId, String name, List<Value> values) {
+    public record Test(String analysisId, String name, List<Value> values, String performingLab) {
     }
 
     public record Value(String resultId, String componentId, String component, String value) {
@@ -29,10 +29,17 @@ public class MicroPatientReportForm {
 
     public record Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
             String units, String interpretation, String standard, String version, String matchedBy,
-            String clinicalContext) {
+            String clinicalContext, boolean manualInterpretation) {
         public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
                 String units, String interpretation, String standard, String version, String matchedBy) {
             this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy, null);
+        }
+
+        public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
+                String units, String interpretation, String standard, String version, String matchedBy,
+                String clinicalContext) {
+            this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy,
+                    clinicalContext, false);
         }
     }
 

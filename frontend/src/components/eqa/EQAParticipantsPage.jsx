@@ -1,4 +1,10 @@
-import React, { useState, useEffect, useCallback, useContext } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useContext,
+  useRef,
+} from "react";
 import {
   Grid,
   Column,
@@ -55,6 +61,7 @@ const EQAParticipantsPage = () => {
   const canManage = hasQaPermission(userSessionDetails, "qa.eqa.provider");
   const [programs, setPrograms] = useState([]);
   const [selectedProgramId, setSelectedProgramId] = useState("");
+  const enrollmentRequest = useRef({ programId: "" });
   const [enrollments, setEnrollments] = useState([]);
   const [organizations, setOrganizations] = useState([]);
   const [selectedOrgId, setSelectedOrgId] = useState("");
@@ -79,19 +86,27 @@ const EQAParticipantsPage = () => {
     });
   }, []);
 
+  const handleProgramChange = (programId) => {
+    if (programId === enrollmentRequest.current.programId) return;
+    enrollmentRequest.current = { programId };
+    setSelectedProgramId(programId);
+    setEnrollments([]);
+  };
+
   const fetchEnrollments = useCallback(() => {
-    if (!selectedProgramId) {
-      setEnrollments([]);
+    if (
+      !selectedProgramId ||
+      selectedProgramId !== enrollmentRequest.current.programId
+    )
       return;
-    }
+
+    const request = { programId: selectedProgramId };
+    enrollmentRequest.current = request;
     getFromOpenElisServer(
       `/rest/eqa/programs/${selectedProgramId}/enrollments`,
       (data) => {
-        if (data && Array.isArray(data)) {
-          setEnrollments(data);
-        } else {
-          setEnrollments([]);
-        }
+        if (enrollmentRequest.current !== request) return;
+        setEnrollments(Array.isArray(data) ? data : []);
       },
     );
   }, [selectedProgramId]);
@@ -252,7 +267,7 @@ const EQAParticipantsPage = () => {
             })}
             options={programs.map((p) => ({ id: String(p.id), value: p.name }))}
             value={selectedProgramId}
-            onChange={setSelectedProgramId}
+            onChange={handleProgramChange}
           />
         </div>
       </div>

@@ -42,19 +42,21 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
             throw new IllegalArgumentException("Sample item not found");
         }
 
+        SampleItem storedState = sampleItemService.getStoredCopy(item.getId());
         item.setRejected(true);
         item.setStatusId(statusService.getStatusID(SampleStatus.SampleRejected));
         item.setSysUserId(authenticatedUserId);
-        sampleItemService.update(item);
+        sampleItemService.updateAgainst(item, storedState);
 
         String rejectedStatus = statusService.getStatusID(AnalysisStatus.SampleRejected);
         for (Analysis analysis : analysisService.getAnalysesBySampleItem(item)) {
             if (terminal(analysis)) {
                 continue;
             }
+            Analysis storedAnalysis = analysisService.getStoredCopy(analysis.getId());
             analysis.setStatusId(rejectedStatus);
             analysis.setSysUserId(authenticatedUserId);
-            analysisService.update(analysis);
+            analysisService.updateAgainst(analysis, storedAnalysis);
         }
 
         Note note = noteService.createSavableNote(item, NoteType.REJECTION_REASON, reason.trim(), REJECTION_SUBJECT,

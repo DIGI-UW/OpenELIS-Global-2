@@ -62,12 +62,26 @@ vi.mock("./EditOrderEntryAdditionalQuestions", async () => {
   };
   return { default: ProgramStep };
 });
-vi.mock("../addOrder/OrderSuccessMessage", () => ({ default: () => <div /> }));
+vi.mock("../addOrder/OrderSuccessMessage", async () => {
+  const { useEffect } = await vi.importActual("react");
+  /** Like the real success step, it clears the form when it mounts. */
+  const SuccessStep = ({ setOrderFormValues }) => {
+    useEffect(() => {
+      setOrderFormValues({ sampleOrderItems: {} });
+    }, []);
+    return <div data-testid="order-saved" />;
+  };
+  return { default: SuccessStep };
+});
 vi.mock("../common/PatientHeader", () => ({
-  default: () => <div data-testid="patient-header" />,
+  default: ({ noPatient }) => (
+    <div data-testid="patient-header">
+      {noPatient ? `${noPatient.reasonCode}:${noPatient.reason}` : ""}
+    </div>
+  ),
 }));
 vi.mock("../common/PageBreadCrumb", () => ({ default: () => <div /> }));
-vi.mock("../addOrder/Index", () => ({
+vi.mock("../addOrder/sampleObject", () => ({
   sampleObject: { tests: [], sampleXML: {} },
 }));
 
@@ -432,7 +446,7 @@ describe("ModifyOrder — a lab number with no order (OGC-1192 walk)", () => {
     });
 
     expect(
-      screen.getByText("No sample found for the provided accession number."),
+      screen.getByText("No sample found for the provided lab number."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
   });
@@ -486,5 +500,162 @@ describe("ModifyOrder — nothing is editable before the order loads (OGC-1543)"
     const steps = document.querySelectorAll(".cds--progress-step-button");
     expect(steps.length).toBe(3);
     steps.forEach((step) => expect(step).not.toBeDisabled());
+  });
+});
+
+/**
+ * An order taken without a patient says so in the header, before and after
+ * the save (OGC-1239). The success step clears the form, so the header keeps
+ * the decision it loaded.
+ */
+describe("ModifyOrder: an order taken without a patient (OGC-1239)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const eqaPanel = () => ({
+    accessionNumber: "DEV01260000000000271",
+    sampleOrderItems: {
+      labNo: "DEV01260000000000271",
+      referringSiteName: "QA_AUTO Referring Clinic",
+      referringSiteId: "42",
+      providerLastName: "Doe",
+      providerFirstName: "Jane",
+      noPatientOverride: true,
+      noPatientReasonCode: "EQA",
+      noPatientReason: "EQA",
+    },
+  });
+
+  const mountNoPatientOrder = () => {
+    let loadCb;
+    utilsMock.getFromOpenElisServer.mockImplementation((url, cb) => {
+      if (url.includes("/rest/order/search")) {
+        cb({
+          labNumber: "DEV01260000000000271",
+          sampleOrderItems: { noPatientOverride: true },
+        });
+      }
+      if (url.includes("/rest/SampleEdit")) {
+        loadCb = cb;
+      }
+    });
+    window.history.replaceState(
+      null,
+      "",
+      "/ModifyOrder?accessionNumber=DEV01260000000000271",
+    );
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ModifyOrder />
+      </IntlProvider>,
+    );
+    act(() => loadCb(eqaPanel()));
+  };
+
+  test("never looks for a patient by lab number", () => {
+    mountNoPatientOrder();
+
+    const urls = utilsMock.getFromOpenElisServer.mock.calls.map((c) => c[0]);
+    expect(urls.some((u) => u.includes("patientByLabNumer"))).toBe(false);
+  });
+
+  test("the header carries the decision once the order loads", () => {
+    mountNoPatientOrder();
+
+    expect(screen.getByTestId("patient-header")).toHaveTextContent("EQA:EQA");
+  });
+
+  test("the header still carries it after the save clears the form", async () => {
+    let submitCallback;
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, body, cb) => {
+        submitCallback = cb;
+      },
+    );
+    mountNoPatientOrder();
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    await act(async () => {
+      await submitCallback({ ok: true });
+    });
+
+    expect(screen.getByTestId("order-saved")).toBeInTheDocument();
+    expect(screen.getByTestId("patient-header")).toHaveTextContent("EQA:EQA");
+  });
+});
+
+/**
+ * The patient's message boxes on Modify Order (OGC-1506 FR-F1): the save
+ * sends one choice for every test kept or added, and none for a test being
+ * canceled.
+ */
+describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const orderWith = (patientId) => ({
+    accessionNumber: "DEV01260000000002185",
+    patientId,
+    sampleOrderItems: {
+      labNo: "DEV01260000000002185",
+      referringSiteName: "QA_AUTO Referring Clinic",
+      referringSiteId: "42",
+      providerLastName: "Doe",
+      providerFirstName: "Jane",
+    },
+    existingTests: [
+      { testId: "5", testName: "Amylase", canceled: false },
+      { testId: "7", testName: "Glucose", canceled: true },
+    ],
+    possibleTests: [
+      { testId: "6", testName: "Urea", add: true },
+      { testId: "8", testName: "Sodium", add: false },
+    ],
+    patientMessageChoices: [
+      {
+        testId: "5",
+        testName: "Amylase",
+        sms: true,
+        email: false,
+        includeResult: true,
+      },
+      { testId: "7", testName: "Glucose", sms: true, email: true },
+    ],
+  });
+
+  const submitted = async (payload) => {
+    let body;
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, json) => {
+        body = JSON.parse(json);
+      },
+    );
+    const getLoad = mountAndCaptureLoad();
+    act(() => getLoad()(payload));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    return body;
+  };
+
+  test("sends one choice for each test kept or added", async () => {
+    const body = await submitted(orderWith("1261"));
+
+    expect(body.patientMessageChoices).toEqual([
+      { testId: "5", sms: true, email: false, includeResult: true },
+      { testId: "6", sms: false, email: false, includeResult: false },
+    ]);
+  });
+
+  test("sends no choices for an order without a patient", async () => {
+    const body = await submitted(orderWith(""));
+
+    expect(body).toBeDefined();
+    expect(body).not.toHaveProperty("patientMessageChoices");
   });
 });

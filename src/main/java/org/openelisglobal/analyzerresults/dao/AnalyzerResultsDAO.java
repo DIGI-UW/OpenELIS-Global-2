@@ -37,6 +37,12 @@ public interface AnalyzerResultsDAO extends BaseDAO<AnalyzerResults, String> {
 
     public List<AnalyzerResults> getDuplicateResultByAccessionAndTest(AnalyzerResults result);
 
+    /**
+     * Every staged patient row of this row's test on its tube, each part of every
+     * message, oldest first (OGC-1667).
+     */
+    List<AnalyzerResults> getStagedRowsOfTest(AnalyzerResults row);
+
     List<AnalyzerResults> findHeldMappingResultsByAnalyzer(String analyzerId);
 
     Map<String, Long> countHeldResultsByAnalyzerIds(List<String> analyzerIds);

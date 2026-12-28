@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   AccordionItem,
   Stack,
@@ -33,6 +33,9 @@ import { NotificationKinds } from "../../common/CustomNotification";
 import MultiLimitForm, { LIMIT_TYPES } from "./MultiLimitForm";
 import SelectMapForm from "./SelectMapForm";
 import LinkTestForm from "./LinkTestForm";
+import { thresholdRowError } from "./thresholdErrors";
+import { forgetRemovedRows, saveLimitRows } from "./saveLimitRows";
+import { deleteSucceeded } from "./deleteSucceeded";
 
 const TAG_BY_TYPE = {
   MAXIMUM: "red",
@@ -70,7 +73,7 @@ function formatLimitBadge(t) {
   }
 }
 
-function buildThresholdPayload(group, test, lt, vals) {
+function buildThresholdPayload(group, test, lt, _vals) {
   return {
     group: { id: group.id },
     test: test ? { id: test.id } : null,
@@ -123,6 +126,7 @@ function ParameterGroupAccordionItem({
   const [unlinkTarget, setUnlinkTarget] = useState(null);
   const [testSampleTypes, setTestSampleTypes] = useState({});
   const [showDeleteGroupModal, setShowDeleteGroupModal] = useState(false);
+  const linked = useRef({ testId: null, rows: {} });
   // FR-2-003: inline rename + description edit for the group header. The
   // editor takes the same shape as the add-form below — local draft state,
   // confirm/cancel buttons.
@@ -132,8 +136,10 @@ function ParameterGroupAccordionItem({
     group.description || "",
   );
 
-  const reload = () => {
-    setLoading(true);
+  const reload = ({ quiet = false } = {}) => {
+    if (!quiet) {
+      setLoading(true);
+    }
     getFromOpenElisServer(
       `/rest/compliance/thresholds?groupId=${encodeURIComponent(group.id)}`,
       (data) => {
@@ -147,6 +153,10 @@ function ParameterGroupAccordionItem({
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [standardId, group.id]);
+
+  useEffect(() => {
+    forgetRemovedRows(linked.current.rows, thresholds);
+  }, [thresholds]);
 
   // Resolve real per-test sample types from the compliance test-catalog
   // endpoint. Falls back to the standard's declared sampleTypes if the
@@ -218,7 +228,22 @@ function ParameterGroupAccordionItem({
               putToOpenElisServerFullResponse(
                 `/rest/compliance/thresholds/${prior.id}`,
                 JSON.stringify(payload),
-                resolve,
+                (response) => {
+                  if (!response || response.ok) {
+                    resolve(response);
+                    return;
+                  }
+                  response
+                    .json()
+                    .then((body) =>
+                      resolve({
+                        ...body,
+                        ok: false,
+                        status: response.status,
+                      }),
+                    )
+                    .catch(() => resolve(response));
+                },
               ),
             ),
         });
@@ -257,7 +282,7 @@ function ParameterGroupAccordionItem({
           if (t.op === "post") {
             if (!resp || resp.error || !resp.id) {
               errors[t.type] =
-                (resp && (resp.error || resp.message)) ||
+                thresholdRowError(resp) ||
                 intl.formatMessage({
                   id: "compliance.threshold.saveError",
                   defaultMessage: "Could not save this row.",
@@ -265,10 +290,12 @@ function ParameterGroupAccordionItem({
             }
           } else if (t.op === "put") {
             if (!resp || (resp.ok === false && resp.status >= 400)) {
-              errors[t.type] = intl.formatMessage({
-                id: "compliance.threshold.saveError",
-                defaultMessage: "Could not save this row.",
-              });
+              errors[t.type] =
+                thresholdRowError(resp) ||
+                intl.formatMessage({
+                  id: "compliance.threshold.saveError",
+                  defaultMessage: "Could not save this row.",
+                });
             }
           } else if (t.op === "delete") {
             if (!resp || (typeof resp === "number" && resp >= 400)) {
@@ -297,7 +324,7 @@ function ParameterGroupAccordionItem({
             "Some thresholds could not be saved. Review the highlighted rows.",
           );
         }
-        reload();
+        reload({ quiet: true });
         return errors;
       },
     );
@@ -340,60 +367,52 @@ function ParameterGroupAccordionItem({
             "Could not save this row.",
           );
         }
-        reload();
+        reload({ quiet: true });
       },
     );
   };
 
   const handleLinkNumeric = (test, limits) => {
-    const tasks = limits.map((lt) => ({
-      type: lt.type,
-      run: () => {
-        const payload = buildThresholdPayload(group, test, lt, lt);
-        return new Promise((resolve) =>
-          postToOpenElisServerJsonResponse(
-            "/rest/compliance/thresholds",
-            JSON.stringify(payload),
-            resolve,
-          ),
+    if (linked.current.testId !== String(test.id)) {
+      linked.current = { testId: String(test.id), rows: {} };
+    }
+    return saveLimitRows(
+      linked.current.rows,
+      limits,
+      (lt) => buildThresholdPayload(group, test, lt, lt),
+      {
+        saveError: intl.formatMessage({
+          id: "compliance.threshold.saveError",
+          defaultMessage: "Could not save this row.",
+        }),
+        removeError: intl.formatMessage({
+          id: "compliance.threshold.deleteError",
+          defaultMessage: "Could not remove this row.",
+        }),
+      },
+    ).then((errors) => {
+      if (Object.keys(errors).length === 0) {
+        linked.current = { testId: null, rows: {} };
+        setAddingTest(false);
+        toast(
+          NotificationKinds.success,
+          "notification.title.success",
+          "Linked",
+          "compliance.threshold.testLinked",
+          "Test linked to the parameter group.",
         );
-      },
-    }));
-    return Promise.all(tasks.map((t) => t.run().then((r) => [t, r]))).then(
-      (results) => {
-        const errors = {};
-        results.forEach(([t, resp]) => {
-          if (!resp || resp.error || !resp.id) {
-            errors[t.type] =
-              (resp && (resp.error || resp.message)) ||
-              intl.formatMessage({
-                id: "compliance.threshold.saveError",
-                defaultMessage: "Could not save this row.",
-              });
-          }
-        });
-        if (Object.keys(errors).length === 0) {
-          setAddingTest(false);
-          toast(
-            NotificationKinds.success,
-            "notification.title.success",
-            "Linked",
-            "compliance.threshold.testLinked",
-            "Test linked to the parameter group.",
-          );
-        } else {
-          toast(
-            NotificationKinds.error,
-            "notification.title.error",
-            "Error",
-            "compliance.threshold.savedPartialError",
-            "Some thresholds could not be saved. Review the highlighted rows.",
-          );
-        }
-        reload();
-        return errors;
-      },
-    );
+      } else {
+        toast(
+          NotificationKinds.error,
+          "notification.title.error",
+          "Error",
+          "compliance.threshold.savedPartialError",
+          "Some thresholds could not be saved. Review the highlighted rows.",
+        );
+      }
+      reload({ quiet: true });
+      return errors;
+    });
   };
 
   const handleLinkSelect = (test, valueMap) => {
@@ -431,7 +450,7 @@ function ParameterGroupAccordionItem({
             "Could not save this row.",
           );
         }
-        reload();
+        reload({ quiet: true });
       },
     );
   };
@@ -463,9 +482,7 @@ function ParameterGroupAccordionItem({
       // deleteFromOpenElisServer fires its callback regardless of HTTP
       // status. Treat anything non-2xx as a failure so an audit-blocking
       // BR-002 / BR-003 conflict (409) doesn't silently disappear.
-      const allOk = results.every(
-        (r) => !r || r === true || (r.status && r.status < 300),
-      );
+      const allOk = results.every(deleteSucceeded);
       if (allOk) {
         toast(
           NotificationKinds.success,
@@ -498,10 +515,10 @@ function ParameterGroupAccordionItem({
           >
             <span style={{ fontWeight: 500 }}>{group.name}</span>
             <Tag size="sm" type="gray">
-              {testsInGroup.length}{" "}
               <FormattedMessage
-                id="compliance.label.tests"
-                defaultMessage="tests"
+                id="compliance.parameterGroup.testCount"
+                defaultMessage="{count, plural, one {# test} other {# tests}}"
+                values={{ count: testsInGroup.length }}
               />
             </Tag>
           </Stack>
@@ -1027,7 +1044,10 @@ function ParameterGroupAccordionItem({
             kind="ghost"
             size="sm"
             renderIcon={Add}
-            onClick={() => setAddingTest(true)}
+            onClick={() => {
+              linked.current = { testId: null, rows: {} };
+              setAddingTest(true);
+            }}
           >
             <FormattedMessage
               id="compliance.button.linkTest"
@@ -1080,28 +1100,29 @@ function ParameterGroupAccordionItem({
           defaultMessage: "Cancel",
         })}
         danger
+        primaryButtonDisabled={testsInGroup.length > 0}
         onRequestClose={() => setShowDeleteGroupModal(false)}
         onRequestSubmit={() => {
+          if (testsInGroup.length > 0) return;
           setShowDeleteGroupModal(false);
-          if (onDelete) onDelete();
+          if (onDelete) onDelete(() => reload({ quiet: true }));
         }}
       >
         <p>
-          <FormattedMessage
-            id="compliance.parameterGroup.deletePrompt"
-            defaultMessage="Delete the parameter group {name} and all of its thresholds? This cannot be undone."
-            values={{ name: <strong>{group.name}</strong> }}
-          />
-        </p>
-        {testsInGroup.length > 0 && (
-          <p style={{ marginTop: "0.5rem", color: "var(--cds-text-02)" }}>
+          {testsInGroup.length > 0 ? (
             <FormattedMessage
-              id="compliance.parameterGroup.deleteWarning"
-              defaultMessage="{count, plural, one {# test is} other {# tests are}} currently linked. All linked thresholds will be removed."
+              id="compliance.parameterGroup.deleteBlocked"
+              defaultMessage="{count, plural, one {# test is still linked to this group. Remove it from the group before deleting the group.} other {# tests are still linked to this group. Remove them from the group before deleting the group.}}"
               values={{ count: testsInGroup.length }}
             />
-          </p>
-        )}
+          ) : (
+            <FormattedMessage
+              id="compliance.parameterGroup.deleteConfirm"
+              defaultMessage="Delete the parameter group {name}? This cannot be undone."
+              values={{ name: <strong>{group.name}</strong> }}
+            />
+          )}
+        </p>
       </Modal>
     </>
   );

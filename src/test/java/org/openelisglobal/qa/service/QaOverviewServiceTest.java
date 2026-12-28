@@ -189,4 +189,18 @@ public class QaOverviewServiceTest extends BaseWebContextSensitiveTest {
         assertEquals("REJECTION", qcAlerts.get(0).severity);
         assertNotNull(qcAlerts.get(0).instrumentName);
     }
+
+    @Test
+    public void getSummary_activityNamesWhatEachSignatureWasGivenOn() {
+        assumeNotAtWeekBoundary();
+        jdbc.update("INSERT INTO electronic_signature (id, signer_id, signer_name_printed, signature_meaning,"
+                + " signed_at, record_type, record_id, session_signing_sequence, auth_method) VALUES"
+                + " (nextval('electronic_signature_seq'), 1, 'Quinn QC', 'REVIEWED', ?, 'QC_RESULT', 42, 1, 'LOCAL')",
+                secondsAgo(1));
+
+        ActivityItem signed = qaOverviewService.getSummary().activity.stream()
+                .filter(item -> "Quinn QC".equals(item.actor)).findFirst().orElseThrow();
+
+        assertEquals("QC result 42", signed.subject);
+    }
 }

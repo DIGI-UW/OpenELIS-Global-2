@@ -94,7 +94,7 @@ export const astAction = (id, body, validation = false) =>
   mutate(`${caseUrl(id)}/ast/${validation ? "validation" : "entry"}`, body);
 export const resolveDst = (id, body) =>
   mutate(`${caseUrl(id)}/dst/resolve`, body);
-export const downloadEnvironmentalCertificate = (orderId) =>
+export const downloadEnvironmentalCertificate = (orderId, labNumber) =>
   new Promise((resolve, reject) =>
     postToOpenElisServerForBlob(
       "/rest/complianceReport/exportPdf",
@@ -105,7 +105,7 @@ export const downloadEnvironmentalCertificate = (orderId) =>
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `LHU-${orderId}.pdf`;
+        link.download = `LH-${String(labNumber || orderId).replace(/[^a-zA-Z0-9-]/g, "")}.pdf`;
         link.click();
         URL.revokeObjectURL(url);
         resolve();
@@ -121,9 +121,17 @@ export const selectReportResult = (id, analysisId, selected) =>
     `${caseUrl(id)}/analyses/${encodeURIComponent(analysisId)}/report-selection`,
     { selected },
   );
-export const releaseReport = (id, type, confirmedIncomingIds = []) =>
+export const releaseReport = (
+  id,
+  type,
+  confirmedIncomingIds = [],
+  confirmedNewerReadingIds = [],
+  astNotPerformed = [],
+) =>
   mutate(`${caseUrl(id)}/release/${encodeURIComponent(type)}`, {
     confirmedIncomingIds,
+    confirmedNewerReadingIds,
+    astNotPerformed,
   });
 export const getIncoming = (id) => read(`${caseUrl(id)}/incoming`);
 export const placeIncoming = (id, item, body) =>

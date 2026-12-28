@@ -1,12 +1,15 @@
 package org.openelisglobal.microbiology.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.microbiology.valueholder.MicroAstInterpretation;
 import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
+import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 
 public class MicroAstInterpretationServiceTest {
@@ -76,6 +79,28 @@ public class MicroAstInterpretationServiceTest {
                 service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("4")));
     }
 
+    @Test
+    public void aRuleWithAnIntermediateRangeAndNoResistantValueReadsIntermediateInsideTheRange() {
+        rule.setResistantValue(null);
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("8")));
+        assertEquals(MicroAstInterpretation.INTERMEDIATE,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("16")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("32")));
+
+        MicroBreakpointRule zoneRule = new MicroBreakpointRule();
+        zoneRule.setSusceptibleValue(new BigDecimal("24"));
+        zoneRule.setIntermediateLowerValue(new BigDecimal("16"));
+        zoneRule.setIntermediateUpperValue(new BigDecimal("20"));
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("24")));
+        assertEquals(MicroAstInterpretation.INTERMEDIATE,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("18")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                service.interpret(zoneRule, MicroAstMethod.ZONE, new BigDecimal("12")));
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void overrideRequiresReason() {
         service.validateOverride(MicroAstInterpretation.RESISTANT, " ");
@@ -123,4 +148,18 @@ public class MicroAstInterpretationServiceTest {
                 service.interpret(rule, MicroAstMethod.MIC, new BigDecimal("0.1"), "CLSI"));
     }
 
+    @Test
+    public void aDoseDependentReadingContradictsAnAlwaysResistantRule() {
+        MicroAstReading reading = new MicroAstReading();
+        reading.setOverrideRuleId("rule");
+        reading.setInterpretation(MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT.name());
+
+        assertTrue(reading.contradictsExpertRule());
+    }
+
+    @Test
+    public void aDoseDependentReadingIsHiddenWhenOnlyResistanceIsReported() {
+        assertFalse(MicroAstServiceImpl.defaultReported("SUPPRESS_UNLESS_RESISTANT",
+                MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT.name()));
+    }
 }

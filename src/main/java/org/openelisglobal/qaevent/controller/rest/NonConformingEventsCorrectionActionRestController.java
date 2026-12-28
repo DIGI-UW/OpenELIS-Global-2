@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.patient.action.bean.PatientSearch;
@@ -41,17 +42,20 @@ public class NonConformingEventsCorrectionActionRestController extends BaseRestC
         Map<String, Object> searchParameters = new HashMap<>();
         List<NcEvent> searchResults = new ArrayList<>();
 
-        searchParameters.put("status", status);
+        if (status != null && !status.isBlank()) {
+            searchParameters.put("status", status);
+        }
 
-        if (!"".equalsIgnoreCase(labNumber)) {
+        if (labNumber != null && !labNumber.isBlank()) {
             searchParameters.put("labOrderNumber", labNumber);
-        } else if (!"".equalsIgnoreCase(nceNumber)) {
+        } else if (nceNumber != null && !nceNumber.isBlank()) {
             searchParameters.put("nceNumber", nceNumber);
         }
 
         searchResults = ncEventService.getAllMatching(searchParameters);
 
-        System.out.println("search Results Size" + searchResults.size());
+        LogEvent.logDebug(this.getClass().getSimpleName(), "getNCECorrectionActions",
+                "search Results Size: " + searchResults.size());
 
         nceForm.setnceEventsSearchResults(searchResults);
         nceForm.setReportingUnits(

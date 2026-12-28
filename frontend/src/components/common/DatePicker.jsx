@@ -3,12 +3,34 @@ import React, {
   cloneElement,
   forwardRef,
   isValidElement,
+  useMemo,
   useRef,
 } from "react";
 import { DatePicker as CarbonDatePicker } from "@carbon/react";
 import useTypedDateCommit from "./useTypedDateCommit";
 
 let pickers = 0;
+
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A `yyyy-MM-dd` value as that local day. Carbon's range plugin writes both
+ * fields from `new Date(value)`, which reads such a string as midnight UTC: a
+ * browser west of UTC showed the day before the one the page held (OGC-1496).
+ * A single picker parses through flatpickr, which keeps the local day.
+ */
+const localDay = (value) => {
+  const match = typeof value === "string" ? ISO_DAY.exec(value.trim()) : null;
+  if (!match) {
+    return value;
+  }
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  return date.getMonth() === month - 1 && date.getDate() === day ? date : value;
+};
+
+const localDays = (value) =>
+  Array.isArray(value) ? value.map(localDay) : localDay(value);
 
 /**
  * Carbon's DatePicker with typed dates committed (OGC-1635): a date typed into
@@ -19,9 +41,14 @@ let pickers = 0;
  * from the start (autoFocus) got it before Carbon made the calendar.
  */
 export const DatePicker = forwardRef(function DatePicker(
-  { children, invalid, ...props },
+  { children, invalid, value, ...props },
   ref,
 ) {
+  const range = props.datePickerType === "range";
+  const localValue = useMemo(
+    () => (range ? localDays(value) : value),
+    [range, value],
+  );
   const key = useRef(null);
   if (key.current === null) {
     pickers += 1;
@@ -56,6 +83,7 @@ export const DatePicker = forwardRef(function DatePicker(
     <CarbonDatePicker
       ref={ref}
       {...props}
+      {...(value === undefined ? {} : { value: localValue })}
       invalid={Boolean(invalid) || typedDate.picker(key.current).invalid}
     >
       {inputs}

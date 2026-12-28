@@ -3,6 +3,7 @@ package org.openelisglobal.compliance.controller.rest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.compliance.service.ComplianceThresholdService;
@@ -74,7 +75,7 @@ public class TestComplianceThresholdRestController extends BaseRestController {
      */
     @PostMapping("/{testId}/compliance-thresholds")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ComplianceThresholdListItem> createTestThreshold(@PathVariable String testId,
+    public ResponseEntity<?> createTestThreshold(@PathVariable String testId,
             @Valid @RequestBody ComplianceThreshold threshold, HttpServletRequest request) {
         try {
             // Pin the test ref to the path id (stub is fine — service swaps
@@ -84,7 +85,7 @@ public class TestComplianceThresholdRestController extends BaseRestController {
                     getSysUserId(request));
             return ResponseEntity.status(HttpStatus.CREATED).body(saved);
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 
@@ -94,9 +95,8 @@ public class TestComplianceThresholdRestController extends BaseRestController {
      */
     @PutMapping("/{testId}/compliance-thresholds/{thresholdId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ComplianceThresholdListItem> updateTestThreshold(@PathVariable String testId,
-            @PathVariable String thresholdId, @Valid @RequestBody ComplianceThreshold threshold,
-            HttpServletRequest request) {
+    public ResponseEntity<?> updateTestThreshold(@PathVariable String testId, @PathVariable String thresholdId,
+            @Valid @RequestBody ComplianceThreshold threshold, HttpServletRequest request) {
         try {
             // Ownership check — must already belong to this test.
             ComplianceThresholdListItem existing = complianceThresholdService.getThresholdItem(thresholdId);
@@ -111,7 +111,7 @@ public class TestComplianceThresholdRestController extends BaseRestController {
             }
             return ResponseEntity.ok(updated);
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 

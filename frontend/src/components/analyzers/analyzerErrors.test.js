@@ -14,6 +14,7 @@ describe("analyzerErrorText", () => {
     "analyzer.setup.error.profileKept",
     "analyzer.bridge.connection.unreachable",
     "analyzer.bridge.connection.httpStatus",
+    "analyzer.bridge.connection.notFound",
     "analyzer.bridge.connection.invalidEvidence",
     "analyzer.bridge.connection.invalidRequest",
     "analyzer.bridge.connection.notConfigured",

@@ -13,6 +13,7 @@ public class MicroAstQcViewForm {
     public boolean held;
     public List<Antibiotic> antibiotics = new ArrayList<>();
     public List<ControlLot> controlLots = new ArrayList<>();
+    public List<String> qcStrains = new ArrayList<>();
     public List<Lot> lots = new ArrayList<>();
     public List<Lot> candidateLots = new ArrayList<>();
     public List<Control> controls = new ArrayList<>();

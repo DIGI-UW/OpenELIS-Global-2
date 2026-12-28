@@ -1,4 +1,4 @@
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import React, { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { useHistory, useLocation } from "react-router-dom";
@@ -30,11 +30,13 @@ import {
 } from "@carbon/react";
 import config from "../../config.json";
 import { MICROBIOLOGY_CASE_PATH } from "./MicrobiologyRoutes";
+import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 export default function CultureWorklist({ service }) {
   const intl = useIntl(),
     history = useHistory(),
     location = useLocation(),
     t = (id) => intl.formatMessage({ id });
+  const labTimestamp = useLabTimestamp();
   const [data, setData] = useState(null),
     [error, setError] = useState(false),
     [loading, setLoading] = useState(true),
@@ -232,6 +234,10 @@ export default function CultureWorklist({ service }) {
       ))}
     </Select>
   );
+  const noteRequired =
+    action === "EXTEND" &&
+    !!input.reasonId &&
+    input.reasonId === options?.extendReasonOtherId;
   // i18n-keys: microbiology.bench.attention.*, microbiology.bench.filter.*, microbiology.bench.action.*
   return (
     <Stack gap={5}>
@@ -419,7 +425,7 @@ export default function CultureWorklist({ service }) {
                           ))}
                         </TableCell>
                         <TableCell>
-                          {item.dueAt ? labTimestamp(intl, item.dueAt) : ""}
+                          {item.dueAt ? labTimestamp(item.dueAt) : ""}
                         </TableCell>
                       </TableRow>
                     );
@@ -505,7 +511,13 @@ export default function CultureWorklist({ service }) {
             )}
           <TextArea
             id="bench-note"
-            labelText={t("microbiology.bench.note")}
+            {...requiredProps(noteRequired)}
+            labelText={
+              <>
+                {t("microbiology.bench.note")}
+                <RequiredMarker required={noteRequired} />
+              </>
+            }
             value={input.note || ""}
             onChange={(e) => setInput({ ...input, note: e.target.value })}
           />
@@ -516,7 +528,8 @@ export default function CultureWorklist({ service }) {
               (action === "INOCULATE" &&
                 !inoculationTests(selection).some(
                   (test) => test.id === input.cultureTestId,
-                ))
+                )) ||
+              (noteRequired && !input.note?.trim())
             }
             onClick={save}
           >

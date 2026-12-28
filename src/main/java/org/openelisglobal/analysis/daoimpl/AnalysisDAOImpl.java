@@ -2480,24 +2480,22 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
 
     @Override
     @Transactional(readOnly = true)
-    public Analysis getAnalysisBySampleItemAndTest(String sampleItemId, String testId) {
+    public List<Analysis> getAnalysesBySampleItemAndTest(String sampleItemId, String testId) {
         if (sampleItemId == null || testId == null) {
-            return null;
+            return new ArrayList<>();
         }
 
-        String sql = "from Analysis a where a.sampleItem.id = :sampleItemId and a.test.id = :testId";
+        String sql = "from Analysis a where a.sampleItem.id = :sampleItemId and a.test.id = :testId order by a.id";
 
         try {
             Query<Analysis> query = entityManager.unwrap(Session.class).createQuery(sql, Analysis.class);
             query.setParameter("sampleItemId", sampleItemId);
             query.setParameter("testId", testId);
-
-            List<Analysis> results = query.list();
-            return results.isEmpty() ? null : results.get(0);
+            return query.list();
         } catch (HibernateException e) {
-            handleException(e, "getAnalysisBySampleItemAndTest");
+            handleException(e, "getAnalysesBySampleItemAndTest");
         }
 
-        return null;
+        return new ArrayList<>();
     }
 }

@@ -104,6 +104,15 @@ describe("MicrobiologyRoutes", () => {
     });
   });
 
+  it("keeps the All status on the AST grain only", () => {
+    expect(
+      parseMicrobiologyWorklistSearch("?grain=ast&status=all"),
+    ).toMatchObject({ grain: "ast", status: "all" });
+    expect(
+      parseMicrobiologyWorklistSearch("?grain=cultures&status=all"),
+    ).toMatchObject({ grain: "cultures", status: "" });
+  });
+
   it("drops a status that does not belong to the selected grain", () => {
     expect(
       parseMicrobiologyWorklistSearch("?grain=ast&status=growth"),

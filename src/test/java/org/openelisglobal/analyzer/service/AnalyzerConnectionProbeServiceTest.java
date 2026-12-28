@@ -45,6 +45,19 @@ public class AnalyzerConnectionProbeServiceTest {
     }
 
     @Test
+    public void readsAndProbesTheSameRemoteConnection() throws Exception {
+        analyzer.setBridgeId("2");
+        var remote = org.mockito.Mockito.mock(BridgeAnalyzerConnectionClient.class);
+        when(analyzerService.getWithMapping(ANALYZER_ID)).thenReturn(Optional.of(analyzer));
+        when(bridgeClient.remote("2")).thenReturn(remote);
+        when(remote.getConnection(CONNECTION_ID)).thenReturn(fixture("analyzer-connection.json"));
+        when(remote.probe(CONNECTION_ID, 4, "probe-fixture-004")).thenReturn(fixture("connection-probe-result.json"));
+        assertEquals("SUCCEEDED", service.probe(ANALYZER_ID).status());
+        verify(bridgeClient, never()).getConnection(CONNECTION_ID);
+        verify(bridgeClient, never()).probe(CONNECTION_ID, 4, "probe-fixture-004");
+    }
+
+    @Test
     public void probesTheExactSavedBridgeConnectionRevision() throws Exception {
         ObjectNode connection = fixture("analyzer-connection.json");
         ObjectNode evidence = fixture("connection-probe-result.json");
@@ -106,6 +119,18 @@ public class AnalyzerConnectionProbeServiceTest {
                 () -> service.probe(ANALYZER_ID));
 
         assertEquals("analyzer.testConnection.bridge.staleEvidence", exception.messageKey());
+    }
+
+    @Test
+    public void saysTheBridgeNoLongerHasTheConnection() {
+        when(analyzerService.getWithMapping(ANALYZER_ID)).thenReturn(Optional.of(analyzer));
+        when(bridgeClient.getConnection(CONNECTION_ID))
+                .thenThrow(new BridgeAnalyzerConnectionException("analyzer.bridge.connection.notFound"));
+
+        AnalyzerConnectionProbeException exception = assertThrows(AnalyzerConnectionProbeException.class,
+                () -> service.probe(ANALYZER_ID));
+
+        assertEquals("analyzer.bridge.connection.notFound", exception.messageKey());
     }
 
     @Test

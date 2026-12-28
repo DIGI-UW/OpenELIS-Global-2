@@ -689,7 +689,11 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             Predicate predicate;
             switch (comparisonOperation.getComparison()) {
             case EQ:
-                predicate = criteriaBuilder.equal(pathToProperty, propertyValue);
+                if (propertyValue == null) {
+                    predicate = criteriaBuilder.isNull(pathToProperty);
+                } else {
+                    predicate = criteriaBuilder.equal(pathToProperty, propertyValue);
+                }
                 break;
             case LIKE:
                 if (pathToProperty.getJavaType().isEnum() || pathToProperty.getJavaType() == URI.class) {

@@ -44,7 +44,7 @@ test("the reporting instance follows the mock sections with one Results Entry li
   ).toEqual(["Main Menu", "Patient & Orders", "Reports", "Administration"]);
   expect(
     screen.getByRole("link", { name: "Order Test", exact: true }),
-  ).toHaveAttribute("href", "/SamplePatientEntry");
+  ).toHaveAttribute("href", "/order/clinical/enter");
   expect(
     screen.getByRole("link", { name: "Results Entry", exact: true }),
   ).toHaveAttribute("href", "/Results");
@@ -320,6 +320,47 @@ describe("module menu entries", () => {
   it("shows the module entry once its label is known", () => {
     renderNav({ "mod.alpha.menu.title": "Specimen Follow-up" });
     expect(screen.getByText("Specimen Follow-up")).toBeInTheDocument();
+  });
+});
+
+describe("an entry without a page (OGC-1738)", () => {
+  const renderUnavailable = (toolTipKey) =>
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages} onError={() => {}}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_report_microbiology_classic",
+                    displayKey: "banner.menu.microbiology_classic",
+                    toolTipKey,
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+  it("says why it is unavailable when its hint has text", () => {
+    renderUnavailable("reporting.design.pending");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent("Classic BacteriologyNot yet connected");
+  });
+
+  it("never shows a hint key that has no text", () => {
+    renderUnavailable("tooltip.bannner.menu.microbiology_classic");
+    const entry = document.getElementById(
+      "menu_report_microbiology_classic_nav",
+    );
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent(/^Classic Bacteriology$/);
   });
 });
 

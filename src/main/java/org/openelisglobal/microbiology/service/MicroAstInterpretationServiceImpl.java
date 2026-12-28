@@ -11,9 +11,16 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
 
     @Override
     public MicroAstInterpretation interpret(MicroBreakpointRule rule, MicroAstMethod method, BigDecimal rawValue) {
-        if (rule == null || method == null || rawValue == null || rule.getSusceptibleValue() == null
-                || rule.getResistantValue() == null) {
+        if (rule == null || method == null || rawValue == null || rule.getSusceptibleValue() == null) {
             return MicroAstInterpretation.NO_BREAKPOINT;
+        }
+        if (rule.getResistantValue() == null) {
+            if (isIntermediate(rule, rawValue)) {
+                return MicroAstInterpretation.INTERMEDIATE;
+            }
+            int side = rawValue.compareTo(rule.getSusceptibleValue());
+            return (method == MicroAstMethod.ZONE ? side >= 0 : side <= 0) ? MicroAstInterpretation.SUSCEPTIBLE
+                    : MicroAstInterpretation.NO_BREAKPOINT;
         }
         if (method == MicroAstMethod.ZONE) {
             return interpretZone(rule, rawValue);
@@ -31,6 +38,8 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
             ladderRule.setResistantValue(toDilution(rule.getResistantValue()));
             ladderRule.setIntermediateLowerValue(toDilution(rule.getIntermediateLowerValue()));
             ladderRule.setIntermediateUpperValue(toDilution(rule.getIntermediateUpperValue()));
+            ladderRule.setSddLowerValue(toDilution(rule.getSddLowerValue()));
+            ladderRule.setSddUpperValue(toDilution(rule.getSddUpperValue()));
             ladderRule.setResistantInclusive(rule.isResistantInclusive());
             return interpret(ladderRule, method, toDilution(rawValue));
         }
@@ -68,6 +77,9 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
         if (rawValue.compareTo(rule.getSusceptibleValue()) <= 0) {
             return MicroAstInterpretation.SUSCEPTIBLE;
         }
+        if (isDoseDependent(rule, rawValue)) {
+            return MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT;
+        }
         if (rawValue.compareTo(rule.getResistantValue()) > 0
                 || (rule.isResistantInclusive() && rawValue.compareTo(rule.getResistantValue()) == 0)) {
             return MicroAstInterpretation.RESISTANT;
@@ -82,11 +94,19 @@ public class MicroAstInterpretationServiceImpl implements MicroAstInterpretation
         if (rawValue.compareTo(rule.getSusceptibleValue()) >= 0) {
             return MicroAstInterpretation.SUSCEPTIBLE;
         }
+        if (isDoseDependent(rule, rawValue)) {
+            return MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT;
+        }
         if (rawValue.compareTo(rule.getResistantValue()) < 0
                 || (rule.isResistantInclusive() && rawValue.compareTo(rule.getResistantValue()) == 0)) {
             return MicroAstInterpretation.RESISTANT;
         }
         return MicroAstInterpretation.INTERMEDIATE;
+    }
+
+    private boolean isDoseDependent(MicroBreakpointRule rule, BigDecimal rawValue) {
+        return rule.getSddUpperValue() != null && rawValue.compareTo(rule.getSddUpperValue()) <= 0
+                && (rule.getSddLowerValue() == null || rawValue.compareTo(rule.getSddLowerValue()) >= 0);
     }
 
     private boolean isIntermediate(MicroBreakpointRule rule, BigDecimal rawValue) {

@@ -19,6 +19,7 @@ import {
 } from "@carbon/react";
 import { Printer } from "@carbon/icons-react";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
+import NoPatientTag from "../common/NoPatientTag";
 import { ConfigurationContext, NotificationContext } from "../layout/Layout";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { getFromOpenElisServer } from "../utils/Utils";
@@ -157,11 +158,20 @@ export function buildLabelRows({
   };
 }
 
+/**
+ * Reprints the labels of an existing order. The labels come from the order, so
+ * an order without a patient (an EQA panel, one taken without a patient, an
+ * environmental sample) lists them too, named by its no-patient decision when
+ * it has one; only a lab number with no order is reported as not found
+ * (OGC-1239).
+ */
 const ExistingOrder = () => {
   const intl = useIntl();
   const componentMounted = useRef(false);
   const [accessionNumber, setAccessionNumber] = useState("");
   const [patientSearchResults, setPatientSearchResults] = useState(null);
+  const [patientSearched, setPatientSearched] = useState(false);
+  const [noPatient, setNoPatient] = useState(null);
   const [orderResults, setOrderResults] = useState(null);
   const [savedRows, setSavedRows] = useState(null);
   const [presets, setPresets] = useState([]);
@@ -187,20 +197,29 @@ const ExistingOrder = () => {
 
   const fetchPatientData = (res) => {
     if (componentMounted.current) {
-      let patientsResults = (res && res.patientSearchResults) || [];
-      if (patientsResults.length > 0) {
-        setPatientSearchResults(patientsResults[0]);
-      } else {
-        setPatientSearchResults(null);
-        addNotification({
-          title: intl.formatMessage({ id: "notification.title" }),
-          message: intl.formatMessage({ id: "patient.search.nopatient" }),
-          kind: NotificationKinds.warning,
-        });
-        setNotificationVisible(true);
-      }
+      const patientsResults = (res && res.patientSearchResults) || [];
+      setPatientSearchResults(
+        patientsResults.length > 0 ? patientsResults[0] : null,
+      );
+      setPatientSearched(true);
     }
   };
+
+  useEffect(() => {
+    if (
+      patientSearched &&
+      orderResults !== null &&
+      patientSearchResults === null &&
+      orderResults.length === 0
+    ) {
+      addNotification({
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage({ id: "patient.search.nopatient" }),
+        kind: NotificationKinds.warning,
+      });
+      setNotificationVisible(true);
+    }
+  }, [patientSearched, orderResults]);
 
   // The saved labels are asked for only once the order is known to exist, so
   // an unknown accession raises the patient warning alone and no 404.
@@ -209,6 +228,15 @@ const ExistingOrder = () => {
       return;
     }
     const tests = (res && res.existingTests) || [];
+    const items = (res && res.sampleOrderItems) || {};
+    setNoPatient(
+      items.noPatientOverride
+        ? {
+            reasonCode: items.noPatientReasonCode,
+            reason: items.noPatientReason,
+          }
+        : null,
+    );
     setOrderResults(tests);
     if (tests.length > 0) {
       getFromOpenElisServer(
@@ -230,6 +258,9 @@ const ExistingOrder = () => {
     e.preventDefault();
     setSavedRows(null);
     setOrderResults(null);
+    setPatientSearchResults(null);
+    setPatientSearched(false);
+    setNoPatient(null);
     setQuantities({});
     getFromOpenElisServer(
       `/rest/patient-search-results?labNumber=${encodeURIComponent(accessionNumber)}`,
@@ -243,9 +274,10 @@ const ExistingOrder = () => {
   };
 
   const ready =
-    patientSearchResults !== null &&
+    patientSearched &&
     orderResults !== null &&
-    savedRows !== null;
+    savedRows !== null &&
+    (patientSearchResults !== null || orderResults.length > 0);
 
   const labels = useMemo(
     () =>
@@ -446,6 +478,18 @@ const ExistingOrder = () => {
             <Column lg={4}>{patientSearchResults.nationalId}</Column>
           </Grid>
         )}
+        {patientSearchResults === null &&
+          noPatient &&
+          orderResults !== null && (
+            <Grid>
+              <Column lg={16}>
+                <NoPatientTag
+                  reasonCode={noPatient.reasonCode}
+                  reason={noPatient.reason}
+                />
+              </Column>
+            </Grid>
+          )}
       </div>
       {labels && (
         <div className="orderLegendBody" data-testid="order-labels">

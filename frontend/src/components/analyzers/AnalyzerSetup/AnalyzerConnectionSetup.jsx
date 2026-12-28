@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Button, InlineNotification, Loading } from "@carbon/react";
+import { CheckmarkFilled, WarningAltFilled } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
 
 import {
@@ -20,6 +21,7 @@ import AnalyzerConnectionFields, {
 } from "./AnalyzerConnectionFields";
 import AnalyzerSetupReception from "./AnalyzerSetupReception";
 import AnalyzerReceivedSources from "./AnalyzerReceivedSources";
+import { runsEarlierSettings } from "../AnalyzersList/useAnalyzerConnections";
 
 const EMPTY_FIELDS = [];
 
@@ -208,7 +210,6 @@ const AnalyzerConnectionSetup = ({
   onCandidateChange,
   onClose,
   onVerifyMappings,
-  onReadinessChange,
   onProfileReset,
   onContinue,
   protocol,
@@ -223,6 +224,8 @@ const AnalyzerConnectionSetup = ({
   const [action, setAction] = useState(null);
   const [probe, setProbe] = useState(null);
   const [error, setError] = useState(false);
+  // Why the settings just saved are not in use yet, as the server names it.
+  const [notInUseReason, setNotInUseReason] = useState(null);
   const [readiness, setReadiness] = useState(null);
   const [readinessLoading, setReadinessLoading] = useState(
     Boolean(candidate?.id),
@@ -243,11 +246,21 @@ const AnalyzerConnectionSetup = ({
     const controller = new AbortController();
     getAnalyzerDeliveryIssues((response) => {
       setSenders(
-        receivedSenders(response?.data?.rows, candidate?.bridgeConnectionId),
+        receivedSenders(
+          response?.data?.rows?.filter(
+            (row) => (row.bridgeId ?? null) === (candidate?.bridgeId ?? null),
+          ),
+          candidate?.bridgeConnectionId,
+        ),
       );
     }, controller.signal);
     return () => controller.abort();
-  }, [asksForSender, candidate?.bridgeConnectionId, onContinue]);
+  }, [
+    asksForSender,
+    candidate?.bridgeConnectionId,
+    candidate?.bridgeId,
+    onContinue,
+  ]);
 
   const submitting = action !== null;
   // A connection the Bridge could not restart is not running, so an analyzer
@@ -281,10 +294,6 @@ const AnalyzerConnectionSetup = ({
     }
     return () => controller.abort();
   }, [candidate?.id]);
-
-  useEffect(() => {
-    onReadinessChange?.(readiness);
-  }, [onReadinessChange, readiness]);
 
   const refreshReadiness = (analyzerId = candidate.id) => {
     setReadinessLoading(true);
@@ -351,7 +360,10 @@ const AnalyzerConnectionSetup = ({
 
     setAction(nextAction);
     updateAnalyzer(candidate.id, connectionPayload(values), (saved) => {
-      if (isApiError(saved) || !saved.connection) {
+      // A connection returned with an error is saved, but the Bridge could not
+      // start on it and keeps receiving on the earlier settings.
+      const notInUse = (saved?.connection && saved.connectionErrorKey) || null;
+      if (!notInUse && (isApiError(saved) || !saved.connection)) {
         setAction(null);
         setError(true);
         return;
@@ -361,7 +373,12 @@ const AnalyzerConnectionSetup = ({
       setSubmitAttempted(false);
       setProbe(null);
       setError(false);
+      setNotInUseReason(notInUse);
       onCandidateChange?.(saved);
+      if (notInUse) {
+        setAction(null);
+        return;
+      }
       onSaved(saved);
     });
   };
@@ -394,16 +411,19 @@ const AnalyzerConnectionSetup = ({
         setReadiness(result);
         if (result.activated && result.status === "ACTIVE") {
           onCandidateChange?.({ ...saved, status: "ACTIVE" });
-          onClose?.();
+          onClose?.({ kind: "activated", name: saved.name });
         }
       });
     });
   };
 
   const saveAndFinishLater = () => {
-    saveCandidate("save", () => {
+    saveCandidate("save", (saved) => {
       setAction(null);
-      onClose?.();
+      onClose?.({
+        kind: alreadyActive ? "updated" : "saved",
+        name: saved.name,
+      });
     });
   };
 
@@ -486,14 +506,121 @@ const AnalyzerConnectionSetup = ({
     });
   };
 
+  const degradedItems = (candidate?.connection?.readiness?.blockers || [])
+    .filter((blocker) => BRIDGE_DEGRADED_BLOCKERS.has(blocker.messageKey))
+    .map((blocker) => ({
+      key: blocker.key,
+      ready: false,
+      text: intl.formatMessage(
+        { id: blocker.messageKey },
+        {
+          profileId: candidate.connection.profileRef?.profileId,
+          revision: candidate.connection.profileRef?.revision,
+        },
+      ),
+    }));
+  // While setup continues to the next step, only what the Bridge set aside is
+  // listed; activation readiness is listed once this step is where it happens.
+  const readinessItems = onContinue
+    ? degradedItems
+    : [
+        ...(readiness?.ready
+          ? [
+              {
+                key: "ready",
+                ready: true,
+                text: intl.formatMessage({
+                  id: readiness.activated
+                    ? "analyzer.setup.connect.activation.active"
+                    : "analyzer.setup.connect.activation.ready",
+                }),
+              },
+            ]
+          : []),
+        ...degradedItems,
+        ...(readiness?.blockers || [])
+          .filter((blocker) => !BRIDGE_DEGRADED_BLOCKERS.has(blocker.code))
+          .map((blocker, index) => ({
+            key: `${blocker.code}-${index}`,
+            ready: false,
+            text: formatActivationBlocker(intl, blocker),
+          })),
+      ];
+  const readinessList = readinessItems.length > 0 && (
+    <ul
+      className="analyzer-setup__readiness-list"
+      data-testid="analyzer-activation-readiness-list"
+    >
+      {readinessItems.map((item) => (
+        <li
+          key={item.key}
+          className={
+            item.ready
+              ? "analyzer-setup__readiness-item analyzer-setup__readiness-item--ready"
+              : "analyzer-setup__readiness-item analyzer-setup__readiness-item--blocked"
+          }
+        >
+          {item.ready ? (
+            <CheckmarkFilled aria-hidden="true" />
+          ) : (
+            <WarningAltFilled aria-hidden="true" />
+          )}
+          <span>{item.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+  const connectionLost =
+    !candidate?.connection &&
+    candidate?.connectionErrorKey === "analyzer.bridge.connection.notFound";
+  const profileReset = (
+    <>
+      {onProfileReset &&
+        (connectionLost ||
+          (candidate?.connection?.readiness?.blockers || []).some(
+            (blocker) =>
+              blocker.messageKey ===
+              "analyzer.connection.readiness.profileUnavailable",
+          )) && (
+          <Button
+            type="button"
+            kind="tertiary"
+            size="sm"
+            disabled={submitting || resetting}
+            onClick={resetProfile}
+          >
+            {intl.formatMessage({ id: "analyzer.setup.connect.reset" })}
+          </Button>
+        )}
+      {resetRefusal && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: resetRefusal })}
+        />
+      )}
+    </>
+  );
+
   if (!candidate?.id || !candidate?.connection) {
     return (
-      <InlineNotification
-        kind="error"
-        lowContrast
-        hideCloseButton
-        title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
-      />
+      <div className="analyzer-setup__connect">
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "analyzer.setup.connect.loadError" })}
+          subtitle={
+            connectionLost
+              ? intl.formatMessage({
+                  id: "analyzer.setup.connect.connectionLost",
+                })
+              : undefined
+          }
+        />
+        {candidate?.id && profileReset}
+      </div>
     );
   }
 
@@ -505,6 +632,7 @@ const AnalyzerConnectionSetup = ({
         settings.connectionRole === "SERVER" &&
         protocol && (
           <AnalyzerReceivedSources
+            bridgeId={candidate?.bridgeId}
             protocol={protocol}
             busy={submitting}
             onAdopt={startReception}
@@ -527,7 +655,12 @@ const AnalyzerConnectionSetup = ({
       />
 
       <div className="analyzer-setup__connect-actions">
-        <Button type="button" disabled={submitting} onClick={runProbe}>
+        <Button
+          type="button"
+          kind="tertiary"
+          disabled={submitting}
+          onClick={runProbe}
+        >
           {intl.formatMessage({
             id:
               action === "probe"
@@ -543,6 +676,27 @@ const AnalyzerConnectionSetup = ({
           lowContrast
           hideCloseButton
           title={intl.formatMessage({ id: "analyzer.setup.connect.error" })}
+        />
+      )}
+
+      {(notInUseReason || runsEarlierSettings(candidate.connection)) && (
+        <InlineNotification
+          kind="warning"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({
+            id: "analyzer.setup.connect.notInUse.title",
+          })}
+          subtitle={
+            hasMessage(intl, notInUseReason)
+              ? intl.formatMessage(
+                  { id: "analyzer.setup.connect.notInUse.reason" },
+                  { reason: intl.formatMessage({ id: notInUseReason }) },
+                )
+              : intl.formatMessage({
+                  id: "analyzer.setup.connect.notInUse.saveAgain",
+                })
+          }
         />
       )}
 
@@ -585,48 +739,12 @@ const AnalyzerConnectionSetup = ({
           blockers={receptionBlockers}
         />
       )}
-      {(candidate?.connection?.readiness?.blockers || [])
-        .filter((blocker) => BRIDGE_DEGRADED_BLOCKERS.has(blocker.messageKey))
-        .map((blocker) => (
-          <InlineNotification
-            key={blocker.key}
-            kind="warning"
-            lowContrast
-            hideCloseButton
-            title={intl.formatMessage(
-              { id: blocker.messageKey },
-              {
-                profileId: candidate.connection.profileRef?.profileId,
-                revision: candidate.connection.profileRef?.revision,
-              },
-            )}
-          />
-        ))}
-      {onProfileReset &&
-        (candidate?.connection?.readiness?.blockers || []).some(
-          (blocker) =>
-            blocker.messageKey ===
-            "analyzer.connection.readiness.profileUnavailable",
-        ) && (
-          <Button
-            type="button"
-            kind="tertiary"
-            size="sm"
-            disabled={submitting || resetting}
-            onClick={resetProfile}
-          >
-            {intl.formatMessage({ id: "analyzer.setup.connect.reset" })}
-          </Button>
-        )}
-      {resetRefusal && (
-        <InlineNotification
-          kind="error"
-          lowContrast
-          hideCloseButton
-          title={intl.formatMessage({ id: resetRefusal })}
-        />
-      )}
-      {!onContinue && (
+      {onContinue ? (
+        <>
+          {readinessList}
+          {profileReset}
+        </>
+      ) : (
         <section
           className="analyzer-setup__activation-readiness"
           aria-labelledby="analyzer-setup-activation-readiness-title"
@@ -655,29 +773,8 @@ const AnalyzerConnectionSetup = ({
               })}
             />
           )}
-          {readiness?.ready && (
-            <InlineNotification
-              kind="success"
-              lowContrast
-              hideCloseButton
-              title={intl.formatMessage({
-                id: readiness.activated
-                  ? "analyzer.setup.connect.activation.active"
-                  : "analyzer.setup.connect.activation.ready",
-              })}
-            />
-          )}
-          {readiness?.blockers
-            .filter((blocker) => !BRIDGE_DEGRADED_BLOCKERS.has(blocker.code))
-            .map((blocker, index) => (
-              <InlineNotification
-                key={`${blocker.code}-${index}`}
-                kind="warning"
-                lowContrast
-                hideCloseButton
-                title={formatActivationBlocker(intl, blocker)}
-              />
-            ))}
+          {readinessList}
+          {profileReset}
           {onVerifyMappings && needsMappingVerification(readiness) && (
             <Button
               type="button"
@@ -738,16 +835,6 @@ const AnalyzerConnectionSetup = ({
             })}
           </Button>
         )}
-        <Button
-          type="button"
-          kind="ghost"
-          disabled={submitting}
-          onClick={onClose}
-        >
-          {intl.formatMessage({
-            id: "analyzer.setup.connect.activation.cancel",
-          })}
-        </Button>
       </div>
     </div>
   );

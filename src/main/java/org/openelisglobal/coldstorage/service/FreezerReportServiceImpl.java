@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.time.temporal.WeekFields;
 import java.util.ArrayList;
 import java.util.List;
@@ -368,14 +369,16 @@ public class FreezerReportServiceImpl implements FreezerReportService {
     }
 
     private String calculateWeekPeriod(LocalDate date, int weekOfMonth) {
-        // Calculate the start and end of the week within the month
-        LocalDate startOfMonth = date.withDayOfMonth(1);
-        LocalDate weekStart = startOfMonth.plusWeeks(weekOfMonth - 1);
+        LocalDate weekStart = date.with(TemporalAdjusters.previousOrSame(WEEK_FIELDS.getFirstDayOfWeek()));
         LocalDate weekEnd = weekStart.plusDays(6);
 
-        // Ensure week doesn't go beyond month boundaries
-        if (weekEnd.getMonthValue() != date.getMonthValue()) {
-            weekEnd = date.withDayOfMonth(date.lengthOfMonth());
+        LocalDate monthStart = date.withDayOfMonth(1);
+        LocalDate monthEnd = date.withDayOfMonth(date.lengthOfMonth());
+        if (weekStart.isBefore(monthStart)) {
+            weekStart = monthStart;
+        }
+        if (weekEnd.isAfter(monthEnd)) {
+            weekEnd = monthEnd;
         }
 
         return String.format("Week %d: %s-%s, %d", weekOfMonth, weekStart.format(MONTH_DAY_FORMATTER),

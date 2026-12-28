@@ -196,6 +196,65 @@ test("batch inoculation keeps the test selection outside the culture request", a
   ).toBeDisabled();
 });
 
+test("a bench extension with the reason Other cannot be saved without a note", async () => {
+  const service = {
+    searchBench: vi.fn().mockResolvedValue({
+      rows: [
+        {
+          id: "case-1:row-1",
+          caseId: "case-1",
+          cultureId: "row-1",
+          sampleItemId: "tube-1",
+          accessionNumber: "OWNED-001",
+          canWrite: true,
+          attention: ["CHECK_DUE"],
+          culture: { containerIdentifier: "Plate A" },
+        },
+      ],
+      labUnits: [],
+      total: 1,
+    }),
+    getCultureOptions: vi.fn().mockResolvedValue({
+      media: [],
+      atmospheres: [],
+      extensionReasons: [
+        { id: "slow", value: "Slow growth" },
+        { id: "other", value: "Other" },
+      ],
+      extendReasonOtherId: "other",
+    }),
+    benchAction: vi.fn(),
+  };
+  renderPage(
+    <CultureWorklist service={service} />,
+    "/Microbiology/worklist?cultureFilter=CHECK_DUE",
+  );
+  await screen.findByText("Plate A");
+  fireEvent.click(screen.getAllByRole("checkbox").at(-1));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Extend incubation by 24 hours" }),
+  );
+  await screen.findByRole("option", { name: "Other" });
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+  const note = document.getElementById("bench-note");
+
+  fireEvent.change(document.getElementById("bench-reasonId"), {
+    target: { value: "other" },
+  });
+  expect(save).toBeDisabled();
+  expect(note).toHaveAttribute("aria-required", "true");
+
+  fireEvent.change(note, { target: { value: "Plate cracked" } });
+  expect(save).toBeEnabled();
+
+  fireEvent.change(note, { target: { value: "" } });
+  fireEvent.change(document.getElementById("bench-reasonId"), {
+    target: { value: "slow" },
+  });
+  expect(save).toBeEnabled();
+  expect(note).not.toHaveAttribute("aria-required");
+});
+
 test("a pending bench filter cannot select stale rows or run their actions", async () => {
   let finishSearch;
   const firstRow = {

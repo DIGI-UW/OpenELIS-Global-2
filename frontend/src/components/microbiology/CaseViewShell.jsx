@@ -1,5 +1,5 @@
 import { labTimeZone } from "./MicrobiologyTime";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { useOnline } from "./OfflineNotice";
 import {
   MICROBIOLOGY_CASE_READY_MARK,
@@ -44,6 +44,7 @@ import "./MicrobiologyCaseView.css";
 import CaseQuestionnaire from "./CaseQuestionnaire";
 import OrderDetailPanel from "./OrderDetailPanel";
 import CaseStatusTags from "./CaseStatusTags";
+import CultureSetSummary from "./CultureSetSummary";
 import CaseReleaseActions from "./CaseReleaseActions";
 import { getMicrobiologyCurrentStep } from "./MicrobiologyCaseState";
 import CaseContextEditor from "./CaseContextEditor";
@@ -60,6 +61,7 @@ export default function CaseViewShell({
   caseId: providedId,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext) || {};
@@ -422,8 +424,13 @@ export default function CaseViewShell({
                         )}
                         <p>
                           {t("microbiology.case.requester")}:{" "}
-                          {detail.requesterName || t("not.available")}{" "}
-                          {detail.requesterPhone}
+                          {[
+                            detail.requesterName,
+                            detail.requesterOrganization,
+                            detail.requesterPhone,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || t("not.available")}
                         </p>
                         <Tag type="teal">
                           {t("microbiology.case.environmental")}
@@ -471,6 +478,7 @@ export default function CaseViewShell({
                         ),
                       ].join("; ")}
                     </p>
+                    <CultureSetSummary specimens={detail.samples} />
                   </Column>
                   <Column lg={4} md={4} sm={4}>
                     <p className="cds--label">
@@ -614,7 +622,7 @@ export default function CaseViewShell({
                               <TableCell>{t("common.collected")}</TableCell>
                               <TableCell>
                                 {s.collectionDate
-                                  ? labTimestamp(intl, s.collectionDate)
+                                  ? labTimestamp(s.collectionDate)
                                   : t("not.available")}
                               </TableCell>
                             </TableRow>

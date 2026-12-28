@@ -28,4 +28,16 @@ public class AnalysisReviewSignOffDAOImpl extends BaseDAOImpl<AnalysisReviewSign
                         AnalysisReviewSignOff.class)
                 .setParameter("ids", analysisIds).getResultList();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AnalysisReviewSignOff> findByElectronicSignatureIds(Collection<Long> signatureIds) {
+        if (signatureIds == null || signatureIds.isEmpty()) {
+            return List.of();
+        }
+        return entityManager
+                .createQuery("FROM AnalysisReviewSignOff s WHERE s.electronicSignatureId IN (:ids) ORDER BY s.id",
+                        AnalysisReviewSignOff.class)
+                .setParameter("ids", signatureIds).getResultList();
+    }
 }

@@ -107,3 +107,36 @@ describe("DatePicker (OGC-1635)", () => {
     expect(screen.getByText("A date is required")).toBeInTheDocument();
   });
 });
+
+describe("DatePicker range values (OGC-1496)", () => {
+  const originalTz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it("shows the page's yyyy-MM-dd range in a browser west of UTC, and again when the page re-renders with the same dates", () => {
+    process.env.TZ = "America/Los_Angeles";
+    const picker = (value) => (
+      <IntlProvider locale="en" messages={messages}>
+        <DatePicker
+          datePickerType="range"
+          dateFormat="Y-m-d"
+          value={value}
+          onChange={vi.fn()}
+        >
+          <DatePickerInput
+            id="from"
+            labelText="From"
+            placeholder="yyyy-mm-dd"
+          />
+          <DatePickerInput id="to" labelText="To" placeholder="yyyy-mm-dd" />
+        </DatePicker>
+      </IntlProvider>
+    );
+    const { rerender } = render(picker(["2026-11-04", "2026-12-03"]));
+    rerender(picker(["2026-11-04", "2026-12-03"]));
+
+    expect(screen.getByLabelText("From")).toHaveValue("2026-11-04");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-12-03");
+  });
+});

@@ -6,7 +6,6 @@ import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
-import org.junit.Ignore;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -127,21 +126,6 @@ public class ShipmentServiceTest extends BaseWebContextSensitiveTest {
         Assert.assertEquals(Integer.valueOf(1), fetched.getSystemUserId());
     }
 
-    /**
-     * KNOWN LIMITATION: {@link ShipmentServiceImpl#updateShipment} calls
-     * {@code shipment.setLastupdated(now)} before {@code entityManager.merge()}.
-     * Because {@code lastupdated} is annotated {@code @Version} in
-     * {@code BaseObject}, Hibernate uses it for optimistic locking. Pre-changing
-     * the version value causes Hibernate to generate
-     * {@code WHERE lastupdated = <new_time>} which matches 0 rows, resulting in an
-     * {@code OptimisticLockException}. Note that {@code updateShipmentStatus} has
-     * the same {@code setLastupdated} pattern but its tests pass because the entity
-     * is managed (loaded inside the same service transaction) rather than detached.
-     * Production fix required (tracked in #3654): remove the manual
-     * {@code setLastupdated()} call from the service and let Hibernate manage the
-     * {@code @Version} field.
-     */
-    @Ignore("Production bug (#3654): service pre-sets @Version field before merge on detached entity causing OptimisticLockException; updateShipmentStatus avoids this because the entity is managed in-transaction")
     @Test
     public void updateShipment_shouldModifyExistingFields() {
         Shipment shipment = shipmentService.getShipmentById(1);
@@ -213,8 +197,7 @@ public class ShipmentServiceTest extends BaseWebContextSensitiveTest {
             shipmentService.updateShipmentStatus(99999, ShipmentStatus.IN_TRANSIT);
             Assert.fail("Expected LIMSRuntimeException for unknown shipment ID");
         } catch (LIMSRuntimeException e) {
-            Assert.assertTrue(e.getCause() instanceof IllegalArgumentException);
-            Assert.assertEquals("Shipment not found with ID: 99999", e.getCause().getMessage());
+            Assert.assertEquals("Shipment not found with ID: 99999", e.getMessage());
         }
     }
 

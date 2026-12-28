@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Column, Form, Grid, Section, Button } from "@carbon/react";
+import { Column, Form, Grid, Section } from "@carbon/react";
 import { FormattedMessage } from "react-intl";
 import "../Style.css";
 import TestSectionSelectForm from "./TestSectionSelectForm";
@@ -15,7 +15,7 @@ export default function WorkplanSearchForm(props) {
   const [isLoading, setIsLoading] = useState(false);
   const [url, setUrl] = useState("");
 
-  let title = "";
+  let title;
   let urlToPost = "";
   const type = props.type;
   switch (type) {

@@ -1,6 +1,7 @@
 package org.openelisglobal.dashboard.management.surveillance;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -45,6 +46,20 @@ public class SurveillanceServiceIntegrationTest extends BaseWebContextSensitiveT
                 + " VALUES (8901, 'SURV-8901', now(), now())");
         jdbcTemplate.update("INSERT INTO clinlims.sample_item (id, samp_id, sort_order, status_id)"
                 + " SELECT 8901, 8901, 1, min(id) FROM clinlims.status_of_sample");
+    }
+
+    @Test
+    public void theSeededCreMetricAlsoNamesTheWhonetEnterobacteralesFamily() {
+        assertEquals("eco,kpn,EBC",
+                jdbcTemplate.queryForObject(
+                        "SELECT organism_codes FROM"
+                                + " clinlims.surveillance_resistance_metric WHERE metric_key = 'CRE_ENTEROBACTERALES'",
+                        String.class));
+        assertTrue(jdbcTemplate.queryForObject(
+                "SELECT cre.lastupdated > mrsa.lastupdated FROM"
+                        + " clinlims.surveillance_resistance_metric cre, clinlims.surveillance_resistance_metric mrsa"
+                        + " WHERE cre.metric_key = 'CRE_ENTEROBACTERALES' AND mrsa.metric_key = 'MRSA'",
+                Boolean.class));
     }
 
     @Test

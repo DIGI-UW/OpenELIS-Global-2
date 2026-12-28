@@ -43,11 +43,17 @@ vi.mock("../esignature/api", () => ({
   isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
 }));
 
+vi.mock("../common/textMacro/TextMacroService", () => ({
+  getTextMacros: vi.fn(() => Promise.resolve([])),
+}));
+
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
 import { isEsigEnabled } from "../esignature/api";
+import { getTextMacros } from "../common/textMacro/TextMacroService";
+import userEvent from "@testing-library/user-event";
 
 const row = (id, overrides = {}) => ({
   id,
@@ -407,6 +413,29 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(payload.signatureId).toBeNull();
   });
 
+  it("the confirm list names a coded result by its label, not its dictionary id (OGC-1239)", () => {
+    renderValidation(
+      [
+        row(0, {
+          resultType: "D",
+          result: "1103",
+          normalRange: "Négatif",
+          dictionaryResults: [
+            { id: "1103", value: "Négatif" },
+            { id: "1104", value: "Positif VIH1" },
+          ],
+        }),
+      ],
+      BULK_ON,
+    );
+
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+
+    const listed = screen.getByTestId("release-all-clear-row-0");
+    expect(listed.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(listed).not.toHaveTextContent("1103");
+  });
+
   it("a bulk release carries the e-signature the validator gave (OGC-1364 v2)", () => {
     postToOpenElisServerJsonResponse.mockReset();
     globalThis.__nextSignature = { signatureId: 77 };
@@ -445,6 +474,36 @@ describe("Validation — Check before release (OGC-1027)", () => {
         kind: "success",
         message:
           "1 result(s) validated on tests that stay open until their other components are resulted and validated.",
+      }),
+    );
+  });
+
+  it("a bulk release refused for a locked microbiology case says why", () => {
+    postToOpenElisServerJsonResponse.mockReset();
+    postToOpenElisServerJsonResponse.mockImplementation((url, body, callback) =>
+      callback({
+        status: 409,
+        error: "MICROBIOLOGY_CASE_LOCKED",
+        message: "FINAL_CASE_LOCKED",
+      }),
+    );
+    const addNotification = vi.fn();
+    renderValidation(
+      [row(0)],
+      BULK_ON,
+      "?type=order&accessionNumber=ACC0",
+      addNotification,
+    );
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+    fireEvent.click(
+      screen.getByTestId("release-all-clear-sign").querySelector("button"),
+    );
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message:
+          "This test belongs to a microbiology case whose final report has been released. Amend the case to change it.",
       }),
     );
   });
@@ -552,6 +611,34 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(screen.getByText("Saved by")).toBeInTheDocument();
   });
 
+  it("an auto-validated coded result shows its label, not its dictionary id (OGC-1239)", () => {
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        callback([
+          {
+            analysisId: "903",
+            accessionNumber: "ACC0",
+            testName: "Coded Test(Serum)",
+            resultType: "D",
+            result: "1103",
+            dictionaryResults: [{ id: "1103", value: "Négatif" }],
+            normalRange: "Négatif",
+            resultDate: "01/09/2026",
+            autoValidated: true,
+          },
+        ]);
+      }
+    });
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+    const toggle = screen.getByTestId("auto-validated-toggle");
+    fireEvent.click(toggle.querySelector('[role="switch"], button, input'));
+
+    const coded = screen.getByTestId("auto-validated-row-903");
+    expect(coded.querySelectorAll("td")[2]).toHaveTextContent(/^Négatif$/);
+    expect(coded).not.toHaveTextContent("1103");
+  });
+
   it("'Include auto-validated' stays reachable when nothing on the accession awaits validation (OGC-1361)", () => {
     render(
       <ConfigurationContext.Provider
@@ -573,6 +660,58 @@ describe("Validation — Check before release (OGC-1027)", () => {
     expect(screen.getByTestId("auto-validated-toggle")).toHaveTextContent(
       "Include auto-validated",
     );
+  });
+
+  it("'Include auto-validated' shows only the rows of the accession searched last", () => {
+    const pending = {};
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/AccessionValidation/auto-validated")) {
+        pending[new URL(url, "http://x").searchParams.get("accessionNumber")] =
+          callback;
+      }
+    });
+    const autoRow = (analysisId, accessionNumber) => ({
+      analysisId,
+      accessionNumber,
+      testName: `Auto ${accessionNumber}(Serum)`,
+      result: "7",
+      autoValidated: true,
+    });
+    const page = (accession, rows) => (
+      <ConfigurationContext.Provider
+        value={{ configurationProperties: BULK_ON }}
+      >
+        <NotificationContext.Provider
+          value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Validation
+              params={`?type=order&accessionNumber=${accession}`}
+              results={{ resultList: rows, qcFailureList: [] }}
+            />
+          </IntlProvider>
+        </NotificationContext.Provider>
+      </ConfigurationContext.Provider>
+    );
+    const { rerender } = render(page("ACC0", [row(0)]));
+    fireEvent.click(
+      screen
+        .getByTestId("auto-validated-toggle")
+        .querySelector('[role="switch"], button, input'),
+    );
+
+    act(() => pending.ACC0([autoRow("900", "ACC0")]));
+    expect(screen.getByTestId("auto-validated-row-900")).toBeInTheDocument();
+
+    rerender(page("ACC1", [row(1)]));
+    expect(screen.queryByTestId("auto-validated-row-900")).toBeNull();
+
+    rerender(page("ACC2", [row(2)]));
+    act(() => pending.ACC2([autoRow("922", "ACC2")]));
+    act(() => pending.ACC1([autoRow("911", "ACC1")]));
+    expect(screen.getByTestId("auto-validated-row-922")).toBeInTheDocument();
+    expect(screen.queryByTestId("auto-validated-row-911")).toBeNull();
   });
 
   it("'Include auto-validated' is not offered before a search or for a non-accession search", () => {
@@ -947,5 +1086,115 @@ describe("Validation — sequential sign-off (OGC-1364 v2)", () => {
     expect(
       screen.getByTestId("release-all-clear-sign").querySelector("button"),
     ).toHaveAttribute("data-meaning", "VALIDATED_AND_RELEASED");
+  });
+});
+
+describe("Validation: an order taken without a patient (OGC-1239)", () => {
+  it("marks the row with the reason, says its range was not evaluated, and leaves other rows alone", () => {
+    renderValidation([
+      held(0, {
+        patientName: "",
+        patientInfo: "",
+        normalRange: "",
+        rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        noPatientReasonCode: "MANUAL",
+        noPatientReason: "Unconscious, unidentified",
+      }),
+      held(1, {
+        noPatientReasonCode: "EQA",
+        noPatientReason: "EQA",
+      }),
+      row(2, { patientName: "Doe, Jane" }),
+    ]);
+
+    const tags = screen.getAllByTestId("no-patient-tag");
+    expect(tags.map((tag) => tag.textContent)).toEqual([
+      "No patient: Unconscious, unidentified",
+      "No patient (EQA)",
+    ]);
+    expect(screen.getByText("Not evaluated: no patient")).toBeInTheDocument();
+  });
+});
+
+describe("Validation: why bulk release is unavailable for orders without a patient (OGC-1239)", () => {
+  it("says the results were not evaluated because their order has no patient", () => {
+    renderValidation(
+      [
+        held(0, {
+          normalRange: "",
+          normal: false,
+          rangeNotAppliedReason: "result.rangeNotApplied.noPatient",
+        }),
+      ],
+      BULK_ON,
+    );
+
+    expect(
+      screen.getByText(
+        /1 result was not evaluated against a reference range because its order has no patient/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/patient sex or age is not recorded/),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Validation — a phrase code waiting in a row's note (OGC-1684)", () => {
+  it("the bulk release waits until the phrase is in the note, then sends it", async () => {
+    postToOpenElisServerJsonResponse.mockReset();
+    let arrive = () => undefined;
+    getTextMacros.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rev",
+                code: ".rev",
+                expansionText: "Reviewed against the previous result.",
+                category: "VALIDATION_NOTES",
+              },
+            ]);
+        }),
+    );
+    const user = userEvent.setup();
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+
+    await user.click(screen.getAllByRole("button", { name: "Expand Row" })[0]);
+    const note = screen.getByLabelText("Validation note");
+    await user.click(note);
+    await user.type(note, ".rev ");
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+    const sign = screen
+      .getByTestId("release-all-clear-sign")
+      .querySelector("button");
+    expect(sign).toBeDisabled();
+
+    await act(async () => arrive());
+
+    expect(sign).not.toBeDisabled();
+    fireEvent.click(sign);
+    const [, body] = postToOpenElisServerJsonResponse.mock.calls[0];
+    expect(JSON.parse(body).rows[0].note).toBe(
+      "Reviewed against the previous result. ",
+    );
+  });
+});
+
+describe("Validation — priority results waiting for validation (OGC-1506 FR-E10)", () => {
+  it("tags the row the server marks as a priority alert, in the order the server sent, and no other row", () => {
+    renderValidation([
+      row(0, { accessionNumber: "ACC9", priorityAlert: true }),
+      row(1),
+    ]);
+
+    const tags = screen.getAllByTestId("priority-alert-tag");
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toHaveTextContent("Priority alert");
+    const labNos = screen.getAllByTestId("LabNo");
+    expect(labNos[0]).toHaveTextContent("ACC9");
+    expect(labNos[0].closest('[role="row"]')).toContainElement(tags[0]);
+    expect(labNos[1].closest('[role="row"]')).not.toContainElement(tags[0]);
   });
 });

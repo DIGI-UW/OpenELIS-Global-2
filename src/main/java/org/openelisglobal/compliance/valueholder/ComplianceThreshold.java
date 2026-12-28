@@ -75,15 +75,15 @@ public class ComplianceThreshold extends BaseObject<String> implements SimpleBas
     @Column(name = "threshold_type", nullable = false)
     private ThresholdType thresholdType;
 
-    @DecimalMin(value = "0", inclusive = false, message = "Minimum value must be positive")
+    @DecimalMin(value = "0", message = "Minimum value cannot be negative")
     @Column(name = "min_value", precision = 15, scale = 6)
     private BigDecimal minValue;
 
-    @DecimalMin(value = "0", inclusive = false, message = "Maximum value must be positive")
+    @DecimalMin(value = "0", message = "Maximum value cannot be negative")
     @Column(name = "max_value", precision = 15, scale = 6)
     private BigDecimal maxValue;
 
-    @DecimalMin(value = "0", inclusive = false, message = "Target value must be positive")
+    @DecimalMin(value = "0", message = "Target value cannot be negative")
     @Column(name = "target_value", precision = 15, scale = 6)
     private BigDecimal targetValue;
 

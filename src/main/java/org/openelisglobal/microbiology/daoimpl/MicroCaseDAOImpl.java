@@ -17,7 +17,7 @@ public class MicroCaseDAOImpl extends BaseDAOImpl<MicroCase, String> implements 
     static final String FINALIZED_BY_COLLECTION_DATE_HQL = "select c from MicroCase c"
             + " join SampleItem sampleItem on sampleItem.id = c.sampleItemId"
             + " where c.finalReleaseState = :finalReleaseState" + " and sampleItem.collectionDate >= :fromInclusive"
-            + " and sampleItem.collectionDate < :toExclusive order by sampleItem.collectionDate, c.id";
+            + " and sampleItem.collectionDate < :toExclusive order by sampleItem.collectionDate, c.createdAt";
 
     public MicroCaseDAOImpl() {
         super(MicroCase.class);
@@ -72,6 +72,22 @@ public class MicroCaseDAOImpl extends BaseDAOImpl<MicroCase, String> implements 
         query.setParameter("finalReleaseState", "FINAL_RELEASED");
         query.setParameter("fromInclusive", fromInclusive);
         query.setParameter("toExclusive", toExclusive);
+        return query.list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MicroCase> getClosedByCollectionDateRange(Timestamp fromInclusive, Timestamp toExclusive) {
+        Query<MicroCase> query = entityManager.unwrap(Session.class)
+                .createQuery("select c from MicroCase c"
+                        + " join SampleItem sampleItem on sampleItem.id = c.sampleItemId where c.closedAt is not null"
+                        + (fromInclusive == null ? "" : " and sampleItem.collectionDate >= :fromInclusive")
+                        + (toExclusive == null ? "" : " and sampleItem.collectionDate < :toExclusive")
+                        + " order by sampleItem.collectionDate, c.id", MicroCase.class);
+        if (fromInclusive != null)
+            query.setParameter("fromInclusive", fromInclusive);
+        if (toExclusive != null)
+            query.setParameter("toExclusive", toExclusive);
         return query.list();
     }
 

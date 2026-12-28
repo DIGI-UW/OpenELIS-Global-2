@@ -21,6 +21,15 @@ public class MicroBreakpointStandardDAOImpl extends BaseDAOImpl<MicroBreakpointS
 
     @Override
     @Transactional(readOnly = true)
+    public List<MicroBreakpointStandard> findWhonetEditions(String authority, String year) {
+        return entityManager.unwrap(Session.class)
+                .createQuery("from MicroBreakpointStandard s where s.authority = :authority and s.version like :prefix",
+                        MicroBreakpointStandard.class)
+                .setParameter("authority", authority).setParameter("prefix", year + "-%").list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public MicroBreakpointStandard getActiveStandard(String authority, String version) {
         Query<MicroBreakpointStandard> query = entityManager.unwrap(Session.class)
                 .createQuery(

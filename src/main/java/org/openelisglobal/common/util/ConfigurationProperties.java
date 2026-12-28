@@ -138,6 +138,8 @@ public abstract class ConfigurationProperties {
         // only if user has correct permissions
         USE_PAGE_NUMBERS_ON_REPORTS("reportPageNumbers", "text"), // If true page numbers will be used on reports
         REPORT_PAPER_SIZE("reportPaperSize", "text"), // A4 or Letter, the paper printed reports are laid out on
+        ENV_REPORT_RESULTS_LAYOUT("envReportResultsLayout", "text"), // Table or List, the environmental report's
+                                                                     // results
         QA_SORT_EVENT_LIST("sortQaEvents", "text"), // If true QA events will be sorted by name
         ALWAYS_VALIDATE_RESULTS("validate all results", "text"), // If true all results will be validated, otherwise
                                                                  // just those

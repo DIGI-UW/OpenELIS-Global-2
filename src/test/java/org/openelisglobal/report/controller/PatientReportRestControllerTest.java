@@ -86,6 +86,8 @@ public class PatientReportRestControllerTest extends BaseWebContextSensitiveTest
         assertThat(data.getRows().get(0).getDataMap().get("patientExternalId"), is("EXT-PAT-001"));
 
         assertThat(data.getRows().get(0).getDataMap().get("resultValue"), is("5.5"));
+
+        assertThat(data.getRows().get(0).getDataMap().get("testDescription"), is("Serum Glucose"));
     }
 
     @Test

@@ -287,11 +287,25 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
      */
     @Test
     public void rejectPool_marksEveryMemberRejected_andClearsTheOrdersOpenRows() {
+        String sampleItemTable = "(SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'SAMPLE_ITEM')";
+        for (String memberId : POOL_MEMBERS) {
+            jdbcTemplate.update(
+                    "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table = " + sampleItemTable,
+                    Integer.valueOf(memberId));
+        }
+
         resampleService.rejectPool(VECTOR_POOL_ID, "container arrived leaking", 1);
 
         for (String memberId : POOL_MEMBERS) {
             SampleItem member = sampleItemService.get(memberId);
             assertTrue("member " + memberId + " is rejected", member.isRejected());
+            String changes = String.join("\n",
+                    jdbcTemplate.queryForList(
+                            "SELECT convert_from(changes, 'UTF8') FROM clinlims.history WHERE reference_id = ?"
+                                    + " AND activity = 'U' AND reference_table = " + sampleItemTable,
+                            String.class, Integer.valueOf(memberId)));
+            assertTrue("member " + memberId + "'s rejection is in the audit trail",
+                    changes.contains("<rejected>false</rejected>"));
         }
         assertTrue("no open acceptance rows remain for the rejected pool order",
                 service.evaluateOrder("1005").isEmpty());

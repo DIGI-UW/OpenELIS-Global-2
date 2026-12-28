@@ -12,6 +12,7 @@ import {
 import { useIntl } from "react-intl";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { useOnline } from "./OfflineNotice";
 
 const TARGET_TYPES = ["CASE", "ISOLATE", "SAMPLE_ITEM", "RESULT"];
@@ -30,7 +31,7 @@ const CriticalCommunicationPanel = ({
   isReadOnly = false,
   sampleItemId,
   isolates = [],
-  projectedResultIds = [],
+  projectedResults = [],
   entryTargetType = "",
   entryTargetId = "",
   service = MicrobiologyService,
@@ -38,6 +39,7 @@ const CriticalCommunicationPanel = ({
   onEntryComplete,
 }) => {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const online = useOnline();
   // i18n-keys: microbiology.critical.outcomes.*
   const outcomeLabel = (value) =>
@@ -67,10 +69,10 @@ const CriticalCommunicationPanel = ({
       }));
     }
     if (effectiveTargetType === "RESULT") {
-      return projectedResultIds.map((id) => ({ id, label: id }));
+      return projectedResults;
     }
     return [];
-  }, [effectiveTargetType, isolates, projectedResultIds]);
+  }, [effectiveTargetType, isolates, projectedResults]);
   const defaultTargetId =
     effectiveTargetType === "CASE"
       ? caseId
@@ -223,7 +225,12 @@ const CriticalCommunicationPanel = ({
                 setTargetId("");
               }}
             >
-              {TARGET_TYPES.map((type) => (
+              {TARGET_TYPES.filter(
+                (type) =>
+                  targetLocked ||
+                  ((type !== "RESULT" || projectedResults.length > 0) &&
+                    (type !== "ISOLATE" || isolates.length > 0)),
+              ).map((type) => (
                 <SelectItem
                   key={type}
                   value={type}
@@ -249,18 +256,14 @@ const CriticalCommunicationPanel = ({
                   />
                 ))}
               </Select>
-            ) : (
+            ) : ["CASE", "SAMPLE_ITEM"].includes(effectiveTargetType) ? null : (
               <TextInput
                 id="microbiology-critical-target-id"
                 labelText={intl.formatMessage({
                   id: "microbiology.critical.targetId",
                 })}
                 value={effectiveTargetId}
-                disabled={
-                  targetLocked ||
-                  effectiveTargetType === "CASE" ||
-                  effectiveTargetType === "SAMPLE_ITEM"
-                }
+                disabled={targetLocked}
                 onChange={(event) => setTargetId(event.target.value)}
               />
             )}
@@ -369,6 +372,8 @@ const CriticalCommunicationPanel = ({
                       )}
                       {communication.outcome &&
                         ` · ${outcomeLabel(communication.outcome)}`}
+                      {communication.communicatedAt &&
+                        ` · ${labTimestamp(communication.communicatedAt)}`}
                     </p>
                     {communication.followUpNeeded && (
                       <Tag
@@ -385,6 +390,17 @@ const CriticalCommunicationPanel = ({
                     )}
                     {communication.resolutionNote && (
                       <p>{communication.resolutionNote}</p>
+                    )}
+                    {communication.closedAt && (
+                      <p className="microbiology-list__meta">
+                        {intl.formatMessage(
+                          { id: "microbiology.critical.closedBy" },
+                          {
+                            user: communication.closedByDisplay,
+                            at: labTimestamp(communication.closedAt),
+                          },
+                        )}
+                      </p>
                     )}
                   </div>
                   <div className="microbiology-critical-row__actions">

@@ -7,6 +7,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.hibernate.Hibernate;
 import org.junit.*;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -70,6 +72,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     private MicrobiologyReferenceAdminService referenceAdmin;
     @Autowired
     private MicroAstPanelAssignmentService panelAssignments;
+    @Autowired
+    private MicroAstPanelAssignmentDAO assignmentRows;
     @Autowired
     private MicroAstReportChoiceService reportChoices;
     @Autowired
@@ -190,12 +194,16 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     private String pick(MicroCase target, SampleItem specimen) {
+        return pick(culture(target, specimen, "GROWTH"));
+    }
+
+    private String pick(MicroCaseInoculation culture) {
         var r = new MicroIsolateWorkspaceRequestForm();
-        r.cultureId = culture(target, specimen, "GROWTH").getId();
+        r.cultureId = culture.getId();
         r.gramStain = "Gram negative";
         r.colonyMorphology = "Smooth colonies";
         r.significance = "COLONIZER";
-        return workspace.pick(target.getId(), r, writer).isolates.getLast().id();
+        return workspace.pick(culture.getCaseId(), r, writer).isolates.getLast().id();
     }
 
     @Test
@@ -444,18 +452,19 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
-    public void automaticallyReceivesOneIsolateAndRetainsSenderIdentificationSeparately() {
+    public void isolatePickedFromAPlatedReceivedIsolateNeedsAndKeepsTheSenderIdentification() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
-        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
         var i = reload().isolates.getFirst();
         assertEquals("ISO-1", i.label());
         assertTrue(i.received());
-        assertEquals(source.getId(), i.sampleItemId());
-        assertEquals(1, cultures.getRows(c.getId()).size());
-        assertEquals("GROWTH", cultures.getRows(c.getId()).getFirst().getOutcome());
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED",
+                assertThrows(IllegalArgumentException.class,
+                        () -> workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer))
+                        .getMessage());
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
         facility.setIsActive("Y");
@@ -483,6 +492,112 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         workspace.act(c.getId(), id, "reidentify", identification(id, organismB), validator);
         assertNull(reload().isolates.getFirst().mismatchAcknowledgedAt());
+    }
+
+    @Test
+    public void anIsolatePickedFromASubcultureOfAReceivedIsolateIsIdentifiedWithoutSenderDetails() {
+        var received = existingReceivedCulture();
+        var subculture = culture("GROWTH");
+        subculture.setSourceInoculationId(received.getId());
+        cultures.update(subculture);
+        String picked = pick(subculture);
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(picked)).findFirst().orElseThrow();
+        assertFalse(isolate.received());
+        assertEquals(organismB, isolate.organismId());
+    }
+
+    @Test
+    public void onAMixedPlateOfAReceivedTubeOnlyTheIsolateCarryingTheSenderDetailsNeedsThem() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), contaminant, "identify", identification(contaminant, organismB), writer))
+                .getMessage());
+        assertTrue(reload().isolates.stream().allMatch(i -> i.received()));
+
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        reload();
+        workspace.act(c.getId(), contaminant, "identify", identification(contaminant, organismB), writer);
+
+        var form = reload();
+        var other = form.isolates.stream().filter(i -> i.id().equals(contaminant)).findFirst().orElseThrow();
+        assertTrue(form.isolates.stream().filter(i -> i.id().equals(carrier)).findFirst().orElseThrow().received());
+        assertFalse(other.received());
+        assertNull(other.sendingOrganizationId());
+        assertEquals(organismB, other.organismId());
+        assertFalse(other.mismatch());
+    }
+
+    @Test
+    public void senderDetailsCannotBeRecordedOnASecondIsolateOfTheSameReceivedTube() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        reload();
+
+        assertEquals("MICROBIOLOGY_ISOLATE_RECEIVED_ORIGIN_LOCKED",
+                assertThrows(IllegalArgumentException.class,
+                        () -> workspace.act(c.getId(), contaminant, "received-origin", senderDetails(), writer))
+                        .getMessage());
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+    }
+
+    @Test
+    public void anOldStyleReceivedIsolateCarryingTheSenderDetailsCoversAnotherPlateOfItsTube() {
+        existingReceivedCulture();
+        String carrier = workspace.get(c.getId(), writer).isolates.getFirst().id();
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        String picked = pick(culture("GROWTH"));
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(picked)).findFirst().orElseThrow();
+        assertFalse(isolate.received());
+        assertEquals(organismB, isolate.organismId());
+    }
+
+    private MicroIsolateWorkspaceRequestForm senderDetails() {
+        var facility = new org.openelisglobal.organization.valueholder.Organization();
+        facility.setOrganizationName("M5 sender " + UUID.randomUUID());
+        facility.setIsActive("Y");
+        facility.setMlsSentinelLabFlag("N");
+        facility.setSysUserId(writer);
+        organizations.insert(facility);
+        var origin = new MicroIsolateWorkspaceRequestForm();
+        origin.originalSpecimenTypeId = c.getSampleTypeId();
+        origin.sendingOrganizationId = facility.getId();
+        origin.reportedOrganismId = organismA;
+        return origin;
+    }
+
+    @Test
+    public void receivedIsolateHasNoCultureOutcomeAndNoIsolateUntilItIsPlated() {
+        String stage = cases.get(c.getId()).orElseThrow().getStage();
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        receivedService.receive(c.getId(), source, writer);
+        assertTrue(reload().isolates.isEmpty());
+        assertTrue(cultures.getRows(c.getId()).isEmpty());
+        assertEquals(stage, cases.get(c.getId()).orElseThrow().getStage());
+        assertEquals(1, activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());
+        assertTrue(cultureService.getOptions(c.getId()).sources.stream()
+                .anyMatch(s -> s.sampleItemId().equals(source.getId()) && s.receivedIsolate()));
     }
 
     private void release() {
@@ -524,21 +639,6 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(5, i.history().size());
         assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getStage());
         assertEquals(organismB, i.history().get(1).organismId());
-    }
-
-    @Test
-    public void receivingDuringAmendmentPreservesStageAndCancelsTheNewIsolate() {
-        release();
-        var amendment = amendments.openAmendment(c.getId(), "Incoming isolate", validator);
-        source = sampleItems.get(source.getId());
-        source.setTypeOfSample(isolateType);
-        sampleItems.update(source);
-        receivedService.receive(c.getId(), source, writer);
-        var id = reload().isolates.getFirst().id();
-        assertEquals(amendment.getId(), isolates.get(id).orElseThrow().getAmendmentId());
-        assertEquals("AMENDED", cases.get(c.getId()).orElseThrow().getStage());
-        amendments.cancelAmendment(c.getId(), "Withdraw incoming isolate", validator);
-        assertTrue(reload().isolates.isEmpty());
     }
 
     @Test
@@ -702,6 +802,89 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void addingSamplingAndReferringAnIsolateNameItByLabel() {
+        String id = pick();
+        refer(List.of(id));
+        String tube = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()).getExternalId();
+
+        assertEquals("Gram stain for ISO-1: Gram negative", activity("ISOLATE_CREATED").getNote());
+        assertEquals("Isolate ISO-1 sample " + tube + " created for referral",
+                activity("ISOLATE_SAMPLE_CREATED").getNote());
+        assertTrue(activity("ISOLATE_REFERRED").getNote().startsWith("Isolate ISO-1 referred to M5 reference "));
+        for (String type : List.of("ISOLATE_CREATED", "ISOLATE_SAMPLE_CREATED", "ISOLATE_REFERRED")) {
+            assertFalse(type, activity(type).getNote().contains(id));
+            assertTrue(type, activity(type).getStructuredData().contains("\"isolateId\":\"" + id + "\""));
+        }
+    }
+
+    @Test
+    public void recordingAReceivedIsolatesOriginNamesItAndTheSender() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        pick();
+        var i = reload().isolates.getFirst();
+        var facility = new org.openelisglobal.organization.valueholder.Organization();
+        facility.setOrganizationName("M5 sender " + UUID.randomUUID());
+        facility.setIsActive("Y");
+        facility.setMlsSentinelLabFlag("N");
+        facility.setSysUserId(writer);
+        organizations.insert(facility);
+        var origin = new MicroIsolateWorkspaceRequestForm();
+        origin.originalSpecimenTypeId = c.getSampleTypeId();
+        origin.sendingOrganizationId = facility.getId();
+        origin.reportedOrganismId = organismA;
+
+        workspace.act(c.getId(), i.id(), "received-origin", origin, writer);
+
+        var recorded = activity("RECEIVED_ISOLATE_ORIGIN");
+        assertEquals("Isolate ISO-1 received from " + facility.getOrganizationName(), recorded.getNote());
+        assertTrue(recorded.getStructuredData().contains("\"isolateId\":\"" + i.id() + "\""));
+    }
+
+    @Test
+    public void referringASpecimenNamesItByExternalIdOrAccession() {
+        var request = minimalReferralRequest();
+        allowOnSource(request.testId);
+        String lab = organizations.get(request.referral.getReferredInstituteId()).getOrganizationName();
+        var aliquot = new SampleItem();
+        aliquot.setSample(source.getSample());
+        aliquot.setParentSampleItem(source);
+        aliquot.setTypeOfSample(source.getTypeOfSample());
+        aliquot.setSortOrder("2");
+        aliquot.setExternalId("M5-TUBE-" + UUID.randomUUID().toString().substring(0, 8));
+        aliquot.setStatusId(source.getStatusId());
+        aliquot.setSysUserId(writer);
+        sampleItems.insert(aliquot);
+
+        request.sampleItemId = aliquot.getId();
+        workspace.refer(c.getId(), request, writer);
+        request.sampleItemId = source.getId();
+        workspace.refer(c.getId(), request, writer);
+
+        var notes = activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "ISOLATE_REFERRED".equals(a.getActivityType())).toList();
+        assertEquals(
+                Set.of("Specimen " + aliquot.getExternalId() + " referred to " + lab,
+                        "Specimen " + source.getSample().getAccessionNumber() + " referred to " + lab),
+                notes.stream().map(MicroCaseActivity::getNote).collect(Collectors.toSet()));
+        for (String id : List.of(aliquot.getId(), source.getId())) {
+            var referral = referrals.getWorkspaceReferrals(List.of(id)).getFirst();
+            assertEquals(1,
+                    notes.stream()
+                            .filter(a -> a.getStructuredData().contains("\"sampleItemId\":\"" + id + "\"")
+                                    && a.getStructuredData().contains("\"referralId\":\"" + referral.getId() + "\""))
+                            .count());
+        }
+    }
+
+    private MicroCaseActivity activity(String type) {
+        return activities.getByCaseId(c.getId()).stream().filter(a -> type.equals(a.getActivityType())).findFirst()
+                .orElseThrow();
+    }
+
+    @Test
     public void identificationActivityNamesTheOrganisms() {
         String id = pick();
         workspace.act(c.getId(), id, "identify", identification(id, organismA), writer);
@@ -801,8 +984,168 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         }
     }
 
+    private String identified(String organismId) {
+        String id = pick();
+        workspace.act(c.getId(), id, "identify", identification(id, organismId), writer);
+        return id;
+    }
+
+    private String republish(String panelId, Consumer<MicroAstPanelAdminForm> change) {
+        var form = referenceAdmin.getAstPanel(panelId);
+        change.accept(form);
+        return referenceAdmin.publishPanelVersion(panelId, form, writer).id;
+    }
+
+    private Set<String> openPanels(String isolateId) {
+        em.flush();
+        em.clear();
+        return panelAssignments.getAssignments(isolateId).stream().map(MicroAstPanelAssignment::getPanelId)
+                .collect(Collectors.toSet());
+    }
+
+    private String defaultPanel(String organismId) {
+        em.flush();
+        em.clear();
+        return organisms.get(organismId).orElseThrow().getDefaultAstPanelId();
+    }
+
+    private record ClaimedTwice(String organism, String genusPanel, String speciesPanel) {
+    }
+
+    private ClaimedTwice claimedByGenusAndSpecies() {
+        var ref = fixtures.createReferenceData(method);
+        String genus = "Claimed" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String organism = fixtures.createOrganism(genus + " coli", "Enterobacterales", null).getId();
+        var byGenus = referenceAdmin.getAstPanel(ref.panel().getId());
+        byGenus.id = null;
+        byGenus.name = "Genus panel " + genus;
+        byGenus.defaultFor = List.of(genus);
+        String genusPanel = referenceAdmin.createPanel(byGenus, writer).id;
+        String bySpecies = republish(ref.panel().getId(), form -> form.defaultFor = List.of(genus + " coli"));
+        return new ClaimedTwice(organism, genusPanel, bySpecies);
+    }
+
     @Test
-    public void routingMultipleAnalysesAndRetriesReceivesExactlyOneIsolate() {
+    public void aRepublishThatTakesTheOrganismOutOfDefaultForRetiresItsUnstartedDefaultAssignment() {
+        var ref = fixtures.createReferenceData(method);
+        String claimed = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(ref.organism().getDisplayName()));
+        String id = identified(ref.organism().getId());
+        assertEquals(Set.of(claimed), openPanels(id));
+
+        republish(claimed, form -> form.defaultFor = List.of());
+
+        assertEquals(Set.of(), openPanels(id));
+        var rows = assignmentRows.getByIsolateId(id);
+        assertEquals(1, rows.size());
+        assertNotNull(rows.getFirst().getRetiredAt());
+    }
+
+    @Test
+    public void aRepublishThatTakesTheOrganismOutOfDefaultForAssignsThePanelThatStillClaimsIt() {
+        var claims = claimedByGenusAndSpecies();
+        String id = identified(claims.organism());
+        assertEquals(Set.of(claims.speciesPanel()), openPanels(id));
+
+        republish(claims.speciesPanel(), form -> form.defaultFor = List.of());
+
+        assertEquals(Set.of(claims.genusPanel()), openPanels(id));
+    }
+
+    @Test
+    public void aSwitchedOffRepublishRetiresUnstartedDefaultAndHandPickedAssignments() {
+        var ref = fixtures.createReferenceData(method);
+        var other = fixtures.createReferenceData(method);
+        String panel = ref.panel().getId();
+        String defaulted = identified(ref.organism().getId());
+        String handPicked = identified(other.organism().getId());
+        panelAssignments.assign(handPicked, panel, writer);
+
+        republish(panel, form -> form.active = false);
+
+        assertEquals(Set.of(), openPanels(defaulted));
+        assertEquals(Set.of(other.panel().getId()), openPanels(handPicked));
+    }
+
+    @Test
+    public void anActiveRepublishMovesUnstartedDefaultAndHandPickedAssignmentsToTheNewVersion() {
+        var ref = fixtures.createReferenceData(method);
+        var other = fixtures.createReferenceData(method);
+        String panel = ref.panel().getId();
+        String defaulted = identified(ref.organism().getId());
+        String handPicked = identified(other.organism().getId());
+        panelAssignments.assign(handPicked, panel, writer);
+
+        String published = republish(panel, form -> {
+        });
+
+        assertEquals(Set.of(published), openPanels(defaulted));
+        assertEquals(Set.of(published, other.panel().getId()), openPanels(handPicked));
+    }
+
+    @Test
+    public void aSwitchedOffRepublishLeavesAnIsolateWithALiveRunOnItsVersion() {
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String panel = ref.panel().getId();
+        String id = identified(ref.organism().getId());
+        ast.startRun(id, panel, ref.standard().getId(), writer);
+
+        republish(panel, form -> form.active = false);
+
+        assertEquals(Set.of(panel), openPanels(id));
+    }
+
+    @Test
+    public void aSwitchedOffPanelIsNoOrganismsDefaultAndNoLongerTheOrderedPanel() {
+        var ref = fixtures.createReferenceData(method);
+        String claimedOrganism = fixtures
+                .createOrganism("Switched off claim " + UUID.randomUUID(), "Enterobacterales", null).getId();
+        String claiming = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(organisms.get(claimedOrganism).orElseThrow().getDisplayName()));
+        assertEquals(claiming, defaultPanel(ref.organism().getId()));
+        assertEquals(claiming, defaultPanel(claimedOrganism));
+        String id = identified(ref.organism().getId());
+
+        String switchedOff = republish(claiming, form -> form.active = false);
+
+        assertEquals(List.of(), organisms.getByDefaultAstPanelId(switchedOff));
+        assertNull(defaultPanel(ref.organism().getId()));
+        assertNull(defaultPanel(claimedOrganism));
+        var setup = ast.getSetup(id);
+        assertNull(setup.orderedPanelId);
+        assertEquals("UNASSIGNED", setup.panelProvenance);
+    }
+
+    @Test
+    public void aSwitchedOffPanelHandsItsOrganismToThePanelThatStillClaimsIt() {
+        var claims = claimedByGenusAndSpecies();
+        String id = identified(claims.organism());
+        assertEquals(Set.of(claims.speciesPanel()), openPanels(id));
+
+        republish(claims.speciesPanel(), form -> form.active = false);
+
+        assertEquals(claims.genusPanel(), defaultPanel(claims.organism()));
+        assertEquals(Set.of(claims.genusPanel()), openPanels(id));
+    }
+
+    @Test
+    public void switchingAPanelBackOnGivesBackTheDefaultItStillClaims() {
+        var ref = fixtures.createReferenceData(method);
+        String organism = fixtures.createOrganism("Switched back claim " + UUID.randomUUID(), "Enterobacterales", null)
+                .getId();
+        String claiming = republish(ref.panel().getId(),
+                form -> form.defaultFor = List.of(organisms.get(organism).orElseThrow().getDisplayName()));
+        String switchedOff = republish(claiming, form -> form.active = false);
+
+        String switchedOn = republish(switchedOff, form -> form.active = true);
+
+        assertEquals(switchedOn, defaultPanel(organism));
+    }
+
+    @Test
+    public void routingMultipleAnalysesAndRetriesRecordsTheReceiptOnceAndNoIsolate() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
@@ -816,12 +1159,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             routing.routeAnalysis(a, writer);
             routing.routeAnalysis(a, writer);
         }
-        var form = reload();
-        assertEquals(1, form.isolates.size());
-        assertEquals("ISO-1", form.isolates.getFirst().label());
-        assertEquals(source.getId(), form.isolates.getFirst().sampleItemId());
-        assertEquals(1, cultures.getRows(c.getId()).size());
-        assertEquals("RECEIVED_ISOLATE", cultures.getRows(c.getId()).getFirst().getPositiveSource());
+        assertTrue(reload().isolates.isEmpty());
+        assertTrue(cultures.getRows(c.getId()).isEmpty());
+        assertEquals(1, activities.getByCaseId(c.getId()).stream()
+                .filter(a -> "RECEIVED_ISOLATE".equals(a.getActivityType())).count());
     }
 
     @Test
@@ -873,7 +1214,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
-        String id = reload().isolates.getFirst().id();
+        String id = pick();
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 amendment sender " + UUID.randomUUID());
         facility.setIsActive("Y");
@@ -919,7 +1260,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void receivedGrowthCannotBePickedIntoAnotherIsolate() {
-        var row = receiveCulture();
+        var row = existingReceivedCulture();
         int activityCount = activities.getAllMatching("caseId", c.getId()).size();
         var request = new MicroIsolateWorkspaceRequestForm();
         request.cultureId = row.getId();
@@ -940,7 +1281,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void receivedCultureRejectsActionsWithoutChangingItsOriginOrHistory() {
-        var row = receiveCulture();
+        var row = existingReceivedCulture();
         Timestamp receivedAt = row.getOccurredAt();
         int activityCount = activities.getAllMatching("caseId", c.getId()).size();
         var request = new MicroCultureRequestForm();
@@ -998,11 +1339,43 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         return dictionaries.insert(choice);
     }
 
-    private MicroCaseInoculation receiveCulture() {
+    private MicroCaseInoculation existingReceivedCulture() {
         source = sampleItems.get(source.getId());
         source.setTypeOfSample(isolateType);
         sampleItems.update(source);
-        receivedService.receive(c.getId(), source, writer);
+        var at = Timestamp.from(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+        var activity = new MicroCaseActivity();
+        activity.setCaseId(c.getId());
+        activity.setActivityType("RECEIVED_ISOLATE");
+        activity.setPerformedBy(writer);
+        activity.setOccurredAt(at);
+        activities.insert(activity);
+        var row = new MicroCaseInoculation();
+        row.setCaseId(c.getId());
+        row.setSourceSampleItemId(source.getId());
+        row.setActivityId(activity.getId());
+        row.setContainerIdentifier("M5-" + UUID.randomUUID());
+        row.setMedia("Received isolate");
+        row.setNotTracked(true);
+        row.setOccurredAt(at);
+        row.setPerformedBy(writer);
+        row.setOutcome("GROWTH");
+        row.setOutcomeAt(at);
+        row.setOutcomeBy(writer);
+        row.setPositiveSource("RECEIVED_ISOLATE");
+        row.setSysUserId(writer);
+        cultures.insert(row);
+        var isolate = new MicroIsolate();
+        isolate.setCaseId(c.getId());
+        isolate.setIsolateLabel("ISO-1");
+        isolate.setSourceCultureId(row.getId());
+        isolate.setSourceCulture(row);
+        isolate.setSourceSampleItemId(source.getId());
+        isolate.setSampleItemId(source.getId());
+        isolate.setCreatedBy(writer);
+        isolate.setCreatedAt(at);
+        isolate.setSysUserId(writer);
+        isolates.insert(isolate);
         reload();
         return cultures.getRows(c.getId()).getFirst();
     }

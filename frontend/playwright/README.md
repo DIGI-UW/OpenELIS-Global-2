@@ -83,8 +83,8 @@ CI workflows load fixtures via the unified loader script:
 Analyzer rows used by harness tests are created via REST API seeding:
 
 - **`projects/analyzer-harness/seed-analyzers.sh`** — Creates
-  `Cepheid GeneXpert (ASTM Mode)`, `QuantStudio 5`, `QuantStudio 7`, and
-  `FluoroCycler XT` through the ordinary analyzer API. CI uses
+  `Cepheid GeneXpert (ASTM Mode)`, `QuantStudio 5`, `QuantStudio 7`,
+  `FluoroCycler XT`, and `Mindray BC-5380` through the ordinary analyzer API. CI uses
   `--ensure-connections`, preserving mapping and activation for the workflow
   tests to verify in the UI. Native traffic belongs to those tests.
 
@@ -247,6 +247,41 @@ cd frontend
 GENEXPERT_HOST='<ip-or-dns>' GENEXPERT_PORT='1200' TEST_USER=admin TEST_PASS='adminADMIN!' \
   npm run pw:test:harness-manual-only
 ```
+
+#### Two Bridges on an isolated test installation
+
+Run `npx playwright test --project=harness-manual-only analyzer-standalone-bridge.spec.ts --grep "…"`
+from `frontend` after exporting the harness environment. The bundled Bridge
+must already be paired. Set `STANDALONE_BRIDGE_URL` to the second Bridge's
+HTTPS address as seen by OE2, and `STANDALONE_BRIDGE_PIN` to its SHA-256 hex
+fingerprint from the trusted host. Use real services and synthetic specimens.
+Skip reports mean a prerequisite was missing. Keep credentials out of artifacts.
+
+1. Select `pair a second` with the one-use `STANDALONE_BRIDGE_CODE` in the
+   environment. Clear it afterwards. This checks rejection of a different
+   certificate fingerprint first.
+2. Select `receive the standalone` with `STANDALONE_WORKBOOK` pointing to the
+   package example and `STANDALONE_IMPORT_DIRECTORY` to its writable host
+   import folder. With `STANDALONE_WITH_GX_MOCK=1` the bundled simulator
+   sends the same specimen ID over ASTM. Leave its default destination intact.
+3. For recovery, set a short unique alphanumeric `STANDALONE_RECOVERY_ID` and
+   select `prepare two` once. Keep that ID throughout. Disconnect only the
+   standalone route to OE2. Replay the simulator's quantified HIVVL fixture
+   to the standalone ASTM listener with sender `GX-<ID>` and specimen
+   `REMOTE-<ID>`. Confirm a failed delivery in its outbox before proceeding.
+   To repeat on the same instruments set `STANDALONE_BATCH_ID` and substitute
+   that ID in the specimen only.
+4. Select `verify isolated` with `STANDALONE_RECOVERY_PHASE=offline` to check
+   bundled delivery during the outage. Recreate the standalone container
+   retaining its volume, reconnect, and verify the pending delivery drained.
+   Select the same check with `STANDALONE_RECOVERY_PHASE=restored`. Replay
+   the identical message and repeat the restored check for duplicates.
+5. For a synthetic order, select `accept a standalone` with
+   `STANDALONE_ROUTINE=1` and `ANALYZER_GENEXPERT_SOURCE` set to the simulator's
+   JSON source with `name`, `ip` and a `tcp://` destination on the standalone
+   listener. This creates and accepts an order, then deactivates that analyzer.
+   The other checks retain setup connections for inspection. Only a separate
+   native vendor upload can verify the GeneXpert Dx application.
 
 ### Analyzer Harness Remediation Loop
 

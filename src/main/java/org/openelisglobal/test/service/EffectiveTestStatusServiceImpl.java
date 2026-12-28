@@ -1,6 +1,7 @@
 package org.openelisglobal.test.service;
 
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,18 @@ public class EffectiveTestStatusServiceImpl implements EffectiveTestStatusServic
         // Null-safe by design: a test with no lab unit must not be blocked by a
         // rule about lab units.
         return testSection != null && !"Y".equals(testSection.getIsActive());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String notOrderableReason(Test test) {
+        String testName = TestServiceImpl.getUserLocalizedTestName(test);
+        TestSection labUnit = "Y".equals(test.getIsActive()) ? resolveTestSection(test) : null;
+        if (!isLabUnitInactive(labUnit)) {
+            return MessageUtil.getMessage("order.test.inactive", new String[] { testName });
+        }
+        return MessageUtil.getMessage("order.test.labUnitInactive",
+                new String[] { testName, labUnit.getLocalizedName() });
     }
 
     /**

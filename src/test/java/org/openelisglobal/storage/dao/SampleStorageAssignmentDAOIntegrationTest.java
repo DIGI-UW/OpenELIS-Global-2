@@ -21,12 +21,16 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
     private IStatusService statusService;
 
     private String disposedStatusId;
+    private String cancelledStatusId;
+    private String rejectedStatusId;
 
     @Before
     public void setUpData() throws Exception {
         executeDataSetWithStateManagement("testdata/StorageDashboardServiceImplTest.xml");
         cleanRowsInCurrentConnection(new String[] { "sample_storage_assignment", "sample_item", "sample" });
         disposedStatusId = statusService.getStatusID(SampleStatus.Disposed);
+        cancelledStatusId = statusService.getStatusID(SampleStatus.Canceled);
+        rejectedStatusId = statusService.getStatusID(SampleStatus.SampleRejected);
     }
 
     @After
@@ -36,7 +40,8 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
 
     @Test
     public void countSampleItemAssignmentMetrics_returnsZerosWhenTableIsEmpty() {
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId,
+                cancelledStatusId, rejectedStatusId);
 
         assertNotNull(metrics);
         assertEquals(Long.valueOf(0L), metrics.get("totalSampleItems"));
@@ -49,7 +54,8 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
         insertSampleAndItem(1001, 2001, "ACC-INT-1", "1");
         insertAssignment(3001, 2001);
 
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId,
+                cancelledStatusId, rejectedStatusId);
 
         assertEquals(Long.valueOf(1L), metrics.get("totalSampleItems"));
         assertEquals(Long.valueOf(1L), metrics.get("active"));
@@ -61,7 +67,8 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
         insertSampleAndItem(1002, 2002, "ACC-INT-2", disposedStatusId);
         insertAssignment(3002, 2002);
 
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId,
+                cancelledStatusId, rejectedStatusId);
 
         assertEquals(Long.valueOf(1L), metrics.get("totalSampleItems"));
         assertEquals(Long.valueOf(0L), metrics.get("active"));
@@ -77,7 +84,8 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
         insertSampleAndItem(1006, 2006, "ACC-INT-6", disposedStatusId);
         insertAssignment(3006, 2006);
 
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId,
+                cancelledStatusId, rejectedStatusId);
 
         assertEquals(Long.valueOf(3L), metrics.get("totalSampleItems"));
         assertEquals(Long.valueOf(2L), metrics.get("active"));
@@ -89,11 +97,38 @@ public class SampleStorageAssignmentDAOIntegrationTest extends BaseWebContextSen
         insertSampleAndItem(1005, 2005, "ACC-INT-5", "1");
         insertAssignment(3005, 2005);
 
-        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(null);
+        Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(null, null, null);
 
         assertEquals(Long.valueOf(1L), metrics.get("totalSampleItems"));
         assertEquals(Long.valueOf(1L), metrics.get("active"));
         assertEquals(Long.valueOf(0L), metrics.get("disposed"));
+    }
+
+    @Test
+    public void countSampleItemAssignmentMetrics_countsCancelledAndRejectedItemsApartFromActive() throws Exception {
+        jdbcTemplate.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, lastupdated,"
+                + " name, is_active) VALUES (9001, 'cancelled', 1, 'SAMPLE', now(), 'ITCancelled', 'Y'),"
+                + " (9002, 'rejected', 1, 'SAMPLE', now(), 'ITRejected', 'Y')");
+        try {
+            insertSampleAndItem(1007, 2007, "ACC-INT-7", "1");
+            insertAssignment(3007, 2007);
+            insertSampleAndItem(1008, 2008, "ACC-INT-8", "9001");
+            insertAssignment(3008, 2008);
+            insertSampleAndItem(1009, 2009, "ACC-INT-9", "9002");
+            insertAssignment(3009, 2009);
+
+            Map<String, Long> metrics = sampleStorageAssignmentDAO.countSampleItemAssignmentMetrics(disposedStatusId,
+                    "9001", "9002");
+
+            assertEquals(Long.valueOf(3L), metrics.get("totalSampleItems"));
+            assertEquals(Long.valueOf(1L), metrics.get("active"));
+            assertEquals(Long.valueOf(1L), metrics.get("cancelled"));
+            assertEquals(Long.valueOf(1L), metrics.get("rejected"));
+            assertEquals(Long.valueOf(0L), metrics.get("disposed"));
+        } finally {
+            cleanRowsInCurrentConnection(new String[] { "sample_storage_assignment", "sample_item", "sample" });
+            jdbcTemplate.update("DELETE FROM clinlims.status_of_sample WHERE id IN (9001, 9002)");
+        }
     }
 
     private void insertSampleAndItem(int sampleId, int sampleItemId, String accessionNumber, String itemStatusId) {

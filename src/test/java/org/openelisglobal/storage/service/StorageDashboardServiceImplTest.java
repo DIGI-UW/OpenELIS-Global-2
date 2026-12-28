@@ -7,6 +7,9 @@ import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.storage.valueholder.StorageDevice;
 import org.openelisglobal.storage.valueholder.StorageRack;
 import org.openelisglobal.storage.valueholder.StorageRoom;
@@ -48,6 +51,19 @@ public class StorageDashboardServiceImplTest extends BaseWebContextSensitiveTest
             assertTrue("1".equals(status));
             assertTrue(location.contains("Room A"));
         }
+    }
+
+    @Test
+    public void filterSamples_keepsACancelledItemOutOfActiveAndListsItUnderCancelled() throws Exception {
+        String cancelled = SpringContext.getBean(IStatusService.class).getStatusID(SampleStatus.Canceled);
+        jdbcTemplate.update("UPDATE clinlims.sample_item SET status_id = ? WHERE id = 110", Integer.valueOf(cancelled));
+
+        List<Map<String, Object>> active = storageDashboardService.filterSamples("Room A", "active");
+        List<Map<String, Object>> cancelledItems = storageDashboardService.filterSamples(null, "cancelled");
+
+        assertEquals("the cancelled item is no longer counted as active", 1, active.size());
+        assertEquals(1, cancelledItems.size());
+        assertEquals(cancelled, cancelledItems.get(0).get("status"));
     }
 
     @Test

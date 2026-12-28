@@ -17,7 +17,7 @@ import {
   Tag,
   TextInput,
 } from "@carbon/react";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { useOnline } from "./OfflineNotice";
 
 const qcStatusType = (status) =>
@@ -31,6 +31,7 @@ export default function CaseAstRunQc({
   reloadKey,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const online = useOnline();
   const [view, setView] = useState(null);
   const [open, setOpen] = useState(false);
@@ -141,7 +142,7 @@ export default function CaseAstRunQc({
           <div key={control.controlId}>
             <div>
               <span>{control.controlLotLabel}</span> ·{" "}
-              {labTimestamp(intl, control.recordedAt)}{" "}
+              {labTimestamp(control.recordedAt)}{" "}
               <Tag type={control.passed ? "green" : "red"}>
                 {t(
                   control.passed
@@ -196,7 +197,13 @@ export default function CaseAstRunQc({
           kind="info"
           lowContrast
           hideCloseButton
-          title={t("microbiology.astQc.notConfigured")}
+          title={
+            view.qcStrains?.length
+              ? t("microbiology.astQc.noControlLot", {
+                  strains: view.qcStrains.join(", "),
+                })
+              : t("microbiology.astQc.noQcRanges")
+          }
         />
       ) : (
         view.canRecord && (

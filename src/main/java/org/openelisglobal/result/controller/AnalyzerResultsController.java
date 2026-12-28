@@ -391,8 +391,12 @@ public class AnalyzerResultsController extends BaseController {
         }
         resultItem.setCompleteDate(result.getCompleteDateForDisplay());
         resultItem.setLastUpdated(result.getLastupdated());
-        resultItem.setReadOnly((held && !awaitingReview) || result.isReadOnly() || result.getTestId() == null);
-        resultItem.setResult(held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result));
+        boolean readOnlyRow = result.isReadOnly() && (!GenericValidator.isBlankOrNull(result.getImportIssueReason())
+                || result.getIsControl() || analyzerResultsService.isCopyOfAStagedReading(result));
+        resultItem.setReadOnly((held && !awaitingReview) || readOnlyRow || result.getTestId() == null);
+        resultItem.setDifferentReading(readOnlyRow && analyzerResultsService.differsFromEarlierReadings(result));
+        resultItem.setResult(
+                held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result, readOnlyRow));
         resultItem.setReportingDecimalPlaces(acceptService.reportingDecimalPlacesFor(result));
         resultItem.setTestResultType(result.getResultType());
         resultItem
@@ -417,11 +421,13 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setSourceProtocol(result.getSourceProtocol());
         resultItem.setSourceTransport(result.getSourceTransport());
         resultItem.setRawTestCode(result.getRawTestCode());
+        resultItem.setRawSubIdentity(result.getRawSubIdentity());
         resultItem.setRawResultValue(result.getRawResultValue());
         resultItem.setInstrumentNote(result.getInstrumentNote());
         resultItem.setInstrumentFlags(result.getInstrumentFlags());
         resultItem.setInstrumentSampleFlags(result.getInstrumentSampleFlags());
         resultItem.setAssayName(result.getAssayName());
+        resultItem.setInstrumentReading(result.isInstrumentReading());
         resultItem.setAssayVersion(result.getAssayVersion());
         resultItem.setInstrumentOperator(result.getInstrumentOperator());
 
@@ -453,14 +459,19 @@ public class AnalyzerResultsController extends BaseController {
     }
 
     /**
-     * A grouping is saved by one tick, so it is pre-ticked only when every result
-     * it would save has exactly one analysis waiting for it. One result that needs
-     * a decision leaves the whole grouping for the reviewer to tick.
+     * A sample warning applies to the whole accession, even when only a read-only
+     * copy carries it, and two different values for one test are the reviewer's to
+     * choose between. Leave the decisions to the reviewer so saving another sample
+     * cannot accept this one by default.
      */
     private void preTickMatchedGroup(List<AnalyzerResultItem> group) {
+        if (group.stream().anyMatch(item -> item.getIsControl() || item.isDifferentReading()
+                || !GenericValidator.isBlankOrNull(item.getInstrumentSampleFlags()))) {
+            return;
+        }
         List<AnalyzerResultItem> saved = group.stream().filter(item -> !item.isReadOnly()).toList();
-        boolean matched = !saved.isEmpty() && group.stream().noneMatch(AnalyzerResultItem::getIsControl)
-                && saved.stream().allMatch(item -> item.getPlacement() != null
+        boolean matched = !saved.isEmpty() && saved.stream()
+                .allMatch(item -> item.getPlacement() != null
                         && item.getPlacement().state() == AnalyzerResultPlacement.State.RESOLVED
                         && patientAgrees(item.getPlacement())
                         && GenericValidator.isBlankOrNull(item.getImportIssueReason()) && !item.isUserChoiceReflex());
@@ -669,7 +680,7 @@ public class AnalyzerResultsController extends BaseController {
         }
     }
 
-    private String getResultForItem(AnalyzerResults result) {
+    private String getResultForItem(AnalyzerResults result, boolean readOnlyRow) {
         if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())) {
             // The review value is submitted for persistence; reporting precision must
             // never change the measurement a reviewer accepts or edits.
@@ -685,7 +696,7 @@ public class AnalyzerResultsController extends BaseController {
 
         // If it's readonly or the selectlist can not be gotten then we want the result
         // otherwise we want the id so the correct selection will be choosen
-        if (result.isReadOnly() || result.getTestId() == null || result.getIsControl()) {
+        if (readOnlyRow || result.getTestId() == null || result.getIsControl()) {
             return dictionaryService.get(result.getResult()).getDictEntry();
         } else {
             return result.getResult();
@@ -868,9 +879,10 @@ public class AnalyzerResultsController extends BaseController {
     // After the accept commits, as Results Entry does: an alert never fails the
     // accept.
     private void evaluateAlerts(List<Result> recorded, String sysUserId) {
+        Set<String> raised = new HashSet<>();
         for (Result result : recorded) {
             try {
-                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId);
+                testAlertEvaluationService.evaluateAndDispatch(result, sysUserId, raised);
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }

@@ -108,6 +108,38 @@ public class MicroCaseReadinessServiceTest {
     }
 
     @Test
+    public void anUnvalidatedTestFromTheCatalogEditorHoldsTheFinalReport() {
+        var c = new MicroCase();
+        c.setId("case-1");
+        when(caseDAO.get("case-1")).thenReturn(java.util.Optional.of(c));
+        culture.setOutcome("NO_GROWTH");
+        var links = (org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO) org.springframework.test.util.ReflectionTestUtils
+                .getField(service, "links");
+        var analysis = new org.openelisglobal.analysis.valueholder.Analysis();
+        analysis.setId("direct");
+        analysis.setStatusId("pending");
+        analysis.setIsReportable("N");
+        var test = new org.openelisglobal.test.valueholder.Test();
+        test.setIsReportable("N");
+        analysis.setTest(test);
+        var link = new org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis();
+        link.setCaseRole(org.openelisglobal.microbiology.valueholder.MicroCaseRole.DIRECT);
+        when(links.getAnalyses("case-1")).thenReturn(List.of(analysis));
+        when(links.getByCaseAndAnalysis("case-1", "direct")).thenReturn(link);
+        var statuses = (org.openelisglobal.common.services.IStatusService) org.springframework.test.util.ReflectionTestUtils
+                .getField(service, "statuses");
+        when(statuses.getAnalysisStatusForID("pending"))
+                .thenReturn(org.openelisglobal.common.services.StatusService.AnalysisStatus.NotStarted);
+
+        MicroCaseReadinessForm readiness = service.getReadiness("case-1");
+
+        assertTrue(readiness.blockers.contains("SELECTED_RESULT_VALIDATION_REQUIRED"));
+        assertFalse(readiness.finalReleaseReady);
+        test.setInLabOnly(true);
+        assertFalse(service.getReadiness("case-1").blockers.contains("SELECTED_RESULT_VALIDATION_REQUIRED"));
+    }
+
+    @Test
     public void lateEvidenceRequiresConfirmationWhenAmending() {
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");

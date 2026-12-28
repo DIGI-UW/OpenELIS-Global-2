@@ -96,8 +96,8 @@ public class MicroAstRunDAOImpl extends BaseDAOImpl<MicroAstRun, String> impleme
     @Override
     @Transactional(readOnly = true)
     public List<MicroReviewedAstWorklistRow> getReviewedWorklistPage(MicroReviewedAstWorklistQuery worklistQuery) {
-        Query<Object[]> query = entityManager.unwrap(Session.class).createQuery(
-                REVIEWED_WORKLIST_SELECT_HQL + unitScope(worklistQuery) + reviewedWorklistOrder(worklistQuery.sort()),
+        Query<Object[]> query = entityManager.unwrap(Session.class).createQuery(REVIEWED_WORKLIST_SELECT_HQL
+                + unitScope(worklistQuery) + periodScope(worklistQuery) + reviewedWorklistOrder(worklistQuery.sort()),
                 Object[].class);
         setReviewedWorklistParameters(query, worklistQuery);
         query.setFirstResult(worklistQuery.offset());
@@ -109,8 +109,8 @@ public class MicroAstRunDAOImpl extends BaseDAOImpl<MicroAstRun, String> impleme
     @Override
     @Transactional(readOnly = true)
     public long countReviewedWorklist(MicroReviewedAstWorklistQuery worklistQuery) {
-        Query<Long> query = entityManager.unwrap(Session.class)
-                .createQuery(REVIEWED_WORKLIST_COUNT_HQL + unitScope(worklistQuery), Long.class);
+        Query<Long> query = entityManager.unwrap(Session.class).createQuery(
+                REVIEWED_WORKLIST_COUNT_HQL + unitScope(worklistQuery) + periodScope(worklistQuery), Long.class);
         setReviewedWorklistParameters(query, worklistQuery);
         return query.uniqueResult();
     }
@@ -151,7 +151,16 @@ public class MicroAstRunDAOImpl extends BaseDAOImpl<MicroAstRun, String> impleme
                 : q.permittedLabUnitIds().isEmpty() ? " and 1 = 0" : " and microCase.labUnitId in (:permittedUnits)";
     }
 
+    private String periodScope(MicroReviewedAstWorklistQuery q) {
+        return (q.collectedFrom() == null ? "" : " and sampleItem.collectionDate >= :collectedFrom")
+                + (q.collectedBefore() == null ? "" : " and sampleItem.collectionDate < :collectedBefore");
+    }
+
     private void setReviewedWorklistParameters(Query<?> query, MicroReviewedAstWorklistQuery worklistQuery) {
+        if (worklistQuery.collectedFrom() != null)
+            query.setParameter("collectedFrom", worklistQuery.collectedFrom());
+        if (worklistQuery.collectedBefore() != null)
+            query.setParameter("collectedBefore", worklistQuery.collectedBefore());
         if (worklistQuery.permittedLabUnitIds() != null && !worklistQuery.permittedLabUnitIds().isEmpty())
             query.setParameterList("permittedUnits", worklistQuery.permittedLabUnitIds());
         String search = worklistQuery.search() == null ? "" : worklistQuery.search().trim().toLowerCase(Locale.ROOT);

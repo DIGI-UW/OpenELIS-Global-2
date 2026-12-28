@@ -2,7 +2,9 @@ package org.openelisglobal.organisation;
 
 import static org.junit.Assert.*;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -50,6 +52,12 @@ public class OrganizationTypeServiceTest extends BaseWebContextSensitiveTest {
         OrganizationType organizationType2 = organizationTypeService.getOrganizationTypeByName("Healthcare");
         assertEquals("Healthcare", organizationType2.getName());
         assertEquals("Healthcare Organization", organizationType2.getDescription());
+    }
+
+    @Test
+    public void testGetOrganizationIdsForType_ShouldReturnTypesMatchingThePassedID() {
+        List<String> organizationIds = organizationTypeService.getOrganizationIdsForType("1");
+        assertEquals(Set.of("3", "4"), new HashSet<>(organizationIds));
     }
 
     @Test

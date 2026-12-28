@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
@@ -49,7 +51,10 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
+import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.result.action.util.ResultEntryAlert;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
@@ -159,9 +164,13 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
     @Autowired
+    private StatPriorityNotificationService statPriorityNotificationService;
+    @Autowired
     private AnalysisTimelineService analysisTimelineService;
     @Autowired
     private ResultEntryAcknowledgementService acknowledgementService;
+    @Autowired
+    private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
     @Autowired
     private TestResultComponentService testResultComponentService;
     @Autowired
@@ -178,6 +187,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private SampleEQAService sampleEQAService;
     @Autowired
     private EQACycleSubmissionService cycleSubmissionService;
+    @Autowired
+    private ReferralService referralService;
 
     /**
      * Lab Units the user may enter results for, each carrying its domain so the
@@ -425,6 +436,20 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     .body(acknowledgementService.refusalBody(owed));
         }
 
+        IResultUpdate signedEntry;
+        try {
+            signedEntry = StringUtils.isNotBlank(form.getSigningGrant())
+                    ? electronicSignatureService.grantedResultRecorder(form.getSigningGrant(), getSysUserId(request),
+                            analysisId)
+                    : electronicSignatureService.enteredResultRecorder(form.getSignatureId(), getSysUserId(request),
+                            analysisId);
+        } catch (IllegalArgumentException e) {
+            LogEvent.logWarn(getClass().getSimpleName(), "saveSingleAnalysisResult", e.getMessage());
+            body.put("error", MessageUtil.getMessage("esig.grant.unusable"));
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
+        }
+
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         ResultUtil.createResultsFromItems(dataSet, supportReferrals, alwaysValidate, useTechnicianName, statusRuleSet,
                 request);
         ResultUtil.createAnalysisOnlyUpdates(dataSet, request);
@@ -448,6 +473,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                         : ResultEntryAcknowledgement.SOURCE_RESULTS_ENTRY,
                 getSysUserId(request)));
         runValue.ifPresent(staged -> updaters.add(leavesStaging(staged, getSysUserId(request))));
+        updaters.add(signedEntry);
         try {
             List<Analysis> reflexAnalyses = logbookPersistService.persistDataSet(dataSet, updaters,
                     getSysUserId(request));
@@ -477,19 +503,20 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                 // can cross a critical bound (OGC-1022 R3)
                 Stream.concat(dataSet.getNewResults().stream(), dataSet.getModifiedResults().stream()).forEach(rs -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(rs.result, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
                 dataSet.getCalculatedResults().forEach(calculated -> {
                     try {
-                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser);
+                        testAlertEvaluationService.evaluateAndDispatch(calculated, currentUser, raised);
                     } catch (RuntimeException ex) {
                         LogEvent.logError(ex);
                     }
                 });
             }
+            notifyStatResults(dataSet);
         } catch (LIMSRuntimeException e) {
             if (isConcurrentWrite(e)) {
                 return rejectStale(analysis, body);
@@ -528,6 +555,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                 body.put("componentStatusIds", componentStatusIds);
             }
             body.put("analysisNotes", buildAnalysisNotes(persisted));
+            body.put("referredOut", supportReferrals && isReferredOut(persisted));
         }
         // The persisted result's id — the client's row must adopt it, or a row
         // saved from the blank placeholder state keeps a null resultId and every
@@ -547,6 +575,35 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                                     : resultService.formatResultForDisplay(r, false));
                 });
         return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results, whose validators were told when they became one (OGC-1506).
+     * A read that fails leaves the set empty, so the save goes ahead and at worst
+     * repeats a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
+        }
+    }
+
+    /**
+     * Whether the test is at a reference laboratory once the save is done, by the
+     * rule the worklist loads it with: it has a referral that is not cancelled. The
+     * row that referred it then shows the referral without a reload, and stops
+     * offering to refer the test a second time (OGC-1750).
+     */
+    private boolean isReferredOut(Analysis analysis) {
+        Referral referral = referralService.getReferralByAnalysisId(analysis.getId());
+        return referral != null && !referral.isCanceled();
     }
 
     private String componentSelections(Result saved) {
@@ -592,6 +649,23 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     ResultsLoadUtility.componentStatusId(analysisStatusId, resultByComponent.get(component.getId())));
         }
         return statuses;
+    }
+
+    /**
+     * A first entry on a STAT order tells the validators of the analysis's lab
+     * unit, as the logbook pages always have; this page used to tell no one
+     * (OGC-1506). A correction reuses the saved result, so it is not new, and a
+     * later part of a test with several parts is not the analysis's first result,
+     * so neither tells anyone again. The result is already saved, so a notice that
+     * cannot be sent is logged and never turns the save into a failure.
+     */
+    private void notifyStatResults(ResultsUpdateDataSet dataSet) {
+        try {
+            statPriorityNotificationService.notifyStatResults(
+                    dataSet.getNewResults().stream().map(saved -> saved.result).collect(Collectors.toList()));
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT result notices", e);
+        }
     }
 
     /**

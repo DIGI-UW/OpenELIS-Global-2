@@ -336,13 +336,14 @@ Then customize `.env` for your environment (database passwords, domain, etc.).
 
 ### Prohibited Technologies
 
-❌ **NO Custom CSS Frameworks** (Tailwind, Bootstrap) - Use Carbon Design System
-only ❌ **NO Direct SQL** (JDBC, JdbcTemplate) - Use JPA/Hibernate only ❌ **NO
-Native DDL/DML** - Use Liquibase for all schema changes ❌ **NO Hardcoded
-Strings** - Use React Intl for all user-facing text ❌ **NO Class-Level
-Variables in Controllers** - Thread safety violation ❌ **NO JUnit 5** - Use
-JUnit 4 (existing codebase standard) ❌ **NO javax.persistence** - Use
-jakarta.persistence (Jakarta EE 9)
+- **NO Custom CSS Frameworks** (Tailwind, Bootstrap) - Use Carbon Design System
+  only
+- **NO Direct SQL** (JDBC, JdbcTemplate) - Use JPA/Hibernate only
+- **NO Native DDL/DML** - Use Liquibase for all schema changes
+- **NO Hardcoded Strings** - Use React Intl for all user-facing text
+- **NO Class-Level Variables in Controllers** - Thread safety violation
+- **NO JUnit 5** - Use JUnit 4 (existing codebase standard)
+- **NO javax.persistence** - Use jakarta.persistence (Jakarta EE 9)
 
 ---
 
@@ -455,13 +456,13 @@ interoperability.
 
 **Anti-Patterns:**
 
-- ❌ Controllers calling DAOs directly
-- ❌ Business logic in DAOs
-- ❌ Native SQL in Java code
-- ❌ Class-level variables in controllers
-- ❌ Controllers accessing entity relationships (e.g.,
+- Controllers calling DAOs directly
+- Business logic in DAOs
+- Native SQL in Java code
+- Class-level variables in controllers
+- Controllers accessing entity relationships (e.g.,
   `position.getParentRack().getParentShelf()`)
-- ❌ `@Transactional` annotations in controllers
+- `@Transactional` annotations in controllers
 
 ### V. Test-Driven Development
 
@@ -500,11 +501,11 @@ complex logic.
 
 **Anti-Patterns:**
 
-- ❌ Video recording enabled by default
-- ❌ Arbitrary time delays (use Cypress retry-ability)
-- ❌ Missing element readiness checks
-- ❌ Not reviewing browser console logs after test runs
-- ❌ Running full E2E suite during development
+- Video recording enabled by default
+- Arbitrary time delays (use Cypress retry-ability)
+- Missing element readiness checks
+- Not reviewing browser console logs after test runs
+- Running full E2E suite during development
 
 ### VI. Database Schema Management
 
@@ -573,10 +574,10 @@ non-English locale files. The `chore/update-transifex` bot branch is exempt.
 **Example:**
 
 ```javascript
-// ❌ BAD
+// BAD
 <Button>Save Location</Button>
 
-// ✅ GOOD
+// GOOD
 <Button>{intl.formatMessage({ id: 'button.save.location' })}</Button>
 ```
 
@@ -1115,7 +1116,7 @@ npm run cy:run -- --spec "cypress/e2e/{feature}.cy.js"  # Individual E2E test
 @GetMapping("/sample/{id}")
 public ResponseEntity<?> getSample(@PathVariable String id) {
     Sample sample = sampleService.getSampleById(id);
-    // ❌ WRONG: Transaction closed, lazy loading will fail
+    // WRONG: Transaction closed, lazy loading will fail
     String locationName = sample.getStorageLocation().getParentRack().getName();
     return ResponseEntity.ok(locationName);
 }
@@ -1315,12 +1316,12 @@ NOT Spring Boot. Therefore, Spring Boot test annotations (`@WebMvcTest`,
 `BaseWebContextSensitiveTest`.
 
 1. **Testing REST controller HTTP layer only?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 2. **Testing DAO/repository persistence layer only?** → Use
-   `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
 3. **Testing complete workflow with full application context?** → Use
-   `BaseWebContextSensitiveTest` ✅
-4. **All integration tests** → Use `BaseWebContextSensitiveTest` ✅
+   `BaseWebContextSensitiveTest`
+4. **All integration tests** → Use `BaseWebContextSensitiveTest`
 
 **When to Use Each**:
 
@@ -1360,7 +1361,7 @@ import static org.mockito.Mockito.when;
 
 @RunWith(MockitoJUnitRunner.class)
 public class SampleServiceTest {
-    @Mock  // ✅ Use @Mock for isolated unit tests (NOT @MockBean)
+    @Mock  // Use @Mock for isolated unit tests
     private SampleDAO sampleDAO;
 
     @InjectMocks
@@ -1387,8 +1388,8 @@ public class SampleServiceTest {
 **Key Points:**
 
 - Use JUnit 4 imports (`org.junit.Test`, NOT `org.junit.jupiter.api.Test`)
-- Use `@Mock` for isolated unit tests (NOT `@MockBean` - that's for Spring
-  context tests)
+- Use `@Mock` for isolated unit tests (never `@MockBean`/`@MockitoBean`; Spring
+  context tests use real beans)
 - Assertion order: `assertEquals(expected, actual)`
 - Mock DAO layer, test service logic only
 - Use builders/factories for test data (NOT hardcoded values)
@@ -1413,17 +1414,14 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
     @Autowired
     private MockMvc mockMvc;
 
-    @MockBean  // ✅ Use @MockBean for Spring context tests (NOT @Mock)
-    private StorageLocationService storageLocationService;
+    @Before
+    public void loadRooms() throws Exception {
+        // ROOM-001 comes from the fixture; the real service reads it.
+        executeDataSetWithStateManagement("testdata/sample-storage-integration-test-data.xml");
+    }
 
     @Test
     public void testGetLocation_WithValidId_ReturnsLocation() throws Exception {
-        StorageRoom room = StorageRoomBuilder.create()
-            .withId("ROOM-001")
-            .withName("Main Laboratory")
-            .build();
-        when(storageLocationService.getLocationById("ROOM-001")).thenReturn(room);
-
         mockMvc.perform(get("/rest/storage/rooms/ROOM-001")
                 .contentType(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk())
@@ -1435,10 +1433,12 @@ public class StorageLocationRestControllerTest extends BaseWebContextSensitiveTe
 **Key Points:**
 
 - Extends `BaseWebContextSensitiveTest` (provides MockMvc)
-- Use `@MockBean` (NOT `@Mock`) for Spring context mocking
+- Uses real beans and a DBUnit fixture; `TestArchitectureRulesTest` rejects
+  `@MockitoBean`/`@MockitoSpyBean` in these tests
+- To test the HTTP layer with a mocked service, write a standalone MockMvc test
+  with `@Mock`
 - Use `MockMvc` for HTTP request/response testing
 - Use JSONPath for response assertions
-- Mock service layer, test HTTP layer only
 
 **Template:** `.specify/templates/testing/WebMvcTestController.java.template`
 
@@ -1599,11 +1599,11 @@ describe("ComponentName", () => {
 
 **Anti-Patterns:**
 
-- ❌ Using `setTimeout` for async operations (use `waitFor` instead)
-- ❌ Using `getBy*` in `waitFor` (use `queryBy*` instead)
-- ❌ Using `fireEvent` when `userEvent` works (prefer `userEvent`)
-- ❌ Testing implementation details (test user-visible behavior)
-- ❌ Inconsistent import order
+- Using `setTimeout` for async operations (use `waitFor` instead)
+- Using `getBy*` in `waitFor` (use `queryBy*` instead)
+- Using `fireEvent` when `userEvent` works (prefer `userEvent`)
+- Testing implementation details (test user-visible behavior)
+- Inconsistent import order
 
 **Template:** `.specify/templates/testing/VitestComponent.test.jsx.template`
 
@@ -1754,7 +1754,7 @@ npm run cy:run
 npm run cy:failfast
 
 # Run specific test with fail-fast
-npm run cy:failfast:spec "cypress/e2e/AdminE2E/userManagement.cy.js"
+npm run cy:failfast:spec "cypress/e2e/AdminE2E/notifyUser.cy.js"
 
 # Open Cypress UI (interactive mode)
 npm run cy:open
@@ -1811,14 +1811,14 @@ describe("User Story P1: Sample Storage Assignment", () => {
 
 **Anti-Patterns:**
 
-- ❌ `cy.wait(5000)` - Use Cypress retry-ability instead (`.should()`)
-- ❌ Not setting up intercepts before actions
-- ❌ Not reviewing console logs after failures
-- ❌ Running full suite during development (slow feedback)
-- ❌ Not using data-testid selectors
-- ❌ Ineffective DOM queries (not scoped, no viewport management)
-- ❌ Recreating test data via UI (use API-based setup)
-- ❌ Starting new sessions unnecessarily (use cy.session())
+- `cy.wait(5000)` - Use Cypress retry-ability instead (`.should()`)
+- Not setting up intercepts before actions
+- Not reviewing console logs after failures
+- Running full suite during development (slow feedback)
+- Not using data-testid selectors
+- Ineffective DOM queries (not scoped, no viewport management)
+- Recreating test data via UI (use API-based setup)
+- Starting new sessions unnecessarily (use cy.session())
 
 ### User-story UAT and implementation E2E ownership
 
@@ -2140,7 +2140,7 @@ mvn clean install -DskipTests -Dmaven.test.skip=true
 @RestController
 public class SampleController {
     @GetMapping("/sample/{id}")
-    @Transactional(readOnly = true)  // ❌ WRONG
+    @Transactional(readOnly = true)  // WRONG
     public ResponseEntity<?> getSample(@PathVariable String id) { }
 }
 ```
@@ -2150,7 +2150,7 @@ public class SampleController {
 ```java
 @Service
 public class SampleServiceImpl {
-    @Transactional(readOnly = true)  // ✅ CORRECT
+    @Transactional(readOnly = true)  // CORRECT
     public Sample getSampleById(String id) { }
 }
 ```
@@ -2170,7 +2170,7 @@ closed
 @GetMapping("/sample/{id}")
 public ResponseEntity<?> getSample(@PathVariable String id) {
     Sample sample = sampleService.getSampleById(id);
-    // ❌ Transaction closed - lazy loading fails
+    // Transaction closed - lazy loading fails
     String location = sample.getStorageLocation().getName();
     return ResponseEntity.ok(location);
 }
@@ -2229,14 +2229,14 @@ public Map<String, Object> getSampleWithLocation(String id) {
 **Wrong:**
 
 ```javascript
-import 'bootstrap/dist/css/bootstrap.min.css';  // ❌ WRONG
+import 'bootstrap/dist/css/bootstrap.min.css';  // WRONG
 <div className="container">  // Bootstrap classes
 ```
 
 **Correct:**
 
 ```javascript
-import { Grid, Column } from "@carbon/react"; // ✅ CORRECT
+import { Grid, Column } from "@carbon/react"; // CORRECT
 <Grid>
   <Column lg={16}>{/* Content */}</Column>
 </Grid>;
@@ -2283,13 +2283,13 @@ Cypress. Always use `npm run cy:*` scripts, NOT direct `npx cypress` commands.
 **Wrong:**
 
 ```java
-import javax.persistence.Entity;  // ❌ WRONG
+import javax.persistence.Entity;  // WRONG
 ```
 
 **Correct:**
 
 ```java
-import jakarta.persistence.Entity;  // ✅ CORRECT
+import jakarta.persistence.Entity;  // CORRECT
 ```
 
 ---
@@ -2396,15 +2396,15 @@ Before creating PR, verify ALL items:
 
 **Reviewers MUST verify:**
 
-- ✅ Constitution compliance (all 8 principles)
-- ✅ Layered architecture (no DAO calls from controllers)
-- ✅ No `@Transactional` in controllers
-- ✅ Services compile all data within transaction
-- ✅ FHIR resources validated (if applicable)
-- ✅ Internationalization complete
-- ✅ Carbon Design System used exclusively
-- ✅ Tests included and passing
-- ✅ No security vulnerabilities (SQL injection, XSS, etc.)
+- Constitution compliance (all 8 principles)
+- Layered architecture (no DAO calls from controllers)
+- No `@Transactional` in controllers
+- Services compile all data within transaction
+- FHIR resources validated (if applicable)
+- Internationalization complete
+- Carbon Design System used exclusively
+- Tests included and passing
+- No security vulnerabilities (SQL injection, XSS, etc.)
 
 **Approval Required:** Minimum 1 approval from core team before merge
 
@@ -2513,18 +2513,18 @@ sdk env        # SDKMAN auto-switch
 
 ### Critical Rules
 
-- ✅ Java 21 MANDATORY
-- ✅ Test skip: `-DskipTests -Dmaven.test.skip=true`
-- ✅ JUnit 4 (NOT JUnit 5)
-- ✅ jakarta.persistence (NOT javax.persistence)
-- ✅ @Transactional in services ONLY (NOT controllers)
-- ✅ Services compile all data within transaction
-- ✅ Carbon Design System ONLY (NO Bootstrap/Tailwind)
-- ✅ React Intl for ALL strings (NO hardcoded text)
-- ✅ Liquibase for ALL schema changes
-- ✅ Format before commit (spotless + prettier)
-- ✅ E2E: Use npm scripts (NOT direct cypress commands)
-- ✅ E2E: Run `npm run cy:failfast` BEFORE pushing
+- Java 21 MANDATORY
+- Test skip: `-DskipTests -Dmaven.test.skip=true`
+- JUnit 4 (NOT JUnit 5)
+- jakarta.persistence (NOT javax.persistence)
+- @Transactional in services ONLY (NOT controllers)
+- Services compile all data within transaction
+- Carbon Design System ONLY (NO Bootstrap/Tailwind)
+- React Intl for ALL strings (NO hardcoded text)
+- Liquibase for ALL schema changes
+- Format before commit (spotless + prettier)
+- E2E: Use npm scripts (NOT direct cypress commands)
+- E2E: Run `npm run cy:failfast` BEFORE pushing
 
 ---
 

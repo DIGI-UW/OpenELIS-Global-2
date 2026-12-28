@@ -322,9 +322,10 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
                 .of(row.susceptibleValue, row.intermediateLowerValue, row.intermediateUpperValue, row.resistantValue)
                 .filter(java.util.Objects::nonNull).toList();
         // An explicit empty rule blocks fallback and yields NO_BREAKPOINT in V2.
-        if (!values.isEmpty() && (row.susceptibleValue == null || row.resistantValue == null)) {
-            throw new IllegalArgumentException(
-                    "Both susceptible and resistant thresholds are required for a nonempty rule");
+        if (!values.isEmpty() && (row.susceptibleValue == null || (row.resistantValue == null
+                && (row.intermediateLowerValue != null || row.intermediateUpperValue != null)))) {
+            throw new IllegalArgumentException("A nonempty rule needs a susceptible threshold, and a resistant"
+                    + " threshold when it has an intermediate interval");
         }
         if (!values.isEmpty() && row.diskContent == null && "ZONE".equals(row.method)) {
             throw new IllegalArgumentException("Disk content is required for zone breakpoints");

@@ -37,7 +37,7 @@ test.describe("Intake acceptance — embedded in OrderQA", () => {
       ).toBeVisible({ timeout: LONG_TIMEOUT });
 
       await expect(
-        page.getByText(/No collected specimens to review yet\./i),
+        page.getByText(/No collected samples to review yet\./i),
       ).toBeVisible({ timeout: UI_TIMEOUT });
     });
   }

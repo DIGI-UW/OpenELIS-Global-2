@@ -107,6 +107,9 @@ public final class DeconvolutionDTOs {
         private List<Long> childPoolIds;
 
         @Setter
+        private List<String> childPoolExternalIds;
+
+        @Setter
         private Double deconvolutionOutcomePct;
 
         @Setter

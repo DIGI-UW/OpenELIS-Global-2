@@ -17,10 +17,13 @@
 	document.addEventListener("DOMContentLoaded", function() {
         var imageNames = ["headerRightImage", "labDirectorSignature", "headerLeftImage"]
         imageNames.forEach(imageName => {
+            var imageElement = document.getElementById(imageName);
+            if (!imageElement) {
+                return;
+            }
             fetch('./dbImage/siteInformation/' + imageName)
                 .then(response => response.json())
                 .then(data => {
-                    var imageElement = document.getElementById(imageName);
                     imageElement.src = data.value;
                 })
                 .catch(error => {

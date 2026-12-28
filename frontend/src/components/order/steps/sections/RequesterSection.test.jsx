@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../../languages/en.json";
 import RequesterSection from "./RequesterSection";
+import { withSavedSite } from "../../orderDataUtils";
 import { ConfigurationContext } from "../../../layout/Layout";
 
 const { getFromOpenElisServerMock, possibleMatchesMock, postFullMock } =
@@ -35,6 +36,7 @@ function renderSection({
   setOrderData = vi.fn(),
   isReadOnly = false,
   configurationProperties = {},
+  restoreRemembered,
 } = {}) {
   return render(
     <ConfigurationContext.Provider value={{ configurationProperties }}>
@@ -44,6 +46,7 @@ function renderSection({
           setOrderData={setOrderData}
           isReadOnly={isReadOnly}
           workflowType={workflowType}
+          restoreRemembered={restoreRemembered}
         />
       </IntlProvider>
     </ConfigurationContext.Provider>,
@@ -134,13 +137,13 @@ describe("RequesterSection", () => {
     renderSection({ workflowType: "clinical" });
 
     expect(screen.getByText("Provider Search")).toBeInTheDocument();
-    expect(screen.queryByText("Requestor Search")).not.toBeInTheDocument();
+    expect(screen.queryByText("Requester Search")).not.toBeInTheDocument();
   });
 
   it("shows Requestor search for environmental/vector orders and hides Provider search", () => {
     renderSection({ workflowType: "environmental" });
 
-    expect(screen.getByText("Requestor Search")).toBeInTheDocument();
+    expect(screen.getByText("Requester Search")).toBeInTheDocument();
     expect(screen.queryByText("Provider Search")).not.toBeInTheDocument();
   });
 
@@ -197,7 +200,7 @@ describe("RequesterSection", () => {
     const setOrderData = vi.fn();
     renderSection({ workflowType: "environmental", setOrderData });
 
-    fireEvent.change(screen.getByLabelText("Requestor Name"), {
+    fireEvent.change(screen.getByLabelText("Requester Name"), {
       target: { value: "Jane" },
     });
 
@@ -424,20 +427,20 @@ describe("RequesterSection", () => {
     const setOrderData = vi.fn();
     renderSection({ workflowType: "environmental", setOrderData });
 
-    fireEvent.change(screen.getByLabelText("Requestor Name"), {
+    fireEvent.change(screen.getByLabelText("Requester Name"), {
       target: { value: "Jane Doe" },
     });
 
     await waitFor(() =>
       expect(
-        screen.getByText('+ Add new requestor "Jane Doe"'),
+        screen.getByText('+ Add new requester "Jane Doe"'),
       ).toBeInTheDocument(),
     );
     expect(
-      screen.getByText("No matching requestor found."),
+      screen.getByText("No matching requester found."),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('+ Add new requestor "Jane Doe"'));
+    fireEvent.click(screen.getByText('+ Add new requester "Jane Doe"'));
 
     const updater =
       setOrderData.mock.calls[setOrderData.mock.calls.length - 1][0];
@@ -456,16 +459,16 @@ describe("RequesterSection", () => {
 
     renderSection({ workflowType: "environmental" });
 
-    fireEvent.change(screen.getByLabelText("Requestor Name"), {
+    fireEvent.change(screen.getByLabelText("Requester Name"), {
       target: { value: "Jane Doe" },
     });
 
     await waitFor(() =>
       expect(
-        screen.getByText('+ Add new requestor "Jane Doe"'),
+        screen.getByText('+ Add new requester "Jane Doe"'),
       ).toBeInTheDocument(),
     );
-    fireEvent.click(screen.getByText('+ Add new requestor "Jane Doe"'));
+    fireEvent.click(screen.getByText('+ Add new requester "Jane Doe"'));
 
     expect(screen.getByLabelText("First Name")).not.toBeDisabled();
     expect(screen.queryByText("Edit details")).not.toBeInTheDocument();
@@ -484,16 +487,16 @@ describe("RequesterSection", () => {
       configurationProperties: { restrictFreeTextRequestorEntry: "true" },
     });
 
-    fireEvent.change(screen.getByLabelText("Requestor Name"), {
+    fireEvent.change(screen.getByLabelText("Requester Name"), {
       target: { value: "Jane Doe" },
     });
 
     await waitFor(() =>
-      expect(screen.getByText('+ Add new requestor "Jane Doe"')).toBeDisabled(),
+      expect(screen.getByText('+ Add new requester "Jane Doe"')).toBeDisabled(),
     );
     expect(
       screen.getByText(
-        "Adding a new requestor has been disabled by your administrator.",
+        "Adding a new requester has been disabled by your administrator.",
       ),
     ).toBeInTheDocument();
   });
@@ -637,7 +640,7 @@ describe("RequesterSection", () => {
       expect(screen.getByLabelText("First Name")).toBeDisabled();
       expect(
         screen.getByText(
-          "Adding a new requestor has been disabled by your administrator. Search for an existing requestor above.",
+          "Adding a new requester has been disabled by your administrator. Search for an existing requester above.",
         ),
       ).toBeInTheDocument();
 
@@ -978,7 +981,7 @@ describe("RequesterSection", () => {
 
       renderSection({ workflowType: "environmental" });
 
-      fireEvent.change(screen.getByLabelText("Requestor Name"), {
+      fireEvent.change(screen.getByLabelText("Requester Name"), {
         target: { value: "Jane" },
       });
 
@@ -1005,7 +1008,7 @@ describe("RequesterSection", () => {
 
       renderSection({ workflowType: "environmental" });
 
-      fireEvent.change(screen.getByLabelText("Requestor Name"), {
+      fireEvent.change(screen.getByLabelText("Requester Name"), {
         target: { value: "Jane" },
       });
 
@@ -1066,7 +1069,7 @@ describe("RequesterSection", () => {
 
     it("loads the selected facility departments and stores the selected unit", async () => {
       getFromOpenElisServerMock.mockImplementation((url, callback) => {
-        if (url === "/rest/organization/10") {
+        if (url === "/rest/organization/10/summary") {
           callback({
             id: "10",
             organizationName: "Central Hospital",
@@ -1104,6 +1107,208 @@ describe("RequesterSection", () => {
       );
     });
 
+    it("says an address typed for a picked site is used for this order only (OGC-1506 FR-B8)", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "site@example.org",
+        },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "order.only@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toHaveLength(1);
+
+      await user.clear(email);
+      expect(
+        screen.queryByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).not.toBeInTheDocument();
+    });
+
+    it("takes no more of a site's phone, fax or email than the site can keep", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({ id: "10", organizationName: "Central Hospital" });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: { referringSiteId: "10" },
+      });
+
+      expect(await screen.findByText("Central Hospital")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const user = userEvent.setup();
+      const phone = screen.getByLabelText("Organization Phone");
+      await user.type(phone, "+256 (0) 700 000 000 x12");
+      expect(phone).toHaveValue("+256 (0) 700 000 000");
+      expect(screen.getByLabelText("Organization Email")).toHaveAttribute(
+        "maxlength",
+        "255",
+      );
+    });
+
+    it("says so at once for an order read again with its own site address", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/10/summary") {
+          callback({
+            id: "10",
+            organizationName: "Central Hospital",
+            email: "site@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      renderControlledRequester({
+        sampleOrderItems: {
+          referringSiteId: "10",
+          referringSiteEmail: "order.only@example.org",
+        },
+      });
+
+      expect(
+        await screen.findByText(
+          "Used for this order only. Change the facility's addresses in Locations & Organizations.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a site added on the order as that site once a save created it, and says when its address is edited for the order", async () => {
+      const note =
+        "Used for this order only. Change the facility's addresses in Locations & Organizations.";
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/organization/search")) {
+          callback({ organizations: [] });
+        }
+        if (url === "/rest/organization/77/summary") {
+          callback({
+            id: "77",
+            organizationName: "Brand New Clinic",
+            email: "new@example.org",
+          });
+        }
+        if (url.startsWith("/rest/departments-for-site")) {
+          callback([]);
+        }
+      });
+      let setOrderDataFromSave;
+      function OrderOnTheStep() {
+        const [orderData, setOrderData] = useState({ sampleOrderItems: {} });
+        setOrderDataFromSave = setOrderData;
+        return (
+          <RequesterSection
+            orderData={orderData}
+            setOrderData={setOrderData}
+            isReadOnly={false}
+            workflowType="clinical"
+          />
+        );
+      }
+      render(
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <IntlProvider locale="en" messages={messages}>
+            <OrderOnTheStep />
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      fireEvent.change(screen.getByLabelText(/Site Name/), {
+        target: { value: "Brand New Clinic" },
+      });
+      await waitFor(() =>
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      fireEvent.click(
+        screen.getByText('+ Add new organization "Brand New Clinic"'),
+      );
+      const user = userEvent.setup();
+      await user.type(
+        screen.getByLabelText("Organization Email"),
+        "new@example.org",
+      );
+
+      act(() =>
+        setOrderDataFromSave((prev) => ({
+          ...prev,
+          sampleOrderItems: withSavedSite(prev.sampleOrderItems, {
+            referringSiteId: "77",
+            referringSiteName: "Brand New Clinic",
+          }),
+        })),
+      );
+
+      expect(await screen.findByText("Edit details")).toBeInTheDocument();
+      expect(screen.queryByText(note)).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Edit details"));
+      const email = screen.getByLabelText("Organization Email");
+      await user.clear(email);
+      await user.type(email, "edited@example.org");
+      expect(
+        within(email.closest(".cds--form-item")).getByText(note),
+      ).toBeInTheDocument();
+    });
+
+    it("shows a site read again from the order with its city and type, as when it was picked", async () => {
+      getFromOpenElisServerMock.mockImplementation((url, callback) => {
+        if (url === "/rest/organization/12/summary") {
+          callback({
+            id: "12",
+            organizationName: "CAMES MAN",
+            city: "Wewak",
+            organizationType: "referring clinic",
+          });
+        }
+        if (url === "/rest/departments-for-site?refferingSiteId=12") {
+          callback([]);
+        }
+      });
+      renderSection({
+        workflowType: "clinical",
+        orderData: { sampleOrderItems: { referringSiteId: "12" } },
+      });
+
+      expect(await screen.findByText("CAMES MAN")).toBeInTheDocument();
+      expect(
+        screen.getByText("Location: Wewak · Type: referring clinic"),
+      ).toBeInTheDocument();
+    });
+
     it("keeps the department control disabled without a facility or subunit", async () => {
       const emptyFacility = renderSection({ workflowType: "clinical" });
 
@@ -1112,7 +1317,7 @@ describe("RequesterSection", () => {
       emptyFacility.unmount();
 
       getFromOpenElisServerMock.mockImplementation((url, callback) => {
-        if (url === "/rest/organization/11") {
+        if (url === "/rest/organization/11/summary") {
           callback({ id: "11", organizationName: "Clinic" });
         }
         if (url === "/rest/departments-for-site?refferingSiteId=11") {
@@ -1583,5 +1788,271 @@ describe("RequesterSection — Required By follows the site date format (OGC-165
       screen.getByText("The date cannot be in the past."),
     ).toBeInTheDocument();
     expect(lastOrderUpdate(setOrderData).requiredBy).toBe("");
+  });
+});
+
+// OGC-1239 A1: a new order starts from the remembered site and requester; an
+// order opened from an electronic order carries its own.
+describe("RequesterSection remembered site and requester", () => {
+  const remembered = {
+    referringSiteId: "7",
+    referringSiteName: "Kasangati HC IV",
+    providerFirstName: "Remembered",
+    providerLastName: "Requester",
+  };
+
+  beforeEach(() => {
+    window.localStorage.setItem(
+      "openelis.order.rememberedRequester",
+      JSON.stringify(remembered),
+    );
+    getFromOpenElisServerMock.mockReset();
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem("openelis.order.rememberedRequester");
+  });
+
+  it("puts the remembered site and requester on a new order", () => {
+    const setOrderData = vi.fn();
+    renderSection({ setOrderData });
+
+    expect(lastOrderUpdate(setOrderData)).toEqual(
+      expect.objectContaining(remembered),
+    );
+  });
+
+  it("leaves them off an order that carries its own", () => {
+    const setOrderData = vi.fn();
+    renderSection({
+      setOrderData,
+      restoreRemembered: false,
+      orderData: {
+        sampleOrderItems: {
+          providerFirstName: "Grace",
+          providerLastName: "Okello",
+        },
+      },
+    });
+
+    expect(setOrderData).not.toHaveBeenCalled();
+  });
+
+  it("puts the remembered requestor on a new environmental order and shows it", () => {
+    window.localStorage.setItem(
+      "openelis.order.rememberedRequester",
+      JSON.stringify({
+        referringSiteId: "12",
+        referringSiteName: "Lake Water Board",
+        requestorPersonId: "55",
+        requestorFirstName: "Amina",
+        requestorLastName: "Wanjiru",
+        providerPersonId: "31",
+        providerLastName: "Okello",
+      }),
+    );
+    render(
+      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+        <StatefulSection
+          workflowType="environmental"
+          initialOrderData={{ sampleOrderItems: {} }}
+        />
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(screen.getByLabelText("First Name")).toHaveValue("Amina");
+    expect(screen.getByLabelText("Last Name")).toHaveValue("Wanjiru");
+    expect(screen.getByLabelText("First Name")).toBeDisabled();
+  });
+
+  it("puts no requestor on a new clinical order, whose form has none", () => {
+    window.localStorage.setItem(
+      "openelis.order.rememberedRequester",
+      JSON.stringify({
+        ...remembered,
+        requestorPersonId: "55",
+        requestorFirstName: "Amina",
+      }),
+    );
+    const setOrderData = vi.fn();
+    renderSection({ setOrderData });
+
+    const restored = lastOrderUpdate(setOrderData);
+    expect(restored).toEqual(expect.objectContaining(remembered));
+    expect(restored.requestorPersonId).toBeUndefined();
+    expect(restored.requestorFirstName).toBeUndefined();
+  });
+
+  it("puts no provider on a new vector order, whose form has none", () => {
+    const setOrderData = vi.fn();
+    renderSection({ workflowType: "vector", setOrderData });
+
+    const restored = lastOrderUpdate(setOrderData);
+    expect(restored.referringSiteId).toBe("7");
+    expect(restored.providerFirstName).toBeUndefined();
+    expect(restored.providerLastName).toBeUndefined();
+  });
+
+  it("leaves an order that already names its requestor as it is, site or not", () => {
+    window.localStorage.setItem(
+      "openelis.order.rememberedRequester",
+      JSON.stringify({
+        referringSiteId: "9000100",
+        referringSiteName: "CAMES MAN",
+        requestorPersonId: "928",
+        requestorFirstName: "Rina",
+        requestorLastName: "Walkroundfour",
+      }),
+    );
+    const held = {
+      sampleOrderItems: {
+        requestorPersonId: "929",
+        requestorFirstName: "Tomas",
+        requestorLastName: "Walkvector",
+      },
+    };
+    const setOrderData = vi.fn();
+    renderSection({ workflowType: "vector", orderData: held, setOrderData });
+
+    setOrderData.mock.calls.forEach(([update]) => {
+      const next = typeof update === "function" ? update(held) : update;
+      expect(next.sampleOrderItems).toEqual(held.sampleOrderItems);
+      expect(next.rememberSiteAndRequester).toBeUndefined();
+    });
+  });
+
+  it("leaves an order that already names its provider as it is, site or not", () => {
+    const held = {
+      sampleOrderItems: {
+        providerPersonId: "31",
+        providerFirstName: "Grace",
+        providerLastName: "Okello",
+      },
+    };
+    const setOrderData = vi.fn();
+    renderSection({ orderData: held, setOrderData });
+
+    setOrderData.mock.calls.forEach(([update]) => {
+      const next = typeof update === "function" ? update(held) : update;
+      expect(next.sampleOrderItems).toEqual(held.sampleOrderItems);
+    });
+  });
+
+  it("remembers the requestor of an environmental order when Remember is ticked", () => {
+    window.localStorage.removeItem("openelis.order.rememberedRequester");
+    render(
+      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+        <StatefulSection
+          workflowType="environmental"
+          initialOrderData={{
+            sampleOrderItems: {
+              referringSiteId: "12",
+              requestorPersonId: "55",
+              requestorFirstName: "Amina",
+              requestorLastName: "Wanjiru",
+            },
+          }}
+        />
+      </ConfigurationContext.Provider>,
+    );
+
+    fireEvent.click(
+      screen.getByLabelText(
+        "Remember this site and requester for my next order",
+      ),
+    );
+
+    expect(
+      JSON.parse(
+        window.localStorage.getItem("openelis.order.rememberedRequester"),
+      ),
+    ).toEqual({
+      referringSiteId: "12",
+      requestorPersonId: "55",
+      requestorFirstName: "Amina",
+      requestorLastName: "Wanjiru",
+    });
+  });
+
+  it("keeps the remembered site and requester as they were when an existing order is opened", () => {
+    function ExistingOrder() {
+      const [orderData, setOrderData] = useState({
+        sampleOrderItems: {
+          providerFirstName: "Grace",
+          providerLastName: "Okello",
+          providerWorkPhone: "0772000111",
+        },
+      });
+      return (
+        <RequesterSection
+          orderData={orderData}
+          setOrderData={setOrderData}
+          isReadOnly={false}
+          workflowType="clinical"
+          restoreRemembered={false}
+        />
+      );
+    }
+
+    render(
+      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+        <IntlProvider locale="en" messages={messages}>
+          <ExistingOrder />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(
+      JSON.parse(
+        window.localStorage.getItem("openelis.order.rememberedRequester"),
+      ),
+    ).toEqual(remembered);
+    expect(screen.queryByDisplayValue("Remembered")).not.toBeInTheDocument();
+  });
+});
+
+// Enter Order mounts its sections again when the user comes back to it from
+// another step of the same order, so what the order holds is shown from the
+// order itself, not from what the section remembered while it was open.
+describe("RequesterSection when Enter Order opens again on the same order", () => {
+  beforeEach(() => {
+    getFromOpenElisServerMock.mockReset();
+  });
+
+  it("shows the new organization the order will create", () => {
+    renderSection({
+      orderData: { sampleOrderItems: { newRequesterName: "Zebra Clinic" } },
+    });
+
+    expect(screen.getByRole("heading", { name: "Zebra Clinic" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "Will be created as a new organization when this order is saved.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Site Name/)).toHaveValue("Zebra Clinic");
+  });
+
+  it("names the selected site in the site box", async () => {
+    getFromOpenElisServerMock.mockImplementation((url, callback) => {
+      if (url === "/rest/organization/47/summary") {
+        callback({ id: "47", organizationName: "Walk Health Centre" });
+      }
+    });
+    renderSection({
+      orderData: {
+        sampleOrderItems: {
+          referringSiteId: "47",
+          referringSiteName: "Walk Health Centre",
+        },
+      },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Site Name/)).toHaveValue(
+        "Walk Health Centre",
+      ),
+    );
+    expect(screen.getByLabelText(/Site Name/)).toBeDisabled();
   });
 });

@@ -4,10 +4,10 @@ import java.util.Map;
 import org.openelisglobal.inventory.service.InventoryLotUnavailableException;
 import org.openelisglobal.microbiology.service.MicroAmendmentConflictException;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
-import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.microbiology.service.MicroReferenceConflictException;
 import org.openelisglobal.microbiology.service.MicroReleaseBlockedException;
 import org.openelisglobal.microbiology.service.MicroWhonetExportBlockedException;
+import org.openelisglobal.test.service.TestNotOrderableException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -26,6 +26,16 @@ public class MicrobiologyRestExceptionHandler {
                 .body(Map.of("status", 403, "error", "MICROBIOLOGY_ACCESS_DENIED"));
     }
 
+    /**
+     * A test that can no longer be ordered: the reason is written for the user, so
+     * the order screens show it (OGC-1415).
+     */
+    @ExceptionHandler(TestNotOrderableException.class)
+    public ResponseEntity<Map<String, Object>> handleNotOrderable(TestNotOrderableException exception) {
+        return ResponseEntity.badRequest().body(Map.of("status", HttpStatus.BAD_REQUEST.value(), "error",
+                "TEST_NOT_ORDERABLE", "message", exception.getMessage()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(IllegalArgumentException exception) {
         return ResponseEntity.badRequest().body(Map.of("status", HttpStatus.BAD_REQUEST.value(), "error",
@@ -42,12 +52,6 @@ public class MicrobiologyRestExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleAstConflict(MicroAstConflictException exception) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
                 "MICROBIOLOGY_AST_CONFLICT", "message", exception.getMessage()));
-    }
-
-    @ExceptionHandler(MicroCaseLockedException.class)
-    public ResponseEntity<Map<String, Object>> handleLockedCase(MicroCaseLockedException exception) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
-                "MICROBIOLOGY_CASE_LOCKED", "message", exception.getMessage()));
     }
 
     @ExceptionHandler(MicroReleaseBlockedException.class)

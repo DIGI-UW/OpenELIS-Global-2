@@ -14,12 +14,13 @@ import {
   TableCell,
   Pagination,
   Column,
-  TextInput,
   Checkbox,
   InlineNotification,
 } from "@carbon/react";
 import { Add } from "@carbon/react/icons";
 import { getFromOpenElisServer } from "../utils/Utils";
+import CustomDatePicker from "../common/CustomDatePicker";
+import CustomTimePicker from "../common/CustomTimePicker";
 import SampleType from "../addOrder/SampleType";
 import {
   applySampleTypeUpdate,
@@ -28,6 +29,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { OrderCurrentTestsHeaders } from "../data/orderCurrentTestsHeaders";
 import ExistingSampleTests from "./ExistingSampleTests";
+import PendingSpecimensNotice from "./PendingSpecimensNotice";
 /**
  * The row id of a test on Modify Order: the analysis for a current test, the
  * sample item and test for one that can be added. A test id alone repeats
@@ -129,8 +131,8 @@ const EditSample = (props) => {
   };
 
   const handleChecked = (e, rowId) => {
-    var tests = [];
-    var updatedTests = [];
+    var tests;
+    var updatedTests;
     if (e.currentTarget.name === "removeSample") {
       tests = orderFormValues.existingTests;
       updatedTests = tests.map((test) => {
@@ -160,6 +162,33 @@ const EditSample = (props) => {
         existingTests: updatedTests,
       });
     }
+  };
+
+  const handleCollectionChange = (rowId, field, value) => {
+    const changedRow = orderFormValues.existingTests.find(
+      (test) => editTestRowId(test) === rowId,
+    );
+    if (!value || !changedRow || (changedRow[field] || "") === value) {
+      return;
+    }
+    const tubeRows = orderFormValues.existingTests.filter(
+      (test) => test.sampleItemId === changedRow.sampleItemId,
+    );
+    const tubeValue = (name) =>
+      tubeRows.map((test) => test[name]).find((current) => current) || "";
+    const collection = {
+      collectionDate: tubeValue("collectionDate"),
+      collectionTime: tubeValue("collectionTime"),
+      [field]: value,
+    };
+    setOrderFormValues({
+      ...orderFormValues,
+      existingTests: orderFormValues.existingTests.map((test) =>
+        test.sampleItemId === changedRow.sampleItemId
+          ? { ...test, ...collection, sampleItemChanged: true }
+          : test,
+      ),
+    });
   };
 
   const sampleTypeObject = (object) => {
@@ -226,21 +255,29 @@ const EditSample = (props) => {
     } else if (cell.info.header === "collectionDate") {
       return (
         <TableCell key={cell.id}>
-          <TextInput
+          <CustomDatePicker
             id={cell.id + cell.info.header}
             labelText=""
             value={cell.value}
-          ></TextInput>
+            updateStateValue={true}
+            disallowFutureDate={true}
+            onChange={(date) =>
+              handleCollectionChange(row.id, "collectionDate", date)
+            }
+          />
         </TableCell>
       );
     } else if (cell.info.header === "collectionTime") {
       return (
         <TableCell key={cell.id}>
-          <TextInput
+          <CustomTimePicker
             id={cell.id + cell.info.header}
             labelText=""
             value={cell.value}
-          ></TextInput>
+            onChange={(time) =>
+              handleCollectionChange(row.id, "collectionTime", time)
+            }
+          />
         </TableCell>
       );
     } else if (cell.info.header === "removeSample") {
@@ -292,6 +329,7 @@ const EditSample = (props) => {
 
   return (
     <>
+      <PendingSpecimensNotice labNumber={orderFormValues.accessionNumber} />
       <div className="orderLegendBody">
         <Column lg={16}>
           <DataTable
@@ -377,14 +415,15 @@ const EditSample = (props) => {
         <h3>
           <FormattedMessage id="availabletests.title" />
         </h3>
-        {availableSamples.length === 0 && (
-          <InlineNotification
-            kind="info"
-            lowContrast
-            hideCloseButton
-            title={intl.formatMessage({ id: "availabletests.none" })}
-          />
-        )}
+        {availableSamples.length === 0 &&
+          (orderFormValues.existingTests || []).length > 0 && (
+            <InlineNotification
+              kind="info"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "availabletests.none" })}
+            />
+          )}
         {availableSamples.map((sample, index) => (
           <ExistingSampleTests
             key={"available-" + (sample.sampleItemId || index)}
@@ -424,7 +463,6 @@ const EditSample = (props) => {
                   }}
                   sampleTypeObject={sampleTypeObject}
                   error={error}
-                  allowReferral={false}
                 />
               </div>
             );

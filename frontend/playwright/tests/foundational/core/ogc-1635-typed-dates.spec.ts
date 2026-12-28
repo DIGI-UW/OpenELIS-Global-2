@@ -166,7 +166,7 @@ test.describe("OGC-1635 typed dates", () => {
     const df = await dayFirst(page, "date-of-event");
     await typeInto(page, "date-of-event", asTyped(31, 12, 2999, df));
     await page
-      .getByRole("heading", { name: "Report Non-Conformity Event" })
+      .getByRole("heading", { name: "Report Nonconformity Event" })
       .click();
 
     await expect(

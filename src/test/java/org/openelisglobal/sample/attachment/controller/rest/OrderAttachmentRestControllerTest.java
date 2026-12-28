@@ -1,10 +1,12 @@
 package org.openelisglobal.sample.attachment.controller.rest;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -118,6 +120,30 @@ public class OrderAttachmentRestControllerTest extends BaseWebContextSensitiveTe
     @Test
     public void upload_unknownAccession_is404() throws Exception {
         mockMvc.perform(multipart("/rest/order/NOPE/attachments").file(PDF).session(session))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void delete_unknownAttachment_is404() throws Exception {
+        mockMvc.perform(delete("/rest/order/attachments/999999").session(session)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void download_unknownAttachment_is404() throws Exception {
+        mockMvc.perform(get("/rest/order/attachments/999999/download").session(session))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void delete_uploadedAttachment_succeedsOnce() throws Exception {
+        String response = mockMvc.perform(multipart("/rest/order/12345/attachments").file(PDF).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1)).andReturn().getResponse()
+                .getContentAsString();
+        Integer attachmentId = JsonPath.read(response, "$[0].id");
+
+        mockMvc.perform(delete("/rest/order/attachments/{attachmentId}", attachmentId).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        mockMvc.perform(delete("/rest/order/attachments/{attachmentId}", attachmentId).session(session))
                 .andExpect(status().isNotFound());
     }
 

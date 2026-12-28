@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from "react";
+import React, { useEffect, useContext } from "react";
 import {
   DataTable,
   TableContainer,
@@ -25,8 +25,9 @@ import {
 } from "../utils/serverPaging";
 import ServerPageArrows from "../common/ServerPageArrows";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
-import { ConfigurationContext, NotificationContext } from "../layout/Layout";
+import { NotificationContext } from "../layout/Layout";
 import { NotificationKinds } from "../common/CustomNotification";
+import { externalOrderEntryPath } from "../order/externalOrder";
 
 const EOrder = ({
   eOrders,
@@ -38,38 +39,13 @@ const EOrder = ({
 }) => {
   const { setNotificationVisible, addNotification } =
     useContext(NotificationContext);
-  const { configurationProperties } = useContext(ConfigurationContext);
 
   const intl = useIntl();
 
-  const [entering, setEntering] = useState(false);
-
   useEffect(() => {}, []);
 
-  function saveEntry(externalOrderId, labNumber) {
-    window.open(
-      "SamplePatientEntry?ID=" +
-        (externalOrderId || "") +
-        "&labNumber=" +
-        (labNumber || "") +
-        "&attemptAutoSave=true",
-      "_blank",
-    );
-  }
-
-  function markRowOutOfSync(index) {
-    // jQuery("#enterButton_" + index).attr("disabled", "disabled");
-    // jQuery("#editButton_" + index).attr("disabled", "disabled");
-    // jQuery("#eOrderRow_" + index).addClass("unsynced-resource");
-  }
-
-  function editOrder(externalOrderId, labNumber) {
-    window.open(
-      "SamplePatientEntry?ID=" +
-        externalOrderId +
-        "&labNumber=" +
-        (labNumber || ""),
-    );
+  function openOrderEntry(externalOrderId, labNumber) {
+    window.open(externalOrderEntryPath(externalOrderId, labNumber), "_blank");
   }
 
   const handleLabNoGeneration = (e, index) => {
@@ -185,7 +161,7 @@ const EOrder = ({
                 id: "eorder.button.editOrder",
               })}
               onClick={() => {
-                editOrder(electronicOrderUUID, eOrders[index].labNo);
+                openOrderEntry(electronicOrderUUID, eOrders[index].labNo);
               }}
             />
             <Button
@@ -199,7 +175,7 @@ const EOrder = ({
                 id: "eorder.button.enterOrder",
               })}
               onClick={() => {
-                saveEntry(electronicOrderUUID, eOrders[index].labNo);
+                openOrderEntry(electronicOrderUUID, eOrders[index].labNo);
               }}
             />
           </span>
@@ -208,7 +184,7 @@ const EOrder = ({
     );
   };
 
-  const renderCell = (cell, row) => {
+  const renderCell = (cell, _row) => {
     return <TableCell key={cell.id}>{cell.value}</TableCell>;
   };
 

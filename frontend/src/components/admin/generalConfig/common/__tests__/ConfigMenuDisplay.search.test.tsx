@@ -136,7 +136,7 @@ describe("ConfigMenuDisplay search", () => {
     await screen.findByText("Nom du site");
 
     await userEvent.type(search(), "phone");
-    await userEvent.click(screen.getByLabelText("selectRow"));
+    await userEvent.click(screen.getByLabelText("Select this setting"));
 
     expect(screen.getByRole("button", { name: "Modify" })).toBeEnabled();
   });
@@ -146,7 +146,7 @@ describe("ConfigMenuDisplay search", () => {
     await screen.findByText("Nom du site");
 
     await userEvent.type(search(), "phone");
-    await userEvent.click(screen.getByLabelText("selectRow"));
+    await userEvent.click(screen.getByLabelText("Select this setting"));
     await userEvent.clear(search());
     await userEvent.type(search(), "site");
 

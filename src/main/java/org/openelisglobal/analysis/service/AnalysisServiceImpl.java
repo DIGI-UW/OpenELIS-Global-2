@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.apache.commons.validator.GenericValidator;
@@ -102,7 +103,7 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
      * "Variable" sample item, otherwise the sample item's own type. Blank when the
      * analysis has no sample item, which leaves the caller on the catalog summary.
      */
-    private String specimenNameFor(Analysis analysis) {
+    public static String specimenNameFor(Analysis analysis) {
         if (analysis.getSampleItem() == null) {
             return null;
         }
@@ -609,6 +610,15 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
 
     @Override
     @Transactional(readOnly = true)
+    public Analysis getStoredCopy(String analysisId) {
+        Analysis storedState = new Analysis();
+        storedState.setId(analysisId);
+        getBaseObjectDAO().getData(storedState);
+        return storedState;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Analysis getAnalysisById(String analysisId) {
         return getBaseObjectDAO().getAnalysisById(analysisId);
     }
@@ -1065,6 +1075,49 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
     @Override
     @Transactional(readOnly = true)
     public Analysis getAnalysisBySampleItemAndTest(String sampleItemId, String testId) {
-        return baseObjectDAO.getAnalysisBySampleItemAndTest(sampleItemId, testId);
+        List<Analysis> analyses = baseObjectDAO.getAnalysesBySampleItemAndTest(sampleItemId, testId);
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        for (Analysis analysis : analyses) {
+            if (!statusService.matches(analysis.getStatusId(), StatusService.AnalysisStatus.Canceled)) {
+                return analysis;
+            }
+        }
+        return analyses.isEmpty() ? null : analyses.get(0);
+    }
+
+    @Override
+    public List<Analysis> withoutReorderedCancellations(List<Analysis> analyses) {
+        if (analyses == null) {
+            return null;
+        }
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        List<Analysis> kept = new ArrayList<>();
+        for (Analysis analysis : analyses) {
+            if (!statusService.matches(analysis.getStatusId(), StatusService.AnalysisStatus.Canceled)
+                    || !orderedAgain(analysis, analyses, statusService)) {
+                kept.add(analysis);
+            }
+        }
+        return kept;
+    }
+
+    private boolean orderedAgain(Analysis cancelled, List<Analysis> analyses, IStatusService statusService) {
+        for (Analysis other : analyses) {
+            if (Long.parseLong(other.getId()) > Long.parseLong(cancelled.getId())
+                    && Objects.equals(sampleItemIdOf(other), sampleItemIdOf(cancelled))
+                    && Objects.equals(testIdOf(other), testIdOf(cancelled))
+                    && !statusService.matches(other.getStatusId(), StatusService.AnalysisStatus.Canceled)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sampleItemIdOf(Analysis analysis) {
+        return analysis.getSampleItem() == null ? null : analysis.getSampleItem().getId();
+    }
+
+    private static String testIdOf(Analysis analysis) {
+        return analysis.getTest() == null ? null : analysis.getTest().getId();
     }
 }

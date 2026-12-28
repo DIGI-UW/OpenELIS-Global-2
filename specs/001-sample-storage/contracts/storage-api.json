@@ -528,7 +528,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": ["active", "disposed"]
+              "enum": ["active", "disposed", "cancelled", "rejected"]
             }
           },
           {
@@ -859,7 +859,7 @@
           "sampleItemExternalId": { "type": "string", "description": "SampleItem external ID (optional)" },
           "sampleAccessionNumber": { "type": "string", "description": "Parent Sample accession number" },
           "type": { "type": "string", "description": "SampleItem type (e.g., 'Blood', 'Serum')" },
-          "status": { "type": "string", "enum": ["active", "disposed"] },
+          "status": { "type": "string", "enum": ["active", "disposed", "cancelled", "rejected"] },
           "location": {
             "type": "string",
             "description": "Hierarchical path of storage location",
@@ -882,7 +882,7 @@
           "sampleItemExternalId": { "type": "string", "description": "SampleItem external ID (optional)" },
           "sampleAccessionNumber": { "type": "string", "description": "Parent Sample accession number" },
           "type": { "type": "string", "description": "SampleItem type" },
-          "status": { "type": "string", "enum": ["active", "disposed"] },
+          "status": { "type": "string", "enum": ["active", "disposed", "cancelled", "rejected"] },
           "location": { "type": "string", "description": "Hierarchical path" },
           "hierarchicalPath": { "type": "string", "description": "Hierarchical path (same as location)" },
           "assignedBy": { "type": "string" },

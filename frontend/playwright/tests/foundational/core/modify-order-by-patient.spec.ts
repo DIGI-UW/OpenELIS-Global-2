@@ -62,7 +62,7 @@ async function openPatientOrder(
     page.getByRole("button", { name: `National ID : ${patient.nationalId}` }),
   ).toBeVisible({ timeout: NAV_TIMEOUT });
   await expect(
-    page.getByRole("button", { name: `Accession Number : ${labNumber}` }),
+    page.getByRole("button", { name: `Lab Number : ${labNumber}` }),
   ).toBeVisible();
 }
 
@@ -201,7 +201,7 @@ test.describe("Modify Order by patient", () => {
         { waitUntil: "domcontentloaded" },
       );
       await expect(
-        page.getByRole("button", { name: `Accession Number : ${labNumber}` }),
+        page.getByRole("button", { name: `Lab Number : ${labNumber}` }),
       ).toBeVisible({ timeout: NAV_TIMEOUT });
       await page.getByRole("button", { name: "Next", exact: true }).click();
       await expect(currentTests.getByRole("row")).toHaveCount(

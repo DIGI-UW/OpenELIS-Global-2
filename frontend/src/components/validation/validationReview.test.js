@@ -7,7 +7,6 @@ import {
   NOTE_CONTEXT_MODIFICATION,
   NOTE_CONTEXT_VALIDATION,
   NOTE_EXTERNAL,
-  NOTE_INTERNAL,
   actionPayload,
   componentRowsFor,
   displayResult,
@@ -57,6 +56,14 @@ describe("flagFor", () => {
     expect(flagFor(row({ normalRange: "", normal: true }))).toBeUndefined();
     expect(flagFor(row({ normalRange: null, normal: false }))).toBeUndefined();
     expect(flagFor(undefined)).toBeUndefined();
+  });
+
+  it("a row with no value yet carries no flag", () => {
+    expect(
+      flagFor(
+        row({ result: "", multiSelectResultValues: "{}", normal: false }),
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -197,7 +204,7 @@ describe("isStaleResponse (OGC-1030)", () => {
       "label.validation.review.error.rejectionDisabled",
     );
     expect(errorMessageKey({ error: "qcHold" })).toBe(
-      "label.validation.review.error.qcHeld",
+      "label.validation.review.error.qcHeldQc",
     );
   });
 });
