@@ -708,6 +708,30 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void cancellingAnAmendmentRestoresTheLaboratoryThatPerformedTheIdentification() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        reload();
+        release();
+        amendments.openAmendment(c.getId(), "Identified here", validator);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        reload();
+        assertNull(isolates.get(id).orElseThrow().getIdentificationLabId());
+
+        amendments.cancelAmendment(c.getId(), "Cancelled correction", validator);
+        em.flush();
+        em.clear();
+
+        var restored = isolates.get(id).orElseThrow();
+        assertEquals(lab.getId(), restored.getIdentificationLabId());
+        assertEquals("QM-2041", restored.getIdentificationLabNumber());
+    }
+
+    @Test
     public void eagerlyFetchesOriginAndHistoryForDetachedWorkspace() {
         String id = pick();
         workspace.act(c.getId(), id, "identify", identification(id, organismA), writer);
