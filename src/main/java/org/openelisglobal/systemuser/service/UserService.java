@@ -16,6 +16,12 @@ public interface UserService {
     void updateLoginUser(LoginUser loginUser, boolean loginUserNew, SystemUser systemUser, boolean systemUserNew,
             List<String> selectedRoles, String loggedOnUserId);
 
+    void updateLoginUser(LoginUser loginUser, boolean loginUserNew, SystemUser systemUser, boolean systemUserNew,
+            List<String> selectedRoles, Map<String, Set<String>> selectedLabUnitRolesMap, String loggedOnUserId);
+
+    void updateLoginUserFromCopiedUser(LoginUser loginUser, boolean loginUserNew, SystemUser systemUser,
+            boolean systemUserNew, String sourceSystemUserId, String loggedOnUserId);
+
     void saveUserLabUnitRoles(SystemUser systemUser, Map<String, Set<String>> selectedLabUnitRolesMap,
             String loggedOnUserId);
 
