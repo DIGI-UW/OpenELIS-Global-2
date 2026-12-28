@@ -590,3 +590,22 @@ it("names the laboratory that performed a test, and nothing for a test done here
   expect(await screen.findByText("Performed at QMRL")).toBeVisible();
   expect(screen.getAllByText(/^Performed at/)).toHaveLength(1);
 });
+
+it("prints a culture's colony count, and nothing for a culture with none", async () => {
+  const data = report();
+  data.cultures = [
+    {
+      id: "c1",
+      label: "PLATE-1",
+      outcome: "GROWTH",
+      incubationHours: 48,
+      colonyCount: "Heavy",
+    },
+    { id: "c2", label: "PLATE-2", outcome: "NO_GROWTH", incubationHours: 48 },
+  ];
+  show(undefined, undefined, data);
+  expect(await screen.findByText(/^PLATE-1:/)).toHaveTextContent(
+    "· Colony count: Heavy",
+  );
+  expect(screen.getByText(/^PLATE-2:/)).not.toHaveTextContent("Colony count");
+});

@@ -385,7 +385,8 @@ public class EnvironmentalReportPdfLayoutTest extends BaseWebContextSensitiveTes
     private static ComplianceReportOrderDTO microbiologyOnly() {
         MicroPatientReportForm report = new MicroPatientReportForm();
         report.labUnitName = "W1757 Water Microbiology";
-        report.cultures.add(new MicroPatientReportForm.Culture("c1", "W1757-PLATE", "NO_GROWTH", null, null, null));
+        report.cultures
+                .add(new MicroPatientReportForm.Culture("c1", "W1757-PLATE", "NO_GROWTH", null, null, null, null));
         ComplianceReportOrderDTO order = order();
         order.setReportRows(List.of());
         order.setMicrobiology(List.of(report));

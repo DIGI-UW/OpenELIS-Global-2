@@ -25,6 +25,8 @@ public class MicroPatientReportService {
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAmendmentDAO amendments;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.dictionary.service.DictionaryService dictionaries;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -139,7 +141,7 @@ public class MicroPatientReportService {
             if (row.getOutcome() != null && row.getOutcomeAt() != null)
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
-                        MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt())));
+                        MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt()), colonyCount(row)));
         var release = amendments.getByCaseId(caseId).stream()
                 .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
                 .reduce((earlier, later) -> later).map(MicroCaseAmendment::getId).orElse(null);
@@ -184,6 +186,12 @@ public class MicroPatientReportService {
                                 n.targetType, n.targetId, false))
                         .toList());
         return form;
+    }
+
+    private String colonyCount(MicroCaseInoculation culture) {
+        return culture.getReadings().stream().map(MicroCultureReading::getQuantityId).filter(Objects::nonNull)
+                .reduce((earlier, later) -> later).map(id -> dictionaries.getDictionaryById(id).getLocalizedName())
+                .orElse(null);
     }
 
     static boolean includedNoteTarget(MicroPatientReportForm report, String type, String id) {

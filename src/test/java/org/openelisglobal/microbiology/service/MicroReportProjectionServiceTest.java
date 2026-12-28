@@ -27,7 +27,8 @@ public class MicroReportProjectionServiceTest {
     @Test
     public void partialRequiresValidatedReportableContentEvenWhenCultureIsDefinitive() {
         var report = new MicroPatientReportForm();
-        report.cultures.add(new MicroPatientReportForm.Culture("culture", "Bottle", "NO_GROWTH", null, null, null));
+        report.cultures
+                .add(new MicroPatientReportForm.Culture("culture", "Bottle", "NO_GROWTH", null, null, null, null));
         when(reports.preview("case")).thenReturn(report);
         assertEquals("VALIDATED_REPORTABLE_RESULT_REQUIRED",
                 assertThrows(MicroAstConflictException.class, () -> service.releasePreliminary("case", "writer"))

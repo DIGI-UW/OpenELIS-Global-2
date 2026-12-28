@@ -76,6 +76,8 @@ export function MicrobiologyReportBlock({ report }) {
               <p>
                 {row.label}: {t(`outcome.${row.outcome}`)} · {t("incubation")}:{" "}
                 {intl.formatNumber(row.incubationHours)} {t("hours")}
+                {row.colonyCount &&
+                  ` · ${t("colonyCount")}: ${row.colonyCount}`}
               </p>
               {notesFor("CULTURE", row.id)}
             </div>
