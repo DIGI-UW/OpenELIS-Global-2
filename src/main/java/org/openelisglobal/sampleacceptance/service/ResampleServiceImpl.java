@@ -142,6 +142,8 @@ public class ResampleServiceImpl implements ResampleService {
         // 1. Record the NCE and link it to the failed specimen.
         NcEvent nce = new NcEvent();
         nce.setNceNumber("RS-" + newAccession);
+        nce.setLabOrderNumber(original.getAccessionNumber());
+        nce.setStatus("Pending");
         nce.setDescription(reason);
         nce.setReportDate(today);
         nce.setDateOfEvent(today);
@@ -431,9 +433,6 @@ public class ResampleServiceImpl implements ResampleService {
         return comment == null || comment.isBlank() ? rejectReason : rejectReason + " | " + comment;
     }
 
-    /**
-     * Keeps the rejection's reason on the specimen, where the legacy form keeps it.
-     */
     private void recordRejectionNce(SampleItem item, String reason, String sysUserId) {
         String labNumber = item.getSample().getAccessionNumber();
         NcEvent nce = new NcEvent();
@@ -454,6 +453,9 @@ public class ResampleServiceImpl implements ResampleService {
         });
     }
 
+    /**
+     * Keeps the rejection's reason on the specimen, where the legacy form keeps it.
+     */
     private void recordRejectionNote(SampleItem item, String text, String sysUserId) {
         if (text == null || text.isBlank()) {
             return;
