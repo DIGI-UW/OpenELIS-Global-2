@@ -34,8 +34,7 @@ public class ExternalConnectionMenuRestControllerUnitTest {
 
     @Test
     public void deactivateWithoutId_returnsBadRequest() throws Exception {
-        mockMvc.perform(post("/rest/DeactivateExternalConnection"))
-                .andExpect(status().isBadRequest())
+        mockMvc.perform(post("/rest/DeactivateExternalConnection")).andExpect(status().isBadRequest())
                 .andExpect(content().string("No ID provided."));
 
         verifyZeroInteractions(externalConnectionService);
@@ -43,11 +42,9 @@ public class ExternalConnectionMenuRestControllerUnitTest {
 
     @Test
     public void deactivateWithEmptyOrBlankId_returnsBadRequest() throws Exception {
-        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", ""))
-                .andExpect(status().isBadRequest())
+        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "")).andExpect(status().isBadRequest())
                 .andExpect(content().string("No ID provided."));
-        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "  "))
-                .andExpect(status().isBadRequest())
+        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "  ")).andExpect(status().isBadRequest())
                 .andExpect(content().string("No ID provided."));
 
         verifyZeroInteractions(externalConnectionService);
@@ -56,13 +53,10 @@ public class ExternalConnectionMenuRestControllerUnitTest {
     @Test
     public void deactivateWithInvalidOrBlankId_returnsBadRequest() throws Exception {
         mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "not-a-number"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Invalid ID provided."));
+                .andExpect(status().isBadRequest()).andExpect(content().string("Invalid ID provided."));
         mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "1, "))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Invalid ID provided."));
-        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "1,"))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isBadRequest()).andExpect(content().string("Invalid ID provided."));
+        mockMvc.perform(post("/rest/DeactivateExternalConnection").param("ID", "1,")).andExpect(status().isBadRequest())
                 .andExpect(content().string("Invalid ID provided."));
 
         verifyZeroInteractions(externalConnectionService);
@@ -71,8 +65,7 @@ public class ExternalConnectionMenuRestControllerUnitTest {
     @Test
     public void showMenuWithInvalidPaging_returnsBadRequest() throws Exception {
         mockMvc.perform(get("/rest/ExternalConnectionMenu").param("paging", "not-a-number"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Invalid menu parameter."));
+                .andExpect(status().isBadRequest()).andExpect(content().string("Invalid menu parameter."));
 
         verifyZeroInteractions(externalConnectionService);
     }
@@ -80,11 +73,9 @@ public class ExternalConnectionMenuRestControllerUnitTest {
     @Test
     public void showMenuWithBlankStartingRecord_returnsBadRequest() throws Exception {
         mockMvc.perform(get("/rest/ExternalConnectionMenu").param("startingRecNo", "  "))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Invalid menu parameter."));
+                .andExpect(status().isBadRequest()).andExpect(content().string("Invalid menu parameter."));
         mockMvc.perform(get("/rest/ExternalConnectionMenu").param("startingRecNo", "not-a-number"))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().string("Invalid menu parameter."));
+                .andExpect(status().isBadRequest()).andExpect(content().string("Invalid menu parameter."));
 
         verifyZeroInteractions(externalConnectionService);
     }
