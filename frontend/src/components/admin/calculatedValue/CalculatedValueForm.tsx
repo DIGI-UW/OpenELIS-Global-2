@@ -22,7 +22,7 @@ import {
   Search,
 } from "@carbon/react";
 import AutoComplete from "../../common/AutoComplete";
-import { rowKey, withoutRow, withRowAt } from "../../utils/rowKey";
+import { placeOf, rowKey, withoutRow, withRowAt } from "../../utils/rowKey";
 import { Add, Subtract, Save } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
@@ -360,6 +360,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     }));
   };
 
+  /**
+   * Asks for the tests of the sample type just picked for a calculation or one
+   * of its operations. An operation's answer goes to that operation wherever it
+   * is when the answer comes (OGC-1821): an operation inserted or removed above
+   * it meanwhile sent its tests to its old place.
+   */
   const handleSampleSelected = (
     e: any,
     field: TestListField,
@@ -367,9 +373,14 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     item_index: number,
   ) => {
     const { value } = e.target;
+    const operation =
+      field === "TEST_RESULT"
+        ? calculationList[index]?.operations?.[item_index]
+        : undefined;
+    const key = operation ? rowKey(operation) : null;
     getFromOpenElisServer(
       "/rest/test-display-beans?sampleType=" + value,
-      (resp) => fetchTests(resp, field, index, item_index),
+      (resp) => fetchTests(resp, field, index, item_index, key, value),
     );
   };
 
@@ -394,13 +405,35 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     }));
   };
 
+  /**
+   * Writes a sample type's tests for the calculation, or for the operation at
+   * the place it holds now. An answer for an operation since removed, or for a
+   * sample type the operation no longer names, is dropped.
+   */
   const fetchTests = (
     testList: any,
     field: TestListField,
     index: number,
     item_index: number,
+    key: string | null,
+    sampleType: string,
   ) => {
-    loadSampleTestList(field, index, item_index, testList);
+    if (!componentMounted.current) {
+      return;
+    }
+    if (field !== "TEST_RESULT") {
+      loadSampleTestList(field, index, item_index, testList);
+      return;
+    }
+    const operations = calculationListRef.current[index]?.operations;
+    const place = placeOf(operations, key);
+    if (
+      place < 0 ||
+      String(operations[place].sampleId) !== String(sampleType)
+    ) {
+      return;
+    }
+    loadSampleTestList(field, index, place, testList);
   };
 
   function handleTestSelection(id: number, index: number) {
@@ -537,15 +570,56 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     return component ? " / " + component.value : "";
   };
 
+  /**
+   * The quoted name of a test operation's test and component for the preview,
+   * or nothing while the operation names no test its list offers (OGC-1821):
+   * the preview read "undefined" then.
+   */
+  const operandLabel = (
+    index: number,
+    operationIndex: number,
+    operation: any,
+  ) => {
+    const test = (
+      sampleTestList["TEST_RESULT"][index]?.[operationIndex] || []
+    ).find((t: any) => String(t.id) === String(operation.value));
+    return test
+      ? "'" +
+          test.value +
+          componentSuffix(index, operationIndex, operation.componentId) +
+          "'"
+      : "";
+  };
+
+  /** The quoted name of the final result's test for the preview, or nothing. */
+  const finalResultLabel = (index: number, calculation: any) => {
+    const test = (sampleTestList["FINAL_RESULT"][index] || []).find(
+      (t: any) => String(t.id) === String(calculation.testId),
+    );
+    return test ? "'" + test.value + "'" : "";
+  };
+
   const answerLabel = (index: number, operationIndex: number, value: any) =>
     answersFor(index, operationIndex).find(
       (answer) => String(answer.id) === String(value),
     )?.value ?? value;
 
+  /**
+   * Changes one field of a calculation. A new sample type clears the final
+   * result's test, component and value (OGC-1821): they belonged to the old
+   * sample type, and the preview read "undefined" for a test the new one does
+   * not offer.
+   */
   const handleCalculationFieldChange = (e: any, index: number) => {
     const { name, value } = e.target;
     const list = [...calculationList];
     list[index][name] = value;
+    if (name === "sampleId") {
+      list[index].testId = null;
+      list[index].componentId = null;
+      list[index].result = null;
+      list[index].componentPending = false;
+    }
     if (name === "componentId") {
       // The new component reports its own type and offers its own options, so a
       // value picked from the previous one no longer means anything here.
@@ -555,6 +629,14 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     setCalculationList(list);
   };
 
+  /**
+   * Changes one field of an operation. A new sample type clears the
+   * operation's test and component, and the answers read off them (OGC-1821):
+   * the operation kept a test its new sample type does not offer. The test
+   * search boxes of operations and of the final result are keyed on the sample
+   * type, so they are drawn afresh and empty: the shared box keeps the text of
+   * the test it was first given.
+   */
   const handleOperationFieldChange = (
     e: any,
     index: number,
@@ -563,6 +645,11 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
     const { name, value } = e.target;
     const list = [...calculationList];
     list[index]["operations"][operationIndex][name] = value;
+    if (name === "sampleId") {
+      list[index].operations[operationIndex].value = null;
+      list[index].operations[operationIndex].componentId = null;
+      clearAnswersAfter(list[index].operations, operationIndex);
+    }
     if (name === "componentId") {
       clearAnswersAfter(list[index].operations, operationIndex);
     }
@@ -685,12 +772,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                 }
                 value={operation.sampleId ?? ""}
                 onChange={(e) => {
-                  handleSampleSelected(e, "TEST_RESULT", index, operationIndex);
                   handleOperationFieldChange(
                     e,
                     index,
                     operationIndex,
                   ); /*resetOperationValue(index, operationIndex, operation)*/
+                  handleSampleSelected(e, "TEST_RESULT", index, operationIndex);
                 }}
                 required
               >
@@ -706,6 +793,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
             </Column>
             <Column lg={3} md={2} sm={1}>
               <AutoComplete
+                key={`sample-${operation.sampleId}`}
                 id={index + "_" + operationIndex + "_testresult"}
                 label={<FormattedMessage id="rulebuilder.label.searchTest" />}
                 name="operationtestName"
@@ -1202,25 +1290,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                               {calculation.operations.map(
                                 (operation, operationIndex) => (
                                   <div key={rowKey(operation)}>
-                                    {operation.type === "TEST_RESULT" &&
-                                    operation.value
-                                      ? "'"
-                                      : ""}
                                     {operation.type === "TEST_RESULT"
-                                      ? sampleTestList["TEST_RESULT"][index]
-                                        ? sampleTestList["TEST_RESULT"][index][
-                                            operationIndex
-                                          ]?.filter(
-                                            (test) =>
-                                              test.id == operation.value,
-                                          )[0]?.value +
-                                          componentSuffix(
-                                            index,
-                                            operationIndex,
-                                            operation.componentId,
-                                          ) +
-                                          "'"
-                                        : ""
+                                      ? operandLabel(
+                                          index,
+                                          operationIndex,
+                                          operation,
+                                        )
                                       : operation.type === "ANSWER"
                                         ? answerLabel(
                                             index,
@@ -1233,12 +1308,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                                 ),
                               )}{" "}
                               {<b style={{ color: "red" }}>{" ⟶ "}</b>} &nbsp;{" "}
-                              {calculation.testId ? "'" : ""}
-                              {sampleTestList["FINAL_RESULT"][index]
-                                ? sampleTestList["FINAL_RESULT"][index]?.filter(
-                                    (test) => test.id == calculation.testId,
-                                  )[0]?.value + "'"
-                                : ""}
+                              {finalResultLabel(index, calculation)}
                             </div>
                           </div>
                           <Grid>
@@ -1391,6 +1461,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
                             </Column>
                             <Column lg={4} md={2} sm={4}>
                               <AutoComplete
+                                key={`sample-${calculation.sampleId}`}
                                 id={index + "_finalresult"}
                                 class="inputText"
                                 label={

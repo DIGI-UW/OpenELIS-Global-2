@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -36,6 +36,11 @@ const testsOfSample = {
   2: [{ id: CREATININE, value: "Creatinine", resultType: "N", components: [] }],
 };
 
+const held = vi.hoisted(() => ({
+  on: false,
+  answers: [] as (() => void)[],
+}));
+
 vi.mock("../../../utils/Utils", async () => ({
   resolveApiErrorMessage: (
     await vi.importActual<typeof import("../../../utils/Utils")>(
@@ -54,6 +59,14 @@ vi.mock("../../../utils/Utils", async () => ({
       ]);
     if (url.startsWith("/rest/test-display-beans-map"))
       return callback(testsOfSample);
+    if (url.startsWith("/rest/test-display-beans?sampleType=")) {
+      const answer = () => callback(testsOfSample[url.split("=")[1]] || []);
+      if (held.on) {
+        held.answers.push(answer);
+        return;
+      }
+      return answer();
+    }
     callback([]);
   }),
   postToOpenElisServerFullResponse: vi.fn(),
@@ -91,6 +104,7 @@ vi.mock("../../../common/AutoComplete", async () => {
           id={id}
           data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
           data-first-value={firstValue ?? ""}
+          data-value={value ?? ""}
           readOnly
         />
       );
@@ -110,7 +124,16 @@ const renderForm = () =>
 const operand = (container: HTMLElement, place: number) =>
   container.querySelector(`[id="0_${place}_testresult"]`);
 
+const operandSample = (container: HTMLElement, place: number) =>
+  container.querySelector(`[id="0_${place}_sample"]`) as HTMLElement;
+
 describe("A calculation's operations keep their own tests as rows move (OGC-1821)", () => {
+  afterEach(() => {
+    cleanup();
+    held.on = false;
+    held.answers = [];
+  });
+
   test("keeps the operation below its own tests and search box when one above is removed", async () => {
     const user = userEvent.setup();
     const { container } = renderForm();
@@ -161,5 +184,82 @@ describe("A calculation's operations keep their own tests as rows move (OGC-1821
       "data-first-value",
       CREATININE,
     );
+  });
+
+  test("gives an operation the tests of its new sample type when one above is removed before they come", async () => {
+    held.on = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    await user.selectOptions(operandSample(container, 1), "1");
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["label.button.remove"],
+      })[0],
+    );
+
+    act(() => held.answers[0]());
+
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Glucose",
+    );
+  });
+
+  test("keeps the tests of an operation's last sample type when an earlier answer comes after", async () => {
+    held.on = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    await user.selectOptions(operandSample(container, 0), "2");
+    await user.selectOptions(operandSample(container, 0), "1");
+    const [urineAnswer, bloodAnswer] = held.answers;
+
+    act(() => bloodAnswer());
+    act(() => urineAnswer());
+
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Glucose",
+    );
+  });
+
+  test("takes an operation's test off it when its sample type changes", async () => {
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    const glucoseShown = () =>
+      (container.textContent?.match(/'Glucose'/g) || []).length;
+    expect(glucoseShown()).toBe(2);
+
+    await user.selectOptions(operandSample(container, 0), "2");
+
+    expect(operand(container, 0)).toHaveAttribute("data-value", "");
+    expect(operand(container, 0)).toHaveAttribute("data-first-value", "");
+    expect(operand(container, 0)).toHaveAttribute(
+      "data-suggestions",
+      "Creatinine",
+    );
+    expect(glucoseShown()).toBe(1);
+    expect(container.textContent).not.toContain("undefined");
+  });
+
+  test("takes the final result's test off it when the calculation's sample type changes", async () => {
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Two operands");
+    const finalResult = () => container.querySelector('[id="0_finalresult"]');
+    expect(finalResult()).toHaveAttribute("data-value", GLUCOSE);
+    const boxBefore = finalResult();
+
+    await user.selectOptions(
+      container.querySelector('[id="0_sample"]') as HTMLElement,
+      "2",
+    );
+
+    expect(finalResult()).toHaveAttribute("data-value", "");
+    expect(finalResult()).toHaveAttribute("data-first-value", "");
+    expect(finalResult()).not.toBe(boxBefore);
+    expect(container.textContent).not.toContain("undefined");
   });
 });

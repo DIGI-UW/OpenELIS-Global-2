@@ -24,6 +24,14 @@ export const keepRowKey = (row, copy) => {
 };
 
 /**
+ * The place the row with `key` holds now in `rows`, or -1 once it is gone. An
+ * answer requested for a row is written at the row's place when it arrives,
+ * since rows above it may have been inserted or removed meanwhile.
+ */
+export const placeOf = (rows, key) =>
+  (rows || []).findIndex((row) => rowKey(row) === key);
+
+/**
  * Entries kept per row place ({place: value}) with the row at `removed` taken
  * out and every row after it moved up one place, so each row keeps its own.
  */

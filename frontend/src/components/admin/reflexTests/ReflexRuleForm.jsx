@@ -20,7 +20,7 @@ import {
 } from "@carbon/react";
 import { Add, Subtract } from "@carbon/react/icons";
 import AutoComplete from "../../common/AutoComplete";
-import { keepRowKey, rowKey, withoutRow } from "../../utils/rowKey";
+import { keepRowKey, placeOf, rowKey, withoutRow } from "../../utils/rowKey";
 import RuleBuilderFormValues from "../../formModel/innitialValues/RuleBuilderFormValues";
 import {
   getFromOpenElisServer,
@@ -333,10 +333,21 @@ function ReflexRule() {
     setRuleList(list);
   };
 
+  /**
+   * Changes one field of a condition or action. A new sample type clears the
+   * row's test and what was read off it (OGC-1821): the row kept a test its
+   * new sample type does not offer, showed that test's raw id in its search
+   * box and saved it under the new sample type. The search box is keyed on
+   * the sample type, so it is drawn afresh and empty: the shared box keeps
+   * the text of the test it was first given.
+   */
   const handleRuleFieldItemChange = (e, index, itemIndex, field) => {
     const { name, value } = e.target;
     const list = [...ruleList];
     list[index][field][itemIndex][name] = value;
+    if (name === "sampleId") {
+      clearRowTest(list[index][field][itemIndex], index, itemIndex, field);
+    }
     if (name === "componentId") {
       // The new component reports its own type and offers its own options, so a
       // value picked from the previous one no longer means anything here.
@@ -344,6 +355,31 @@ function ReflexRule() {
       list[index][field][itemIndex].componentPending = false;
     }
     setRuleList(list);
+  };
+
+  /**
+   * Takes a condition's or an action's test off it, with the component, value
+   * and result list a condition read off that test.
+   */
+  const clearRowTest = (row, index, itemIndex, field) => {
+    if (field === FIELD.actions) {
+      row.reflexTestId = "";
+      row.reflexTestName = "";
+      return;
+    }
+    row.testId = "";
+    row.testName = "";
+    row.componentId = "";
+    row.componentPending = false;
+    row.value = "0";
+    setTestResultList((current) => {
+      if (!current[index]?.[itemIndex]) {
+        return current;
+      }
+      const rows = { ...current[index] };
+      delete rows[itemIndex];
+      return { ...current, [index]: rows };
+    });
   };
 
   const handleAutoCompleteRuleFieldItemChange = (
@@ -503,11 +539,20 @@ function ReflexRule() {
     setSampleTestList(updated);
   };
 
+  /**
+   * Asks for the tests of the sample type just picked for one condition or
+   * action. The answer goes to that row wherever it is when the answer comes
+   * (OGC-1821): a row removed above it meanwhile moved it up, and its tests
+   * went to its old place, so it offered none and the next row added there
+   * started with them.
+   */
   const handleSampleSelected = (e, index, item_index, field) => {
     const { value } = e.target;
+    const row = ruleList[index]?.[field]?.[item_index];
+    const key = row ? rowKey(row) : null;
     getFromOpenElisServer(
       "/rest/test-display-beans?sampleType=" + value,
-      (resp) => fetchTests(resp, index, item_index, field),
+      (resp) => fetchTests(resp, index, key, value, field),
     );
   };
 
@@ -754,8 +799,21 @@ function ReflexRule() {
     );
   };
 
-  const fetchTests = (testList, index, item_index, field) => {
-    loadSampleTestList(field, index, item_index, testList);
+  /**
+   * Writes a sample type's tests at the place the row holds now. An answer for
+   * a row since removed, or for a sample type the row no longer names, is
+   * dropped.
+   */
+  const fetchTests = (testList, index, key, sampleType, field) => {
+    if (!componentMounted.current) {
+      return;
+    }
+    const rows = ruleListRef.current[index]?.[field];
+    const place = placeOf(rows, key);
+    if (place < 0 || String(rows[place].sampleId) !== String(sampleType)) {
+      return;
+    }
+    loadSampleTestList(field, index, place, testList);
   };
 
   const fetchSamples = (sampleList) => {
@@ -1021,6 +1079,7 @@ function ReflexRule() {
 
                                 <Column lg={4} md={1} sm={4}>
                                   <AutoComplete
+                                    key={`sample-${condition.sampleId}`}
                                     id={
                                       index +
                                       "_" +
@@ -1491,6 +1550,7 @@ function ReflexRule() {
                               </Column>
                               <Column lg={3} sm={4}>
                                 <AutoComplete
+                                  key={`sample-${action.sampleId}`}
                                   id={
                                     index + "_" + action_index + "_reflexTestId"
                                   }

@@ -90,6 +90,7 @@ const server = vi.hoisted(() => ({
   arriveMap: null,
   holdSampleType: false,
   arriveSampleType: null,
+  sampleTypeAnswers: [],
 }));
 
 vi.mock("../../../utils/Utils", async () => ({
@@ -119,7 +120,10 @@ vi.mock("../../../utils/Utils", async () => ({
         overallOptions: [{ label: "Any", value: "ANY" }],
       });
     if (url === "/rest/displayList/SAMPLE_TYPE_ACTIVE")
-      return callback([{ id: "1", value: "Blood" }]);
+      return callback([
+        { id: "1", value: "Blood" },
+        { id: "2", value: "Whole blood" },
+      ]);
     if (url.startsWith("/rest/test-display-beans-map")) {
       if (server.holdMap) {
         server.arriveMap = () => callback(testsOfSample);
@@ -128,11 +132,13 @@ vi.mock("../../../utils/Utils", async () => ({
       return callback(testsOfSample);
     }
     if (url.startsWith("/rest/test-display-beans?sampleType=")) {
+      const answer = () => callback(testsOfSample[url.split("=")[1]] || []);
       if (server.holdSampleType) {
-        server.arriveSampleType = () => callback(testsOfSample[1]);
+        server.sampleTypeAnswers.push(answer);
+        server.arriveSampleType = answer;
         return;
       }
-      return callback(testsOfSample[1]);
+      return answer();
     }
     callback([]);
   }),
@@ -170,6 +176,7 @@ vi.mock("../../../common/AutoComplete", async () => {
           id={id}
           data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
           data-first-value={firstValue ?? ""}
+          data-value={value ?? ""}
           readOnly
         />
       );
@@ -230,6 +237,7 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
     server.arriveMap = null;
     server.holdSampleType = false;
     server.arriveSampleType = null;
+    server.sampleTypeAnswers = [];
     vi.mocked(postToOpenElisServer).mockReset();
     vi.mocked(postToOpenElisServerFullResponse).mockReset();
     notices.add.mockClear();
@@ -814,6 +822,92 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
       "data-first-value",
       WBC,
     );
+  });
+
+  test("gives a row the tests of its new sample type when a row above is removed before they come", async () => {
+    const first = rules()[0];
+    server.rules = () => [
+      {
+        ...first,
+        conditions: [
+          { ...first.conditions[0], id: 1, sampleId: "1", testId: GLUCOSE },
+          { ...first.conditions[0], id: 2, sampleId: "1", testId: UREA },
+        ],
+      },
+    ];
+    server.holdSampleType = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    await user.selectOptions(
+      container.querySelector('[id="0_1_conditionSample"]'),
+      "2",
+    );
+    await user.click(
+      screen.getAllByRole("button", {
+        name: messages["rulebuilder.label.removeCondition"],
+      })[0],
+    );
+
+    act(() => server.arriveSampleType());
+
+    expect(
+      container.querySelector('[id="0_0_conditionTestId"]'),
+    ).toHaveAttribute("data-suggestions", "WBC");
+    await user.click(
+      screen.getByRole("button", {
+        name: messages["rulebuilder.label.addCondition"],
+      }),
+    );
+    expect(
+      container.querySelector('[id="0_1_conditionTestId"]'),
+    ).toHaveAttribute("data-suggestions", "");
+  });
+
+  test("keeps the tests of a row's last sample type when an earlier answer comes after", async () => {
+    server.holdSampleType = true;
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    const sample = () => container.querySelector('[id="0_0_reflexSample"]');
+    await user.selectOptions(sample(), "2");
+    await user.selectOptions(sample(), "1");
+    const [wholeBloodAnswer, bloodAnswer] = server.sampleTypeAnswers;
+
+    act(() => bloodAnswer());
+    act(() => wholeBloodAnswer());
+
+    expect(container.querySelector('[id="0_0_reflexTestId"]')).toHaveAttribute(
+      "data-suggestions",
+      "Glucose,Urea,HbA1c,Creatinine",
+    );
+  });
+
+  test("takes a row's test off it when its sample type changes", async () => {
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    const conditionTest = () =>
+      container.querySelector('[id="0_0_conditionTestId"]');
+    const actionTest = () => container.querySelector('[id="0_0_reflexTestId"]');
+    expect(conditionTest()).toHaveAttribute("data-value", UREA);
+    expect(actionTest()).toHaveAttribute("data-value", CREATININE);
+
+    await user.selectOptions(
+      container.querySelector('[id="0_0_conditionSample"]'),
+      "2",
+    );
+    await user.selectOptions(
+      container.querySelector('[id="0_0_reflexSample"]'),
+      "2",
+    );
+
+    expect(conditionTest()).toHaveAttribute("data-value", "");
+    expect(conditionTest()).toHaveAttribute("data-first-value", "");
+    expect(conditionTest()).toHaveAttribute("data-suggestions", "WBC");
+    expect(actionTest()).toHaveAttribute("data-value", "");
+    expect(actionTest()).toHaveAttribute("data-first-value", "");
+    expect(actionTest()).toHaveAttribute("data-suggestions", "WBC");
   });
 
   test("holds Submit and the switches until a saved rule's stored copy is in", async () => {
