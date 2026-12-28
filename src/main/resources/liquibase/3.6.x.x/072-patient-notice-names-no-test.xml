@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="072-patient-notice-names-no-test" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <and>
+    <tableExists schemaName="clinlims" tableName="notification_payload_template"/>
+    <tableExists schemaName="clinlims" tableName="site_information"/>
+   </and>
+  </preConditions>
+  <comment>OGC-1503: the patient results-ready notice named the test. A subject or message still at that shipped text gets the notice that names the laboratory instead, in the site's default language (French, Spanish, otherwise English); an edited one is left alone.</comment>
+  <sql>
+   UPDATE clinlims.notification_payload_template
+   SET subject_template = CASE (SELECT lower(left(value, 2)) FROM clinlims.site_information WHERE name = 'default language locale' LIMIT 1)
+     WHEN 'fr' THEN '[labName] : vos résultats sont prêts'
+     WHEN 'es' THEN '[labName]: sus resultados están listos'
+     ELSE '[labName]: your results are ready' END,
+     last_updated = now()
+   WHERE type = 'TEST_RESULT' AND subject_template = '[testName] results ready';
+
+   UPDATE clinlims.notification_payload_template
+   SET message_template = CASE (SELECT lower(left(value, 2)) FROM clinlims.site_information WHERE name = 'default language locale' LIMIT 1)
+     WHEN 'fr' THEN '[labName] : vos résultats sont prêts. Veuillez contacter votre clinicien ou le laboratoire.'
+     WHEN 'es' THEN '[labName]: sus resultados están listos. Comuníquese con su médico o con el laboratorio.'
+     ELSE '[labName]: your results are ready. Please contact your clinician or the laboratory.' END,
+     last_updated = now()
+   WHERE type = 'TEST_RESULT' AND message_template = '[testName] results are ready. Please contact your clinician or the laboratory.';
+  </sql>
+  <rollback>
+   <sql>
+    UPDATE clinlims.notification_payload_template
+    SET subject_template = '[testName] results ready'
+    WHERE type = 'TEST_RESULT' AND subject_template IN ('[labName]: your results are ready',
+      '[labName] : vos résultats sont prêts', '[labName]: sus resultados están listos');
+
+    UPDATE clinlims.notification_payload_template
+    SET message_template = '[testName] results are ready. Please contact your clinician or the laboratory.'
+    WHERE type = 'TEST_RESULT' AND message_template IN (
+      '[labName]: your results are ready. Please contact your clinician or the laboratory.',
+      '[labName] : vos résultats sont prêts. Veuillez contacter votre clinicien ou le laboratoire.',
+      '[labName]: sus resultados están listos. Comuníquese con su médico o con el laboratorio.');
+   </sql>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>
