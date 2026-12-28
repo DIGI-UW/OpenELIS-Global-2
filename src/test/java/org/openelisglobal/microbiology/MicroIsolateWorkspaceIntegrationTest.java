@@ -97,6 +97,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private org.openelisglobal.microbiology.service.MicroReferringResultService referring;
     @Autowired
+    private org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService discrepancies;
+    @Autowired
+    private MicroCaseTimelineService timeline;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private org.openelisglobal.referral.service.ReferralReasonService reasons;
@@ -1390,8 +1394,56 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     @Test
     public void aReferredIsolateShowsEachAgentBesideTheReferringLabsResultAndGradesTheDisagreement() {
-        String id = pick();
         var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
+
+        assertEquals(
+                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Comparison(
+                        ref.antibiotic().getDisplayName(), "DISK", "RESISTANT", "MIC", "SUSCEPTIBLE", "MAJOR")),
+                isolate.referralAgents());
+    }
+
+    @Test
+    public void aReferralDiscrepancyIsListedInTheCaseHistory() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+
+        var flags = timeline.getTimeline(c.getId()).stream().filter(a -> "REFERRAL_DISCREPANCY".equals(a.activityType))
+                .toList();
+
+        assertEquals(1, flags.size());
+        assertEquals(id, flags.getFirst().targetId);
+        assertTrue(flags.getFirst().structuredData.contains("\"grade\":\"MAJOR\""));
+    }
+
+    @Test
+    public void referralDiscrepanciesAreCountedPerReferringLabOverAPeriod() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+        lab.setMlsSentinelLabFlag("N");
+        lab.setIsActive("Y");
+        organizations.insert(lab);
+        String id = referredWithMajorDiscrepancy(fixtures.createReferenceData(method));
+        var isolate = isolates.get(id).orElseThrow();
+        isolate.setReceivedFromOrganizationId(lab.getId());
+        isolates.update(isolate);
+        em.flush();
+        em.clear();
+        var today = java.time.LocalDate.now();
+
+        assertEquals(
+                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Count(lab.getId(),
+                        lab.getOrganizationName(), "MAJOR", 1)),
+                discrepancies.counts(today, today).stream().filter(n -> lab.getId().equals(n.referringLabId()))
+                        .toList());
+        assertTrue(discrepancies.counts(today.minusYears(1), today.minusDays(1)).stream()
+                .noneMatch(n -> lab.getId().equals(n.referringLabId())));
+    }
+
+    private String referredWithMajorDiscrepancy(MicrobiologyTestFixtures.ReferenceData ref) {
+        String id = pick();
         breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
                 fixtures.defaultUserId());
         workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
@@ -1409,13 +1461,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         referringResults.insert(zone);
         em.flush();
         em.clear();
-
-        var isolate = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
-
-        assertEquals(
-                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Comparison(
-                        ref.antibiotic().getDisplayName(), "DISK", "RESISTANT", "MIC", "SUSCEPTIBLE", "MAJOR")),
-                isolate.referralAgents());
+        return id;
     }
 
     private MicroCaseInoculation existingReceivedCulture() {
