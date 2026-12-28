@@ -150,8 +150,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                     && choices.getChoices(isolate.getId()).isEmpty()
                     && (amending || !astNotPerformed.containsKey(isolate.getId()))) {
                 readiness.finalReleaseReady = false;
-                if (identified && activeRuns.isEmpty()) {
-                    readiness.significantIsolatesAwaitingAstSetup++;
+                if (identified && (activeRuns.isEmpty() || (reviewedRuns.size() == activeRuns.size()
+                        && choices.getUnselectedValidatedAntibioticIds(isolate.getId()).isEmpty()))) {
+                    if (activeRuns.isEmpty())
+                        readiness.significantIsolatesAwaitingAstSetup++;
                     addBlocker(readiness, "AST_RESULTS_MISSING");
                     readiness.astMissingIsolates
                             .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel(),

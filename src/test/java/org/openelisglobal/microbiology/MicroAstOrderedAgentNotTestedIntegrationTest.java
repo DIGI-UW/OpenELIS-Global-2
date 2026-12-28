@@ -417,7 +417,9 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
 
         var ready = readiness.getReadiness(caseId);
         assertFalse(ready.finalReleaseReady);
-        assertTrue(ready.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertTrue(ready.blockers.contains("AST_RESULTS_MISSING"));
+        assertFalse(ready.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertEquals(List.of(isolate), ready.astMissingIsolates.stream().map(i -> i.id()).toList());
     }
 
     @Test
