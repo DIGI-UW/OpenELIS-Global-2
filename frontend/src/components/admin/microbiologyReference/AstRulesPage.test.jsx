@@ -190,6 +190,31 @@ it("limits a new rule to a chosen ward", async () => {
   );
 });
 
+it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w9"], locationNames: ["Closed ward"] },
+  ]);
+  saveReportingRule.mockResolvedValue({});
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  fireEvent.click(within(table).getByRole("button", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  expect(
+    await screen.findByRole("option", { name: "Closed ward" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await user.click(screen.getByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w9", "w3"] }),
+    ),
+  );
+});
+
 it("adds a rule and reloads the table", async () => {
   saveReportingRule.mockResolvedValue({});
   show();
