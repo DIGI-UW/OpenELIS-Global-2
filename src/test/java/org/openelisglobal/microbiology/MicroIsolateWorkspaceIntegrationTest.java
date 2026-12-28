@@ -69,6 +69,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstService ast;
     @Autowired
+    private MicroShippedIsolateFhirService shippedResults;
+    @Autowired
     private MicrobiologyReferenceAdminService referenceAdmin;
     @Autowired
     private MicroAstPanelAssignmentService panelAssignments;
@@ -334,6 +336,144 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             assertThrows(IllegalArgumentException.class, () -> workspace.pick(c.getId(), r, writer));
         }
         assertTrue(reload().isolates.isEmpty());
+    }
+
+    @Test
+    public void aShippedIsolateCarriesItsIdentificationAndAstAsObservationsOnItsSpecimen() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String specimen = "Specimen/" + item.getFhirUuidAsString();
+
+        var observations = shippedResults.observations(item);
+
+        assertEquals(2, observations.size());
+        var organism = observations.get(0);
+        assertEquals("11475-1", organism.getCode().getCodingFirstRep().getCode());
+        assertEquals(ref.organism().getWhonetCode(), organism.getValueCodeableConcept().getCodingFirstRep().getCode());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, organism.getStatus());
+        assertEquals(specimen, organism.getSpecimen().getReference());
+        var reading = observations.get(1);
+        assertEquals(ref.antibiotic().getWhonetCode(), reading.getCode().getCodingFirstRep().getCode());
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals("S", reading.getInterpretationFirstRep().getCodingFirstRep().getCode());
+        assertEquals("MIC", reading.getMethod().getText());
+        assertEquals(ref.standard().getAuthority() + " " + ref.standard().getVersion(),
+                reading.getExtensionByUrl(shippedResults.standardExtension()).getValue().primitiveValue());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.PRELIMINARY, reading.getStatus());
+        assertEquals(specimen, reading.getSpecimen().getReference());
+    }
+
+    @Test
+    public void aShippedIsolateSendsTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var reading = shippedResults.observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()))
+                .get(1);
+
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, reading.getStatus());
+    }
+
+    @Test
+    public void aShippedIsolateSendsNoAstWhileItsRunsAwaitARepeatAfterReidentification() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    @Test
+    public void aShippedIsolateDoesNotSendAnAgentTheNewestReviewedAttemptDidNotTest() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        reportChoices.clear(id);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+        ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    @Test
+    public void aCorrectedReadingIsSentUnderTheSameObservationIdSoItReplacesTheFirst() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String first = shippedResults.observations(item).get(1).getIdElement().getIdPart();
+        ast.recordReading(ast.getRunsForIsolate(id).getFirst().getId(), ref.antibiotic().getId(), MicroAstMethod.MIC,
+                new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var corrected = shippedResults.observations(item).get(1);
+
+        assertEquals(0, new BigDecimal("64").compareTo(corrected.getValueQuantity().getValue()));
+        assertEquals(first, corrected.getIdElement().getIdPart());
+    }
+
+    @Test
+    public void aShippedIsolateLeavesOutAnAgentWhoseReportChoiceNoLongerHolds() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        assertEquals(1, selectedReadingIds(id).size());
+        em.createQuery("update MicroAstRun set status = 'INVALIDATED' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String id = pick();
+        var r = new MicroIsolateWorkspaceRequestForm();
+        r.sampleTypeId = isolateType.getId();
+        r.purpose = "LABEL";
+        workspace.act(c.getId(), id, "sample-item", r, writer);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        em.flush();
+        em.clear();
+        return id;
+    }
+
+    @Test
+    public void aShippedSampleThatIsNotAnIsolateCarriesNoResults() {
+        assertTrue(shippedResults.observations(sampleItems.get(source.getId())).isEmpty());
     }
 
     @Test
