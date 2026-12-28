@@ -33,6 +33,7 @@ import org.openelisglobal.reports.tat.bean.TATSummaryResponse.BreakdownRow;
 import org.openelisglobal.reports.tat.bean.TATSummaryResponse.HistogramBin;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse;
 import org.openelisglobal.reports.tat.bean.TATTrendResponse.TrendDataPoint;
+import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.test.valueholder.TestSection;
@@ -517,7 +518,7 @@ public class TATReportServiceTest {
     // ========== Filter and Cancelled Tests ==========
 
     @Test
-    public void testGetSummary_withPriorityFilter_filterIsPassedToQuery() {
+    public void testGetSummary_withPriorityFilter_bindsOrderPriorityEnum() {
         stubQueryResults(Collections.emptyList());
 
         tatReportService.getSummary(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null,
@@ -528,6 +529,36 @@ public class TATReportServiceTest {
         String hql = hqlCaptor.getValue();
         Assert.assertTrue("HQL should contain priority filter when priority is non-null",
                 hql.contains("s.priority = :priority"));
+        org.mockito.Mockito.verify(query).setParameter("priority", OrderPriority.STAT);
+    }
+
+    @Test
+    public void testGetSummary_withLowercaseTrimmedPriority_bindsOrderPriorityEnum() {
+        stubQueryResults(Collections.emptyList());
+
+        tatReportService.getSummary(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null,
+                null, " routine ", null, null, false, null);
+
+        org.mockito.Mockito.verify(query).setParameter("priority", OrderPriority.ROUTINE);
+    }
+
+    @Test
+    public void testGetSummary_withBlankPriority_omitsPriorityFilter() {
+        stubQueryResults(Collections.emptyList());
+
+        tatReportService.getSummary(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null,
+                null, "   ", null, null, false, null);
+
+        ArgumentCaptor<String> hqlCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(session).createQuery(hqlCaptor.capture());
+        Assert.assertFalse("HQL should omit priority filter when priority is blank",
+                hqlCaptor.getValue().contains("s.priority = :priority"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testGetSummary_withInvalidPriority_throwsIllegalArgumentException() {
+        tatReportService.getSummary(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION, TATCalculationMode.CALENDAR, null, null,
+                null, "INVALID_PRIORITY", null, null, false, null);
     }
 
     @Test

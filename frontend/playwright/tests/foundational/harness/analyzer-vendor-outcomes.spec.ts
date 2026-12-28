@@ -10,6 +10,7 @@ import { createClinicalOrder } from "../../../helpers/analyzer-clinical-order";
 import { sendGeneXpertFixture } from "../../../helpers/analyzer-native-traffic";
 import { activateShippedGeneXpert } from "../../../helpers/analyzer-setup-flow";
 import { activeTestId } from "../../../helpers/analyzer-catalog-api";
+import { savedValue, showSample } from "../../../helpers/analyzer-review";
 
 /** The harness test each baseline GeneXpert assay code binds, and its specimen. */
 const TESTS: Record<string, { name: string; specimen: string }> = {
@@ -92,6 +93,7 @@ const outcomes: Array<{
     expected: {
       HIVVL: {
         main: "<40.00",
+        "Log viral load": "<1.60",
         "HIV-1 call": "Detected",
         "HIV-1": "Positive",
         ...HIV_READINGS,
@@ -105,6 +107,7 @@ const outcomes: Array<{
     expected: {
       HIVVL: {
         main: ">10000000.00",
+        "Log viral load": ">7.00",
         "HIV-1 call": "Detected",
         "HIV-1": "Positive",
         ...HIV_READINGS,
@@ -240,6 +243,75 @@ const read = (row: StagedRow) =>
     ? `held: ${row.importIssueReason}`
     : (row.dictionaryResultList?.find((option) => option.id == row.result)
         ?.displayValue ?? row.result);
+
+test("saving another order leaves a sample with failed internal controls for review", async ({
+  page,
+}, testInfo) => {
+  // A separate worklist keeps Save from acting on the other outcome fixtures.
+  const run = randomUUID().slice(0, 8);
+  const sender = `GX-FLAG-${run}`;
+  const analyzer = await activateShippedGeneXpert(
+    page,
+    `Sample warnings ${run}`,
+    sender,
+  );
+  const { name, specimen } = TESTS.HIVVL;
+  const testId = await activeTestId(page, name, specimen);
+  const receive = async (outcome: string) => {
+    const order = await createClinicalOrder(page, {
+      testIds: [testId],
+      specimenName: specimen,
+    });
+    await sendGeneXpertFixture(
+      page,
+      analyzer.id,
+      order.accession,
+      { assay: "hivvl", outcome },
+      sender,
+    );
+    await expect
+      .poll(
+        async () =>
+          (await worklistFor(page, analyzer.id, order.accession)).length,
+      )
+      .toBeGreaterThan(0);
+    return order;
+  };
+  const clean = await receive("quantified");
+  const flagged = await receive("invalid");
+
+  await page.goto(`/AnalyzerResults?id=${analyzer.id}`);
+  const accept = page.getByRole("radio", { name: "Accept", exact: true });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  const tab = (accession: string) =>
+    page.locator("[data-testid^='sample-tab-']", { hasText: accession });
+  const capture = async (label: string) => {
+    const path = testInfo.outputPath(`${label}.png`);
+    await page.screenshot({ path });
+    await testInfo.attach(label, { path, contentType: "image/png" });
+  };
+  const detail = await showSample(page, flagged.accession);
+  await expect(detail).toContainText(IQS_FAILED);
+  await expect(accept).toBeVisible();
+  await expect(accept).not.toBeChecked();
+  await capture("sample-warning");
+  await showSample(page, clean.accession);
+  await expect(accept).toBeChecked();
+  await save.click();
+  await expect(tab(clean.accession)).toHaveCount(0);
+  expect(await savedValue(page, clean, testId, "HIV-1 viral load")).toBe(
+    "1010",
+  );
+
+  await showSample(page, flagged.accession);
+  await expect(accept).not.toBeChecked();
+  await capture("still-in-review");
+  await detail.getByText("Accept", { exact: true }).click();
+  await expect(accept).toBeChecked();
+  await save.click();
+  await expect(tab(flagged.accession)).toHaveCount(0);
+  expect(await savedValue(page, flagged, testId, "HIV-1 call")).toBe("Invalid");
+});
 
 test.describe("Every documented GeneXpert outcome", () => {
   const run = randomUUID().slice(0, 8);

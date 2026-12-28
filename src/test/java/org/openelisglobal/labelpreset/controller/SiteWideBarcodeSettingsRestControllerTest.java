@@ -8,11 +8,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Comparator;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.audittrail.valueholder.History;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.labelpreset.controller.rest.SiteWideBarcodeSettingsRestController.SiteBarcodePreprintSettings;
 import org.openelisglobal.siteinformation.service.SiteInformationDomainService;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
@@ -20,6 +24,7 @@ import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.siteinformation.valueholder.SiteInformationDomain;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +47,9 @@ public class SiteWideBarcodeSettingsRestControllerTest extends BaseWebContextSen
 
     @Autowired
     private SiteInformationDomainService siteInformationDomainService;
+
+    @Autowired
+    private HistoryService historyService;
 
     @Before
     public void setUp() throws Exception {
@@ -301,6 +309,37 @@ public class SiteWideBarcodeSettingsRestControllerTest extends BaseWebContextSen
         ConfigurationProperties cfg = ConfigurationProperties.getInstance();
         assertEquals("AB12", cfg.getPropertyValue(Property.ALT_ACCESSION_PREFIX));
         assertEquals("true", cfg.getPropertyValue(Property.USE_ALT_ACCESSION_PREFIX));
+    }
+
+    @Test
+    public void postSettings_withoutUserContext_returns401() throws Exception {
+        SecurityContextHolder.clearContext();
+        SiteBarcodePreprintSettings body = new SiteBarcodePreprintSettings();
+        body.setPrePrintUseAltAccession(true);
+        body.setPrePrintAltAccessionPrefix("NOPE");
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(body)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("Authentication required"));
+    }
+
+    @Test
+    public void postSettings_withSecurityContextOnly_recordsActualAdminInHistory() throws Exception {
+        authenticateAs("jdoe"); // id = "3" in system-user.xml
+        SiteBarcodePreprintSettings body = new SiteBarcodePreprintSettings();
+        body.setPrePrintUseAltAccession(true);
+        body.setPrePrintAltAccessionPrefix("JDOE");
+
+        mockMvc.perform(post(BASE_URL).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(body)))
+                .andExpect(status().isOk());
+        assertEquals("3", latestHistorySysUserId("prePrintAltAccessionPrefix"));
+    }
+
+    private String latestHistorySysUserId(String siteInfoName) {
+        SiteInformation row = siteInformationService.getSiteInformationByName(siteInfoName);
+        String refTableId = historyService.getSystemAuditReferenceTableIds().get("site_information");
+        List<History> history = historyService.getHistoryByRefIdAndRefTableId(row.getId(), refTableId);
+        return history.stream().max(Comparator.comparingLong(h -> Long.parseLong(h.getId()))).map(History::getSysUserId)
+                .orElseThrow(() -> new AssertionError("No history for " + siteInfoName));
     }
 
     private SiteBarcodePreprintSettings readSettings() throws Exception {
