@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="082-ozeki-message-out-long-text" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <tableExists tableName="ozekimessageout"/>
+        </preConditions>
+        <comment>OGC-1506: a text to the patient (a result with the lab's name and contact) can pass 160 characters, which the Ozeki gateway sends as a multi-part SMS. At 160 the insert failed and the text was lost.</comment>
+        <modifyDataType tableName="ozekimessageout" columnName="msg" newDataType="VARCHAR(1600)"/>
+        <rollback>
+            <modifyDataType tableName="ozekimessageout" columnName="msg" newDataType="VARCHAR(160)"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
