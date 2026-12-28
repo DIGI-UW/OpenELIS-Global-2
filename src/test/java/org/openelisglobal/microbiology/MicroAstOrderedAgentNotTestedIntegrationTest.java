@@ -332,7 +332,9 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
         ast.reviewRun(repeat.getId(), actor);
         for (var reading : ast.latestReadings(repeat.getId()))
             useForReport(repeat.getId(), reading.getAntibioticId(), reading.getId());
-        assertEquals(1, readiness.getReadiness(caseId).astNewerAttemptReadingIds.size());
+        var warned = readiness.getReadiness(caseId);
+        assertEquals(1, warned.astNewerAttemptReadingIds.size());
+        assertEquals(List.of("ISO-1 Cycloserine"), warned.astNewerAttemptAgents);
 
         useForReport(repeat.getId(), cycloserine, null);
         em.flush();

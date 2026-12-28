@@ -43,6 +43,8 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
     private org.openelisglobal.microbiology.dao.MicroAstReadingDAO readings;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroAntibioticDAO antibiotics;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO runAntibiotics;
     private final MicroCaseDAO caseDAO;
     private final MicroIsolateDAO isolateDAO;
     private final MicroAstRunDAO astRunDAO;
@@ -146,7 +148,8 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 readiness.astResultsNotSelected += choices.getUnselectedValidatedAntibioticIds(isolate.getId()).size();
                 for (String readingId : choices.newerAttemptReadingIds(isolate.getId())) {
                     readiness.astNewerAttemptReadingIds.add(readingId);
-                    var antibioticId = readings.get(readingId).orElseThrow().getAntibioticId();
+                    var antibioticId = readings.get(readingId).map(reading -> reading.getAntibioticId())
+                            .orElseGet(() -> runAntibiotics.get(readingId).orElseThrow().getAntibioticId());
                     readiness.astNewerAttemptAgents.add(isolate.getIsolateLabel() + " "
                             + antibiotics.get(antibioticId).orElseThrow().getDisplayName());
                 }
