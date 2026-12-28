@@ -76,6 +76,7 @@ function IsolateAction({
   saving,
   error,
   amendmentOpen,
+  referringOrganizationId,
   onSave,
   onClose,
 }) {
@@ -109,7 +110,8 @@ function IsolateAction({
     sampleTypeId:
       options.sampleTypes.length === 1 ? options.sampleTypes[0].id : "",
     originalSpecimenTypeId: isolate?.originalSpecimenTypeId || "",
-    sendingOrganizationId: isolate?.sendingOrganizationId || "",
+    sendingOrganizationId:
+      isolate?.sendingOrganizationId || referringOrganizationId || "",
     reportedOrganismId: isolate?.reportedOrganismId || "",
     reportedOrganismText: isolate?.reportedOrganismText || "",
     sampleItemId: "",
@@ -767,6 +769,7 @@ export default function CaseIsolateWorkspace({
               saving={saving}
               error={error}
               amendmentOpen={detail.amendmentOpen}
+              referringOrganizationId={data.referringOrganizationId}
               onSave={save}
               onClose={close}
             />

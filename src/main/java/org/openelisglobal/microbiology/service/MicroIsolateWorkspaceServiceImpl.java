@@ -46,6 +46,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     private final OrganizationService organizations;
     private final ReferralReasonService reasons;
     private final TestSectionService units;
+    private final MicroCaseContextService caseContext;
 
     public MicroIsolateWorkspaceServiceImpl(org.openelisglobal.method.service.MethodService methods,
             MicroCaseAmendmentDAO amendments, MicroCaseDAO cases, MicroIsolateDAO isolates,
@@ -54,7 +55,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             SampleItemService sampleItems, TypeOfSampleService sampleTypes, TypeOfSampleTestService sampleTests,
             MicroCaseMembershipService membership, MicroCaseResultService results, ReferralDAO referrals,
             ReferralSetService referralSets, OrganizationService organizations, ReferralReasonService reasons,
-            TestSectionService units) {
+            TestSectionService units, MicroCaseContextService caseContext) {
+        this.caseContext = caseContext;
         this.methods = methods;
         this.amendments = amendments;
         this.cases = cases;
@@ -115,6 +117,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
+        form.referringOrganizationId = caseContext.referringSiteId(c.getSampleId());
         form.referrals = linked.stream()
                 .map(r -> new MicroIsolateWorkspaceForm.Referral(r.getId(), r.getAnalysis().getSampleItem().getId(),
                         r.getAnalysis().getTest().getName(),

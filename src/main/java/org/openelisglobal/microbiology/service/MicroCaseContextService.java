@@ -112,6 +112,11 @@ public class MicroCaseContextService {
     public record Requester(String name, String organization, String phone) {
     }
 
+    public String referringSiteId(String sampleId) {
+        var site = samples.getOrganizationRequester(samples.get(sampleId), tableIds.REFERRING_ORG_TYPE_ID);
+        return site == null ? null : site.getId();
+    }
+
     public Requester requester(String sampleId) {
         var order = samples.get(sampleId);
         var person = samples.getPersonRequester(order, tableIds.REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
