@@ -22,6 +22,8 @@ describe("fieldLabel", () => {
     ["approvalStatus", "Approval status"],
     ["organization", "Organization"],
     ["internetAddress", "Website"],
+    ["reportEmails", "Report email addresses"],
+    ["reportPhone", "Report SMS or WhatsApp number"],
     ["identifier:MFL", "MFL"],
     ["somethingNew", "somethingNew"],
   ])("names %s as %s", (field, label) => {
