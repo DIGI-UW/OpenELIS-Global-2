@@ -153,7 +153,8 @@ public class ShipmentFhirImportService {
         }
         int totalImported = 0;
         List<ShipmentImportReport.Failure> failures = new ArrayList<>();
-        for (String remoteStorePath : fhirConfig.getRemoteStorePaths()) {
+        String[] remoteStorePaths = fhirConfig.getRemoteStorePaths();
+        for (String remoteStorePath : remoteStorePaths == null ? new String[0] : remoteStorePaths) {
             if (remoteStorePath == null || remoteStorePath.isBlank()) {
                 continue;
             }
@@ -170,7 +171,7 @@ public class ShipmentFhirImportService {
             LogEvent.logInfo(this.getClass().getSimpleName(), "importShipments",
                     "Total shipments imported: " + totalImported);
         }
-        return new ShipmentImportReport(totalImported, failures);
+        return new ShipmentImportReport(totalImported, failures, false);
     }
 
     /**
@@ -233,7 +234,7 @@ public class ShipmentFhirImportService {
                         Map.of("boxId", String.valueOf(label))));
             }
         }
-        return new ShipmentImportReport(imported, failures);
+        return new ShipmentImportReport(imported, failures, false);
     }
 
     /**

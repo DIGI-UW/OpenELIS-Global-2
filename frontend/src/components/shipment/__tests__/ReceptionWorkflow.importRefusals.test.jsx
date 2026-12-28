@@ -71,4 +71,32 @@ describe("Reception: importing consignments", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  test("says when no Site Organization is set", async () => {
+    getFromOpenElisServerV2.mockResolvedValue([]);
+    postToOpenElisServerFullResponse.mockImplementation((url, body, cb) =>
+      cb({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            imported: 0,
+            failures: [],
+            siteOrganizationMissing: true,
+          }),
+      }),
+    );
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ReceptionWorkflow />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Import from FHIR/i }));
+
+    expect(
+      await screen.findByText(
+        "No Site Organization is set in Shipment Settings, so boxes addressed to any laboratory are imported.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

@@ -3,6 +3,7 @@ package org.openelisglobal.shipment.fhir;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import java.util.Date;
 import java.util.List;
@@ -115,6 +116,23 @@ public class ShipmentFhirImportIntegrationTest extends BaseWebContextSensitiveTe
         assertEquals(
                 List.of(new Failure(null, "shipment.import.error.noBoxId", Map.of("deliveryId", "sd-without-box-id"))),
                 report.failures());
+    }
+
+    @Test
+    public void anImportSaysWhenNoSiteOrganizationIsSet() {
+        assertTrue(imports.importShipments().siteOrganizationMissing());
+    }
+
+    @Test
+    public void anImportDoesNotWarnOnceTheSiteOrganizationIsSet() {
+        jdbcTemplate.update("UPDATE clinlims.site_information SET value = ? WHERE name = 'siteOrganizationFhirUuid'",
+                UUID.randomUUID().toString());
+        try {
+            assertFalse(imports.importShipments().siteOrganizationMissing());
+        } finally {
+            jdbcTemplate
+                    .update("UPDATE clinlims.site_information SET value = '' WHERE name = 'siteOrganizationFhirUuid'");
+        }
     }
 
     private static Organization named(String name) {
