@@ -3,6 +3,7 @@ package org.openelisglobal.inventory.controller.rest;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -55,18 +56,17 @@ public class ReagentConsumptionSecurityTest extends SecuritySliceMockMvcTest {
 
     @Test
     public void consumptionEvents_rejectsUnauthenticatedAndUnrelatedRoles() throws Exception {
-        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result")
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON).content("{\"analysisId\":28,\"entries\":[]}"))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result")
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result").with(csrf())
                 .with(user("reports").roles("REPORTS")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"analysisId\":28,\"entries\":[]}")).andExpect(status().isForbidden());
 
-        mockMvc.perform(
-                post("/rest/inventory/reagent-consumption-events/void").with(user("reception").roles("RECEPTION"))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"analysisId\":28}"))
-                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/void").with(csrf())
+                .with(user("reception").roles("RECEPTION")).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"analysisId\":28}")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -75,12 +75,14 @@ public class ReagentConsumptionSecurityTest extends SecuritySliceMockMvcTest {
                 get("/rest/inventory/reagent-consumption-events/analysis/28").with(user("results").roles("RESULTS")))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result")
+        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/reconcile-result").with(csrf())
                 .with(user("results").roles("RESULTS")).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"analysisId\":28,\"entries\":[]}")).andExpect(status().isOk());
 
-        mockMvc.perform(post("/rest/inventory/reagent-consumption-events/void").with(user("admin").roles("ADMIN"))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"analysisId\":28}")).andExpect(status().isOk());
+        mockMvc.perform(
+                post("/rest/inventory/reagent-consumption-events/void").with(csrf()).with(user("admin").roles("ADMIN"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"analysisId\":28}"))
+                .andExpect(status().isOk());
     }
 
     @Configuration
@@ -90,8 +92,7 @@ public class ReagentConsumptionSecurityTest extends SecuritySliceMockMvcTest {
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
