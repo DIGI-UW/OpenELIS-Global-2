@@ -1776,9 +1776,13 @@ it("leaves a not-tested agent unticked and offers nothing once no result of it i
     ]),
   );
   const cycloserine = await repeatRow("Cycloserine");
+  const earlier = within(screen.getByTestId("ast-run-run"))
+    .getByText("Cycloserine")
+    .closest("tr");
 
   expect(within(cycloserine).queryByRole("checkbox")).toBeNull();
   expect(
     within(cycloserine).queryByRole("button", { name: t("action.select") }),
   ).toBeNull();
+  expect(within(earlier).queryByRole("checkbox")).toBeNull();
 });

@@ -541,8 +541,20 @@ export default function CaseAstWorkspace({
                                   (r) => r.id === choice.readingId,
                                 ),
                               ) + 1;
+                            const newestAttempt = isolate.runs
+                              .filter((other) => other.status === "REVIEWED")
+                              .map((other) =>
+                                other.orderedAntibiotics.find(
+                                  (a) => a.antibioticId === agent.antibioticId,
+                                ),
+                              )
+                              .filter(Boolean)
+                              .pop();
                             const showTick =
-                              selected || (!choice && !agent.notTestedReason);
+                              selected ||
+                              (!choice &&
+                                !agent.notTestedReason &&
+                                !newestAttempt?.notTestedReason);
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
