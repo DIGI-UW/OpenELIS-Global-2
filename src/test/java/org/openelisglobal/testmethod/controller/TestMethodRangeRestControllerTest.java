@@ -70,14 +70,26 @@ public class TestMethodRangeRestControllerTest extends BaseWebContextSensitiveTe
     /** Another administrator's first range for the same method commits first. */
     @Test
     public void theLaterOfTwoFirstSavesAtOnceIsRefused() throws Exception {
+        saveWhileAnotherCommits("INSERT INTO clinlims.test_method_range (id, test_id, method_id, low_value, high_value)"
+                + " VALUES ('m3481', 10, 100, 1, 2)");
+    }
+
+    /** Another administrator's change to the same range commits first. */
+    @Test
+    public void theLaterOfTwoChangesAtOnceIsRefused() throws Exception {
+        send(put(RANGES + "/100"), "{\"low\":1,\"high\":3}").andExpect(status().isOk());
+
+        saveWhileAnotherCommits("UPDATE clinlims.test_method_range SET high_value = 2,"
+                + " last_updated = last_updated + INTERVAL '1 second' WHERE test_id = 10 AND method_id = 100");
+    }
+
+    private void saveWhileAnotherCommits(String othersChange) throws Exception {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try (Connection other = jdbcTemplate.getDataSource().getConnection()) {
             other.setAutoCommit(false);
             Future<ResultActions> save;
             try (Statement statement = other.createStatement()) {
-                statement.execute(
-                        "INSERT INTO clinlims.test_method_range (id, test_id, method_id, low_value, high_value)"
-                                + " VALUES ('m3481', 10, 100, 1, 2)");
+                statement.execute(othersChange);
                 save = executor.submit(() -> send(put(RANGES + "/100"), "{\"low\":5,\"high\":40}"));
                 // The save now waits for the other transaction's row.
                 assertThrows(TimeoutException.class, () -> save.get(3, TimeUnit.SECONDS));

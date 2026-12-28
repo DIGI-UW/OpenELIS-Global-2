@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import org.hibernate.StaleStateException;
 import org.hibernate.exception.ConstraintViolationException;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.testmethod.service.TestMethodRangeService;
@@ -79,6 +80,16 @@ public class TestMethodRangeRestController extends BaseRestController {
         if (!"uq_test_method_range".equals(e.getConstraintName())) {
             throw e;
         }
+        return rangeChanged();
+    }
+
+    /** Two administrators changed the same range at once. */
+    @ExceptionHandler(StaleStateException.class)
+    public ResponseEntity<Map<String, String>> changedByAnother() {
+        return rangeChanged();
+    }
+
+    private static ResponseEntity<Map<String, String>> rangeChanged() {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("reason", "RANGE_CHANGED"));
     }
 
