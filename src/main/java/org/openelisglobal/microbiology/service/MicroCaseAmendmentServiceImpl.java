@@ -95,14 +95,14 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
     @Override
     @Transactional
     public MicroCaseAmendment completeAmendment(String caseId, MicroReportProjectionResult projection,
-            String performedBy) {
+            String performedBy, Long signatureId) {
         MicroCase microCase = requireActiveAmendmentCase(caseId);
         MicroCaseAmendment amendment = requireOpenAmendment(caseId);
         reportVersionService.recordAmendedFinal(amendment, projection, performedBy);
         close(amendment, MicroCaseAmendmentStatus.RELEASED, null, performedBy);
         relock(microCase, MicroCaseServiceImpl.now(), performedBy);
         recordActivity(caseId, MicroCaseActivityType.AMENDMENT_RELEASED, performedBy,
-                "Amendment " + amendment.getSequenceNumber() + " released", amendment.getId());
+                "Amendment " + amendment.getSequenceNumber() + " released", amendment.getId(), signatureId);
         return amendment;
     }
 
@@ -241,13 +241,19 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
 
     private void recordActivity(String caseId, MicroCaseActivityType activityType, String performedBy, String note,
             String amendmentId) {
+        recordActivity(caseId, activityType, performedBy, note, amendmentId, null);
+    }
+
+    private void recordActivity(String caseId, MicroCaseActivityType activityType, String performedBy, String note,
+            String amendmentId, Long signatureId) {
         MicroCaseActivity activity = new MicroCaseActivity();
         activity.setCaseId(caseId);
         activity.setActivityType(activityType.name());
         activity.setOccurredAt(MicroCaseServiceImpl.now());
         activity.setPerformedBy(performedBy);
         activity.setNote(note);
-        activity.setStructuredData("{\"amendmentId\":\"" + amendmentId + "\"}");
+        activity.setStructuredData("{\"amendmentId\":\"" + amendmentId + "\""
+                + (signatureId == null ? "" : ",\"signatureId\":" + signatureId) + "}");
         activityDAO.insert(activity);
     }
 }

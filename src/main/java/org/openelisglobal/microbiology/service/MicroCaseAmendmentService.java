@@ -7,7 +7,8 @@ public interface MicroCaseAmendmentService {
 
     MicroCaseAmendment openAmendment(String caseId, String reason, String performedBy);
 
-    MicroCaseAmendment completeAmendment(String caseId, MicroReportProjectionResult projection, String performedBy);
+    MicroCaseAmendment completeAmendment(String caseId, MicroReportProjectionResult projection, String performedBy,
+            Long signatureId);
 
     MicroCaseAmendment cancelAmendment(String caseId, String reason, String performedBy);
 

@@ -19,6 +19,13 @@ import { MicrobiologyReportBlock } from "./CaseReportWorkspace";
 const isErrorResponse = (response) =>
   response?.status === 0 || response?.status >= 400;
 
+const signatureRefusals = {
+  MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED:
+    "microbiology.release.signatureRequired",
+  MICROBIOLOGY_RELEASE_SIGNATURE_INVALID:
+    "microbiology.release.signatureInvalid",
+};
+
 const AmendmentHistoryPanel = ({
   caseId,
   sampleItemId,
@@ -154,7 +161,11 @@ const AmendmentHistoryPanel = ({
           title={intl.formatMessage({
             id: "microbiology.amendment.actionError",
           })}
-          subtitle={formatMicrobiologyEnum(error, intl)}
+          subtitle={
+            signatureRefusals[error]
+              ? intl.formatMessage({ id: signatureRefusals[error] })
+              : formatMicrobiologyEnum(error, intl)
+          }
         />
       )}
 
