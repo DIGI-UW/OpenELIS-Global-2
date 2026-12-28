@@ -116,6 +116,21 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
                 : reactivated.blockers().get(0).code();
     }
 
+    /** Null once setup reception runs again, otherwise why it does not. */
+    private String restartSetupReception(AnalyzerInstanceState state, String actor) {
+        AnalyzerSetupReceptionResult reception = activationService.startSetupReception(state.analyzerId(), actor);
+        if (reception.receiving()) {
+            return null;
+        }
+        return reception.blockers().isEmpty() ? "analyzer.activation.blocker.bridgeAcknowledgement"
+                : reception.blockers().get(0).code();
+    }
+
+    private static boolean runsSavedSettings(ObjectNode connection) {
+        return connection.path("activeRuntimeRef").path("configRevision").asInt() == connection.path("configRevision")
+                .asInt();
+    }
+
     /**
      * Puts the connection back on {@code previous}'s pin if this request moved it.
      * The Bridge can make a change whose answer is then lost, so the connection is
@@ -213,13 +228,14 @@ public class AnalyzerInstanceServiceImpl implements AnalyzerInstanceService {
             ObjectNode updated = client(state).updateConnection(state.bridgeConnectionId(),
                     updateConnectionRequest(state, pin(state), connectionValues(request), current));
             requireExactConnection(state, updated);
-            if (state.status() == Analyzer.AnalyzerStatus.VALIDATION
-                    && "ACTIVE".equals(current.path("actualRuntimeState").asText())) {
-                AnalyzerSetupReceptionResult reception = activationService.startSetupReception(analyzerId, actor);
-                if (!reception.receiving()) {
-                    String blocker = reception.blockers().isEmpty()
-                            ? "analyzer.activation.blocker.bridgeAcknowledgement"
-                            : reception.blockers().get(0).code();
+            // The Bridge keeps a receiving connection on its earlier settings until it is
+            // started again, and stays on them when it cannot start on the new ones.
+            boolean inSetup = state.status() == Analyzer.AnalyzerStatus.VALIDATION;
+            boolean active = state.status() == Analyzer.AnalyzerStatus.ACTIVE;
+            if ("ACTIVE".equals(current.path("actualRuntimeState").asText())
+                    && (inSetup || (active && !runsSavedSettings(updated)))) {
+                String blocker = inSetup ? restartSetupReception(state, actor) : reactivate(state, actor);
+                if (blocker != null) {
                     return new AnalyzerInstanceView(state, updated, blocker);
                 }
                 updated = client(state).getConnection(state.bridgeConnectionId());

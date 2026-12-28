@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, type ComponentProps, type ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
@@ -6,9 +6,13 @@ import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../languages/en.json";
-import { ConfigurationContext, NotificationContext } from "../layout/Layout";
+import { ConfigurationContext, NotificationContext } from "../layout/contexts";
 import { getFromOpenElisServer, postToOpenElisServer } from "../utils/Utils";
-import { SampleItemsDisplay, SearchSampleForm } from "./AliquotForm";
+import {
+  SampleItemsDisplay,
+  SearchSampleForm,
+  type AliquotSampleData,
+} from "./AliquotForm";
 
 vi.mock("../utils/Utils", async () => ({
   ...(await vi.importActual("../utils/Utils")),
@@ -16,17 +20,37 @@ vi.mock("../utils/Utils", async () => ({
   postToOpenElisServer: vi.fn(),
 }));
 
-let addNotification;
+const mockGet = vi.mocked(getFromOpenElisServer);
+const mockPost = vi.mocked(postToOpenElisServer);
 
-const renderScreen = (screen) =>
+type ConfigurationValue = ComponentProps<
+  typeof ConfigurationContext.Provider
+>["value"];
+
+const configuration: ConfigurationValue = {
+  configurationProperties: {},
+  reloadConfiguration: vi.fn(),
+  supportedLocales: [],
+  enabledLanguages: {},
+};
+
+const addNotification = vi.fn();
+
+const getById = (id: string) => document.getElementById(id) as HTMLElement;
+const getExpandButton = () =>
+  document.querySelector("button.cds--table-expand__button") as HTMLElement;
+
+const renderScreen = (screen: ReactElement) =>
   render(
     <MemoryRouter>
-      <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+      <ConfigurationContext.Provider value={configuration}>
         <NotificationContext.Provider
           value={{
             notificationVisible: false,
             setNotificationVisible: vi.fn(),
+            notifications: [],
             addNotification,
+            removeNotification: vi.fn(),
           }}
         >
           <IntlProvider locale="en" messages={messages}>
@@ -59,15 +83,15 @@ const SearchHarness = () => {
 
 describe("Aliquot completion state", () => {
   beforeEach(() => {
-    addNotification = vi.fn();
-    getFromOpenElisServer.mockReset();
-    postToOpenElisServer.mockReset();
+    addNotification.mockReset();
+    mockGet.mockReset();
+    mockPost.mockReset();
     window.history.replaceState({}, "", "/Aliquot");
   });
 
   it("clears a typed accession number when aliquoting completes", async () => {
     renderScreen(<SearchHarness />);
-    const accession = document.getElementById("accessionNumber");
+    const accession = getById("accessionNumber");
     await userEvent.type(accession, "ACC-7");
     expect(accession).toHaveValue("ACC-7");
 
@@ -82,11 +106,11 @@ describe("Aliquot completion state", () => {
 
   it("clears a URL-prefilled accession without repeating the search", async () => {
     window.history.replaceState({}, "", "/Aliquot?accessionNumber=ACC-URL");
-    getFromOpenElisServer.mockImplementation((url, callback) =>
+    mockGet.mockImplementation((_url, callback) =>
       callback({ sampleItems: [] }),
     );
     renderScreen(<SearchHarness />);
-    const accession = document.getElementById("accessionNumber");
+    const accession = getById("accessionNumber");
     await waitFor(() => expect(accession).toHaveValue("ACC-URL"));
 
     await userEvent.click(
@@ -101,9 +125,7 @@ describe("Aliquot completion state", () => {
 
   it("requests the parent workflow reset only after a successful save", async () => {
     const onSaveSuccess = vi.fn();
-    postToOpenElisServer.mockImplementation((url, body, callback) =>
-      callback(200),
-    );
+    mockPost.mockImplementation((_url, _body, callback) => callback(200));
     renderScreen(
       <SampleItemsDisplay
         sampleData={{
@@ -158,9 +180,7 @@ describe("Aliquot completion state", () => {
 
   it("keeps the workflow state when saving fails", async () => {
     const onSaveSuccess = vi.fn();
-    postToOpenElisServer.mockImplementation((url, body, callback) =>
-      callback(500),
-    );
+    mockPost.mockImplementation((_url, _body, callback) => callback(500));
     renderScreen(
       <SampleItemsDisplay
         sampleData={{
@@ -227,22 +247,19 @@ describe("Aliquot completion state", () => {
       screen.getByRole("button", { name: /Show Aliquoting/ }),
     );
     if (!screen.queryByText(/Allocated to Aliquots/)) {
-      await userEvent.click(
-        document.querySelector("button.cds--table-expand__button"),
-      );
+      await userEvent.click(getExpandButton());
     }
 
-    const allocated = screen.getByText(/Allocated to Aliquots/).parentElement;
+    const allocated = screen.getByText(/Allocated to Aliquots/)
+      .parentElement as HTMLElement;
     expect(allocated.textContent).toContain("0.00");
     expect(allocated.textContent).not.toContain("NaN");
   });
 
   it("saves the quantity typed for an aliquot of a tube with no quantity", async () => {
-    postToOpenElisServer.mockImplementation((url, body, callback) =>
-      callback(200),
-    );
+    mockPost.mockImplementation((_url, _body, callback) => callback(200));
     const Harness = () => {
-      const [sampleData, setSampleData] = useState({
+      const [sampleData, setSampleData] = useState<AliquotSampleData>({
         accessionNumber: "ACC-9",
         sampleItems: [
           {
@@ -273,19 +290,17 @@ describe("Aliquot completion state", () => {
       screen.getByRole("button", { name: /Show Aliquoting/ }),
     );
     if (!document.getElementById("aliquot-quantity-0-0")) {
-      await userEvent.click(
-        document.querySelector("button.cds--table-expand__button"),
-      );
+      await userEvent.click(getExpandButton());
     }
 
-    const quantity = document.getElementById("aliquot-quantity-0-0");
+    const quantity = getById("aliquot-quantity-0-0");
     await userEvent.clear(quantity);
     await userEvent.type(quantity, "2");
     await userEvent.click(
       screen.getByRole("button", { name: "Save Aliquot Changes" }),
     );
 
-    const body = JSON.parse(postToOpenElisServer.mock.calls[0][1]);
+    const body = JSON.parse(mockPost.mock.calls[0][1] as string);
     expect(body.sampleItems[0].aliquots[0].quantity).toBe(2);
   });
 });

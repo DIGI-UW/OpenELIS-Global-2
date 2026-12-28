@@ -14,7 +14,13 @@ import {
 import { IconButton, Select, SelectItem } from "@carbon/react";
 import HelpMenu from "./HelpMenu";
 import AdminSideNav from "../admin/AdminSideNav";
-import React, { createRef, useContext, useEffect, useState } from "react";
+import React, {
+  createRef,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ConfiguredSideNav from "./ConfiguredSideNav";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
@@ -62,6 +68,7 @@ function OEHeader({
 
   const userSwitchRef = createRef();
   const headerPanelRef = createRef();
+  const notificationButtonRef = useRef(null);
 
   const intl = useIntl();
 
@@ -358,6 +365,7 @@ function OEHeader({
                     {!searchBar ? <Search size={20} /> : <Close size={20} />}
                   </HeaderGlobalAction>
                   <HeaderGlobalAction
+                    ref={notificationButtonRef}
                     id="notification-Icon"
                     // The visible unread count is part of the name, so assistive
                     // technology announces what a sighted user sees (OGC-1782).
@@ -564,13 +572,14 @@ function OEHeader({
           </Header>
           {userSessionDetails.authenticated && (
             <div style={{ flex: 1 }}>
-              <SlideOver
-                open={notificationsOpen}
-                setOpen={(open) => setNotificationsOpen(open)}
-                slideFrom="right"
-                title="Notifications"
-              >
-                {notificationsOpen && (
+              {notificationsOpen && (
+                <SlideOver
+                  open={notificationsOpen}
+                  setOpen={(open) => setNotificationsOpen(open)}
+                  slideFrom="right"
+                  title="Notifications"
+                  returnFocusRef={notificationButtonRef}
+                >
                   <SlideOverNotifications
                     loading={loading}
                     notifications={
@@ -582,8 +591,8 @@ function OEHeader({
                     setShowRead={setShowRead}
                     markAllNotificationsAsRead={markAllNotificationsAsRead}
                   />
-                )}
-              </SlideOver>
+                </SlideOver>
+              )}
             </div>
           )}
         </div>

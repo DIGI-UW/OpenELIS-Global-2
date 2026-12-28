@@ -151,6 +151,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                 .orElseThrow(() -> new IllegalArgumentException("Analyzer connection not found"));
         int recoveredCount = 0;
         Set<Long> touchedRuns = new LinkedHashSet<>();
+        MappingInForce inForce = new MappingInForce(analyzer);
         // Retry the stored normalized observation using the current local mapping.
         for (AnalyzerResults held : analyzerResultsService.findHeldMappingResultsByAnalyzer(analyzerId)) {
             if (AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE.equals(held.getImportIssueReason())) {
@@ -184,7 +185,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
             var contract = new AnalyzerNormalizedResultContract(held.getSourceMessageId(), held.getSourceConnectionId(),
                     held.getSourceProfileId(), held.getSourceProfileRevision(), held.getSourceProtocol(),
                     List.of(source), List.of());
-            List<AnalyzerResults> mapped = mapResults(contract, analyzer);
+            List<AnalyzerResults> mapped = mapResults(contract, analyzer, inForce);
             // The lab now excludes this record or its value: a new delivery would not
             // stage it, so the held row leaves review. Its bundle stays on the receipt.
             if (mapped.isEmpty()) {
@@ -210,6 +211,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     row.setInstrumentPatientName(held.getInstrumentPatientName());
                     row.setInstrumentSampleFlags(held.getInstrumentSampleFlags());
                     row.setArrivalReading(held.getArrivalReading());
+                    row.setInstrumentReading(held.isInstrumentReading());
                 });
                 analyzerResultsService.insertAnalyzerResults(others, effectiveActor);
                 resultRunService.addRows(held.getRunId(), others.size());
@@ -228,6 +230,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
             recovered.setInstrumentPatientName(held.getInstrumentPatientName());
             recovered.setInstrumentSampleFlags(held.getInstrumentSampleFlags());
             recovered.setArrivalReading(held.getArrivalReading());
+            recovered.setInstrumentReading(held.isInstrumentReading());
             recovered.setLastupdated(held.getLastupdated());
             recovered.setSysUserId(effectiveActor);
             recovered.setRunId(held.getRunId());
@@ -246,6 +249,11 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
     }
 
     private List<AnalyzerResults> mapResults(AnalyzerNormalizedResultContract contract, Analyzer analyzer) {
+        return mapResults(contract, analyzer, new MappingInForce(analyzer));
+    }
+
+    private List<AnalyzerResults> mapResults(AnalyzerNormalizedResultContract contract, Analyzer analyzer,
+            MappingInForce inForce) {
         if ("SETUP".equals(contract.deliveryPurpose()) || analyzer.getStatus() == Analyzer.AnalyzerStatus.VALIDATION
                 || (analyzer.getStatus() == Analyzer.AnalyzerStatus.SETUP && !analyzer.isActive())
                 || (analyzer.getStatus() == Analyzer.AnalyzerStatus.INACTIVE
@@ -254,13 +262,7 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     .map(result -> held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_SETUP_CAPTURE))
                     .toList();
         }
-        if (analyzer.getMapping() == null || analyzer.getMapping().getId() == null) {
-            throw new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.missingMapping",
-                    "Analyzer has no mapping in force");
-        }
-        AnalyzerMappingSnapshot binding = mappingService.findById(analyzer.getMapping().getId()).orElseThrow(
-                () -> new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.missingMapping",
-                        "Analyzer mapping does not exist"));
+        AnalyzerMappingSnapshot binding = inForce.binding();
         // Canonical record codes are scoped to their profile ID, not its parser
         // revision.
         // An unrelated profile needs its own approved binding; retain that work for
@@ -270,13 +272,8 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
                     .map(result -> held(contract, result, analyzer, AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST))
                     .toList();
         }
-        AnalyzerMappingCatalogState catalogState = AnalyzerMappingCatalogState.load(mappingCatalogService);
-        Mapping mapping = new Mapping(
-                binding.tests().stream().collect(Collectors.toMap(AnalyzerMappingRowKey::of, row -> row)),
-                binding.results().stream().collect(Collectors.toMap(
-                        row -> new ResultKey(AnalyzerMappingRowKey.of(row), row.getId().getRawValue()), row -> row)),
-                catalogState, catalogState.validate(binding));
-        boolean confirmed = confirmationService.hasMatchingConfirmation(binding);
+        Mapping mapping = inForce.mapping();
+        boolean confirmed = inForce.confirmed();
         return contract.results().stream()
                 .flatMap(result -> toStagedResults(contract, result, analyzer, mapping, confirmed).stream()).toList();
     }
@@ -445,6 +442,27 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
         row.setAssayName(result.assayName());
         row.setAssayVersion(result.assayVersion());
         row.setInstrumentOperator(result.operator());
+        row.setInstrumentReading(isInstrumentReading(contract, result));
+    }
+
+    /**
+     * A record that names no assay, sent in the same delivery as a result of the
+     * same sample that names one, is a probe or cycle reading of that assay, not a
+     * result of the sample: a GeneXpert result line names its assay (R.3.5), its
+     * readings do not. HL7 and file analyzers name no assay, so none of their
+     * records is a reading. A main record is the result itself.
+     */
+    private static boolean isInstrumentReading(AnalyzerNormalizedResultContract contract,
+            AnalyzerNormalizedResultContract.Result result) {
+        if (isBlank(result.subIdentity()) || !isBlank(result.assayName())) {
+            return false;
+        }
+        return contract.results().stream().anyMatch(other -> other != result
+                && Objects.equals(other.accessionNumber(), result.accessionNumber()) && !isBlank(other.assayName()));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /** Record mapped controls against local QC targets. */
@@ -524,5 +542,57 @@ public class AnalyzerNormalizedResultImportServiceImpl implements AnalyzerNormal
     private record Mapping(Map<AnalyzerMappingRowKey, AnalyzerMappingTest> tests,
             Map<ResultKey, AnalyzerMappingResult> results, AnalyzerMappingCatalogState catalogState,
             AnalyzerMappingCatalogState.Validation catalog) {
+    }
+
+    /**
+     * The analyzer's mapping in force, its check against the catalog and its
+     * confirmation, each read once for all the results one delivery or one retry
+     * stages. A retry stages each held result on its own; reading these again for
+     * each one cost about 0.8 s a held result (OGC-1791).
+     */
+    private final class MappingInForce {
+        private final Analyzer analyzer;
+        private AnalyzerMappingSnapshot binding;
+        private Mapping mapping;
+        private Boolean confirmed;
+
+        private MappingInForce(Analyzer analyzer) {
+            this.analyzer = analyzer;
+        }
+
+        private AnalyzerMappingSnapshot binding() {
+            if (binding == null) {
+                if (analyzer.getMapping() == null || analyzer.getMapping().getId() == null) {
+                    throw new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.missingMapping",
+                            "Analyzer has no mapping in force");
+                }
+                binding = mappingService.findById(analyzer.getMapping().getId()).orElseThrow(
+                        () -> new AnalyzerNormalizedResultImportException("analyzer.fhirImport.error.missingMapping",
+                                "Analyzer mapping does not exist"));
+            }
+            return binding;
+        }
+
+        private Mapping mapping() {
+            if (mapping == null) {
+                AnalyzerMappingSnapshot current = binding();
+                AnalyzerMappingCatalogState catalogState = AnalyzerMappingCatalogState.load(mappingCatalogService);
+                mapping = new Mapping(
+                        current.tests().stream().collect(Collectors.toMap(AnalyzerMappingRowKey::of, row -> row)),
+                        current.results().stream()
+                                .collect(Collectors.toMap(
+                                        row -> new ResultKey(AnalyzerMappingRowKey.of(row), row.getId().getRawValue()),
+                                        row -> row)),
+                        catalogState, catalogState.validate(current));
+            }
+            return mapping;
+        }
+
+        private boolean confirmed() {
+            if (confirmed == null) {
+                confirmed = confirmationService.hasMatchingConfirmation(binding());
+            }
+            return confirmed;
+        }
     }
 }

@@ -316,6 +316,26 @@ public class AnalyzerMappingEditorServiceTest {
     }
 
     @Test
+    public void eachRowSaysWhetherTheProfileDeclaresItSoAHeldCodeIsNotTakenForACodelessProfileTest() throws Exception {
+        AnalyzerResults held = new AnalyzerResults();
+        held.setRawTestCode("VENDOR-NEW-42");
+        held.setRawResultValue("INDETERMINATE");
+        held.setResult("INDETERMINATE");
+        held.setResultType("A");
+        held.setImportIssueReason(AnalyzerResults.IMPORT_ISSUE_UNKNOWN_TEST);
+        analyzerWithLatest(currentMapping());
+        when(analyzerResultsService.findHeldMappingResultsByAnalyzer("42")).thenReturn(List.of(held));
+        when(mappingCatalogService.searchActiveTests(null)).thenReturn(activeTests());
+
+        AnalyzerMappingView view = service.getMapping("42");
+
+        assertEquals(List.of("RAW-A", "RAW-B", "RAW-C", "VENDOR-NEW-42"),
+                view.tests().stream().map(AnalyzerMappingView.TestRow::rawCode).toList());
+        assertEquals(List.of(true, true, true, false),
+                view.tests().stream().map(AnalyzerMappingView.TestRow::declared).toList());
+    }
+
+    @Test
     public void mappingARowThatWasOffTurnsItOnWhileLeavingAnotherOffRowAlone() throws Exception {
         AnalyzerMappingSnapshot current = currentMapping();
         current.tests().get(1).setEnabled(false);
@@ -893,8 +913,8 @@ public class AnalyzerMappingEditorServiceTest {
                   "protocol":{"name":"ASTM","version":"LIS2-A2"},
                   "transport":["TCP/IP"],
                   "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":false},
-                  "capabilities":{"inboundResults":true,"outboundOrders":false,"connectionTest":true},
-                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP","aggregationMode":"PER_MESSAGE"},
+                  "capabilities":{"outboundOrders":false},
+                  "configDefaults":{"connectionRole":"SERVER","transport":"TCP/IP"},
                   "catalog":{
                     "revision":2,
                     "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

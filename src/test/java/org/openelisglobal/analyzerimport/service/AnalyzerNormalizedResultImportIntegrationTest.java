@@ -743,6 +743,106 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
         assertFalse("the mapped main record still lands", stagedOn(staged, null).isReadOnly());
     }
 
+    /**
+     * A GeneXpert result line names its assay (R.3.5); the probe and cycle readings
+     * sent with it for the same sample name none. Each reading is marked when it
+     * arrives, held or staged, and the assay's own result is not.
+     */
+    @Test
+    public void theReadingsSentWithAnAssayNamedResultAreMarkedAsInstrumentReadings() throws Exception {
+        bindViralLoadRecords();
+        Observation main = number(record(null, "^1009.64"), "1009.64", null);
+        main.getMethod().setText("Xpert HIV-1 Viral Load XC");
+        Observation log = number(record("&LOG", "^3.00"), "3.00", null);
+        log.getMethod().setText("Xpert HIV-1 Viral Load XC");
+        Observation otherSample = number(record("HIV-1&Delta Ct", "^2.1"), "2.1", null);
+        Bundle bundle = viralLoadBundle(main, log, number(record("HIV-1&Ct", "^27.1"), "27.1", null),
+                number(record("HIV-1&EndPt", "^257.0"), "257.0", null), otherSample);
+        Specimen other = bundle.getEntry().stream().map(entry -> entry.getResource()).filter(Specimen.class::isInstance)
+                .map(Specimen.class::cast).findFirst().orElseThrow().copy();
+        other.setId("other-sample");
+        other.getIdentifierFirstRep().setValue("ACC-OTHER-SAMPLE");
+        bundle.addEntry().setFullUrl("urn:uuid:other-sample").setResource(other);
+        otherSample.getSpecimen().setReference("urn:uuid:other-sample");
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(bundle, "1", sender.pin());
+
+        List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
+        assertEquals(5, staged.size());
+        assertFalse("the assay's own result", withSubIdentity(staged, "").isInstrumentReading());
+        assertFalse("a record that names its assay", withSubIdentity(staged, "&LOG").isInstrumentReading());
+        AnalyzerResults otherRow = withSubIdentity(staged, "HIV-1&Delta Ct");
+        assertEquals("ACC-OTHER-SAMPLE", otherRow.getInstrumentSpecimenId());
+        assertFalse("another sample's record", otherRow.isInstrumentReading());
+        assertTrue("a staged reading", withSubIdentity(staged, "HIV-1&Ct").isInstrumentReading());
+        AnalyzerResults endPoint = withSubIdentity(staged, "HIV-1&EndPt");
+        assertTrue(endPoint.isReadOnly());
+        assertTrue("a held reading", endPoint.isInstrumentReading());
+    }
+
+    /**
+     * HL7 and file analyzers send component records and never an assay name, so no
+     * record of theirs is told apart as a reading.
+     */
+    @Test
+    public void noRecordIsMarkedAsAReadingWhenNoResultOfTheSampleNamesItsAssay() throws Exception {
+        bindViralLoadRecords();
+        Bundle bundle = viralLoadBundle(number(record(null, "^1009.64"), "1009.64", null),
+                number(record("HIV-1&Ct", "^27.1"), "27.1", null),
+                number(record("HIV-1&EndPt", "^257.0"), "257.0", null));
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+
+        importService.importBundle(bundle, "1", sender.pin());
+
+        List<AnalyzerResults> staged = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
+        assertEquals(3, staged.size());
+        assertTrue(staged.stream().noneMatch(AnalyzerResults::isInstrumentReading));
+    }
+
+    /**
+     * Apply and retry rebuilds a held row from its own observation, without the
+     * result that named the assay, which may be accepted and gone by then. The row
+     * keeps the mark it got on arrival, and so does the call it now stages beside
+     * its number.
+     */
+    @Test
+    public void aHeldReadingKeepsItsMarkWhenItsMappingIsAppliedLater() throws Exception {
+        bindViralLoadRecords();
+        Observation main = number(record(null, "^1009.64"), "1009.64", null);
+        main.getMethod().setText("Xpert HIV-1 Viral Load XC");
+        Observation endPoint = number(record("HIV-1&EndPt", "DETECTED^257.0"), "257.0", null);
+        endPoint.addInterpretation(callPart(new Coding(INTERPRETATION, "DET", "Detected")));
+        Bundle bundle = viralLoadBundle(main, endPoint);
+        confirm(bindings.findById(String.valueOf(MAPPING_ID)).orElseThrow());
+        importService.importBundle(bundle, "1", sender.pin());
+        AnalyzerResults mainRow = withSubIdentity(resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID)), "");
+        resultsService.delete(mainRow.getId(), "1");
+
+        jdbc.update("INSERT INTO clinlims.test_result_component"
+                + " (id, test_id, code, label, display_order, is_active) VALUES ('comp-EndPt', ?, 'EndPt',"
+                + " 'EndPt', 1, 'Y')", TEST_ID);
+        var bound = bindings.appendRevision(analyzer(),
+                new AnalyzerMappingDraft(
+                        List.of(new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.BOUND,
+                                String.valueOf(TEST_ID), null, null, null, "", "comp-call"),
+                                new AnalyzerMappingTestDraft("HIVVL", AnalyzerMappingState.BOUND,
+                                        String.valueOf(TEST_ID), "comp-EndPt", null, null, "HIV-1&EndPt", "comp-call")),
+                        List.of()),
+                "1");
+        confirm(bound);
+        localState.applyMapping(String.valueOf(ANALYZER_ID), bound.mapping().getId(),
+                bound.mapping().getRevisionNumber(), bound.mapping().getMappingFingerprint(), "1");
+
+        List<AnalyzerResults> recovered = resultsService.getResultsbyAnalyzer(String.valueOf(ANALYZER_ID));
+        assertEquals("the number and the call", 2, recovered.size());
+        assertTrue("the reading now lands", recovered.stream().noneMatch(AnalyzerResults::isReadOnly));
+        assertEquals("257.0", stagedOn(recovered, "comp-EndPt").getResult());
+        assertTrue("the number stays a reading", stagedOn(recovered, "comp-EndPt").isInstrumentReading());
+        assertEquals("DETECTED", stagedOn(recovered, "comp-call").getResult());
+        assertTrue("and so does its call", stagedOn(recovered, "comp-call").isInstrumentReading());
+    }
+
     @Test
     public void theNumberIsNeverHeldAsAnUnknownAnswerWhenTheCallHasAnswers() throws Exception {
         bindViralLoadRecords();
@@ -1006,6 +1106,11 @@ public class AnalyzerNormalizedResultImportIntegrationTest extends BaseWebContex
     private static AnalyzerResults stagedOn(List<AnalyzerResults> staged, String componentId) {
         return staged.stream().filter(row -> java.util.Objects.equals(componentId, row.getComponentId())).findFirst()
                 .orElseThrow(() -> new AssertionError("nothing staged on " + componentId));
+    }
+
+    private static AnalyzerResults withSubIdentity(List<AnalyzerResults> staged, String subIdentity) {
+        return staged.stream().filter(row -> subIdentity.equals(row.getRawSubIdentity())).findFirst()
+                .orElseThrow(() -> new AssertionError("no row for " + subIdentity));
     }
 
     @Test
