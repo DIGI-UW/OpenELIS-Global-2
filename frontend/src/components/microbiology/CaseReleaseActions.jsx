@@ -268,7 +268,10 @@ export default function CaseReleaseActions({
                 id="confirm-newer-ast-release"
                 labelText={intl.formatMessage(
                   { id: "microbiology.release.astNewerAttempt" },
-                  { count: newerIds.length },
+                  {
+                    count: newerIds.length,
+                    agents: intl.formatList(shown.astNewerAttemptAgents || []),
+                  },
                 )}
                 checked={confirmNewer}
                 onChange={(_, { checked }) => setConfirmNewer(checked)}

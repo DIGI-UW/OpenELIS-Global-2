@@ -14238,7 +14238,7 @@
   "microbiology.release.astNotPerformed.reason.REFERRED": "Isolate referred for susceptibility testing",
   "microbiology.release.astNotPerformed.laboratory": "Laboratory that performed the testing",
   "microbiology.release.astNotPerformed.invalid": "The reason for releasing without susceptibility results is incomplete or no longer applies. Check it and try again.",
-  "microbiology.release.astNewerAttempt": "{count} {count, plural, one {agent has} other {agents have}} a newer validated attempt than the result on the report. Release anyway.",
+  "microbiology.release.astNewerAttempt": "{agents} {count, plural, one {has} other {have}} a newer validated attempt than the result on the report. Release anyway.",
   "microbiology.bench.attentionOnly": "Needs attention",
   "microbiology.bench.due": "Due at",
   "microbiology.bench.inoculationPairRequired": "Select cases with the same specimen type and a culture test they share.",

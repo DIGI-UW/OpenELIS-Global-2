@@ -143,7 +143,7 @@ export async function runMicrobiologyAstReportingWorkflow(
     "Verify that the earlier issued report remains unchanged",
   );
   await versions.selectOption("");
-  await releaseFinalReport(page, 1);
+  await releaseFinalReport(page, true);
   await expect(versions.locator("option")).toHaveCount(4, {
     timeout: LONG_TIMEOUT,
   });

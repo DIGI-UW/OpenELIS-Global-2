@@ -1209,7 +1209,9 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
 
-        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
+        var form = readiness.getReadiness(c.getId());
+        assertEquals(List.of(repeated.get(0).getId()), form.astNewerAttemptReadingIds);
+        assertEquals(List.of("ISO-1 " + reference.antibiotic().getDisplayName()), form.astNewerAttemptAgents);
     }
 
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {

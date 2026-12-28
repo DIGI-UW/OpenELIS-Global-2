@@ -39,6 +39,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
     private org.openelisglobal.common.services.IStatusService statuses;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroIncomingItemDAO incoming;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAstReadingDAO readings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAntibioticDAO antibiotics;
     private final MicroCaseDAO caseDAO;
     private final MicroIsolateDAO isolateDAO;
     private final MicroAstRunDAO astRunDAO;
@@ -142,7 +146,12 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
                 readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
                         .filter(id -> !chosen.contains(id)).count();
-                readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
+                for (String readingId : choices.newerAttemptReadingIds(isolate.getId())) {
+                    readiness.astNewerAttemptReadingIds.add(readingId);
+                    var antibioticId = readings.get(readingId).orElseThrow().getAntibioticId();
+                    readiness.astNewerAttemptAgents.add(isolate.getIsolateLabel() + " "
+                            + antibiotics.get(antibioticId).orElseThrow().getDisplayName());
+                }
             }
             boolean unreviewedWork = activeRuns.stream()
                     .anyMatch(run -> "QC_FAILED".equals(run.getStatus()) || "FAILED".equals(run.getQcState()));
