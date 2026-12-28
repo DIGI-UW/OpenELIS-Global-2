@@ -558,8 +558,8 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), "9303");
         releasedAt(culture, 4, "2026-12-17 18:15:00");
 
-        String fourth = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
-                " ");
+        var fourthPrint = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        String fourth = PdfText.of(fourthPrint.getPdf()).replaceAll("\\s+", " ");
 
         assertTrue(second, second.contains(
                 "Version 2. Corrected report. Replaces the report issued " + reportTime("2026-12-17 17:48:00") + "."));
@@ -567,38 +567,35 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                 "Version 4. Corrected report. Replaces the report issued " + reportTime("2026-12-17 18:09:00") + "."));
         assertTrue(fourth, fourth.contains("Tom Bench, " + reportTime("2026-12-17 18:15:00")));
         assertFalse(fourth, fourth.contains(reportTime("2026-12-17 17:48:00")));
+        assertEquals(4, fourthPrint.getVersion());
+        assertEquals(Integer.valueOf(4), storedVersion());
     }
 
     @Test
-    public void aCultureOnlyOrderStoresTheVersionItsReportPrints() throws Exception {
+    public void aCultureOnlyOrderPrintedBeforeItsFirstReleaseDoesNotPrintAnEarlierVersionAfterIt() throws Exception {
         MicroCase culture = openCase();
         for (String analysisId : List.of("9302", "9303", "9305")) {
             link(culture, analysisId, MicroCaseRole.DIRECT);
         }
         jdbcTemplate.update("UPDATE clinlims.analysis SET released_date = ? WHERE id = 9301",
                 Timestamp.valueOf("2026-12-17 17:48:00"));
+        assertEquals(1, reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getVersion());
+        issuedAt(1, "2026-12-17 17:52:00");
         microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
         setReleaseState(culture, "FINAL_RELEASED");
-        releasedAt(culture, 1, "2026-12-17 17:48:00");
-        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
-        issuedAt(1, "2026-12-17 17:52:00");
-        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
-        releasedAt(culture, 2, "2026-12-17 17:59:00");
-        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
-        issuedAt(2, "2026-12-17 18:01:00");
-        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin"), "9302");
-        releasedAt(culture, 3, "2026-12-17 18:09:00");
-        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), "9303");
-        releasedAt(culture, 4, "2026-12-17 18:15:00");
+        releasedAt(culture, 1, "2026-12-17 17:59:00");
 
         var printed = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
 
         String text = PdfText.of(printed.getPdf()).replaceAll("\\s+", " ");
-        assertTrue(text, text.contains("Version 4."));
-        assertEquals(4, printed.getVersion());
-        assertEquals(Integer.valueOf(4),
-                jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
-                        Integer.class, Long.valueOf(SAMPLE)));
+        assertTrue(text, text.contains("Version 2 · Issued"));
+        assertEquals(2, printed.getVersion());
+        assertEquals(Integer.valueOf(2), storedVersion());
+    }
+
+    private Integer storedVersion() {
+        return jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
+                Integer.class, Long.valueOf(SAMPLE));
     }
 
     @Test
