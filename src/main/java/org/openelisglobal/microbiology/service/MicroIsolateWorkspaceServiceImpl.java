@@ -47,6 +47,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     private final ReferralReasonService reasons;
     private final TestSectionService units;
     private final MicroCaseContextService caseContext;
+    private final MicroReferringResultService referring;
 
     public MicroIsolateWorkspaceServiceImpl(org.openelisglobal.method.service.MethodService methods,
             MicroCaseAmendmentDAO amendments, MicroCaseDAO cases, MicroIsolateDAO isolates,
@@ -55,8 +56,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             SampleItemService sampleItems, TypeOfSampleService sampleTypes, TypeOfSampleTestService sampleTests,
             MicroCaseMembershipService membership, MicroCaseResultService results, ReferralDAO referrals,
             ReferralSetService referralSets, OrganizationService organizations, ReferralReasonService reasons,
-            TestSectionService units, MicroCaseContextService caseContext) {
+            TestSectionService units, MicroCaseContextService caseContext, MicroReferringResultService referring) {
         this.caseContext = caseContext;
+        this.referring = referring;
         this.methods = methods;
         this.amendments = amendments;
         this.cases = cases;
@@ -118,6 +120,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
         form.referringOrganizationId = caseContext.referringSiteId(c.getSampleId());
+        all.stream().filter(i -> i.getReceivedFromOrganizationId() != null)
+                .forEach(i -> form.referringResults.put(i.getId(), referring.get(i.getId())));
         form.referrals = linked.stream()
                 .map(r -> new MicroIsolateWorkspaceForm.Referral(r.getId(), r.getAnalysis().getSampleItem().getId(),
                         r.getAnalysis().getTest().getName(),
@@ -149,6 +153,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 .map(o -> new IdValuePair(o.getId(), o.getOrganizationName())).toList();
         f.referralOrganizations = referralLabs().stream().map(o -> new IdValuePair(o.getId(), o.getOrganizationName()))
                 .toList();
+        f.antibiotics = referring.agentOptions();
         f.reasons = reasons.getAllReferralReasons().stream().map(r -> new IdValuePair(r.getId(), r.getLocalizedName()))
                 .toList();
         f.sources = cultures.getSources(caseId).stream().filter(s -> !s.isRejected())
@@ -266,6 +271,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             if (trim(r.reportedOrganismId) != null)
                 requireOrganism(r.reportedOrganismId);
             text(r.reportedOrganismText, 255, trim(r.reportedOrganismId) == null);
+            text(r.reportedIdentificationMethod, 100, false);
+            text(r.reportedPerformer, 255, false);
             var originalType = r.originalSpecimenTypeId == null ? null : sampleTypes.get(r.originalSpecimenTypeId);
             if (originalType == null || !originalType.getIsActive() || originalType.isMicrobiologyIsolate())
                 bad("ORIGINAL_SPECIMEN_REQUIRED");
@@ -273,6 +280,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             i.setReceivedFromOrganizationId(org.getId());
             i.setReportedOrganismId(trim(r.reportedOrganismId));
             i.setReportedOrganismText(trim(r.reportedOrganismText));
+            i.setReportedIdentificationMethod(trim(r.reportedIdentificationMethod));
+            i.setReportedPerformer(trim(r.reportedPerformer));
             i.setSysUserId(actor);
             isolates.update(i);
             audit(caseId, "RECEIVED_ISOLATE_ORIGIN",
@@ -298,6 +307,16 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
         case "test" -> {
             var sample = ensureSampleItem(c, i, r.sampleTypeId, "TESTING", actor);
             addTest(caseId, sample.getId(), r.testId, actor);
+        }
+        case "referring-ast" -> {
+            var sources = cultures.getSources(caseId);
+            if (senderCarrier(i, isolates.getWorkspace(caseId), sources).filter(j -> j.getId().equals(i.getId()))
+                    .isEmpty())
+                bad("SENDER_REQUIRED");
+            int agents = referring.save(i, r.referringAst, actor);
+            audit(caseId, "REFERRING_AST_RECORDED",
+                    "Referring laboratory AST recorded for isolate " + i.getIsolateLabel() + ": " + agents + " agents",
+                    json("isolateId", isolateId), actor);
         }
         default -> bad("ACTION");
         }
