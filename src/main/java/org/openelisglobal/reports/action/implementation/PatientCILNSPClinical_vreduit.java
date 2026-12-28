@@ -50,6 +50,7 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -371,6 +372,9 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 continue;
             }
             MicroPatientReportForm.Version cultureRelease = cultureRelease(work.microReports.get(analysis.getId()), 0);
+            if (cultureRelease != null && MicroReportVersionType.PRELIMINARY.name().equals(cultureRelease.type())) {
+                cultureRelease = null;
+            }
             if (cultureRelease != null) {
                 released = cultureRelease.at();
             }

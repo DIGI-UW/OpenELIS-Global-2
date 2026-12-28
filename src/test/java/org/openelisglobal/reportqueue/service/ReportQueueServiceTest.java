@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +37,7 @@ import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.microbiology.service.MicroPatientReportService;
 import org.openelisglobal.microbiology.service.MicroReportProjectionResult;
 import org.openelisglobal.microbiology.service.MicroReportProjectionService;
+import org.openelisglobal.microbiology.service.MicroReportReleaseService;
 import org.openelisglobal.microbiology.service.MicroReportVersionService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAmendment;
@@ -49,9 +51,12 @@ import org.openelisglobal.reportqueue.dto.ReportQueueRequest;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDTO;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDetailDTO;
 import org.openelisglobal.reportqueue.service.ReportQueueService.PrintOutcome;
+import org.openelisglobal.role.service.RoleService;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -111,6 +116,18 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private SampleOrderOverrideService overrideService;
+
+    @Autowired
+    private MicroReportReleaseService microReleases;
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private SystemUserService systemUserService;
+
+    @Autowired
+    private RoleService roleService;
 
     private String originalBillingLabel;
 
@@ -550,6 +567,39 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                 "Version 4. Corrected report. Replaces the report issued " + reportTime("2026-12-17 18:09:00") + "."));
         assertTrue(fourth, fourth.contains("Tom Bench, " + reportTime("2026-12-17 18:15:00")));
         assertFalse(fourth, fourth.contains(reportTime("2026-12-17 17:48:00")));
+    }
+
+    @Test
+    public void aPreliminaryReleaseLeavesTheResultsValidatorAsWhoValidatedAndReleasedThem() throws Exception {
+        MicroCase culture = openCase();
+        history("9301", "9301", "2026-10-01 10:15:00.400");
+        ensureSystemRole(Constants.ROLE_RESULTS);
+        userService.saveUserLabUnitRoles(systemUserService.get("9303"),
+                Map.of("9301", Set.of(roleService.getRoleByName(Constants.ROLE_RESULTS).getId())), ADMIN);
+        try {
+            microReleases.releasePreliminary(culture.getId(), "9303");
+
+            String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
+                    " ");
+
+            assertTrue(text, text.contains("Sarah Chen, " + reportTime("2026-10-01 10:15:00")));
+            assertFalse(text, text.contains("Tom Bench"));
+        } finally {
+            removeLabUnits("9303");
+        }
+    }
+
+    private void removeLabUnits(String user) {
+        Integer userId = Integer.valueOf(user);
+        List<Long> maps = jdbcTemplate.queryForList(
+                "SELECT lab_unit_role_map_id FROM clinlims.lab_unit_roles WHERE system_user_id = ?", Long.class,
+                userId);
+        jdbcTemplate.update("DELETE FROM clinlims.lab_unit_roles WHERE system_user_id = ?", userId);
+        for (Long map : maps) {
+            jdbcTemplate.update("DELETE FROM clinlims.lab_roles WHERE lab_unit_role_map_id = ?", map);
+            jdbcTemplate.update("DELETE FROM clinlims.lab_unit_role_map WHERE lab_unit_role_map_id = ?", map);
+        }
+        jdbcTemplate.update("DELETE FROM clinlims.user_lab_unit_roles WHERE system_user_id = ?", userId);
     }
 
     @Test
