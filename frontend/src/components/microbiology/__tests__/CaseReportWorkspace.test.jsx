@@ -160,6 +160,15 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
+it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
+  show(undefined, undefined, {
+    ...report(),
+    classification: "FIRST_LINE_SUSCEPTIBLE",
+  });
+  expect(
+    await screen.findByText("Susceptible to first-line drugs tested"),
+  ).toBeInTheDocument();
+});
 it("allows partial release by a results technician without final-release rights", async () => {
   const service = show({ canWrite: true, canValidate: false });
   service.releaseReport.mockResolvedValue({});

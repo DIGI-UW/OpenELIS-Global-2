@@ -33,8 +33,18 @@ public class TestedElsewhereServiceIntegrationTest extends BaseWebContextSensiti
     @Autowired
     private OrderTestTestedElsewhereDAO testedElsewhereDAO;
 
+    /**
+     * Fixtures of other classes replace the sample types and localizations, so the
+     * panel name and the order's sample type are inserted here rather than read
+     * from the seed rows; the class failed when it ran after one of them.
+     */
     @Before
     public void setUpFixture() throws Exception {
+        jdbcTemplate.update("INSERT INTO clinlims.localization (id, description, lastupdated)"
+                + " VALUES (987700, 'TEW Test Panel', NOW()) ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update("INSERT INTO clinlims.type_of_sample (id, description, domain, is_active, sort_order,"
+                + " name_localization_id, lastupdated) VALUES (987700, 'TEW Serum', 'H', true, 987700, 987700, NOW())"
+                + " ON CONFLICT (id) DO NOTHING");
         executeDataSetWithStateManagement("testdata/tested-elsewhere-service.xml");
     }
 
