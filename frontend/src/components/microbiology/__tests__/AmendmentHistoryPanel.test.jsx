@@ -257,6 +257,28 @@ describe("AmendmentHistoryPanel", () => {
     );
   });
 
+  it("says in words why the server refused the release signature", async () => {
+    const service = baseService();
+    service.releaseAmendedReport.mockResolvedValue({
+      status: 400,
+      message: "MICROBIOLOGY_RELEASE_SIGNATURE_INVALID",
+    });
+    renderPanel({ finalReleaseState: "AMENDMENT_IN_PROGRESS", service });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Release amended report" }),
+    );
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.release.signatureInvalid"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows lifecycle errors and only relocks after a successful amended release", async () => {
     const user = userEvent.setup();
     const service = baseService();

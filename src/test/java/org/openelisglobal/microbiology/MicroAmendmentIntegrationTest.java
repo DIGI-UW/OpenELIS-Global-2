@@ -54,6 +54,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstMethod;
 import org.openelisglobal.microbiology.valueholder.MicroAstReportChoice;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseActivityType;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
 import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
@@ -85,6 +86,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
 
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroCaseActivityDAO caseActivities;
     @Autowired
     private AnalysisService analysisService;
 
@@ -780,10 +783,13 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
                             () -> reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(),
                                     List.of(), List.of(), signed))
                             .getMessage());
+            Long amendedSignature = releaseSignature(fixture.userId(), reportOf(fixture), now());
             reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), List.of(), List.of(),
-                    releaseSignature(fixture.userId(), reportOf(fixture), now()));
+                    amendedSignature);
             assertEquals(MicroReportVersionType.AMENDED.name(),
                     reportVersionService.getVersions(fixture.caseId()).getLast().getReleaseType());
+            assertEquals(signed, signatureOnActivity(fixture, MicroCaseActivityType.FINAL_REPORT_RELEASED));
+            assertEquals(amendedSignature, signatureOnActivity(fixture, MicroCaseActivityType.AMENDMENT_RELEASED));
         } finally {
             signaturesOn(false);
         }
@@ -796,6 +802,17 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         signaturesOn(false);
 
         assertEquals("FINAL_RELEASED", releaseWith(fixture, null).getFinalReleaseState());
+    }
+
+    private Long signatureOnActivity(FinalCase fixture, MicroCaseActivityType type) {
+        var activity = caseActivities.getByCaseId(fixture.caseId()).stream()
+                .filter(a -> type.name().equals(a.getActivityType())).findFirst().orElseThrow();
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(activity.getStructuredData())
+                    .path("signatureId").asLong();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private record FinalCase(String caseId, String isolateId, String organismId, String panelId,
