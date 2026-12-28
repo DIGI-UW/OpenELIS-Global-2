@@ -11,17 +11,23 @@ import {
 
 const english = createIntl({ locale: "en", messages: en });
 const british = createIntl({ locale: "en-GB", messages: en });
-/** French the way the app loads it: English fills every key not yet translated. */
-const french = createIntl({ locale: "fr", messages: { ...en, ...fr } });
-
 const UNTRANSLATED = "sortQaEvents";
+const UNTRANSLATED_ID = `siteInformation.description.${UNTRANSLATED}` as const;
+/**
+ * French the way the app loads it. One description is held at its English text,
+ * which is what a reader gets both while fr.json lacks the key and after a
+ * Transifex sync copies the English over, so no sync can change these tests.
+ */
+const french = createIntl({
+  locale: "fr",
+  messages: { ...en, ...fr, [UNTRANSLATED_ID]: en[UNTRANSLATED_ID] },
+});
+
 const TRANSLATED = "useMultiLevelValidation";
 const FROM_SERVER = "Trier les non-conformités par ordre alphabétique";
 
 describe("settingInstruction", () => {
   it("keeps the server's French while the catalogue's entry is still English", () => {
-    expect(fr[`siteInformation.description.${UNTRANSLATED}`]).toBeUndefined();
-
     expect(settingInstruction(french, UNTRANSLATED, FROM_SERVER, true)).toBe(
       FROM_SERVER,
     );
@@ -30,26 +36,7 @@ describe("settingInstruction", () => {
   it("shows the catalogue's English over the server's English fallback", () => {
     expect(
       settingInstruction(french, UNTRANSLATED, "Turning on will sort", false),
-    ).toBe(en[`siteInformation.description.${UNTRANSLATED}`]);
-  });
-
-  it("treats a catalogue entry Transifex copied over in English as untranslated", () => {
-    const copied = createIntl({
-      locale: "fr",
-      messages: {
-        ...en,
-        ...fr,
-        [`siteInformation.description.${UNTRANSLATED}`]:
-          en[`siteInformation.description.${UNTRANSLATED}`],
-      },
-    });
-
-    expect(settingInstruction(copied, UNTRANSLATED, FROM_SERVER, true)).toBe(
-      FROM_SERVER,
-    );
-    expect(settingInstruction(copied, UNTRANSLATED, "Stored", false)).toBe(
-      en[`siteInformation.description.${UNTRANSLATED}`],
-    );
+    ).toBe(en[UNTRANSLATED_ID]);
   });
 
   it("shows the French catalogue text once the key is translated", () => {
@@ -66,13 +53,13 @@ describe("settingInstruction", () => {
     ["en-GB", british],
   ])("shows the catalogue text in English (%s)", (_, intl) => {
     expect(settingInstruction(intl, UNTRANSLATED, "stored text", false)).toBe(
-      en[`siteInformation.description.${UNTRANSLATED}`],
+      en[UNTRANSLATED_ID],
     );
   });
 
   it("falls back to the catalogue's English when the server sends nothing", () => {
     expect(settingInstruction(french, UNTRANSLATED, "", true)).toBe(
-      en[`siteInformation.description.${UNTRANSLATED}`],
+      en[UNTRANSLATED_ID],
     );
   });
 
