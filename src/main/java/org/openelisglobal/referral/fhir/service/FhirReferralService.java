@@ -12,6 +12,28 @@ public interface FhirReferralService {
     Bundle referAnalysisesToOrganization(Referral referral) throws FhirLocalPersistingException;
 
     /**
+     * Sends the referral to its reference laboratory as
+     * {@link #referAnalysisesToOrganization} does, and records whether it got
+     * there: a referral whose Task did not reach a configured FHIR store is kept as
+     * not sent, so that Reference Lab Results lists it as not sent and it is sent
+     * again once the store answers (OGC-1802). A site with no store has nothing to
+     * send and keeps nothing as not sent.
+     *
+     * @return false when the referral is kept as not sent
+     */
+    boolean sendReferral(Referral referral);
+
+    /**
+     * Sends again a referral kept as not sent that still awaits its reference
+     * laboratory (OGC-1802).
+     *
+     * @return false when the store still did not take it
+     * @throws IllegalArgumentException when there is no such referral
+     * @throws IllegalStateException    when the referral is not waiting to be sent
+     */
+    boolean resendReferral(String referralId);
+
+    /**
      * Publish the Manual Entry completion of a referral to the FHIR store: PUTs the
      * Task to status=completed (with an output reference to a fresh
      * DiagnosticReport), the ServiceRequest to status=completed, and publishes the

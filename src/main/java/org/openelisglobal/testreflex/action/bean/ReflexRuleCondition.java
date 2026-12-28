@@ -1,5 +1,9 @@
 package org.openelisglobal.testreflex.action.bean;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -9,6 +13,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
+import java.io.IOException;
 
 @Entity
 @Table(name = "reflex_rule_condition")
@@ -31,6 +36,7 @@ public class ReflexRuleCondition {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "relation")
+    @JsonDeserialize(using = BlankToNullRelationDeserializer.class)
     private ReflexRuleOptions.NumericRelationOptions relation;
 
     @Column(name = "value")
@@ -119,5 +125,29 @@ public class ReflexRuleCondition {
 
     public void setTestAnalyteId(Integer testAnalyteId) {
         this.testAnalyteId = testAnalyteId;
+    }
+
+    /**
+     * An unpicked relation in the reflex rule editor posts {@code ""}, which
+     * Jackson otherwise rejects before {@code validateRule} can report
+     * {@code reflex.error.conditionIncomplete}.
+     */
+    public static class BlankToNullRelationDeserializer
+            extends JsonDeserializer<ReflexRuleOptions.NumericRelationOptions> {
+        @Override
+        public ReflexRuleOptions.NumericRelationOptions deserialize(JsonParser parser, DeserializationContext context)
+                throws IOException {
+            String raw = parser.getValueAsString();
+            if (raw == null || raw.isBlank()) {
+                return null;
+            }
+            String trimmed = raw.trim();
+            try {
+                return ReflexRuleOptions.NumericRelationOptions.valueOf(trimmed);
+            } catch (IllegalArgumentException e) {
+                return (ReflexRuleOptions.NumericRelationOptions) context.handleWeirdStringValue(
+                        ReflexRuleOptions.NumericRelationOptions.class, trimmed, "Unknown reflex relation");
+            }
+        }
     }
 }

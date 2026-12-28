@@ -30,7 +30,13 @@ import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
   withSavedProvider,
+  withSavedSite,
 } from "./orderDataUtils";
+import {
+  asksPatientMessages,
+  choicesForSave,
+  testsOfSamples,
+} from "./patientMessageChoices";
 import {
   currentLocalTime,
   formatIsoDateForBackend,
@@ -40,6 +46,7 @@ import {
 } from "./dateUtils";
 import { restoreRemovedTests } from "./cancelReasons";
 import { xmlAttribute } from "../utils/xmlAttribute";
+import { sentParentIndex } from "./qcSampleLinks";
 
 /**
  * OrderContext - Shared state for the decoupled sample collection workflow.
@@ -709,10 +716,14 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
 
           // QC metadata (OGC-554)
           const qcType = sampleItem.qcMetadata?.qcType || "";
+          // The server finds the parent among the samples sent, which skip
+          // the ones without a sample type.
+          const sentParent = sentParentIndex(
+            samplesArray,
+            sampleItem.qcMetadata?.parentSampleIndex,
+          );
           const qcParentSampleIndex =
-            sampleItem.qcMetadata?.parentSampleIndex != null
-              ? String(sampleItem.qcMetadata.parentSampleIndex)
-              : "";
+            sentParent != null ? String(sentParent) : "";
           const qcExpectedValue = sampleItem.qcMetadata?.expectedValue || "";
 
           // Vector collection site: stamp the order-level site onto the sample item so
@@ -1033,6 +1044,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
         }),
         initialSampleConditionList: [],
         testSectionList: [],
+        patientMessageChoices: undefined,
         ...(labelPersistRequest ? { labelPersistRequest } : {}),
       };
 
@@ -1128,8 +1140,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                       // This prevents "stale state" errors when saving again (patient already exists)
                       setOrderDataState((prev) => ({
                         ...prev,
-                        sampleOrderItems: withSavedProvider(
-                          prev.sampleOrderItems,
+                        sampleOrderItems: withSavedSite(
+                          withSavedProvider(
+                            prev.sampleOrderItems,
+                            response.sampleOrderItems,
+                          ),
                           response.sampleOrderItems,
                         ),
                         patientProperties: {
@@ -1233,6 +1248,10 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
    * - Step 1: Order metadata + requested sample types
    * - Step 2: Physical sample collection (creates sample_item records)
    *
+   * Only this save carries the patient's message choices (OGC-1506 FR-F1), one
+   * per test of a clinical order with a patient, ticked or not. The later
+   * steps' saves leave them out, so they never write back a copy that is out
+   * of date.
    */
   const saveOrderEntry = useCallback(async () => {
     if (isReadOnly && !isEditMode) {
@@ -1306,6 +1325,12 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
         environmentalFields: envFields,
       }),
       requestedSampleTypes: toRequestedSampleTypes(samples),
+      patientMessageChoices: asksPatientMessages(orderData, workflowType)
+        ? choicesForSave(
+            testsOfSamples(samples),
+            orderData.patientMessageChoices,
+          )
+        : undefined,
       initialSampleConditionList: [],
       testSectionList: [],
     };
@@ -1389,8 +1414,11 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
                     setSaveStatus(SaveStatus.SAVED);
                     setOrderDataState((prev) => ({
                       ...prev,
-                      sampleOrderItems: withSavedProvider(
-                        prev.sampleOrderItems,
+                      sampleOrderItems: withSavedSite(
+                        withSavedProvider(
+                          prev.sampleOrderItems,
+                          response.sampleOrderItems,
+                        ),
                         response.sampleOrderItems,
                       ),
                       patientProperties: {
