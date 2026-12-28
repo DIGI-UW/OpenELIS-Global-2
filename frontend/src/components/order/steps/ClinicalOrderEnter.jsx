@@ -28,6 +28,13 @@ import ProgramSection from "./sections/ProgramSection";
 import ClinicalInfoSection from "./sections/ClinicalInfoSection";
 import RequesterSection from "./sections/RequesterSection";
 import SampleTestSection from "./sections/SampleTestSection";
+import PatientMessagesSection from "./sections/PatientMessagesSection";
+import {
+  asksPatientMessages,
+  patientHasContact,
+  patientHasPhone,
+  testsOfSamples,
+} from "../patientMessageChoices";
 import MicroOrderPreview, {
   MicroSampleCaseNote,
   useMicroOrderPreview,
@@ -198,6 +205,7 @@ const ClinicalOrderEnter = () => {
   );
   const hasSampleTypes = samples.some((s) => s.sampleTypeId);
   const isEqa = Boolean(orderData?.sampleOrderItems?.isEQASample);
+  const patientMessageTests = testsOfSamples(samples);
   const patientValue = (field) =>
     String(orderData?.patientProperties?.[field] ?? "").trim() !== "";
   const patientFieldTarget = (fieldId) => [
@@ -501,6 +509,21 @@ const ClinicalOrderEnter = () => {
           )}
         />
         <MicroOrderPreview preview={microPreview} />
+        {asksPatientMessages(orderData, WORKFLOW_TYPE) &&
+          patientMessageTests.length > 0 && (
+            <Tile className="order-section">
+              <PatientMessagesSection
+                tests={patientMessageTests}
+                choices={orderData?.patientMessageChoices || []}
+                onChange={(patientMessageChoices) =>
+                  setOrderData((prev) => ({ ...prev, patientMessageChoices }))
+                }
+                hasContact={patientHasContact(orderData?.patientProperties)}
+                hasPhone={patientHasPhone(orderData?.patientProperties)}
+                isReadOnly={isReadOnly && !isEditMode}
+              />
+            </Tile>
+          )}
         {/* T: order attachments existed on the legacy screen with an
             unchanged REST API; only the new lanes had no way in. */}
         <OrderAttachmentsSection
