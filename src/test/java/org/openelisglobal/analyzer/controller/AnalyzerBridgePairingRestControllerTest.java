@@ -48,6 +48,31 @@ public class AnalyzerBridgePairingRestControllerTest extends SecuritySliceMockMv
     }
 
     @Test
+    public void onlyGlobalAdminCanPairAndInspectNamedBridges() throws Exception {
+        String path = PAIRING + "/remotes";
+        var remote = new AnalyzerBridgePairingService.Remote("2", "Lab", "https://lab", "pin");
+        when(pairing.pairRemote(null, "Lab", "https://lab", "CODE", "pin", "1")).thenReturn(remote);
+        when(pairing.remotes()).thenReturn(java.util.List.of(remote));
+        var statusForLab = pairing.getStatus();
+        when(pairing.remoteStatus("2")).thenReturn(statusForLab);
+        var admin = user("admin").roles("GLOBAL_ADMIN", "ADMIN");
+        var operator = user("operator").roles("ANALYSER_IMPORT");
+        String body = """
+                {"name":"Lab","url":"https://lab","code":"CODE","fingerprint":"pin"}
+                """;
+        mockMvc.perform(post(path).with(operator).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get(path).with(operator)).andExpect(status().isForbidden());
+        mockMvc.perform(get(path + "/2").with(operator)).andExpect(status().isForbidden());
+        mockMvc.perform(post(path).with(admin).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value("2"))
+                .andExpect(jsonPath("$.code").doesNotExist());
+        mockMvc.perform(get(path).with(admin)).andExpect(status().isOk()).andExpect(jsonPath("$[0].name").value("Lab"));
+        mockMvc.perform(get(path + "/2").with(admin)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.pinCheck").value("OTHER_CERTIFICATE"));
+    }
+
+    @Test
     public void globalAdminSeesThePairing() throws Exception {
         mockMvc.perform(get(PAIRING).with(user("admin").roles("GLOBAL_ADMIN", "ADMIN"))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.paired").value(true))
