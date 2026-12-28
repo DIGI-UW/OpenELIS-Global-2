@@ -102,10 +102,10 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
   );
   const [external, setExternal] = useState(test.testedElsewhere);
   const [performerType, setPerformerType] = useState(
-    test.performingLabId ? "lab" : "user",
+    test.testedElsewhere && test.performingUserId ? "user" : "lab",
   );
   const [performer, setPerformer] = useState(() =>
-    test.performingLabId || test.performingUserId
+    test.testedElsewhere && (test.performingLabId || test.performingUserId)
       ? {
           id: test.performingLabId || test.performingUserId,
           value: test.performedByDisplay,
