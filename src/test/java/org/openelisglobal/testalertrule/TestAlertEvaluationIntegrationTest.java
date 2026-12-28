@@ -19,10 +19,12 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
+import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.distributionlist.service.DistributionListMemberService;
 import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
 import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
+import org.openelisglobal.notification.service.DefaultPayloadTemplates;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
@@ -49,6 +51,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     private static final int FACILITY_TYPE = 990033;
     private static final int WARD_TYPE = 990034;
     private static final String FACILITY_NAME = "AlertEvalIT Kibuli Clinic";
+    private static final String INSTRUCTION = "Please stay at home for 7 days and call 1800 200 for advice.";
 
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
@@ -130,6 +133,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
             TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID = startupWardType;
         }
         jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name = ?", RULE);
+        jdbcTemplate.update("UPDATE clinlims.site_information SET value = NULL WHERE name = 'delivery.labContact'");
         jdbcTemplate.update("DELETE FROM clinlims.dictionary WHERE id = ?", Integer.valueOf(DICTIONARY_ID));
         jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 5 WHERE status_id = 7");
         jdbcTemplate.update("DELETE FROM clinlims.status_of_sample WHERE id = 7");
@@ -265,7 +269,10 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     @Test
     public void finalValidation_writesASkippedRowForAPatientWithNoAddress() {
         patient(null);
-        updateRule(rule -> rule.setNotifyPatient(true));
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
 
         validate("90.0", AnalysisStatus.Finalized);
 
@@ -275,7 +282,10 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     @Test
     public void finalValidation_alertsThePatientUnderTheirName() {
         patient("ada@example.org");
-        updateRule(rule -> rule.setNotifyPatient(true));
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
 
         validate("90.0", AnalysisStatus.Finalized);
 
@@ -315,11 +325,105 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
             rule.setNotifyEmail(false);
             rule.setNotifySms(true);
             rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
         });
 
         validate("90.0", AnalysisStatus.Finalized);
 
         assertEquals(Set.of("PATIENT|null|+256700000444|Okafor, Ada"), recipients());
+    }
+
+    /**
+     * OGC-1506 FR-E2, FR-D2: the patient is sent the rule's instruction in the
+     * "instruction only" text, greeted by first name and with the lab contact,
+     * never the alert the other recipients get, which names the test and result.
+     */
+    @Test
+    public void finalValidation_sendsThePatientTheRulesInstruction_neverTheAlert() {
+        patient("ada@example.org");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444' WHERE id = ?", PATIENT);
+        labContact("0800 100 200");
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        String lab = DefaultPayloadTemplates.labName(ConfigurationProperties.getInstance());
+        assertEquals(
+                Map.of("EMAIL", lab + ": a message for you|Dear Ada,\n\n" + INSTRUCTION + "\n\nQuestions: 0800 100 200",
+                        "SMS", lab + " to Ada: " + INSTRUCTION + " Questions: 0800 100 200"),
+                patientMessages());
+        assertEquals("Test alert: TB",
+                externalAlerts().stream().filter(row -> "officer@example.org".equals(row.get("recipient_email")))
+                        .findFirst().orElseThrow().get("rendered_subject"));
+        assertEquals(Set.of("ALERT_PATIENT_INSTRUCTION"), eventCodes("PATIENT"));
+        assertEquals(Set.of("ALERT"), eventCodes("TYPED_ADDRESS"));
+    }
+
+    /**
+     * A patient with no first name is not greeted by an empty one: the text names
+     * only the laboratory and the email drops its greeting line.
+     */
+    @Test
+    public void finalValidation_greetsNoOneWhenThePatientHasNoFirstName() {
+        patient("ada@example.org");
+        jdbcTemplate.update(
+                "UPDATE clinlims.person SET first_name = NULL, primary_phone = '+256 700 000 444'" + " WHERE id = ?",
+                PATIENT);
+        labContact("0800 100 200");
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        String lab = DefaultPayloadTemplates.labName(ConfigurationProperties.getInstance());
+        assertEquals(Map.of("EMAIL", lab + ": a message for you|" + INSTRUCTION + "\n\nQuestions: 0800 100 200", "SMS",
+                lab + ": " + INSTRUCTION + " Questions: 0800 100 200"), patientMessages());
+    }
+
+    @Test
+    public void finalValidation_leavesTheQuestionsLineOutOfThePatientMessageWhenNoLabContactIsSet() {
+        patient("ada@example.org");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444' WHERE id = ?", PATIENT);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        String lab = DefaultPayloadTemplates.labName(ConfigurationProperties.getInstance());
+        assertEquals(Map.of("EMAIL", lab + ": a message for you|Dear Ada,\n\n" + INSTRUCTION, "SMS",
+                lab + " to Ada: " + INSTRUCTION), patientMessages());
+    }
+
+    /**
+     * A rule saved before rules had an instruction for the patient sends the
+     * patient nothing: the alert text is for staff, so each ticked channel gets a
+     * Skipped row that says why. The row carries no text, so a resend of it has
+     * nothing to send.
+     */
+    @Test
+    public void finalValidation_writesASkippedRowForThePatientWhenTheRuleHasNoInstruction() {
+        patient("ada@example.org");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444' WHERE id = ?", PATIENT);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+        });
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|No instruction to the patient on this rule|Okafor, Ada",
+                "SMS|SKIPPED|No instruction to the patient on this rule|Okafor, Ada"), channelRows("PATIENT"));
+        assertEquals(Map.of("EMAIL", "null|null", "SMS", "null"), patientMessages());
     }
 
     /**
@@ -342,6 +446,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         updateRule(rule -> {
             rule.setNotifyOrderingPhysician(true);
             rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
             rule.setDistributionListIds(new LinkedHashSet<>(List.of(officials.getId())));
         });
 
@@ -515,6 +620,37 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
                 CLINICIAN, CLINICIAN);
         jdbcTemplate.update("INSERT INTO clinlims.sample_human (id, samp_id, provider_id, lastupdated)"
                 + " VALUES (?, 1, ?, NOW())", CLINICIAN, CLINICIAN);
+    }
+
+    /** The lab contact set under delivery settings. */
+    private void labContact(String contact) {
+        ensureSiteInformation("delivery.labContact", null);
+        jdbcTemplate.update("UPDATE clinlims.site_information SET value = ? WHERE name = 'delivery.labContact'",
+                contact);
+    }
+
+    /**
+     * The patient's messages by channel: the email's subject and body joined by
+     * "|", the text message alone.
+     */
+    private Map<String, String> patientMessages() {
+        return jdbcTemplate
+                .queryForList(
+                        "SELECT recipient_email, rendered_subject, rendered_message FROM clinlims.notification_log"
+                                + " WHERE product = 'ALERT' AND rule_name = ? AND recipient_type = 'PATIENT'",
+                        RULE)
+                .stream()
+                .collect(Collectors.toMap(row -> row.get("recipient_email") == null ? "SMS" : "EMAIL",
+                        row -> row.get("recipient_email") == null ? String.valueOf(row.get("rendered_message"))
+                                : row.get("rendered_subject") + "|" + row.get("rendered_message")));
+    }
+
+    /** The event codes of the rule's rows to the recipient type given. */
+    private Set<String> eventCodes(String recipientType) {
+        return Set.copyOf(jdbcTemplate.queryForList(
+                "SELECT event_code FROM clinlims.notification_log WHERE product = 'ALERT' AND rule_name = ?"
+                        + " AND recipient_type = ?",
+                String.class, RULE, recipientType));
     }
 
     /** The order's patient, Ada Okafor, with the email given and no phone. */

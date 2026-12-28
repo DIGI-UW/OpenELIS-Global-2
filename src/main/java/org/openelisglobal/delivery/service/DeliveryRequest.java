@@ -14,6 +14,15 @@ import org.openelisglobal.notification.valueholder.NotificationRecipientType;
  */
 public class DeliveryRequest {
 
+    /**
+     * The event of an alert rule's message to staff. Every alert row to a patient
+     * written before OGC-1506 carries it too, with the staff alert as its text.
+     */
+    public static final String ALERT_EVENT = "ALERT";
+
+    /** The event of an alert rule's instruction to the patient (OGC-1506 FR-E2). */
+    public static final String PATIENT_INSTRUCTION_EVENT = "ALERT_PATIENT_INSTRUCTION";
+
     private Product product = Product.TRIGGER;
     private String eventCode;
     private NotificationRecipientType recipientType = NotificationRecipientType.TYPED_ADDRESS;

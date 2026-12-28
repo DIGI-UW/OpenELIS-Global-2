@@ -56,7 +56,7 @@ import {
 } from "./sectionLayout";
 import { labNow } from "../../utils/labClock";
 import { ConfigurationContext } from "../../layout/Layout";
-import { methodOptions, useMethodChoices } from "./methodChoices";
+import { methodOptions, useTestMethodChoices } from "./methodChoices";
 
 /**
  * OGC-1021 (R2 of OGC-811) — the expanded row panel.
@@ -155,6 +155,12 @@ interface ExpandedPanelProps {
     field: "testMethod" | "analyzerId" | "eqaAnalystId",
     value: string,
   ) => void;
+  /**
+   * #2891: the user cleared this row's Method, so the test's default is no
+   * longer offered in its place. The page keeps it across a collapse, which
+   * unmounts the panel.
+   */
+  methodCleared?: boolean;
   onValueChange: (
     field: "resultValue" | "multiSelectResultValues",
     value: string,
@@ -239,6 +245,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   sectionLayout,
   onSectionLayoutChange,
   onFieldChange,
+  methodCleared = false,
   onValueChange,
   onNoteDraftChange,
   onDilutionDraftChange,
@@ -272,12 +279,18 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
 
   const methodName =
     methods.find((m) => m.id === row.testMethod)?.value || row.testMethod || "";
-  const methodChoices = useMethodChoices(row.testId as string | undefined);
+  const { choices: methodChoices, defaultMethodId } = useTestMethodChoices(
+    row.testId as string | undefined,
+  );
   const methodsOffered = methodOptions(
     methodChoices,
     methods,
     row.testMethod as string | undefined,
   );
+  const [clearedMethodFor, setClearedMethodFor] = useState<string | null>(null);
+  const userClearedMethod = methodCleared || clearedMethodFor === rowKey;
+  const displayedMethod =
+    row.testMethod || (!userClearedMethod && editable && defaultMethodId) || "";
   const analyzerName =
     analyzers.find((a) => a.id === row.analyzerId)?.value ||
     row.analyzerId ||
@@ -439,10 +452,11 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
               <Select
                 id={`method-${rowKey}`}
                 noLabel
-                value={row.testMethod || ""}
-                onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-                  onFieldChange("testMethod", e.target.value)
-                }
+                value={displayedMethod}
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                  setClearedMethodFor(e.target.value === "" ? rowKey : null);
+                  onFieldChange("testMethod", e.target.value);
+                }}
               >
                 <SelectItem text="" value="" />
                 {methodsOffered.map((m) => (
