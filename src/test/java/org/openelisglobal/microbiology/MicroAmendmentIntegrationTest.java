@@ -816,6 +816,19 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals("FINAL_RELEASED", releaseWith(fixture, null).getFinalReleaseState());
     }
 
+    @Test
+    public void withSignaturesOffAReleaseRecordsNoSignatureTheClientSent() {
+        FinalCase fixture = readyToRelease(1, (microCase, sampleItem) -> {
+        });
+        signaturesOn(false);
+
+        releaseWith(fixture, 424242L);
+
+        assertNull(caseActivities.getByCaseId(fixture.caseId()).stream()
+                .filter(a -> MicroCaseActivityType.FINAL_REPORT_RELEASED.name().equals(a.getActivityType())).findFirst()
+                .orElseThrow().getStructuredData());
+    }
+
     private Long signatureOnActivity(FinalCase fixture, MicroCaseActivityType type) {
         var activity = caseActivities.getByCaseId(fixture.caseId()).stream()
                 .filter(a -> type.name().equals(a.getActivityType())).findFirst().orElseThrow();
