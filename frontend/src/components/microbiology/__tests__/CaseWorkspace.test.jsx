@@ -820,7 +820,7 @@ describe("case bar", () => {
     });
     expect(
       await within(dialog).findByText(
-        "3 results will be released as report version 2. The case stays open for more results.",
+        "The case stays open for more results. 3 results will be released as report version 2.",
       ),
     ).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

@@ -10675,7 +10675,7 @@
   "microbiology.release.partial.noChange": "Nothing has changed since the last partial report, so there is nothing new to release.",
   "microbiology.release.partial.confirmTitle": "Release partial report?",
   "microbiology.release.partial.confirm": "Release partial",
-  "microbiology.release.partial.confirmBody": "{count, plural, one {# result} other {# results}} will be released as report version {version}. The case stays open for more results.",
+  "microbiology.release.partial.confirmBody": "The case stays open for more results. {count, plural, one {# result} other {# results}} will be released as report version {version}.",
   "microbiology.release.partial.unchanged": "Nothing has changed since the last partial report, so no new version was released.",
   "microbiology.release.final": "Release final report",
   "microbiology.release.final.missingCount": "Release final report ({count} missing)",
