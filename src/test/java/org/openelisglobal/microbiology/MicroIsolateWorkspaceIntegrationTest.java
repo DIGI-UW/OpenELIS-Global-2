@@ -807,6 +807,29 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertNull(reload().referringResults.get(contaminant));
     }
 
+    @Test
+    public void theReferringLabsAstIsSavedThroughTheIsolateEndpoint() throws Exception {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String carrier = pick(culture("GROWTH"));
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        var ampicillin = fixtures.createReferenceData(method).antibiotic();
+        var session = new org.openelisglobal.login.valueholder.UserSessionData();
+        session.setSytemUserId(Integer.parseInt(writer));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/rest/microbiology/cases/{caseId}/isolates/{isolateId}/referring-ast", c.getId(), carrier)
+                .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, session)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"referringAst\":[{\"antibioticId\":\"" + ampicillin.getId()
+                        + "\",\"method\":\"DISK\",\"rawValue\":14,\"interpretation\":\"RESISTANT\"}]}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+
+        assertEquals("RESISTANT", reload().referringResults.get(carrier).agents().getFirst().interpretation());
+    }
+
     private MicroIsolateWorkspaceRequestForm senderDetails() {
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
