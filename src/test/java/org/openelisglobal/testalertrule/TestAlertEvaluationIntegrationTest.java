@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.After;
@@ -41,6 +42,8 @@ import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -59,6 +62,9 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
 
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private TestAlertRuleService alertRuleService;
@@ -590,7 +596,8 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     @Test
     public void patientInstructions_namesEachMatchingRuleWithAnInstructionForThePatient_onItsChannels() {
         jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
-        assertEquals("the rule sends the patient nothing", List.of(), alertEvaluationService.patientInstructions("1"));
+        assertEquals("the rule sends the patient nothing", Optional.of(List.of()),
+                alertEvaluationService.patientInstructions("1"));
 
         updateRule(rule -> {
             rule.setNotifySms(true);
@@ -598,17 +605,20 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
             rule.setPatientInstruction("  " + INSTRUCTION + " ");
         });
         assertEquals(
-                List.of(new PatientInstruction(RULE, INSTRUCTION,
-                        Set.of(NotificationChannel.EMAIL, NotificationChannel.SMS))),
+                Optional.of(List.of(new PatientInstruction(ruleId(), RULE, INSTRUCTION,
+                        Set.of(NotificationChannel.EMAIL, NotificationChannel.SMS)))),
                 alertEvaluationService.patientInstructions("1"));
 
         updateRule(rule -> rule.setNotifySms(false));
-        assertEquals(List.of(new PatientInstruction(RULE, INSTRUCTION, Set.of(NotificationChannel.EMAIL))),
+        assertEquals(
+                Optional.of(List
+                        .of(new PatientInstruction(ruleId(), RULE, INSTRUCTION, Set.of(NotificationChannel.EMAIL)))),
                 alertEvaluationService.patientInstructions("1"));
 
         jdbcTemplate.update("UPDATE clinlims.result SET value = '85.0' WHERE id = 1");
-        assertEquals("the result no longer matches", List.of(), alertEvaluationService.patientInstructions("1"));
-        assertEquals("no such analysis", List.of(), alertEvaluationService.patientInstructions("999999"));
+        assertEquals("the result no longer matches", Optional.of(List.of()),
+                alertEvaluationService.patientInstructions("1"));
+        assertEquals("no such analysis", Optional.of(List.of()), alertEvaluationService.patientInstructions("999999"));
     }
 
     @Test
@@ -618,19 +628,71 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
             rule.setNotifyPatient(true);
             rule.setPatientInstruction("   ");
         });
-        assertEquals("a blank instruction", List.of(), alertEvaluationService.patientInstructions("1"));
+        assertEquals("a blank instruction", Optional.of(List.of()), alertEvaluationService.patientInstructions("1"));
 
         updateRule(rule -> {
             rule.setPatientInstruction(INSTRUCTION);
             rule.setNotifyEmail(false);
         });
-        assertEquals("no channel", List.of(), alertEvaluationService.patientInstructions("1"));
+        assertEquals("no channel", Optional.of(List.of()), alertEvaluationService.patientInstructions("1"));
 
         updateRule(rule -> {
             rule.setNotifyEmail(true);
             rule.setEnabled(false);
         });
-        assertEquals("turned off", List.of(), alertEvaluationService.patientInstructions("1"));
+        assertEquals("turned off", Optional.of(List.of()), alertEvaluationService.patientInstructions("1"));
+    }
+
+    /**
+     * Review of #5944: a read that fails answers empty, not none, so the release
+     * knows to leave the instructions to the rules. It is read inside the release's
+     * own transaction, which the failure may doom; it does not throw there.
+     */
+    @Test
+    public void patientInstructions_answersEmptyWhenTheRulesCannotBeRead() {
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+
+        Optional<List<PatientInstruction>> read = new TransactionTemplate(transactionManager).execute(status -> {
+            Optional<List<PatientInstruction>> answer = alertEvaluationService
+                    .patientInstructions("not an analysis id");
+            status.setRollbackOnly();
+            return answer;
+        });
+
+        assertEquals(Optional.empty(), read);
+    }
+
+    /**
+     * Review of #5944: what a result message could not carry, the rule sends the
+     * patient on its own, on the channel asked, unless the message carried it, and
+     * only while the result still matches. Nobody else is messaged again.
+     */
+    @Test
+    public void sendPatientInstructions_sendsThePatientTheInstructionsTheResultMessageDidNotCarry() {
+        patient("ada@example.org");
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '85.0' WHERE id = 1");
+        alertEvaluationService.sendPatientInstructions("1", NotificationChannel.EMAIL, Set.of());
+        assertEquals("the result does not match", List.of(), alertRows());
+
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
+        alertEvaluationService.sendPatientInstructions("1", NotificationChannel.EMAIL, Set.of(ruleId()));
+        assertEquals("the result message carried it", List.of(), alertRows());
+        alertEvaluationService.sendPatientInstructions("1", NotificationChannel.SMS, Set.of());
+        assertEquals("the rule does not text", List.of(), alertRows());
+
+        alertEvaluationService.sendPatientInstructions("1", NotificationChannel.EMAIL, Set.of());
+
+        assertEquals(Set.of("EMAIL"), patientMessages().keySet());
+        assertTrue(patientMessages().get("EMAIL").contains(INSTRUCTION));
+        assertEquals("the officer is not alerted again", 1, alertRows().size());
     }
 
     /**
@@ -739,6 +801,11 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
 
     private interface RuleChange {
         void apply(TestAlertRule rule);
+    }
+
+    private String ruleId() {
+        return alertRuleService.getByTestId("1").stream().filter(r -> RULE.equals(r.getName())).findFirst()
+                .orElseThrow().getId();
     }
 
     private void updateRule(RuleChange change) {

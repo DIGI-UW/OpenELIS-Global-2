@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.AdditionalAnswers;
 import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
@@ -37,6 +38,7 @@ import org.openelisglobal.notification.valueholder.NotificationConfigOption.Noti
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
@@ -44,6 +46,7 @@ import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -86,6 +89,8 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private TestAlertRuleService alertRuleService;
     @Autowired
     private TestAlertEvaluationService alertEvaluationService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     /**
      * The context's stand-in for this service, which the alert rules' evaluation
      * asks which channels carry a result to the patient.
@@ -96,6 +101,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private TestNotificationServiceImpl service;
     private Map<String, Object> storedTemplate;
     private String originalSiteName;
+    private String originalBmpSms;
 
     @Before
     public void loadOrder() throws Exception {
@@ -106,6 +112,8 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         storedTemplate = jdbcTemplate.queryForMap("SELECT subject_template, message_template"
                 + " FROM clinlims.notification_payload_template WHERE type = 'TEST_RESULT'");
         originalSiteName = ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName);
+        originalBmpSms = ConfigurationProperties.getInstance()
+                .getPropertyValue(Property.PATIENT_RESULTS_BMP_SMS_ENABLED);
         useLabWideTemplate(DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT).getSubject(),
                 DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT).getMessage());
         service = new TestNotificationServiceImpl();
@@ -127,6 +135,9 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
                 storedTemplate.get("subject_template"), storedTemplate.get("message_template"));
         ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName,
                 originalSiteName == null ? "" : originalSiteName);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.PATIENT_RESULTS_BMP_SMS_ENABLED,
+                originalBmpSms == null ? "false" : originalBmpSms);
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = NULL WHERE id = 9301");
     }
 
     private void cleanRows() {
@@ -1108,6 +1119,138 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
                 + " This replaces the result sent to you before.\n\n" + INSTRUCTION + "\n\nQuestions: 0800 100 200",
                 rows.get(1).get("rendered_message"));
         assertEquals(RULE, rows.get(1).get("rule_name"));
+    }
+
+    /** Text messages on, through the BMP gateway, and Mary's phone on file. */
+    private void textMessagesOn() {
+        ConfigurationProperties.getInstance().setPropertyValue(Property.PATIENT_RESULTS_BMP_SMS_ENABLED, "true");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '0772 100 200' WHERE id = 9301");
+    }
+
+    /** An instruction of the most characters a rule takes, 500. */
+    private static String longInstruction(String tag) {
+        return (tag + ": please rest at home, drink plenty of water and call 1800 200 if you feel worse. ").repeat(10)
+                .substring(0, 499) + ".";
+    }
+
+    /**
+     * Review of #5944: four instructions of 500 characters do not fit one text
+     * message with the result. The text carries them in the rules' order while they
+     * fit, the rule whose instruction does not fit texts it on its own, and the
+     * email, which has room, carries all four.
+     */
+    @Test
+    public void instructionsThatDoNotFitTheTextMessageGoAloneFromTheirRules() {
+        setUpEmail();
+        textMessagesOn();
+        Mockito.reset(analysisNotificationConfigService);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName, "Kisumu Lab");
+        patientBoxesWithResult(GLUCOSE, true, true);
+        List<String> instructions = List.of(longInstruction("First"), longInstruction("Second"),
+                longInstruction("Third"), longInstruction("Fourth"));
+        for (int i = 0; i < instructions.size(); i++) {
+            glucoseRule(RULE + " " + (i + 1), true, true, instructions.get(i));
+        }
+
+        releaseWithAlerts(false, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 3, rows.size());
+        Map<String, Object> email = onlyRow(rows, "NOTICE", "EMAIL");
+        assertEquals(RULE + " 1, " + RULE + " 2, " + RULE + " 3, " + RULE + " 4", email.get("rule_name"));
+        String body = String.valueOf(email.get("rendered_message"));
+        instructions.forEach(instruction -> assertTrue(body, body.contains(instruction)));
+        Map<String, Object> text = onlyRow(rows, "NOTICE", "SMS");
+        String sent = String.valueOf(text.get("rendered_message"));
+        assertTrue(sent.length() + " characters", sent.length() <= TestNotificationServiceImpl.SMS_LENGTH);
+        assertEquals("Kisumu Lab: Mary, your Glucose result is 6.3. " + String.join(" ", instructions.subList(0, 3)),
+                sent);
+        assertEquals(RULE + " 1, " + RULE + " 2, " + RULE + " 3", text.get("rule_name"));
+        Map<String, Object> alone = onlyRow(rows, "ALERT", "SMS");
+        assertEquals(RULE + " 4", alone.get("rule_name"));
+        assertTrue(String.valueOf(alone.get("rendered_message")).contains(instructions.get(3)));
+    }
+
+    private static Map<String, Object> onlyRow(List<Map<String, Object>> rows, String product, String channel) {
+        List<Map<String, Object>> matching = rows.stream()
+                .filter(row -> product.equals(row.get("product")) && channel.equals(row.get("channel"))).toList();
+        assertEquals(product + " by " + channel + " in " + rows, 1, matching.size());
+        return matching.get(0);
+    }
+
+    /**
+     * The alert rules' evaluation as the context has it, with the reading of the
+     * instructions replaced as given; sending them still goes to the real one.
+     */
+    private TestAlertEvaluationService rulesThatCannotBeRead() {
+        TestAlertEvaluationService standIn = Mockito.mock(TestAlertEvaluationService.class,
+                AdditionalAnswers.delegatesTo(alertEvaluationService));
+        Mockito.doReturn(Optional.empty()).when(standIn).patientInstructions(GLUCOSE);
+        ReflectionTestUtils.setField(service, "alertEvaluationService", standIn);
+        return standIn;
+    }
+
+    /**
+     * Review of #5944: when the instructions cannot be read, the result goes out as
+     * it is and the rule, which left the patient to the result message, sends its
+     * instruction on its own.
+     */
+    @Test
+    public void whenTheInstructionsCannotBeReadTheRuleSendsItsOwnAfterTheResult() {
+        resultAndInstructionOnEmail();
+        rulesThatCannotBeRead();
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 2, rows.size());
+        Map<String, Object> result = onlyRow(rows, "NOTICE", "EMAIL");
+        assertEquals(null, result.get("rule_name"));
+        assertFalse(String.valueOf(result.get("rendered_message")).contains(INSTRUCTION));
+        Map<String, Object> alone = onlyRow(rows, "ALERT", "EMAIL");
+        assertEquals(RULE, alone.get("rule_name"));
+        assertTrue(String.valueOf(alone.get("rendered_message")).contains(INSTRUCTION));
+    }
+
+    /**
+     * A release whose transaction fails before the result message is queued sends
+     * the patient no result, so the rule, which left the patient to it, sends its
+     * instruction on its own.
+     */
+    @Test
+    public void aReleaseThatFailsBeforeTheResultMessageLeavesTheInstructionToTheRule() {
+        resultAndInstructionOnEmail();
+        OrderPatientMessageService standIn = Mockito.mock(OrderPatientMessageService.class,
+                AdditionalAnswers.delegatesTo(orderPatientMessageService));
+        Mockito.doThrow(new IllegalStateException("the order could not be read"))
+                .doAnswer(AdditionalAnswers.delegatesTo(orderPatientMessageService)).when(standIn)
+                .followsBoxes(Mockito.anyString());
+        ReflectionTestUtils.setField(service, "orderPatientMessageService", standIn);
+
+        releaseWithAlerts(false, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        Map<String, Object> alone = onlyRow(rows, "ALERT", "EMAIL");
+        assertEquals(RULE, alone.get("rule_name"));
+        assertTrue(String.valueOf(alone.get("rendered_message")).contains(INSTRUCTION));
+    }
+
+    /**
+     * The queue keeps a result message once it is queued, even when the release's
+     * transaction then fails, so the instruction it carries is not sent again.
+     */
+    @Test
+    public void aReleaseThatFailsAfterTheResultMessageDoesNotSendItsInstructionAgain() {
+        resultAndInstructionOnEmail();
+        Mockito.when(analysisNotificationConfigService.getAnalysisNotificationConfigForAnalysisId(GLUCOSE))
+                .thenThrow(new IllegalStateException("the test's settings could not be read"));
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals("one message, not two: " + rows, 1, rows.size());
+        assertEquals(RESULT_WITH_INSTRUCTION, onlyRow(rows, "NOTICE", "EMAIL").get("rendered_message"));
     }
 
     /**

@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.apache.commons.text.StringEscapeUtils;
 import org.openelisglobal.alert.service.AlertService;
@@ -380,39 +381,64 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
     }
 
     /**
-     * A read that fails is logged and answers none: the result then goes out
-     * without the instructions.
+     * A read that fails is logged and answers empty: the result then goes out
+     * without the instructions, and the rules send them on their own.
      */
     @Override
     @Transactional(readOnly = true)
-    public List<PatientInstruction> patientInstructions(String analysisId) {
+    public Optional<List<PatientInstruction>> patientInstructions(String analysisId) {
         try {
-            Analysis analysis = analysisService.getAnalysisById(analysisId);
-            Test test = analysis == null ? null : analysis.getTest();
-            if (test == null) {
-                return List.of();
-            }
-            List<Result> results = resultService.getResultsByAnalysis(analysis);
-            List<TestAlertRule> rules = alertRuleService.getByTestId(test.getId());
-            if (results == null || rules == null) {
-                return List.of();
-            }
             List<PatientInstruction> instructions = new ArrayList<>();
-            for (TestAlertRule rule : rules) {
-                Set<NotificationChannel> channels = patientChannels(rule);
-                if (!channels.isEmpty() && results.stream()
-                        .anyMatch(result -> fires(rule, result, isCriticalValue(result, result.getValue())))) {
-                    instructions.add(
-                            new PatientInstruction(rule.getName(), rule.getPatientInstruction().strip(), channels));
-                }
-            }
-            return instructions;
+            firingPatientRules(analysisId)
+                    .forEach((rule, result) -> instructions.add(new PatientInstruction(rule.getId(), rule.getName(),
+                            rule.getPatientInstruction().strip(), patientChannels(rule))));
+            return Optional.of(instructions);
         } catch (RuntimeException e) {
             LogEvent.logError(this.getClass().getSimpleName(), "patientInstructions",
                     "could not read the patient instructions of analysis " + analysisId);
             LogEvent.logError(e);
-            return List.of();
+            return Optional.empty();
         }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void sendPatientInstructions(String analysisId, NotificationChannel channel, Set<String> carriedRuleIds) {
+        firingPatientRules(analysisId).forEach((rule, result) -> {
+            if (!carriedRuleIds.contains(rule.getId()) && patientChannels(rule).contains(channel)) {
+                Patient patient = orderPatient(result);
+                if (patient != null) {
+                    sendToPatient(rule, result, patient, channel);
+                }
+            }
+        });
+    }
+
+    /**
+     * Each enabled rule of the analysis's test that sends the patient an
+     * instruction on at least one channel and that a result of the analysis
+     * matches, in the order of the rules, with the first result it matches. An id
+     * that names no analysis has none.
+     */
+    private Map<TestAlertRule, Result> firingPatientRules(String analysisId) {
+        Analysis analysis = analysisService.getAnalysisById(analysisId);
+        Test test = analysis == null ? null : analysis.getTest();
+        if (test == null) {
+            return Map.of();
+        }
+        List<Result> results = resultService.getResultsByAnalysis(analysis);
+        List<TestAlertRule> rules = alertRuleService.getByTestId(test.getId());
+        if (results == null || rules == null) {
+            return Map.of();
+        }
+        Map<TestAlertRule, Result> firing = new LinkedHashMap<>();
+        for (TestAlertRule rule : rules) {
+            if (!patientChannels(rule).isEmpty()) {
+                results.stream().filter(result -> fires(rule, result, isCriticalValue(result, result.getValue())))
+                        .findFirst().ifPresent(result -> firing.put(rule, result));
+            }
+        }
+        return firing;
     }
 
     /**
@@ -687,8 +713,11 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      *
      * <p>
      * FR-F6: on a channel on which the release sends the patient this result, the
-     * result message carries the rule's instruction, so the rule sends the patient
-     * nothing there. A rule with no instruction still writes its Skipped row.
+     * release owns the rule's instruction: the result message carries it, or the
+     * release has the rule send it alone through
+     * {@link #sendPatientInstructions(String, NotificationChannel, Set)}. So the
+     * rule sends the patient nothing there here. A rule with no instruction still
+     * writes its Skipped row.
      */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
         List<DistributionListMember> listMembers = listMembers(rule);
@@ -703,12 +732,6 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                         facility.facility().getId(),
                         facility.active() ? null : MessageUtil.getMessage("delivery.skip.inactive"));
         Patient patient = Boolean.TRUE.equals(rule.getNotifyPatient()) ? orderPatient(result) : null;
-        DeliveryRecipient patientRecipient = patient == null ? null
-                : new DeliveryRecipient(NotificationRecipientType.PATIENT,
-                        RecipientAddresses.displayName(patient.getPerson()), patient.getId(),
-                        notBlank(rule.getPatientInstruction()) ? null
-                                : MessageUtil.getMessage("delivery.skip.noInstruction"));
-        PatientInstructionMessage patientMessage = patient == null ? null : patientMessage(rule, patient);
         Set<NotificationChannel> withTheResult = patient == null || !notBlank(rule.getPatientInstruction()) ? Set.of()
                 : patientResultChannels(result);
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
@@ -734,8 +757,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 }
             }
             if (patient != null && !withTheResult.contains(NotificationChannel.SMS)) {
-                sendSms(rule, result, RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS),
-                        patientMessage.emailSubject(), patientMessage.text(), patientRecipient);
+                sendToPatient(rule, result, patient, NotificationChannel.SMS);
             }
         }
         if (Boolean.TRUE.equals(rule.getNotifyEmail())) {
@@ -769,10 +791,25 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                 }
             }
             if (patient != null && !withTheResult.contains(NotificationChannel.EMAIL)) {
-                sendEmail(rule, result,
-                        RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL),
-                        patientMessage.emailSubject(), patientMessage.emailBody(), patientRecipient);
+                sendToPatient(rule, result, patient, NotificationChannel.EMAIL);
             }
+        }
+    }
+
+    /**
+     * The rule's own message to the patient on one channel: its instruction, or a
+     * Skipped row when it has none, as is the patient with no address there.
+     */
+    private void sendToPatient(TestAlertRule rule, Result result, Patient patient, NotificationChannel channel) {
+        DeliveryRecipient recipient = new DeliveryRecipient(NotificationRecipientType.PATIENT,
+                RecipientAddresses.displayName(patient.getPerson()), patient.getId(),
+                notBlank(rule.getPatientInstruction()) ? null : MessageUtil.getMessage("delivery.skip.noInstruction"));
+        PatientInstructionMessage message = patientMessage(rule, patient);
+        String address = RecipientAddresses.patientAddress(patient.getPerson(), channel);
+        if (NotificationChannel.SMS.equals(channel)) {
+            sendSms(rule, result, address, message.emailSubject(), message.text(), recipient);
+        } else {
+            sendEmail(rule, result, address, message.emailSubject(), message.emailBody(), recipient);
         }
     }
 
