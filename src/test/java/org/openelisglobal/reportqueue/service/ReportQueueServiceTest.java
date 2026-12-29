@@ -606,6 +606,19 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aPartialReportOfACultureOrderWithAFinalizedCaseTestIsIssuedAsAVersion() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id = 9301",
+                statusService.getStatusID(AnalysisStatus.Finalized));
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Results: partial report") && partial.contains("Version 1 · Issued"));
+        assertEquals(Integer.valueOf(1), storedVersion());
+    }
+
+    @Test
     public void theFinalAfterOnePartialReportIsVersionTwo() throws Exception {
         MicroCase culture = cultureOnlyAwaitingRelease();
         microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
