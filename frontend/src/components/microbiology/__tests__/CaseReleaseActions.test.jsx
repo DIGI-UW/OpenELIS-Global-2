@@ -16,7 +16,7 @@ vi.mock("../../../UserSessionDetailsContext", async () => {
   };
 });
 import React from "react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
@@ -442,57 +442,120 @@ it("needs both the newer-attempt confirmation and a reason before releasing, and
   );
 });
 
-it("signs a final release on the report when e-signatures are on", async () => {
-  isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+const caseShell = { id: "c1", canValidate: true, sampleItemId: "55" };
+
+const renderSigned = (readiness) => {
+  isEsigEnabled.mockResolvedValue({ enabled: true });
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
     getReportVersions: vi.fn().mockResolvedValue([]),
-    getReadiness: vi
-      .fn()
-      .mockResolvedValue({ finalReleaseReady: true, blockers: [] }),
+    getReadiness: vi.fn().mockResolvedValue(readiness),
     releaseReport: vi.fn().mockResolvedValue({}),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
       <CaseReleaseActions
-        detail={{ id: "c1", canValidate: true, sampleItemId: "55" }}
+        detail={caseShell}
         service={service}
-        readiness={{ finalReleaseReady: true, blockers: [] }}
+        readiness={readiness}
       />
     </IntlProvider>,
   );
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: messages["microbiology.m6.finalRelease"],
-    }),
-  );
-  const dialog = await screen.findByRole("dialog");
-  const confirm = await within(dialog).findByRole("button", {
-    name: messages["microbiology.release.final.confirm"],
+  return service;
+};
+
+const releaseButton = () =>
+  screen.getByRole("button", {
+    name: messages["microbiology.m6.finalRelease"],
   });
-  await waitFor(() => expect(confirm).toBeEnabled());
-  fireEvent.click(confirm);
+
+const sign = async () => {
   const password = await screen.findByLabelText("Password");
   fireEvent.change(password, { target: { value: "adminADMIN!" } });
   fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+};
 
-  await waitFor(() =>
-    expect(executeSignature).toHaveBeenCalledWith(
-      expect.objectContaining({
-        recordType: "REPORT",
-        recordId: 55,
-        signatureMeaning: "VALIDATED_AND_RELEASED",
-      }),
-    ),
+describe("with e-signatures on", () => {
+  afterEach(() =>
+    isEsigEnabled.mockReset().mockResolvedValue({ enabled: false }),
   );
-  await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith(
-      "c1",
-      "final",
-      [],
-      [],
-      [],
-      9,
-    ),
-  );
+
+  it("Release opens the sign dialog as the confirmation and releases with that signature", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+
+    fireEvent.click(releaseButton());
+    await screen.findByLabelText("Password");
+    expect(
+      screen.queryByText(messages["microbiology.release.final.confirmTitle"]),
+    ).not.toBeInTheDocument();
+    await sign();
+
+    await waitFor(() =>
+      expect(executeSignature).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recordType: "REPORT",
+          recordId: 55,
+          signatureMeaning: "VALIDATED_AND_RELEASED",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "c1",
+        "final",
+        [],
+        [],
+        [],
+        9,
+      ),
+    );
+  });
+
+  it("closes the confirm dialog before the sign dialog opens when results need confirming", async () => {
+    const service = renderSigned({
+      finalReleaseReady: true,
+      blockers: [],
+      pendingIncomingIds: ["i1"],
+    });
+
+    fireEvent.click(releaseButton());
+    fireEvent.click(
+      await screen.findByLabelText(
+        messages["microbiology.incoming.confirmRelease"],
+      ),
+    );
+    const confirm = screen.getByRole("button", {
+      name: messages["microbiology.release.final.confirm"],
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+
+    await screen.findByLabelText("Password");
+    expect(
+      screen.queryByText(messages["microbiology.release.final.confirmTitle"]),
+    ).not.toBeInTheDocument();
+    await sign();
+    await waitFor(() =>
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "c1",
+        "final",
+        ["i1"],
+        [],
+        [],
+        9,
+      ),
+    );
+  });
+
+  it("Escape closes only the sign dialog and returns focus to Release", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+
+    fireEvent.click(releaseButton());
+    const password = await screen.findByLabelText("Password");
+    fireEvent.keyDown(password, { key: "Escape", code: "Escape" });
+
+    await waitFor(() => expect(releaseButton()).toHaveFocus());
+    expect(screen.queryByLabelText("Password")).not.toBeVisible();
+    expect(service.releaseReport).not.toHaveBeenCalled();
+  });
 });

@@ -422,6 +422,16 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void theCaseShellNamesTheSampleItemAReleaseSignatureIsFor() {
+        var item = fixtures.createSampleWithSampleItem("M2-SHELL");
+        own.setSampleItemId(item.getId());
+        cases.update(own);
+        em.flush();
+
+        assertEquals(item.getId(), workspace.get(own.getId(), viewer).sampleItemId);
+    }
+
+    @Test
     public void withSignaturesOnTheFinalReleaseEndpointPassesTheSignatureToTheCheck() throws Exception {
         grantRole(Constants.ROLE_VALIDATION, source.getId());
         own.setSampleItemId(fixtures.createSampleWithSampleItem("M2-SIGN").getId());
