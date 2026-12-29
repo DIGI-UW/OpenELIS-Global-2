@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <changeSet id="073-distribution-lists" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <and>
+    <tableExists schemaName="clinlims" tableName="test_alert_rule"/>
+    <not>
+     <tableExists schemaName="clinlims" tableName="distribution_list"/>
+    </not>
+   </and>
+  </preConditions>
+  <comment>OGC-1506 FR-B7: named groups of people who receive priority result alerts, their members, and the alert rules that send to them. Lists and members are deactivated, never deleted.</comment>
+  <createTable schemaName="clinlims" tableName="distribution_list">
+   <column name="id" type="VARCHAR(36)">
+    <constraints primaryKey="true" nullable="false" primaryKeyName="pk_distribution_list"/>
+   </column>
+   <column name="name" type="VARCHAR(100)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="description" type="VARCHAR(500)"/>
+   <column name="may_receive_identifiers" type="BOOLEAN" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="is_active" type="BOOLEAN" defaultValueBoolean="true">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="TIMESTAMP"/>
+  </createTable>
+  <sql>CREATE UNIQUE INDEX uq_distribution_list_name ON clinlims.distribution_list (LOWER(name))</sql>
+  <createTable schemaName="clinlims" tableName="distribution_list_member">
+   <column name="id" type="VARCHAR(36)">
+    <constraints primaryKey="true" nullable="false" primaryKeyName="pk_distribution_list_member"/>
+   </column>
+   <column name="list_id" type="VARCHAR(36)">
+    <constraints nullable="false" foreignKeyName="fk_distribution_list_member_list"
+     referencedTableSchemaName="clinlims" referencedTableName="distribution_list" referencedColumnNames="id"/>
+   </column>
+   <column name="name" type="VARCHAR(100)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="email" type="VARCHAR(100)"/>
+   <column name="phone" type="VARCHAR(20)"/>
+   <column name="is_active" type="BOOLEAN" defaultValueBoolean="true">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="TIMESTAMP"/>
+  </createTable>
+  <sql>ALTER TABLE clinlims.distribution_list_member ADD CONSTRAINT distribution_list_member_address_chk CHECK (email IS NOT NULL OR phone IS NOT NULL)</sql>
+  <createIndex schemaName="clinlims" tableName="distribution_list_member" indexName="idx_distribution_list_member_list">
+   <column name="list_id"/>
+  </createIndex>
+  <createTable schemaName="clinlims" tableName="test_alert_rule_distribution_list">
+   <column name="rule_id" type="VARCHAR(36)">
+    <constraints nullable="false" foreignKeyName="fk_alert_rule_list_rule"
+     referencedTableSchemaName="clinlims" referencedTableName="test_alert_rule" referencedColumnNames="id"/>
+   </column>
+   <column name="list_id" type="VARCHAR(36)">
+    <constraints nullable="false" foreignKeyName="fk_alert_rule_list_list"
+     referencedTableSchemaName="clinlims" referencedTableName="distribution_list" referencedColumnNames="id"/>
+   </column>
+  </createTable>
+  <addPrimaryKey schemaName="clinlims" tableName="test_alert_rule_distribution_list" columnNames="rule_id, list_id"
+   constraintName="pk_test_alert_rule_distribution_list"/>
+  <createIndex schemaName="clinlims" tableName="test_alert_rule_distribution_list" indexName="idx_alert_rule_list_list">
+   <column name="list_id"/>
+  </createIndex>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="test_alert_rule_distribution_list"/>
+   <dropTable schemaName="clinlims" tableName="distribution_list_member"/>
+   <dropTable schemaName="clinlims" tableName="distribution_list"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

@@ -286,6 +286,24 @@ public class EnvironmentalReportPdfLayoutTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aMicrobiologyResultFromAReferenceLaboratoryNamesThatLaboratory() throws Exception {
+        ComplianceReportOrderDTO order = microbiologyOnly();
+        MicroPatientReportForm report = order.getMicrobiology().get(0);
+        report.initial.add(new MicroPatientReportForm.Test("a1", "TB",
+                List.of(new MicroPatientReportForm.Value("r1", null, "MTB", "Detected")), "QMRL"));
+        report.initial.add(new MicroPatientReportForm.Test("a2", "Gram",
+                List.of(new MicroPatientReportForm.Value("r2", null, "Stain", "Negative")), null));
+
+        for (Layout layout : Layout.values()) {
+            String text = PdfText.of(render(order, settings(layout, null))).replaceAll("\\s+", " ");
+
+            assertTrue(layout + ": " + text, text.contains("TB (Performed at QMRL)"));
+            assertTrue(layout + ": " + text, text.contains("Gram / Stain"));
+            assertEquals(layout + ": " + text, 1, count(Pattern.compile("Performed at"), text));
+        }
+    }
+
+    @Test
     public void microbiologyResultsReadInTheReadersLanguage() throws Exception {
         LocaleContextHolder.setLocale(Locale.FRENCH);
         try {
