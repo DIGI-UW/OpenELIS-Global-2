@@ -52,8 +52,17 @@ import org.springframework.core.io.Resource;
     public static KeyCertPair getKeyCertFromKeystore(KeyStore keyStore, char[] keystorePwd, String keyAlias,
             char[] keyPwd) throws CertificateException, NoSuchAlgorithmException, KeyStoreException, IOException,
             UnrecoverableKeyException {
-        String alias = keyAlias;
-        return new KeyCertPair((PrivateKey) keyStore.getKey(alias, keyPwd), keyStore.getCertificate(alias));
+        if (keyAlias == null || keyAlias.trim().isEmpty()) {
+    throw new IllegalArgumentException("Key alias must not be null or blank");
+}
+
+if (!keyStore.containsAlias(keyAlias)) {
+    throw new KeyStoreException("Key alias not found: " + keyAlias);
+}
+
+return new KeyCertPair(
+        (PrivateKey) keyStore.getKey(keyAlias, keyPwd),
+        keyStore.getCertificate(keyAlias));
     }
 
     public static KeyCertPair getKeyCertFromKeystore(KeyStore keyStore, char[] keystorePwd) throws CertificateException,

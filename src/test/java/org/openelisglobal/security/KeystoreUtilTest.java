@@ -11,16 +11,16 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.Key;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import java.security.KeyStoreSpi;
 import java.security.PrivateKey;
 import java.security.Provider;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
-import java.security.cert.CertificateException;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.Enumeration;
-
 import org.junit.Test;
 import org.springframework.core.io.ByteArrayResource;
 
@@ -57,8 +57,7 @@ public class KeystoreUtilTest {
         }
 
         @Override
-        public Key engineGetKey(String alias, char[] password)
-                throws UnrecoverableKeyException {
+        public Key engineGetKey(String alias, char[] password) throws UnrecoverableKeyException {
             return "my-test-alias".equals(alias) ? expectedKey : null;
         }
 
@@ -78,14 +77,12 @@ public class KeystoreUtilTest {
         }
 
         @Override
-        public void engineSetKeyEntry(String alias, Key key, char[] password,
-                Certificate[] chain) {
+        public void engineSetKeyEntry(String alias, Key key, char[] password, Certificate[] chain) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public void engineSetKeyEntry(String alias, byte[] key,
-                Certificate[] chain) {
+        public void engineSetKeyEntry(String alias, byte[] key, Certificate[] chain) {
             throw new UnsupportedOperationException();
         }
 
@@ -101,22 +98,22 @@ public class KeystoreUtilTest {
 
         @Override
         public Enumeration<String> engineAliases() {
-            return Collections.enumeration(Collections.singleton("my-test-alias"));
+            return Collections.enumeration(Arrays.asList("wrong-alias", "my-test-alias"));
         }
 
         @Override
         public boolean engineContainsAlias(String alias) {
-            return "my-test-alias".equals(alias);
+            return "my-test-alias".equals(alias) || "wrong-alias".equals(alias);
         }
 
         @Override
         public int engineSize() {
-            return 1;
+            return 2;
         }
 
         @Override
         public boolean engineIsKeyEntry(String alias) {
-            return "my-test-alias".equals(alias);
+            return "my-test-alias".equals(alias) || "wrong-alias".equals(alias);
         }
 
         @Override
@@ -141,12 +138,9 @@ public class KeystoreUtilTest {
     private static class TestKeyStore extends KeyStore {
 
         TestKeyStore(PrivateKey key, Certificate cert) {
-            super(
-                    new TestKeyStoreSpi(key, cert),
-                    new Provider("TestProvider", 1.0, "Test provider") {
-                        private static final long serialVersionUID = 1L;
-                    },
-                    "TestKeyStore");
+            super(new TestKeyStoreSpi(key, cert), new Provider("TestProvider", 1.0, "Test provider") {
+                private static final long serialVersionUID = 1L;
+            }, "TestKeyStore");
         }
     }
 
@@ -164,7 +158,33 @@ public class KeystoreUtilTest {
 
         assertTrue(resource.streamClosed);
     }
+    @Test
+    public void getKeyCertFromKeystoreRejectsBlankAlias() throws Exception {
+        KeyStore keyStore = new TestKeyStore(null, null);
+        keyStore.load(null, null);
 
+        try {
+            KeystoreUtil.getKeyCertFromKeystore(
+                    keyStore, "store-password".toCharArray(), "   ", "key-password".toCharArray());
+            throw new AssertionError("Expected IllegalArgumentException");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("must not be null or blank"));
+        }
+}
+
+    @Test
+    public void getKeyCertFromKeystoreRejectsNullAlias() throws Exception {
+        KeyStore keyStore = new TestKeyStore(null, null);
+        keyStore.load(null, null);
+
+        try {
+            KeystoreUtil.getKeyCertFromKeystore(
+                    keyStore, "store-password".toCharArray(), null, "key-password".toCharArray());
+            throw new AssertionError("Expected IllegalArgumentException");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage().contains("must not be null or blank"));
+        }
+    }
     @Test
     public void getKeyCertFromKeystoreUsesProvidedAlias() throws Exception {
         PrivateKey expectedKey = new PrivateKey() {
@@ -216,11 +236,8 @@ public class KeystoreUtilTest {
         KeyStore keyStore = new TestKeyStore(expectedKey, expectedCert);
         keyStore.load(null, null);
 
-        KeystoreUtil.KeyCertPair result = KeystoreUtil.getKeyCertFromKeystore(
-                keyStore,
-                "store-password".toCharArray(),
-                "my-test-alias",
-                "key-password".toCharArray());
+        KeystoreUtil.KeyCertPair result = KeystoreUtil.getKeyCertFromKeystore(keyStore, "store-password".toCharArray(),
+                "my-test-alias", "key-password".toCharArray());
 
         assertSame(expectedKey, result.getKey());
         assertSame(expectedCert, result.getCert());
