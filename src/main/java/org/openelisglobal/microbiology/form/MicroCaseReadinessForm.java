@@ -21,6 +21,7 @@ public class MicroCaseReadinessForm {
     public boolean partialReportUnchanged;
     public List<MissingIsolate> astMissingIsolates = new ArrayList<>();
 
-    public record MissingIsolate(String id, String label, MicroReportReleaseRequestForm.AstNotPerformed previous) {
+    public record MissingIsolate(String id, String label, MicroReportReleaseRequestForm.AstNotPerformed previous,
+            boolean tested) {
     }
 }

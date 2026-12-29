@@ -219,6 +219,8 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             return readiness;
         var missing = new java.util.ArrayList<>(
                 readiness.astMissingIsolates.stream().map(MicroCaseReadinessForm.MissingIsolate::id).toList());
+        var tested = readiness.astMissingIsolates.stream().filter(MicroCaseReadinessForm.MissingIsolate::tested)
+                .map(MicroCaseReadinessForm.MissingIsolate::id).toList();
         var amendment = amendmentService.getOpenAmendment(caseId);
         var labs = organizations.getOrganizationsByTypeName("organizationName", "referralLab").stream()
                 .filter(o -> "Y".equals(o.getIsActive())).toList();
@@ -226,8 +228,11 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             String note = entry.note() == null ? "" : entry.note().trim();
             var lab = labs.stream().filter(o -> o.getId().equals(entry.organizationId())).findFirst();
             String statement = switch (entry.reason() == null ? "" : entry.reason()) {
-            case "NOT_REQUESTED", "NOT_INDICATED", "REFERRED", "NO_REPORTABLE_RESULT" ->
+            case "NOT_REQUESTED", "NOT_INDICATED", "REFERRED" ->
                 MessageUtil.getMessage("microbiology.astNotPerformed." + entry.reason());
+            case "NO_REPORTABLE_RESULT" -> tested.contains(entry.isolateId())
+                    ? MessageUtil.getMessage("microbiology.astNotPerformed.NO_REPORTABLE_RESULT")
+                    : null;
             case "REFERENCE_LAB" -> lab.map(
                     o -> MessageUtil.getMessage("microbiology.astNotPerformed.REFERENCE_LAB", o.getOrganizationName()))
                     .orElse(null);
