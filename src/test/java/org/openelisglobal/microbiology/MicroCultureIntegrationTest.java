@@ -1275,6 +1275,12 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCaseCannotStoreAPurposeMissingFromTheConfiguredList() {
+        em.find(MicroCase.class, microCase.getId()).setCulturePurpose("NOT_CONFIGURED");
+        assertThrows(jakarta.persistence.PersistenceException.class, em::flush);
+    }
+
+    @Test
     public void aReferenceLabNumberNeedsTheLaboratoryThatIssuedIt() {
         var r = request();
         r.referenceLabNumber = "QM-2041";
