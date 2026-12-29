@@ -3,6 +3,7 @@ package org.openelisglobal.sample.controller.rest;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.reset;
@@ -14,8 +15,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
@@ -27,9 +30,14 @@ import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFac
 import org.openelisglobal.common.provider.validation.AlphanumAccessionValidator;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
+import org.openelisglobal.common.services.SampleOrderService;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.organization.service.OrganizationTypeService;
+import org.openelisglobal.organization.valueholder.OrganizationType;
+import org.openelisglobal.sample.service.SampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -315,6 +323,200 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                 "SELECT p.national_id " + "FROM clinlims.patient p " + "WHERE p.id = 9001", String.class));
     }
 
+    /**
+     * OGC-1506 FR-B8: a phone or email typed for the referring site at order entry
+     * is for that order only. The organization keeps its own record, and the order
+     * keeps the typed address on its link to the site.
+     */
+    @Test
+    public void post_aSiteAddressTypedForTheOrder_isKeptOnTheOrder_andLeavesTheOrganizationAlone() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
+        items.put("referringSitePhone", "+256700000011");
+        items.put("referringSiteEmail", "order.only@example.org");
+
+        save(order, 200);
+
+        Map<String, Object> site = jdbc.queryForMap("SELECT phone, fax, email FROM clinlims.organization WHERE id = 1");
+        assertNull("the organization's phone", site.get("phone"));
+        assertNull("the organization's email", site.get("email"));
+        Map<String, Object> link = siteLink(labNo);
+        assertEquals("+256700000011", link.get("contact_phone"));
+        assertNull(link.get("contact_fax"));
+        assertEquals("order.only@example.org", link.get("contact_email"));
+    }
+
+    @Test
+    public void post_theSitesOwnAddress_keepsNothingForTheOrder() throws Exception {
+        jdbc.update("UPDATE clinlims.organization SET email = 'site@example.org' WHERE id = 1");
+        try {
+            String labNo = nextAccessionNumber();
+            ObjectNode order = clinicalOrder(labNo);
+            ((ObjectNode) order.get("sampleOrderItems")).put("referringSiteEmail", "site@example.org");
+
+            save(order, 200);
+
+            assertNull(siteLink(labNo).get("contact_email"));
+            assertEquals("site@example.org",
+                    jdbc.queryForObject("SELECT email FROM clinlims.organization WHERE id = 1", String.class));
+        } finally {
+            jdbc.update("UPDATE clinlims.organization SET email = NULL WHERE id = 1");
+        }
+    }
+
+    /**
+     * A later save of the order, such as the next step of order entry, changes the
+     * address kept for it, and a blank one goes back to the site's own. The address
+     * it had before is kept in the link's history.
+     */
+    @Test
+    public void post_aLaterSaveOfTheOrder_changesOrClearsItsSiteAddress() throws Exception {
+        ensureReferenceTables("SAMPLE_REQUESTER");
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
+        items.put("referringSiteEmail", "first@example.org");
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = clinicalOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleId);
+        resaveItems.put("referringSiteEmail", "second@example.org");
+        save(resave, 200);
+        assertEquals("second@example.org", siteLink(labNo).get("contact_email"));
+        assertTrue(siteLinkHistory(labNo).contains("<contactEmail>first@example.org</contactEmail>"));
+
+        resaveItems.put("referringSiteEmail", "");
+        save(resave, 200);
+        assertNull(siteLink(labNo).get("contact_email"));
+        assertTrue(siteLinkHistory(labNo).contains("<contactEmail>second@example.org</contactEmail>"));
+        assertNull(jdbc.queryForObject("SELECT email FROM clinlims.organization WHERE id = 1", String.class));
+    }
+
+    /**
+     * A site added at order entry takes its first address from the form. A later
+     * save of the same order that still names the site rather than giving its id
+     * keeps an address edited for the order on the order, as a save by id does, and
+     * leaves the new site's own alone.
+     */
+    @Test
+    public void post_aNewSiteSavedAgainByName_keepsTheAddressEditedForTheOrder() throws Exception {
+        String siteName = "QA B8 site saved again " + System.nanoTime();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
+        items.put("referringSiteId", "");
+        items.put("referringSiteName", siteName);
+        items.put("referringSiteEmail", "first@example.org");
+        save(order, 200);
+        String siteId = jdbc.queryForObject("SELECT id::text FROM clinlims.organization WHERE name = ?", String.class,
+                siteName);
+
+        ObjectNode resave = clinicalOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleIdFor(labNo));
+        resaveItems.put("referringSiteId", "");
+        resaveItems.put("referringSiteName", siteName);
+        resaveItems.put("referringSiteEmail", "edited@example.org");
+        save(resave, 200);
+
+        assertEquals("first@example.org", jdbc
+                .queryForObject("SELECT email FROM clinlims.organization WHERE id = ?::numeric", String.class, siteId));
+        assertEquals(List.of("edited@example.org"),
+                jdbc.queryForList("SELECT contact_email FROM clinlims.sample_requester WHERE sample_id = ?::numeric"
+                        + " AND requester_id = ?::numeric", String.class, sampleIdFor(labNo), siteId));
+    }
+
+    /**
+     * An order opened again shows the address kept for it; one with none shows the
+     * site's own. Both ways an order is read: the order steps' search and the order
+     * form.
+     */
+    @Test
+    public void anOrderReadAgain_showsTheSiteAddressKeptForIt_otherwiseTheSites() throws Exception {
+        jdbc.update("UPDATE clinlims.organization SET email = 'site@example.org', phone = '+256700000099'"
+                + " WHERE id = 1");
+        TableIdService tableIds = TableIdService.getInstance();
+        String startupReferringClinicType = tableIds.REFERRING_ORG_TYPE_ID;
+        String referringClinicType = referringClinicType();
+        tableIds.REFERRING_ORG_TYPE_ID = referringClinicType;
+        jdbc.update("INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)"
+                + " VALUES (1, ?::numeric) ON CONFLICT DO NOTHING", referringClinicType);
+        try {
+            String kept = nextAccessionNumber();
+            ObjectNode order = clinicalOrder(kept);
+            ((ObjectNode) order.get("sampleOrderItems")).put("referringSiteEmail", "order.only@example.org");
+            save(order, 200);
+            String plain = nextAccessionNumber();
+            save(clinicalOrder(plain), 200);
+
+            mockMvc.perform(get("/rest/order/search").param("labNumber", kept).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sampleOrderItems.referringSiteEmail").value("order.only@example.org"))
+                    .andExpect(jsonPath("$.sampleOrderItems.referringSitePhone").value("+256700000099"));
+            mockMvc.perform(get("/rest/order/search").param("labNumber", plain).session(session))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.sampleOrderItems.referringSiteEmail").value("site@example.org"));
+
+            SampleService samples = webApplicationContext.getBean(SampleService.class);
+            assertEquals("order.only@example.org", new SampleOrderService(samples.get(sampleIdFor(kept)))
+                    .getSampleOrderItem().getReferringSiteEmail());
+            assertEquals("site@example.org", new SampleOrderService(samples.get(sampleIdFor(plain)))
+                    .getSampleOrderItem().getReferringSiteEmail());
+        } finally {
+            jdbc.update(
+                    "DELETE FROM clinlims.organization_organization_type WHERE org_id = 1 AND org_type_id = ?::numeric",
+                    referringClinicType);
+            tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinicType;
+            jdbc.update("UPDATE clinlims.organization SET email = NULL, phone = NULL WHERE id = 1");
+        }
+    }
+
+    /**
+     * Organization fixtures of other classes truncate organization_type, so the
+     * "referring clinic" type read at startup can be gone; the order's site is read
+     * back only through that type.
+     */
+    private String referringClinicType() {
+        OrganizationTypeService types = webApplicationContext.getBean(OrganizationTypeService.class);
+        OrganizationType type = types.getOrganizationTypeByName("referring clinic");
+        if (type == null) {
+            type = new OrganizationType();
+            type.setName("referring clinic");
+            type.setSysUserId("1");
+            types.insert(type);
+        }
+        return type.getId();
+    }
+
+    @Test
+    public void post_aSitePhoneOrFaxLongerThanTheSiteKeeps_isRejectedOnTheField_notAsAServerError() throws Exception {
+        String siteName = "Long phone site " + System.nanoTime();
+        ObjectNode order = clinicalOrder(nextAccessionNumber());
+        ObjectNode items = (ObjectNode) order.get("sampleOrderItems");
+        items.put("referringSiteId", "");
+        items.put("referringSiteName", siteName);
+        items.put("referringSitePhone", "+256 (0) 700 000 000 x12");
+        save(order, 400)
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("sampleOrderItems.referringSitePhone")));
+
+        items.put("referringSitePhone", "+256700000011");
+        items.put("referringSiteFax", "+256 (0) 700 000 000 x13");
+        save(order, 400)
+                .andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("sampleOrderItems.referringSiteFax")));
+
+        assertEquals(Integer.valueOf(0), jdbc
+                .queryForObject("SELECT count(*) FROM clinlims.organization WHERE name = ?", Integer.class, siteName));
+    }
+
     @Test
     public void post_orderEntryOnly_savesTheOrderWithNoSampleItems() throws Exception {
         String labNo = nextAccessionNumber();
@@ -337,6 +539,199 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
                 jdbc.queryForObject("SELECT count(*) " + "FROM clinlims.analysis a "
                         + "JOIN clinlims.sample_item si ON a.sampitem_id = si.id " + "WHERE si.samp_id = ?::numeric",
                         Integer.class, sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Enter Order saves the patient's agreement to messages for
+     * each test of the order, ticked or not, before any sample is collected, and
+     * records who ticked each box.
+     */
+    @Test
+    public void post_orderEntryOnly_recordsThePatientsMessageChoicesForEachTest() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = orderEntryOnly(labNo);
+        ArrayNode choices = order.putArray("patientMessageChoices");
+        choices.addObject().put("testId", "1").put("sms", true).put("email", false);
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals(List.of("1 sms=true email=false"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    @Test
+    public void post_withoutPatientMessageChoices_recordsNone() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+
+        save(orderEntryOnly(labNo), 200);
+
+        assertEquals(List.of(), patientMessageRows(sampleIdFor(labNo)));
+        assertFalse(markedAsMadeWithTheBlock(sampleIdFor(labNo)));
+    }
+
+    /**
+     * OGC-1506 FR-F1: an order Enter Order saves before it has a test is marked as
+     * made with the patient messages block, so a test added later follows the
+     * patient's boxes, not its earlier settings.
+     */
+    @Test
+    public void post_orderEntryOnly_withNoTestYet_marksTheOrderAsMadeWithTheBlock() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.put("orderEntryOnly", true);
+        order.put("sampleXML", emptySampleManifest());
+        order.putArray("patientMessageChoices");
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals(List.of(), patientMessageRows(sampleId));
+        assertTrue(markedAsMadeWithTheBlock(sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Modify Order lists the tests of an order entered but not yet
+     * collected, so their boxes can be changed there too.
+     */
+    @Test
+    public void modifyOrder_listsTheTestsOfAnOrderNotYetCollectedAndSavesTheirBoxes() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        save(orderEntryOnly(labNo), 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.existingTests").isEmpty())
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].id").value("1"))
+                .andExpect(jsonPath("$.testsAwaitingCollection[0].value").isNotEmpty()).andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        edit.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", true);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+    }
+
+    @Test
+    public void post_aLaterSaveOfTheOrder_recordsOnlyTheBoxesThatChanged() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = orderEntryOnly(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", false);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = orderEntryOnly(labNo);
+        resave.set("patientProperties", order.get("patientProperties"));
+        ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
+        resave.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", false).put("email", true);
+        save(resave, 200);
+
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 EMAIL ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    /**
+     * OGC-1506 FR-F1: Modify Order reads the order's patient boxes with its tests,
+     * and its save stores what the user changed. The edit form used to carry the
+     * boxes and drop them.
+     */
+    @Test
+    public void modifyOrder_readsThePatientBoxesAndSavesWhatChanged() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", true).put("email", false);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].testId").value("1"))
+                .andExpect(jsonPath("$.patientMessageChoices[0].sms").value(true))
+                .andExpect(jsonPath("$.patientMessageChoices[0].testName").isNotEmpty())
+                .andExpect(jsonPath("$.patientHasContact").value(false))
+                .andExpect(jsonPath("$.patientHasPhone").value(false)).andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        ObjectNode box = (ObjectNode) edit.get("patientMessageChoices").get(0);
+        box.put("sms", false);
+        box.put("email", true);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 sms=false email=true"), patientMessageRows(sampleId));
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID, "1 SMS unticked by " + TEST_SYS_USER_ID,
+                "1 EMAIL ticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
+    }
+
+    @Test
+    public void modifyOrder_saysWhetherThePatientHasAPhoneOrEmail() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ((ObjectNode) order.get("patientProperties")).put("primaryPhone", "+256 700 000 001");
+        save(order, 200);
+
+        mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(true));
+    }
+
+    @Test
+    public void modifyOrder_anEmailIsAContactButNotAPhone() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        ((ObjectNode) order.get("patientProperties")).put("email", "opm.patient@example.org");
+        save(order, 200);
+
+        mockMvc.perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                .session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.patientHasContact").value(true))
+                .andExpect(jsonPath("$.patientHasPhone").value(false));
+    }
+
+    /**
+     * OGC-1506 FR-F3: "Include the result" is read back and saved with the boxes in
+     * Modify Order.
+     */
+    @Test
+    public void modifyOrder_readsAndSavesIncludeTheResult() throws Exception {
+        clearPatientMessages();
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        order.putArray("patientMessageChoices").addObject().put("testId", "1").put("sms", true).put("email", false)
+                .put("includeResult", true);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        MvcResult read = mockMvc
+                .perform(get("/rest/SampleEdit").param("accessionNumber", labNo).param("type", "readwrite")
+                        .session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.patientMessageChoices[0].includeResult").value(true))
+                .andReturn();
+        ObjectNode edit = (ObjectNode) JSON.readTree(read.getResponse().getContentAsString());
+        ((ObjectNode) edit.get("patientMessageChoices").get(0)).put("includeResult", false);
+
+        MockHttpServletResponse saved = mockMvc.perform(post("/rest/SampleEdit").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(edit))).andReturn()
+                .getResponse();
+
+        assertEquals(saved.getContentAsString(), 200, saved.getStatus());
+        assertEquals(List.of("1 SMS ticked by " + TEST_SYS_USER_ID, "1 RESULT ticked by " + TEST_SYS_USER_ID,
+                "1 RESULT unticked by " + TEST_SYS_USER_ID), patientMessageEvents(sampleId));
     }
 
     @Test
@@ -728,6 +1123,57 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     private String tomorrow() {
         return DateUtil.convertTimestampToStringDate(
                 new java.sql.Timestamp(System.currentTimeMillis() + 24L * 60 * 60 * 1000));
+    }
+
+    /** The order's link to its referring site, organization 1. */
+    private Map<String, Object> siteLink(String accessionNumber) {
+        return jdbc.queryForMap("SELECT contact_phone, contact_fax, contact_email FROM clinlims.sample_requester"
+                + " WHERE sample_id = ?::numeric AND requester_id = 1", sampleIdFor(accessionNumber));
+    }
+
+    private String siteLinkHistory(String accessionNumber) {
+        return String.join("\n",
+                jdbc.queryForList("SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h"
+                        + " JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                        + " JOIN clinlims.sample_requester sr ON sr.id = h.reference_id"
+                        + " WHERE upper(r.name) = 'SAMPLE_REQUESTER' AND h.activity = 'U' AND sr.sample_id = ?::numeric"
+                        + " AND sr.requester_id = 1", String.class, sampleIdFor(accessionNumber)));
+    }
+
+    /** Enter Order's save: the order and its requested test 1, no sample yet. */
+    private ObjectNode orderEntryOnly(String labNo) {
+        ObjectNode order = clinicalOrder(labNo);
+        order.put("orderEntryOnly", true);
+        order.put("sampleXML", emptySampleManifest());
+        order.putArray("requestedSampleTypes").addObject().put("typeOfSampleId", "1").put("requestedTests", "1");
+        return order;
+    }
+
+    private void clearPatientMessages() {
+        jdbc.update("DELETE FROM clinlims.order_patient_message_event");
+        jdbc.update("DELETE FROM clinlims.order_patient_message");
+        jdbc.update("DELETE FROM clinlims.order_patient_message_asked");
+    }
+
+    private boolean markedAsMadeWithTheBlock(String sampleId) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.order_patient_message_asked WHERE sample_id = ?::numeric", Integer.class,
+                sampleId) == 1;
+    }
+
+    private List<String> patientMessageRows(String sampleId) {
+        return jdbc.queryForList(
+                "SELECT test_id::text || ' sms=' || sms || ' email=' || email"
+                        + " FROM clinlims.order_patient_message WHERE sample_id = ?::numeric ORDER BY test_id",
+                String.class, sampleId);
+    }
+
+    private List<String> patientMessageEvents(String sampleId) {
+        return jdbc.queryForList(
+                "SELECT test_id::text || ' ' || channel || ' ' || CASE WHEN ticked THEN 'ticked'"
+                        + " ELSE 'unticked' END || ' by ' || COALESCE(sys_user_id::text, '-')"
+                        + " FROM clinlims.order_patient_message_event WHERE sample_id = ?::numeric ORDER BY id",
+                String.class, sampleId);
     }
 
     private String sampleIdFor(String accessionNumber) {

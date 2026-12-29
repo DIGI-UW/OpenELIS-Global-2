@@ -5,7 +5,13 @@
  */
 import React from "react";
 import { vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
@@ -49,6 +55,10 @@ vi.mock("../esignature/ESignatureButton", () => ({
   },
 }));
 
+vi.mock("../common/textMacro/TextMacroService", () => ({
+  getTextMacros: vi.fn(),
+}));
+
 vi.mock("../nonconform/common/InlineNceForm", () => ({
   default: ({ onSubmitSuccess, onClose, resultRow }) => (
     <div data-testid="mock-nce-form">
@@ -71,6 +81,8 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
+import { getTextMacros } from "../common/textMacro/TextMacroService";
+import userEvent from "@testing-library/user-event";
 
 const row = (overrides = {}) => ({
   id: 0,
@@ -946,5 +958,326 @@ describe("ValidationReviewPanel: an order taken without a patient (OGC-1239)", (
     renderPanel(row({ patientName: "Doe, Jane" }));
 
     expect(screen.queryByTestId("no-patient-tag")).not.toBeInTheDocument();
+  });
+});
+
+describe("ValidationReviewPanel phrases (OGC-1684)", () => {
+  const phrasesFor = (context) =>
+    ({
+      VALIDATION_NOTE: [
+        {
+          id: "rev",
+          code: ".rev",
+          expansionText: "Reviewed against the previous result.",
+          category: "VALIDATION_NOTES",
+        },
+      ],
+      VALIDATION_RETEST_NOTE: [
+        {
+          id: "dil",
+          code: ".dil",
+          expansionText: "Repeat with a fresh dilution.",
+          category: "VALIDATION_NOTES",
+        },
+      ],
+      VALIDATION_MODIFY_REASON: [
+        {
+          id: "tx",
+          code: ".tx",
+          expansionText: "Transcription error corrected.",
+          category: "JUSTIFICATION",
+        },
+      ],
+    })[context] || [];
+
+  beforeEach(() => {
+    postToOpenElisServerJsonResponse.mockReset();
+    getTextMacros.mockReset();
+    getTextMacros.mockImplementation((context) =>
+      Promise.resolve(phrasesFor(context)),
+    );
+  });
+
+  describe("while a code typed in the note waits for the phrases to load", () => {
+    let arrive;
+    beforeEach(() => {
+      getTextMacros.mockImplementation(
+        (context) =>
+          new Promise((resolve) => {
+            arrive = () => resolve(phrasesFor(context));
+          }),
+      );
+    });
+
+    const typeHeldCode = async (user, field, code) => {
+      await user.click(field);
+      await user.type(field, `${code} `);
+      expect(field).toHaveValue(code);
+    };
+
+    it("Validate & release waits, then sends the phrase", async () => {
+      const user = userEvent.setup();
+      renderPanel(row());
+
+      const note = screen.getByLabelText("Validation note");
+      await typeHeldCode(user, note, ".rev");
+      const release = screen.getByText("Validate & release");
+      expect(release).toBeDisabled();
+
+      await act(async () => arrive());
+
+      expect(release).not.toBeDisabled();
+      fireEvent.click(release);
+      expect(JSON.parse(lastPost()[1]).note).toBe(
+        "Reviewed against the previous result.",
+      );
+    });
+
+    it("Send for retest waits, then sends the phrase", async () => {
+      const user = userEvent.setup();
+      renderPanel(row());
+
+      fireEvent.click(screen.getByTestId("review-retest"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Note for the bench"),
+        ".dil",
+      );
+      const confirm = screen.getByTestId("review-confirm-retest");
+      expect(confirm).toBeDisabled();
+
+      await act(async () => arrive());
+
+      expect(confirm).not.toBeDisabled();
+      fireEvent.click(confirm);
+      expect(lastPost()[0]).toBe(
+        "/rest/AccessionValidation/analysis/100/retest",
+      );
+      expect(JSON.parse(lastPost()[1]).note).toBe(
+        "Repeat with a fresh dilution.",
+      );
+    });
+
+    it("Save modification waits, then sends the phrase", async () => {
+      const user = userEvent.setup();
+      renderPanel(row());
+
+      fireEvent.click(screen.getByTestId("review-modify"));
+      fireEvent.change(screen.getByLabelText("New result"), {
+        target: { value: "16" },
+      });
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Reason for modification"),
+        ".tx",
+      );
+      const save = screen.getByTestId("review-save-modification");
+      expect(save).toBeDisabled();
+
+      await act(async () => arrive());
+
+      expect(save).not.toBeDisabled();
+      fireEvent.click(save);
+      expect(JSON.parse(lastPost()[1]).note).toBe(
+        "Transcription error corrected.",
+      );
+    });
+
+    it("a rejection filed meanwhile is sent once the phrase is in the note", async () => {
+      const user = userEvent.setup();
+      renderPanel(row(), {
+        configurationProperties: { allowResultRejection: "true" },
+      });
+
+      fireEvent.click(screen.getByTestId("review-reject"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      fireEvent.click(screen.getByTestId("mock-nce-submit"));
+      expect(postToOpenElisServerJsonResponse).not.toHaveBeenCalled();
+
+      await act(async () => arrive());
+
+      expect(lastPost()[0]).toBe(
+        "/rest/AccessionValidation/analysis/100/reject",
+      );
+      const payload = JSON.parse(lastPost()[1]);
+      expect(payload.note).toBe("Reviewed against the previous result.");
+      expect(payload.nceNumber).toBe("NCE-2026-0007");
+    });
+
+    it("tells the page which row's note waits, so the batch release can wait too", async () => {
+      const onNotePendingChange = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <IntlProvider locale="en" messages={messages}>
+          <MemoryRouter>
+            <ValidationReviewPanel
+              data={row({ id: 3 })}
+              rows={[row({ id: 3 })]}
+              configurationProperties={{}}
+              qcAck={{ required: false, satisfied: true }}
+              onActionDone={vi.fn()}
+              onNotePendingChange={onNotePendingChange}
+            />
+          </MemoryRouter>
+        </IntlProvider>,
+      );
+
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, true);
+
+      await act(async () => arrive());
+
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, false);
+    });
+
+    it("the buttons that change what the note is for wait too, so the code is never left as text", async () => {
+      const user = userEvent.setup();
+      renderPanel(row());
+
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      expect(screen.getByTestId("review-modify")).toBeDisabled();
+      expect(screen.getByTestId("review-retest")).toBeDisabled();
+      await act(async () => arrive());
+      expect(screen.getByTestId("review-modify")).not.toBeDisabled();
+      expect(screen.getByLabelText("Validation note")).toHaveValue(
+        "Reviewed against the previous result. ",
+      );
+
+      await user.click(screen.getByTestId("review-retest"));
+      await user.clear(screen.getByLabelText("Note for the bench"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Note for the bench"),
+        ".dil",
+      );
+      expect(screen.getByTestId("review-cancel-retest")).toBeDisabled();
+      await act(async () => arrive());
+      expect(screen.getByTestId("review-cancel-retest")).not.toBeDisabled();
+      await user.click(screen.getByTestId("review-cancel-retest"));
+
+      await user.click(screen.getByTestId("review-modify"));
+      await user.clear(screen.getByLabelText("Reason for modification"));
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Reason for modification"),
+        ".tx",
+      );
+      expect(screen.getByTestId("review-cancel-modification")).toBeDisabled();
+      await act(async () => arrive());
+      expect(
+        screen.getByTestId("review-cancel-modification"),
+      ).not.toBeDisabled();
+    });
+
+    it("a row collapsed while its note waits gives the page the phrase, then ends the wait", async () => {
+      const onNoteChange = vi.fn();
+      const onNotePendingChange = vi.fn();
+      const consoleError = vi.spyOn(console, "error");
+      const user = userEvent.setup();
+      const { unmount } = render(
+        <IntlProvider locale="en" messages={messages}>
+          <MemoryRouter>
+            <ValidationReviewPanel
+              data={row({ id: 3 })}
+              rows={[row({ id: 3 })]}
+              configurationProperties={{}}
+              qcAck={{ required: false, satisfied: true }}
+              onActionDone={vi.fn()}
+              onNoteChange={onNoteChange}
+              onNotePendingChange={onNotePendingChange}
+            />
+          </MemoryRouter>
+        </IntlProvider>,
+      );
+
+      await typeHeldCode(
+        user,
+        screen.getByLabelText("Validation note"),
+        ".rev",
+      );
+      act(() => unmount());
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, true);
+      expect(onNoteChange).toHaveBeenLastCalledWith(3, ".rev", "E");
+
+      await act(async () => arrive());
+
+      expect(onNoteChange).toHaveBeenLastCalledWith(
+        3,
+        "Reviewed against the previous result. ",
+        "E",
+      );
+      expect(onNotePendingChange).toHaveBeenLastCalledWith(3, false);
+      expect(
+        consoleError.mock.calls.filter((call) =>
+          String(call[0]).includes("unmounted component"),
+        ),
+      ).toEqual([]);
+      consoleError.mockRestore();
+    });
+  });
+
+  it("offers validation phrases in the note, bench phrases for a retest and reasons for a change", async () => {
+    const user = userEvent.setup();
+    renderPanel(row());
+
+    expect(screen.getByText("Type . for phrases")).toBeInTheDocument();
+    await user.click(
+      screen.getByTestId("review-note-composer").querySelector("textarea"),
+    );
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_NOTE",
+      expect.any(AbortSignal),
+    );
+
+    await user.click(screen.getByTestId("review-retest"));
+    await user.click(screen.getByLabelText("Note for the bench"));
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_RETEST_NOTE",
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("a required reason for a change is satisfied by an inserted phrase, and the text is what is sent", async () => {
+    const user = userEvent.setup();
+    renderPanel(row(), {
+      configurationProperties: { notesRequiredForModifyResults: "true" },
+    });
+
+    fireEvent.click(screen.getByTestId("review-modify"));
+    const save = screen.getByTestId("review-save-modification");
+    fireEvent.change(screen.getByLabelText("New result"), {
+      target: { value: "16" },
+    });
+    expect(save).toBeDisabled();
+
+    const reason = screen.getByLabelText("Reason for modification");
+    await user.click(reason);
+    await user.type(reason, ".tx");
+    expect(
+      await screen.findByRole("group", { name: "Justification" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+
+    expect(reason).toHaveValue("Transcription error corrected.");
+    expect(save).not.toBeDisabled();
+    fireEvent.click(save);
+    const payload = JSON.parse(lastPost()[1]);
+    expect(payload.note).toBe("Transcription error corrected.");
+    expect(getTextMacros).toHaveBeenLastCalledWith(
+      "VALIDATION_MODIFY_REASON",
+      expect.any(AbortSignal),
+    );
   });
 });

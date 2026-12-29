@@ -187,6 +187,17 @@ describe("editState machine", () => {
     expect(isRowEditable("SAVED")).toBe(false);
   });
 
+  it("a row changed while its save was on its way stays open with Save for the change", () => {
+    for (const state of ["DIRTY", "EDITING_DIRTY", "EDITING"] as const) {
+      const next = nextRowState(state, {
+        type: "SAVE_SUCCEEDED",
+        changedSince: true,
+      });
+      expect(next).toBe("EDITING_DIRTY");
+      expect(isModifyingSavedResult(next)).toBe(true);
+    }
+  });
+
   it("stale rejection keeps the editor's state — nothing silently merged (FR-O2)", () => {
     expect(nextRowState("EDITING", { type: "SAVE_REJECTED_STALE" })).toBe(
       "EDITING",

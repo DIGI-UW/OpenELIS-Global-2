@@ -25,7 +25,10 @@ import org.openelisglobal.common.services.StatusService.SampleStatus;
 import org.openelisglobal.common.util.ControllerUtills;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
+import org.openelisglobal.delivery.service.RecipientAddresses;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.notification.valueholder.NotificationChannel;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.patient.action.bean.PatientSearch;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
@@ -120,6 +123,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
     private StaleSaveGuard staleSaveGuard;
     @Autowired
     private SampleLabUnitScopeService sampleLabUnitScopeService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
 
     @GetMapping(value = "SampleEdit", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -157,6 +162,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
                 setAddableTestInfo(form, sampleItemList, accessionNumber);
                 setAddableSampleTypes(form, request);
                 setSampleOrderInfo(form, sample);
+                form.setPatientMessageChoices(orderPatientMessageService.choicesFor(sample.getId()));
+                form.setTestsAwaitingCollection(orderPatientMessageService.testsAwaitingCollection(sample.getId()));
                 form.setSampleLastupdated(StaleSaveGuard.token(sample.getLastupdated()));
                 form.setAbleToCancelResults(hasResults(currentTestList, allowedToCancelResults));
                 form.setMaxAccessionNumber(
@@ -240,11 +247,13 @@ public class SampleEditRestController extends BaseSampleEntryController {
         Sample updatedSample = null;
 
         if (sampleChanged) {
-            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), result);
-            if (result.hasErrors()) {
+            BeanPropertyBindingResult accessionErrors = new BeanPropertyBindingResult(form, "form");
+            sampleUtil.validateNewAccessionNumber(form.getNewAccessionNumber(), accessionErrors);
+            if (accessionErrors.hasErrors()) {
+                accessionErrors.getAllErrors().forEach(result::addError);
                 saveErrors(result);
-            } else {
-                // updatedSample = updateAccessionNumberInSample(form);
+                return ResponseEntity.badRequest().body(SamplePatientEntryRestController.buildErrorBody(accessionErrors,
+                        "Validation failed", null, false));
             }
             updatedSample = sampleUtil.updateAccessionNumberInSample(form, ControllerUtills.getSysUserId(request));
         }
@@ -264,6 +273,8 @@ public class SampleEditRestController extends BaseSampleEntryController {
             fhirTransformService.transformAnalysisByIds(sampleEditService.getUpdatedAnalysisList());
         } catch (Exception e) {
             LogEvent.logError(e);
+        } finally {
+            sampleEditService.clearUpdatedAnalysisList();
         }
         return ResponseEntity.ok().build();
     }
@@ -336,6 +347,10 @@ public class SampleEditRestController extends BaseSampleEntryController {
         form.setNationalId(patientPatientService.getNationalId(patient));
         form.setPatientId(patientPatientService.getPatientId(patient));
         form.setSubjectNumber(patientPatientService.getSubjectNumber(patient));
+        boolean hasPhone = RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS) != null;
+        form.setPatientHasPhone(hasPhone);
+        form.setPatientHasContact(
+                hasPhone || RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL) != null);
     }
 
     private List<SampleEditItem> getCurrentTestInfo(List<SampleItem> sampleItemList, String accessionNumber,

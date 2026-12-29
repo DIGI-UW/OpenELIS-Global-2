@@ -2,13 +2,16 @@ package org.openelisglobal.testreflex.controller.rest;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.util.LabelValuePair;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptionsDisplayItem;
+import org.openelisglobal.testreflex.service.ReflexRuleViolation;
 import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.slf4j.Logger;
@@ -43,8 +46,22 @@ public class TestReflexRuleRestController {
 
     @PostMapping(value = "reflexrule", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public void saveReflexRule(HttpServletRequest request, @RequestBody ReflexRule reflexRule) {
+    public ResponseEntity<Map<String, Object>> saveReflexRule(HttpServletRequest request,
+            @RequestBody ReflexRule reflexRule) {
+        try {
+            reflexService.validateRule(reflexRule);
+        } catch (ReflexRuleViolation violation) {
+            return refusal(HttpStatus.BAD_REQUEST, violation);
+        }
         reflexService.saveOrUpdateReflexRule(reflexRule);
+        return ResponseEntity.ok().build();
+    }
+
+    private static ResponseEntity<Map<String, Object>> refusal(HttpStatus status, ReflexRuleViolation violation) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("messageKey", violation.getMessageKey());
+        body.put("messageArgs", violation.getMessageArgs());
+        return ResponseEntity.status(status).body(body);
     }
 
     @PostMapping(value = "deactivate-reflexrule/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
