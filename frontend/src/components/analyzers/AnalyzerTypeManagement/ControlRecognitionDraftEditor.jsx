@@ -72,7 +72,7 @@ const validForm = (form) => {
 
 const ControlRecognitionDraftEditor = forwardRef(
   function ControlRecognitionDraftEditor(
-    { draftId, onStateChange, onSaved },
+    { draftId, bridgeId = null, onStateChange, onSaved },
     ref,
   ) {
     const intl = useIntl();
@@ -91,27 +91,31 @@ const ControlRecognitionDraftEditor = forwardRef(
       const scope = {};
       activeRequestScope.current = scope;
       setLoading(true);
-      getAnalyzerTypeControlRecognition(draftId, (response) => {
-        if (activeRequestScope.current !== scope) return;
-        setLoading(false);
-        if (hasError(response) || !response.recognition) {
-          setError(
-            response?.error ||
-              intl.formatMessage({
-                id: "analyzerType.recognition.error.load",
-              }),
-          );
-          return;
-        }
-        const nextForm = toForm(response.recognition);
-        setDraft(response);
-        setForm(nextForm);
-        setBaseline(JSON.stringify(toUpdate(nextForm)));
-      });
+      getAnalyzerTypeControlRecognition(
+        draftId,
+        (response) => {
+          if (activeRequestScope.current !== scope) return;
+          setLoading(false);
+          if (hasError(response) || !response.recognition) {
+            setError(
+              response?.error ||
+                intl.formatMessage({
+                  id: "analyzerType.recognition.error.load",
+                }),
+            );
+            return;
+          }
+          const nextForm = toForm(response.recognition);
+          setDraft(response);
+          setForm(nextForm);
+          setBaseline(JSON.stringify(toUpdate(nextForm)));
+        },
+        bridgeId,
+      );
       return () => {
         activeRequestScope.current = null;
       };
-    }, [draftId, intl]);
+    }, [bridgeId, draftId, intl]);
 
     const update = toUpdate(form);
     const dirty = baseline !== null && JSON.stringify(update) !== baseline;
@@ -242,25 +246,30 @@ const ControlRecognitionDraftEditor = forwardRef(
       setError(null);
       setSaved(false);
       const scope = activeRequestScope.current;
-      updateAnalyzerTypeControlRecognition(draftId, update, (response) => {
-        if (!scope || activeRequestScope.current !== scope) return;
-        setSaving(false);
-        if (hasError(response) || !response.recognition) {
-          setError(
-            response?.error ||
-              intl.formatMessage({
-                id: "analyzerType.recognition.error.save",
-              }),
-          );
-          return;
-        }
-        const nextForm = toForm(response.recognition);
-        setDraft(response);
-        setForm(nextForm);
-        setBaseline(JSON.stringify(toUpdate(nextForm)));
-        setSaved(true);
-        onSaved?.();
-      });
+      updateAnalyzerTypeControlRecognition(
+        draftId,
+        update,
+        (response) => {
+          if (!scope || activeRequestScope.current !== scope) return;
+          setSaving(false);
+          if (hasError(response) || !response.recognition) {
+            setError(
+              response?.error ||
+                intl.formatMessage({
+                  id: "analyzerType.recognition.error.save",
+                }),
+            );
+            return;
+          }
+          const nextForm = toForm(response.recognition);
+          setDraft(response);
+          setForm(nextForm);
+          setBaseline(JSON.stringify(toUpdate(nextForm)));
+          setSaved(true);
+          onSaved?.();
+        },
+        bridgeId,
+      );
     };
 
     if (loading) {

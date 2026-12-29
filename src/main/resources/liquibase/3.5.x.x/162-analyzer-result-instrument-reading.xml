@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!-- OGC-1791: a probe or cycle reading the instrument sent with an assay's
+         result for the same sample, decided when the delivery arrives, so the
+         reviewer can tell it from the sample's results. Rows staged before this
+         column are not marked. -->
+    <changeSet id="162-analyzer-result-instrument-reading" author="oe">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="clinlims" tableName="analyzer_results" columnName="instrument_reading"/>
+            </not>
+        </preConditions>
+        <addColumn schemaName="clinlims" tableName="analyzer_results">
+            <column name="instrument_reading" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <rollback>
+            <dropColumn schemaName="clinlims" tableName="analyzer_results" columnName="instrument_reading"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

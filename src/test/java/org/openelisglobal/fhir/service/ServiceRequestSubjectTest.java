@@ -24,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
@@ -49,6 +50,8 @@ public class ServiceRequestSubjectTest {
     private static final String SITE_ORG_UUID = "20e61b21-1399-42cc-b708-1a1194888781";
     private static final String REFERRING_ORG_UUID = "cff456ed-1399-47dc-86ce-0d21de36db91";
 
+    @Mock
+    private ClinicalFindingService clinicalFindingService;
     @Mock
     private FhirConfig fhirConfig;
     @Mock

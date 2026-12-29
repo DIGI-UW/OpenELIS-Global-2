@@ -9,6 +9,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,6 +26,9 @@ import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -47,14 +54,20 @@ import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
 import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
+import org.openelisglobal.notifications.dao.NotificationDAO;
+import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.referral.fhir.service.FhirReferralServiceImpl;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.service.RunQcService;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.service.TestSectionService;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpSession;
@@ -66,6 +79,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 /**
  * OGC-1020 (R1) — unified Results worklist REST surface: per-analysis save
@@ -96,8 +110,17 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private ReferralService referralService;
     @Autowired
     private org.openelisglobal.esig.service.ElectronicSignatureService electronicSignatureService;
+    @Autowired
+    private UserService userService;
+    @Autowired
+    private SystemUserService systemUserService;
+    @Autowired
+    @Qualifier("notificationDAO")
+    private NotificationDAO notificationDAO;
 
     private static final String ENTRY_SIGNER = "Entry Signer 1754";
+    private static final String UNIT_ONE_VALIDATOR = "9431";
+    private static final String UNIT_TWO_VALIDATOR = "9432";
 
     private JdbcTemplate jdbc;
     private MockHttpSession session;
@@ -761,14 +784,14 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         jdbc.update("INSERT INTO clinlims.result_run_test_disposition (id, run_id, test_id, action, sys_user_id,"
                 + " decided_at) VALUES (nextval('clinlims.result_run_test_disposition_seq'), ?, 1, 'RETEST', 1,"
                 + " NOW())", run);
-        assertEquals("the run's own value is kept from release", java.util.Set.of("1"),
+        assertEquals("the run's own value is kept from release", Set.of("1"),
                 runQcService.heldAnalysisIds(List.of("1")));
 
         mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
                 .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
                 .andExpect(status().isOk());
 
-        java.util.Map<String, Object> result = jdbc
+        Map<String, Object> result = jdbc
                 .queryForMap("SELECT value, run_id, analyzer_reported_value FROM clinlims.result WHERE id = 3");
         assertEquals("90.0", result.get("value"));
         assertNull("the new value is not the run's", result.get("run_id"));
@@ -793,7 +816,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 .content(runAcceptBody("92.0", currentToken("1"), staged, "")).session(session))
                 .andExpect(status().isOk());
 
-        java.util.Map<String, Object> result = jdbc
+        Map<String, Object> result = jdbc
                 .queryForMap("SELECT value, run_id, analyzer_reported_value FROM clinlims.result WHERE id = 3");
         assertEquals("the value the technician accepted", "92.0", result.get("value"));
         assertEquals(run, ((Number) result.get("run_id")).longValue());
@@ -1389,7 +1412,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 .content(acknowledgedSaveBody("500")).session(session)).andExpect(status().isOk());
 
         assertEquals(Integer.valueOf(1), acknowledgementCount());
-        java.util.Map<String, Object> row = jdbc
+        Map<String, Object> row = jdbc
                 .queryForMap("SELECT kind, result_value, message, source, acknowledged_by, result_id, acknowledged_at"
                         + " FROM clinlims.result_entry_acknowledgement WHERE analysis_id = 1");
         assertEquals("CRITICAL_ACKNOWLEDGED", row.get("kind"));
@@ -1767,7 +1790,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 + " 'National Reference Laboratory', 'Y', NOW()) ON CONFLICT (id) DO NOTHING");
 
         @SuppressWarnings("unchecked")
-        java.util.Map<org.openelisglobal.common.formfields.FormFields.Field, org.openelisglobal.common.formfields.FormField> formFields = (java.util.Map<org.openelisglobal.common.formfields.FormFields.Field, org.openelisglobal.common.formfields.FormField>) org.springframework.test.util.ReflectionTestUtils
+        Map<org.openelisglobal.common.formfields.FormFields.Field, org.openelisglobal.common.formfields.FormField> formFields = (Map<org.openelisglobal.common.formfields.FormFields.Field, org.openelisglobal.common.formfields.FormField>) org.springframework.test.util.ReflectionTestUtils
                 .getField(org.openelisglobal.common.formfields.FormFields.getInstance(), "fields");
         org.openelisglobal.common.formfields.FormField referralField = formFields
                 .get(org.openelisglobal.common.formfields.FormFields.Field.ResultsReferral);
@@ -2231,6 +2254,57 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         assertEquals("90.0", resultService.get("3").getValue());
     }
 
+    /**
+     * OGC-1506: before the save, the controller reads which priority results the
+     * validators were already told about. When that read fails, the save still goes
+     * ahead.
+     */
+    @Test
+    public void save_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
+        withAFailingReadOfPriorityResults(ResultEntryRestController.class,
+                () -> mockMvc
+                        .perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                                .content(saveBody("1", "3", "1", "90.0", currentToken("1"))).session(session))
+                        .andExpect(status().isOk()));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    @Test
+    public void bulkSave_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
+        List<List<TestResultItem>> pages = new ArrayList<>();
+        pages.add(new ArrayList<>(List.of(new TestResultItem())));
+        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
+        String item = single.substring("{\"testResult\":".length(), single.length() - 1);
+
+        withAFailingReadOfPriorityResults(LogbookResultsRestController.class, () -> mockMvc
+                .perform(post("/rest/LogbookResults").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"testResult\":[" + item
+                                + "],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}")
+                        .session(session))
+                .andExpect(status().isOk()));
+
+        assertEquals("90.0", resultService.get("3").getValue());
+    }
+
+    private interface Save {
+        void run() throws Exception;
+    }
+
+    private void withAFailingReadOfPriorityResults(Class<?> controllerType, Save save) throws Exception {
+        Object controller = AopTestUtils.getTargetObject(webApplicationContext.getBean(controllerType));
+        Object real = ReflectionTestUtils.getField(controller, "testAlertEvaluationService");
+        TestAlertEvaluationService failing = mock(TestAlertEvaluationService.class);
+        when(failing.raisedBeforeSave(any())).thenThrow(new UnexpectedRollbackException("marked rollback-only"));
+        ReflectionTestUtils.setField(controller, "testAlertEvaluationService", failing);
+        try {
+            save.run();
+        } finally {
+            ReflectionTestUtils.setField(controller, "testAlertEvaluationService", real);
+        }
+    }
+
     @Test
     public void worklist_namesTheCaseThatResultsACultureTest() throws Exception {
         String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
@@ -2300,5 +2374,78 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private void removeCase(String caseId) {
         jdbc.update("DELETE FROM clinlims.micro_case_analysis WHERE case_id = ?", caseId);
         jdbc.update("DELETE FROM clinlims.micro_case WHERE id = ?", caseId);
+    }
+
+    @Test
+    public void save_ofAFirstResultOnAStatOrder_tellsItsLabUnitsValidators_andACorrectionTellsNoOneAgain()
+            throws Exception {
+        String analysisId = statTestAwaitingAResult("STAT");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/" + analysisId + "/result")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody(analysisId, "", "1", "12", currentToken(analysisId)).replace("13333", "12345"))
+                .session(session)).andExpect(status().isOk());
+
+        Map<String, List<String>> told = statResultNotices();
+        assertEquals(Set.of(UNIT_ONE_VALIDATOR), told.keySet());
+        assertEquals(List.of("STAT priority Test Results have been created for Tests : 12345 - "
+                + analysisService.get(analysisId).getTest().getLocalizedName()), told.get(UNIT_ONE_VALIDATOR));
+
+        clearInvocations(notificationDAO);
+        String resultId = String.valueOf(jdbc.queryForObject("SELECT id FROM clinlims.result WHERE analysis_id = ?",
+                Long.class, Long.valueOf(analysisId)));
+        mockMvc.perform(post("/rest/results-entry/analysis/" + analysisId + "/result")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody(analysisId, resultId, "1", "13", currentToken(analysisId)).replace("13333", "12345"))
+                .session(session)).andExpect(status().isOk());
+
+        assertEquals("a correction is not a new result", Map.of(), statResultNotices());
+    }
+
+    @Test
+    public void save_ofAFirstResultOnARoutineOrder_tellsNoOne() throws Exception {
+        String analysisId = statTestAwaitingAResult("ROUTINE");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/" + analysisId + "/result")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody(analysisId, "", "1", "12", currentToken(analysisId)).replace("13333", "12345"))
+                .session(session)).andExpect(status().isOk());
+
+        assertEquals(Map.of(), statResultNotices());
+    }
+
+    /**
+     * A test of order 12345 (lab unit 1) with no result yet, the order given the
+     * priority, one active validator in lab unit 1 and one in lab unit 2 (role 10
+     * is Validation in result.xml).
+     */
+    private String statTestAwaitingAResult(String priority) {
+        jdbc.update("UPDATE clinlims.sample SET order_priority = ? WHERE id = 1", priority);
+        jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision, status_id,"
+                + " analysis_type, is_reportable, lastupdated) VALUES (9605, 601, 1, 1, 0, ?::numeric,"
+                + " 'MANUAL', 'Y', NOW())", statusService.getStatusID(AnalysisStatus.NotStarted));
+        validator(UNIT_ONE_VALIDATOR, "1");
+        validator(UNIT_TWO_VALIDATOR, "2");
+        clearInvocations(notificationDAO);
+        return "9605";
+    }
+
+    private void validator(String id, String labUnit) {
+        jdbc.update(
+                "INSERT INTO clinlims.system_user (id, login_name, last_name, first_name, is_active, is_employee,"
+                        + " lastupdated) VALUES (?, ?, 'Stat', 'Validator', 'Y', 'Y', NOW())",
+                Integer.valueOf(id), "stat" + id);
+        userService.saveUserLabUnitRoles(systemUserService.get(id), Map.of(labUnit, Set.of("10")), "1");
+    }
+
+    /** The STAT result notices saved for the two validators, by recipient. */
+    private Map<String, List<String>> statResultNotices() {
+        return mockingDetails(notificationDAO).getInvocations().stream()
+                .filter(call -> "save".equals(call.getMethod().getName()))
+                .map(call -> (Notification) call.getArgument(0))
+                .filter(notice -> notice.getMessage().startsWith("STAT priority Test Results"))
+                .filter(notice -> Set.of(UNIT_ONE_VALIDATOR, UNIT_TWO_VALIDATOR).contains(notice.getUser().getId()))
+                .collect(Collectors.groupingBy(notice -> notice.getUser().getId(),
+                        Collectors.mapping(Notification::getMessage, Collectors.toList())));
     }
 }

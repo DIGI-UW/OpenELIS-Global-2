@@ -46,6 +46,7 @@ public class PatientInfoBean implements Serializable {
     private String customNotes;
     private String targetDiseaseProgramme;
     private String primaryPhone;
+    private boolean otherPhone;
     private String email;
     // GPS coordinates stored on Person as BigDecimal; serialized as strings on
     // the wire to match PatientManagementInfo (which round-trips them through
@@ -332,6 +333,18 @@ public class PatientInfoBean implements Serializable {
 
     public void setReadOnly(boolean readOnly) {
         this.readOnly = readOnly;
+    }
+
+    /**
+     * OGC-1506 FR-F1: whether a mobile or work number is on file, the numbers a
+     * patient message falls back to when the primary phone is blank.
+     */
+    public boolean isOtherPhone() {
+        return otherPhone;
+    }
+
+    public void setOtherPhone(boolean otherPhone) {
+        this.otherPhone = otherPhone;
     }
 
     public PatientUpdateStatus getPatientUpdateStatus() {

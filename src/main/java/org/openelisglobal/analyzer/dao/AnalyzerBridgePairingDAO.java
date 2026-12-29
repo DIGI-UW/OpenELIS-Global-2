@@ -6,6 +6,12 @@ import org.openelisglobal.common.dao.BaseDAO;
 
 public interface AnalyzerBridgePairingDAO extends BaseDAO<AnalyzerBridgePairing, String> {
 
-    /** The one pairing record, if OpenELIS has created its identity. */
+    /** The deployment-configured pairing, if OpenELIS has created its identity. */
     Optional<AnalyzerBridgePairing> findCurrent();
+
+    java.util.List<AnalyzerBridgePairing> findRemotes();
+
+    Optional<AnalyzerBridgePairing> findRemote(String id);
+
+    Optional<AnalyzerBridgePairing> findByFingerprint(String fingerprint);
 }

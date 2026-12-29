@@ -1007,6 +1007,34 @@ describe("MicrobiologyWorklist", () => {
     );
   });
 
+  it("labels an isolate awaiting AST setup instead of showing its code", async () => {
+    const service = {
+      getWorklistRows: vi.fn().mockResolvedValue({
+        rows: [
+          {
+            rowId: "setup:isolate-1",
+            grain: "ast",
+            caseId: "case-1",
+            sampleItemId: "1001",
+            isolateId: "isolate-1",
+            astStatus: "PENDING_SETUP",
+          },
+        ],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      }),
+    };
+
+    renderWorklist(service, "/Microbiology/worklist?grain=ast");
+
+    const row = await screen.findByTestId(
+      "microbiology-worklist-row-setup:isolate-1",
+    );
+    expect(within(row).getByText("Pending Setup")).toBeInTheDocument();
+    expect(within(row).queryByText("PENDING_SETUP")).not.toBeInTheDocument();
+  });
+
   it("exposes an AST summary card as a keyboard-operable canonical link", async () => {
     const user = userEvent.setup();
     const service = {
