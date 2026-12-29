@@ -546,7 +546,7 @@ export default function CaseIsolateWorkspace({
                       <>
                         <dt>
                           {intl.formatMessage({
-                            id: "microbiology.performingLab.label",
+                            id: "order.tests.testedElsewhere.lab",
                           })}
                         </dt>
                         <dd>
