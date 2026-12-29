@@ -66,7 +66,7 @@ const saveMenus = (items) =>
     );
   });
 
-function MenuSettings({ item, drafts, onChange, saving, label }) {
+function MenuSettings({ item, drafts, onChange, saving, label, level = 0 }) {
   const { menu, childMenus = [] } = item;
   const current = drafts[menu.elementId] || menu;
   const iconNames = Object.keys(navigationIcons);
@@ -78,6 +78,8 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
       menu.displayKey.startsWith("mod.")) ||
     (typeof menu.id === "string" && menu.id.startsWith("module:"));
   const locked = saving || contributed;
+  const isTopLevel = level === 0;
+  const isSection = isTopLevel && current.presentationStyle === "section";
   return (
     <AccordionItem
       title={label(menu.displayKey || menu.elementId)}
@@ -103,35 +105,33 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
             disabled={locked}
             onToggle={(value) => onChange(menu, "isActive", value)}
           />
-          <Select
-            id={`${menu.elementId}-style`}
-            labelText={label("menu.presentation.style")}
-            value={current.presentationStyle || ""}
-            disabled={locked}
-            helperText={
-              current.presentationStyle === "section"
-                ? label("menu.presentation.sectionHint")
-                : undefined
-            }
-            onChange={(event) =>
-              onChange(menu, "presentationStyle", event.target.value)
-            }
-          >
-            <SelectItem value="" text={label("menu.presentation.item")} />
-            <SelectItem
-              value="section"
-              text={label("menu.presentation.section")}
-            />
-          </Select>
+          {isTopLevel && (
+            <Select
+              id={`${menu.elementId}-style`}
+              labelText={label("menu.presentation.style")}
+              value={current.presentationStyle || ""}
+              disabled={locked}
+              helperText={
+                isSection ? label("menu.presentation.sectionHint") : undefined
+              }
+              onChange={(event) =>
+                onChange(menu, "presentationStyle", event.target.value)
+              }
+            >
+              <SelectItem value="" text={label("menu.presentation.item")} />
+              <SelectItem
+                value="section"
+                text={label("menu.presentation.section")}
+              />
+            </Select>
+          )}
           <Select
             id={`${menu.elementId}-icon`}
             labelText={label("common.icon")}
             value={current.icon || ""}
-            disabled={locked || current.presentationStyle === "section"}
+            disabled={locked || isSection}
             helperText={
-              current.presentationStyle === "section"
-                ? label("menu.presentation.sectionIconHint")
-                : undefined
+              isSection ? label("menu.presentation.sectionIconHint") : undefined
             }
             onChange={(event) => onChange(menu, "icon", event.target.value)}
           >
@@ -147,9 +147,7 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
               />
             ))}
           </Select>
-          {Icon && current.presentationStyle !== "section" && (
-            <Icon size={24} aria-hidden="true" />
-          )}
+          {Icon && !isSection && <Icon size={24} aria-hidden="true" />}
         </div>
         {childMenus.length > 0 && (
           <Accordion>
@@ -161,6 +159,7 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
                 onChange={onChange}
                 saving={saving}
                 label={label}
+                level={level + 1}
               />
             ))}
           </Accordion>
@@ -256,6 +255,7 @@ export default function GlobalMenuManagement() {
                       onChange={change}
                       saving={mutation.isLoading}
                       label={label}
+                      level={0}
                     />
                   ))}
                 </Accordion>

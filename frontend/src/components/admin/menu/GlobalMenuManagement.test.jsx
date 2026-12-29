@@ -250,3 +250,109 @@ test("a module's entry is shown read-only with a note pointing to User Managemen
   );
   expect(within(patient).getByRole("switch")).toBeEnabled();
 });
+
+describe("section heading restrictions (#5805)", () => {
+  test("offers 'Section heading' for top-level items (level 0) but hides 'Display as' for nested items (level > 0)", async () => {
+    const nestedTree = [
+      {
+        menu: {
+          elementId: "menu_reports",
+          displayKey: "sidenav.label.reports",
+          isActive: true,
+          actionURL: null,
+          icon: "reports",
+          presentationStyle: null,
+        },
+        childMenus: [
+          {
+            menu: {
+              elementId: "menu_reports_routine",
+              displayKey: "sidenav.label.reports.routine",
+              isActive: true,
+              actionURL: "/reports/routine",
+              icon: null,
+              presentationStyle: null,
+            },
+            childMenus: [
+              {
+                menu: {
+                  elementId: "menu_reports_deep",
+                  displayKey: "sideNav.title.audittrail",
+                  isActive: true,
+                  actionURL: "/qa/qms/audit-trail",
+                  icon: null,
+                  presentationStyle: null,
+                },
+                childMenus: [],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    fetchFromOpenElisServer.mockResolvedValue(nestedTree);
+    mount();
+
+    const topFields = await screen.findByTestId("menu-fields-menu_reports");
+    const styleSelect = within(topFields).getByLabelText("Display as");
+    expect(styleSelect).toBeEnabled();
+    expect(
+      within(styleSelect).getByRole("option", { name: "Section heading" }),
+    ).toHaveValue("section");
+
+    const childFields = screen.getByTestId("menu-fields-menu_reports_routine");
+    expect(within(childFields).queryByLabelText("Display as")).toBeNull();
+    expect(
+      within(childFields).queryByRole("option", { name: "Section heading" }),
+    ).toBeNull();
+    expect(within(childFields).getByLabelText("Icon")).toBeEnabled();
+
+    const grandchildFields = screen.getByTestId(
+      "menu-fields-menu_reports_deep",
+    );
+    expect(within(grandchildFields).queryByLabelText("Display as")).toBeNull();
+    expect(
+      within(grandchildFields).queryByRole("option", {
+        name: "Section heading",
+      }),
+    ).toBeNull();
+  });
+
+  test("keeps the icon selector enabled for a nested item with legacy presentationStyle 'section'", async () => {
+    const legacyNestedSection = [
+      {
+        menu: {
+          elementId: "menu_reports",
+          displayKey: "sidenav.label.reports",
+          isActive: true,
+          actionURL: null,
+          icon: null,
+          presentationStyle: "section",
+        },
+        childMenus: [
+          {
+            menu: {
+              elementId: "menu_reports_routine",
+              displayKey: "sidenav.label.reports.routine",
+              isActive: true,
+              actionURL: "/reports/routine",
+              icon: "reports",
+              presentationStyle: "section",
+            },
+            childMenus: [],
+          },
+        ],
+      },
+    ];
+    fetchFromOpenElisServer.mockResolvedValue(legacyNestedSection);
+    mount();
+
+    const childFields = await screen.findByTestId(
+      "menu-fields-menu_reports_routine",
+    );
+    expect(within(childFields).queryByLabelText("Display as")).toBeNull();
+    const iconSelect = within(childFields).getByLabelText("Icon");
+    expect(iconSelect).toBeEnabled();
+    expect(iconSelect).toHaveValue("reports");
+  });
+});

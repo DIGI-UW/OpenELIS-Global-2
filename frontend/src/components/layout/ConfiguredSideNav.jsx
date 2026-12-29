@@ -50,7 +50,7 @@ export default function ConfiguredSideNav({ menus }) {
   const location = useLocation();
   const messages = intl.messages;
   const visibleMenus = useMemo(() => {
-    const filter = (items) =>
+    const filter = (items, level = 0) =>
       items
         .filter(
           ({ menu }) =>
@@ -64,25 +64,33 @@ export default function ConfiguredSideNav({ menus }) {
             ...item.menu,
             actionURL: canonicalMenuUrl(item.menu.actionURL),
           },
-          childMenus: filter(item.childMenus || []),
-        }));
+          childMenus: filter(item.childMenus || [], level + 1),
+        }))
+        .filter(
+          (item) =>
+            !(
+              level === 0 &&
+              item.menu.presentationStyle === "section" &&
+              item.childMenus.length === 0
+            ),
+        );
     return filter(menus || []);
   }, [menus, messages]);
   const expandedMenus = useMenuAutoExpand(visibleMenus);
   const label = (key) => intl.formatMessage({ id: key, defaultMessage: key });
 
-  const renderItem = (item, level = 0) => {
+  const renderItem = (item, level = 0, allowSection = level === 0) => {
     const { menu, childMenus, routeActive, activeDescendantId, expanded } =
       item;
     const id = menu.elementId || menu.id;
-    if (menu.presentationStyle === "section") {
+    if (level === 0 && allowSection && menu.presentationStyle === "section") {
       return (
         <React.Fragment key={id}>
           <SideNavDivider />
           <li className="configured-nav-section">
             <h2>{label(menu.displayKey)}</h2>
           </li>
-          {childMenus.map((child) => renderItem(child, level))}
+          {childMenus.map((child) => renderItem(child, level, false))}
         </React.Fragment>
       );
     }
