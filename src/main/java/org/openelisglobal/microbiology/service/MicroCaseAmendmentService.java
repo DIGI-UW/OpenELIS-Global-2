@@ -15,4 +15,6 @@ public interface MicroCaseAmendmentService {
     MicroCaseAmendment getOpenAmendment(String caseId);
 
     List<MicroCaseAmendment> getHistory(String caseId);
+
+    String userDisplay(String userId);
 }

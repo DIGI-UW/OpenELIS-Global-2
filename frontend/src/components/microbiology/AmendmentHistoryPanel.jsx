@@ -300,9 +300,9 @@ const AmendmentHistoryPanel = ({
                       >
                         {formatMicrobiologyEnum(amendment.status, intl)}
                       </Tag>
-                      {amendment.openedBy && (
+                      {amendment.openedByDisplay && (
                         <div className="microbiology-list__meta">
-                          {amendment.openedBy}
+                          {amendment.openedByDisplay}
                         </div>
                       )}
                     </StructuredListCell>

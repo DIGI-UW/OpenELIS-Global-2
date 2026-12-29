@@ -45,6 +45,14 @@ public class MicroCaseAmendmentServiceImpl implements MicroCaseAmendmentService 
     private final MicroIsolateDAO isolateDAO;
     private final MicroIdentificationHistoryService identificationHistoryService;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
+
+    @Override
+    public String userDisplay(String userId) {
+        return MicrobiologyUserDisplayResolver.resolve(systemUsers, userId, new java.util.HashMap<>());
+    }
+
     public MicroCaseAmendmentServiceImpl(MicroCaseDAO caseDAO, MicroCaseAmendmentDAO amendmentDAO,
             MicroCaseActivityDAO activityDAO, MicroReportVersionService reportVersionService, MicroAstRunDAO astRunDAO,
             MicroIsolateDAO isolateDAO, MicroIdentificationHistoryService identificationHistoryService) {
