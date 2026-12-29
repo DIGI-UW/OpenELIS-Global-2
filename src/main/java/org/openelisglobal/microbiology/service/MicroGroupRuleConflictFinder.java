@@ -67,11 +67,15 @@ public class MicroGroupRuleConflictFinder {
                 || species.clinicalContext != null && !species.clinicalContext.equals(first.clinicalContext)) {
             return false;
         }
-        List<String> types = species.sampleTypeIds == null ? List.of() : species.sampleTypeIds;
-        List<String> firstTypes = first.sampleTypeIds == null ? List.of() : first.sampleTypeIds;
-        List<String> secondTypes = second.sampleTypeIds == null ? List.of() : second.sampleTypeIds;
-        return types.isEmpty()
-                || !firstTypes.isEmpty() && firstTypes.stream().filter(secondTypes::contains).allMatch(types::contains);
+        return covers(species.sampleTypeIds, first.sampleTypeIds, second.sampleTypeIds)
+                && covers(species.locationIds, first.locationIds, second.locationIds);
+    }
+
+    private static boolean covers(List<String> species, List<String> first, List<String> second) {
+        List<String> where = species == null ? List.of() : species;
+        List<String> a = first == null ? List.of() : first;
+        List<String> b = second == null ? List.of() : second;
+        return where.isEmpty() || !a.isEmpty() && a.stream().filter(b::contains).allMatch(where::contains);
     }
 
     private static boolean tie(List<String> first, List<String> second) {
