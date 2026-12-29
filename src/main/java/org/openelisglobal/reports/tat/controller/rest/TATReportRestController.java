@@ -61,11 +61,9 @@ public class TATReportRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (params.from().isAfter(params.to())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
-        }
-        if (ChronoUnit.DAYS.between(params.from(), params.to()) > MAX_DATE_RANGE_DAYS) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Date range must not exceed 1 year"));
+        String dateRangeError = validateDateRange(params.from(), params.to());
+        if (dateRangeError != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", dateRangeError));
         }
 
         TATSummaryResponse response = tatReportService.getSummary(params.from(), params.to(), params.segment(),
@@ -109,8 +107,9 @@ public class TATReportRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (params.from().isAfter(params.to())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
+        String dateRangeError = validateDateRange(params.from(), params.to());
+        if (dateRangeError != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", dateRangeError));
         }
 
         TATDetailResponse response = tatReportService.getDetail(params.from(), params.to(), params.segment(),
@@ -143,8 +142,9 @@ public class TATReportRestController extends BaseRestController {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid parameter: " + e.getMessage()));
         }
 
-        if (params.from().isAfter(params.to())) {
-            return ResponseEntity.badRequest().body(Map.of("error", "fromDate must not be after toDate"));
+        String dateRangeError = validateDateRange(params.from(), params.to());
+        if (dateRangeError != null) {
+            return ResponseEntity.badRequest().body(Map.of("error", dateRangeError));
         }
 
         TATTrendResponse response = tatReportService.getTrend(params.from(), params.to(), params.segment(),
@@ -188,6 +188,12 @@ public class TATReportRestController extends BaseRestController {
             params = parseParams(fromDate, toDate, segment, calculationMode, priority);
         } catch (DateTimeParseException | IllegalArgumentException e) {
             httpResponse.sendError(400, "Invalid parameter: " + e.getMessage());
+            return;
+        }
+
+        String dateRangeError = validateDateRange(params.from(), params.to());
+        if (dateRangeError != null) {
+            httpResponse.sendError(400, dateRangeError);
             return;
         }
 
@@ -236,6 +242,16 @@ public class TATReportRestController extends BaseRestController {
             return "\"" + value.replace("\"", "\"\"") + "\"";
         }
         return value;
+    }
+
+    private String validateDateRange(LocalDate from, LocalDate to) {
+        if (from.isAfter(to)) {
+            return "fromDate must not be after toDate";
+        }
+        if (ChronoUnit.DAYS.between(from, to) > MAX_DATE_RANGE_DAYS) {
+            return "Date range must not exceed 1 year";
+        }
+        return null;
     }
 
     private ParsedQueryParams parseParams(String fromDate, String toDate, String segment, String calculationMode,
