@@ -1,15 +1,14 @@
 package org.openelisglobal.report.adhoc;
 
-import java.sql.Timestamp;
+import jakarta.persistence.criteria.JoinType;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import org.springframework.stereotype.Component;
 
 @Component
 public class ReportingQueryPlanner {
-
-    private static final Set<String> SUPPORTED_FIELDS = Set.of("laboratory", "test", "numberOfTests");
 
     private final ReportingMetadataService metadataService;
     private final ReportingGraphService graphService;
@@ -19,39 +18,95 @@ public class ReportingQueryPlanner {
         this.graphService = graphService;
     }
 
-    public ReportingQueryPlan plan(ReportingQueryRequest request, Set<String> authorizedLaboratoryIds) {
-        if (request == null || request.startDate() == null || request.endDate() == null) {
-            throw new IllegalArgumentException("Start and end dates are required");
+    public ReportingQueryPlan plan(ReportingQueryDefinition definition) {
+        if (definition == null || definition.rootEntity() == null || definition.rootEntity().isBlank()) {
+            throw new IllegalArgumentException("Root reporting entity is required");
         }
-        if (request.startDate().isAfter(request.endDate())) {
-            throw new IllegalArgumentException("Start date must not be after end date");
+        ReportingEntityMetadata root = resolveEntity(definition.rootEntity());
+        if (!root.reportingEligible()) {
+            throw new IllegalArgumentException("Reporting is not enabled for entity: " + root.entityName());
         }
-
-        List<String> fields = request.fields();
-        if (fields.isEmpty()) {
-            fields = List.of("laboratory", "test", "numberOfTests");
-        }
-        if (fields.size() > 3 || !SUPPORTED_FIELDS.containsAll(fields)
-                || fields.stream().distinct().count() != fields.size()) {
-            throw new IllegalArgumentException("Unsupported or duplicate report field");
+        if (definition.selections().isEmpty()) {
+            throw new IllegalArgumentException("At least one report selection is required");
         }
 
-        ReportingEntityMetadata analysis = resolveEntity("Analysis");
-        resolveEntity("Test");
-        resolveEntity("TestSection");
-
-        if (!metadataHasField(analysis, "enteredDate")) {
-            throw new IllegalArgumentException("Analysis.enteredDate is not available");
+        Map<String, ReportingJoinPlan> joinsByPath = new LinkedHashMap<>();
+        List<ReportingSelectionPlan> selections = new ArrayList<>();
+        for (ReportingSelectionDefinition selection : definition.selections()) {
+            validateSelection(selection);
+            ReportingFieldMetadata field = resolveField(root, selection.fieldPath(), joinsByPath);
+            selections.add(new ReportingSelectionPlan(selection.fieldPath(), selection.alias(), selection.aggregation(),
+                    field.javaType()));
         }
+        List<ReportingFilterPlan> filters = new ArrayList<>();
+        for (ReportingFilterDefinition filter : definition.filters()) {
+            validateFilter(filter);
+            resolveField(root, filter.fieldPath(), joinsByPath);
+            filters.add(new ReportingFilterPlan(filter.fieldPath(), filter.operator(), filter.value()));
+        }
+        List<String> grouping = new ArrayList<>();
+        for (String fieldPath : definition.grouping()) {
+            resolveField(root, fieldPath, joinsByPath);
+            grouping.add(fieldPath);
+        }
+        List<ReportingOrderPlan> ordering = new ArrayList<>();
+        for (ReportingOrderDefinition order : definition.ordering()) {
+            resolveField(root, order.fieldPath(), joinsByPath);
+            ordering.add(new ReportingOrderPlan(order.fieldPath(), order.direction()));
+        }
+        if (root.primaryKey() == null || root.primaryKey().isBlank()) {
+            throw new IllegalArgumentException("Root entity has no primary key: " + root.entityName());
+        }
+        return new ReportingQueryPlan(root.javaType(), root.entityName(), List.copyOf(selections),
+                List.copyOf(joinsByPath.values()), List.copyOf(filters), List.copyOf(grouping), List.copyOf(ordering),
+                root.primaryKey(), definition.offset(), definition.limit());
+    }
 
-        List<ReportingJoinPlan> joins = new ArrayList<>();
-        joins.add(resolveJoin("Analysis", "TestSection", "testSection"));
-        joins.add(resolveJoin("Analysis", "Test", "test"));
+    private ReportingFieldMetadata resolveField(ReportingEntityMetadata root, String fieldPath,
+            Map<String, ReportingJoinPlan> joinsByPath) {
+        if (fieldPath == null || fieldPath.isBlank()) {
+            throw new IllegalArgumentException("Report field path is required");
+        }
+        String[] segments = fieldPath.split("\\.");
+        ReportingEntityMetadata current = root;
+        String parentPath = "";
+        String resolvedPath = "";
+        for (int index = 0; index < segments.length - 1; index++) {
+            String relationship = segments[index];
+            ReportingRelationshipMetadata match = resolveRelationship(current, relationship);
+            resolvedPath = resolvedPath.isEmpty() ? relationship : resolvedPath + "." + relationship;
+            ReportingJoinPlan join = joinsByPath.get(resolvedPath);
+            if (join == null) {
+                join = new ReportingJoinPlan(resolvedPath.replace(".", "__"), parentPath, current.entityName(),
+                        relationship, match.targetEntity(), match.optional() ? JoinType.LEFT : JoinType.INNER,
+                        match.optional(), resolvedPath);
+                joinsByPath.put(resolvedPath, join);
+            }
+            parentPath = resolvedPath;
+            current = resolveEntity(match.targetEntity());
+        }
+        String fieldName = segments[segments.length - 1];
+        ReportingFieldMetadata field = current.fields().stream()
+                .filter(candidate -> candidate.name().equals(fieldName) && candidate.reportable()).findFirst()
+                .orElse(null);
+        if (field == null || field.association()) {
+            throw new IllegalArgumentException("Unknown or non-reportable field: " + fieldPath);
+        }
+        return field;
+    }
 
-        Timestamp start = Timestamp.valueOf(request.startDate().atStartOfDay());
-        Timestamp end = Timestamp.valueOf(request.endDate().plusDays(1).atStartOfDay());
-        return new ReportingQueryPlan(analysis.javaType(), fields, "enteredDate", start, end, joins,
-                authorizedLaboratoryIds, authorizedLaboratoryIds == null);
+    private ReportingRelationshipMetadata resolveRelationship(ReportingEntityMetadata source, String relationship) {
+        List<ReportingGraphEdge> matches = graphService.getReportingGraph().edges().stream()
+                .filter(edge -> source.entityName().equals(edge.sourceEntity())
+                        && relationship.equals(edge.relationshipProperty()))
+                .toList();
+        if (matches.size() != 1) {
+            throw new IllegalArgumentException(
+                    "Ambiguous or unsupported relationship " + source.entityName() + "." + relationship);
+        }
+        ReportingGraphEdge edge = matches.get(0);
+        return new ReportingRelationshipMetadata(edge.sourceEntity(), edge.targetEntity(), edge.relationshipProperty(),
+                edge.cardinality(), edge.direction(), edge.optional(), edge.joinInformation());
     }
 
     private ReportingEntityMetadata resolveEntity(String name) {
@@ -62,20 +117,16 @@ public class ReportingQueryPlanner {
         return metadata;
     }
 
-    private boolean metadataHasField(ReportingEntityMetadata entity, String field) {
-        return entity.fields().stream().anyMatch(candidate -> candidate.name().equals(field));
+    private void validateSelection(ReportingSelectionDefinition selection) {
+        if (selection == null || selection.fieldPath() == null || selection.alias() == null
+                || selection.alias().isBlank() || selection.aggregation() == null) {
+            throw new IllegalArgumentException("Selection field, alias, and aggregation are required");
+        }
     }
 
-    private ReportingJoinPlan resolveJoin(String source, String target, String property) {
-        List<ReportingRelationshipMetadata> relationships = graphService.findRelationships(source, target);
-        List<ReportingRelationshipMetadata> matches = relationships.stream()
-                .filter(relationship -> source.equals(relationship.sourceEntity())
-                        && property.equals(relationship.relationshipProperty()))
-                .toList();
-        if (matches.size() != 1) {
-            throw new IllegalArgumentException("Ambiguous or unsupported relationship " + source + "." + property);
+    private void validateFilter(ReportingFilterDefinition filter) {
+        if (filter == null || filter.fieldPath() == null || filter.operator() == null) {
+            throw new IllegalArgumentException("Filter field and operator are required");
         }
-        ReportingRelationshipMetadata relationship = matches.get(0);
-        return new ReportingJoinPlan(source, relationship.targetEntity(), relationship.relationshipProperty());
     }
 }

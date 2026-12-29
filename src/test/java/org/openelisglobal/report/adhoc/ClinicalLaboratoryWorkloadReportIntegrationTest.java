@@ -20,6 +20,10 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
 
     @Autowired
     private ClinicalLaboratoryWorkloadReportService reportService;
+    @Autowired
+    private ReportingQueryPlanner planner;
+    @Autowired
+    private ReportingQueryExecutor executor;
 
     @Before
     public void setUpReportFixture() throws Exception {
@@ -77,6 +81,32 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
         assertEquals(2, page.totalReturnedRows());
         assertEquals(1, page.rows().size());
         assertEquals("TestSection2", page.rows().get(0).get("laboratory"));
+    }
+
+    @Test
+    public void samePlannerAndExecutorRunRootOnlyAndDifferentRelationshipReports() {
+        ReportingQueryDefinition rootOnly = new ReportingQueryDefinition("TestSection",
+                List.of(new ReportingSelectionDefinition("testSectionName", "laboratory", ReportingAggregation.NONE)),
+                List.of(), List.of(),
+                List.of(new ReportingOrderDefinition("testSectionName", ReportingSortDirection.ASC)), 0, 100);
+        ReportingQueryDefinition differentPath = new ReportingQueryDefinition("Test",
+                List.of(new ReportingSelectionDefinition("testSection.testSectionName", "laboratory",
+                        ReportingAggregation.NONE)),
+                List.of(), List.of("testSection.testSectionName"),
+                List.of(new ReportingOrderDefinition("testSection.testSectionName", ReportingSortDirection.ASC)), 0,
+                100);
+        ReportingQueryRequest ignoredRequest = request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null);
+
+        ReportingResult rootOnlyResult = executor.execute(planner.plan(rootOnly), ignoredRequest);
+        ReportingResult differentPathResult = executor.execute(planner.plan(differentPath), ignoredRequest);
+
+        assertEquals(2, rootOnlyResult.rows().size());
+        assertEquals(2, rootOnlyResult.totalReturnedRows());
+        assertTrue(rootOnlyResult.rows().stream().anyMatch(row -> "TB".equals(row.get("laboratory"))));
+        assertTrue(differentPathResult.rows().size() >= 1);
+        assertTrue(differentPathResult.totalReturnedRows() >= 1);
+        assertTrue(differentPathResult.rows().stream()
+                .anyMatch(row -> "TB".equals(row.get("laboratory")) || "TestSection2".equals(row.get("laboratory"))));
     }
 
     @Test
