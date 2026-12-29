@@ -246,6 +246,7 @@ export default function CaseReleaseActions({
               (newerIds.length > 0 && !confirmNewer) ||
               !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
             }
+            selectorPrimaryFocus=".cds--modal-close"
             onRequestClose={() => setOpen(false)}
             onSecondarySubmit={() => setOpen(false)}
             onRequestSubmit={() => {
