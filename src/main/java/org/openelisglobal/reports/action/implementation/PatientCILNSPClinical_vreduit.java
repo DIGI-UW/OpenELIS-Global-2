@@ -105,7 +105,6 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         private final List<Analysis> analyses = new ArrayList<>();
         private final Map<String, MicroPatientReportForm> microReports = new HashMap<>();
         private final Set<String> claimableTestIds = new HashSet<>();
-        private final List<org.openelisglobal.microbiology.form.MicroPatientReportForm.Version> preliminaryReleases = new ArrayList<>();
         private LocalDate releaseDay;
         private boolean pending;
     }
@@ -182,13 +181,6 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                             describeAnalysis(data, analysis, work);
                             reportItems.add(data);
                             currentSampleReportItems.add(data);
-                            if ("PRELIMINARY".equals(microReport.releaseType)) {
-                                microbiologyReports().versions(microReport.caseId).stream()
-                                        .filter(v -> v.number() == microReport.reportVersion && SpringContext
-                                                .getBean(MicrobiologyCaseAccessService.class).hasLabUnitRole(v.by(),
-                                                        microReport.labUnitId, Constants.ROLE_VALIDATION))
-                                        .findFirst().ifPresent(work.preliminaryReleases::add);
-                            }
                         }
                         continue;
                     }
@@ -399,10 +391,15 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 latestByValidator.merge(validator, released, (a, b) -> a.after(b) ? a : b);
             }
         }
-        for (var release : work.preliminaryReleases) {
-            String releaser = userName(release.by());
-            if (releaser != null) {
-                latestByValidator.merge(releaser, release.at(), (a, b) -> a.after(b) ? a : b);
+        for (MicroPatientReportForm report : work.microReports.values()) {
+            MicroPatientReportForm.Version release = cultureRelease(report, 0);
+            if (release != null && MicroReportVersionType.PRELIMINARY.name().equals(release.type())
+                    && SpringContext.getBean(MicrobiologyCaseAccessService.class).hasLabUnitRole(release.by(),
+                            report.labUnitId, Constants.ROLE_VALIDATION)) {
+                String releaser = userName(release.by());
+                if (releaser != null) {
+                    latestByValidator.merge(releaser, release.at(), (a, b) -> a.after(b) ? a : b);
+                }
             }
         }
         List<Map.Entry<String, Timestamp>> validators = new ArrayList<>(latestByValidator.entrySet());
