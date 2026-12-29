@@ -769,6 +769,24 @@ it("previews for every indication", async () => {
   );
 });
 
+it("previews for an order from a chosen ward", async () => {
+  previewReportingRules.mockResolvedValue({ defaultPanelName: null, rows: [] });
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w3"], locationNames: ["Ward 3"] },
+  ]);
+  show();
+  await pickPreviewOrganism();
+  const location = screen.getByLabelText("Preview location or ward");
+  expect(optionNames(location)).toEqual(["Any location", "Ward 3"]);
+  fireEvent.change(location, { target: { value: "w3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await waitFor(() =>
+    expect(previewReportingRules).toHaveBeenCalledWith(
+      expect.objectContaining({ locationId: "w3" }),
+    ),
+  );
+});
+
 it("previews only once an organism is picked and shows results as S, I or R", async () => {
   previewReportingRules.mockResolvedValue({
     defaultPanelName: null,
