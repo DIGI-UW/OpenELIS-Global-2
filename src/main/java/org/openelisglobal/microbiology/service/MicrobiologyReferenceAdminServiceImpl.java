@@ -585,13 +585,14 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             MicroReferenceAdminQueryForm query) {
         MicroReferenceAdminQueryForm normalized = normalizeQuery(query);
         String q = normalized.q.toLowerCase(Locale.ROOT);
+        Comparator<MicroCulturePurposeEntry> byName = Comparator.comparing(MicroCulturePurposeEntry::getDisplayName,
+                String.CASE_INSENSITIVE_ORDER);
         List<MicroCulturePurposeAdminForm> rows = culturePurposeDAO.getAll().stream()
                 .filter(p -> "ALL".equals(normalized.status)
                         || "ACTIVE".equals(normalized.status) == "Y".equals(p.getIsActive()))
                 .filter(p -> p.getCode().toLowerCase(Locale.ROOT).contains(q)
                         || p.getDisplayName().toLowerCase(Locale.ROOT).contains(q))
-                .sorted(java.util.Comparator.comparingInt(MicroCulturePurposeEntry::getSortOrder)
-                        .thenComparing(MicroCulturePurposeEntry::getCode))
+                .sorted("name-desc".equals(normalized.sort) ? byName.reversed() : byName)
                 .map(this::toCulturePurposeForm).toList();
         int offset = (normalized.page - 1) * normalized.pageSize;
         return page(rows.stream().skip(offset).limit(normalized.pageSize).toList(), rows.size(), normalized);
