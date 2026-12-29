@@ -17,8 +17,9 @@ import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import { hasRole, Roles } from "../../utils/Utils";
 
 // The fields hold the typed text, because converting on each keystroke would
-// drop the start of a value such as -0.5.
-const toNumber = (value) => parseFloat(value) || 0;
+// drop the start of a value such as -0.5. An emptied field is "", which must
+// not be saved as 0: that is a real threshold.
+const isEmpty = (value) => value === "";
 
 function TemperatureThresholds() {
   const intl = useIntl();
@@ -44,6 +45,7 @@ function TemperatureThresholds() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [thresholds, setThresholds] = useState({});
+  const [showEmptyFields, setShowEmptyFields] = useState(false);
 
   const loadDevices = useCallback(async () => {
     try {
@@ -92,7 +94,25 @@ function TemperatureThresholds() {
     }));
   };
 
+  const requiredProps = (value) => ({
+    invalid: showEmptyFields && isEmpty(value),
+    invalidText: intl.formatMessage({ id: "error.field.required" }),
+  });
+
   const handleSave = async () => {
+    const hasEmptyField = Object.values(thresholds).some((deviceThresholds) =>
+      Object.values(deviceThresholds).some(isEmpty),
+    );
+    setShowEmptyFields(hasEmptyField);
+    if (hasEmptyField) {
+      notify({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "error.title" }),
+        subtitle: intl.formatMessage({ id: "error.required.fields" }),
+      });
+      return;
+    }
+
     try {
       setSaving(true);
 
@@ -101,10 +121,10 @@ function TemperatureThresholds() {
         if (deviceThresholds) {
           await updateDeviceThresholds(
             device.id,
-            toNumber(deviceThresholds.targetTemperature),
-            toNumber(deviceThresholds.warningThreshold),
-            toNumber(deviceThresholds.criticalThreshold),
-            toNumber(deviceThresholds.pollInterval),
+            Number(deviceThresholds.targetTemperature),
+            Number(deviceThresholds.warningThreshold),
+            Number(deviceThresholds.criticalThreshold),
+            Number(deviceThresholds.pollInterval),
           );
         }
       }
@@ -207,6 +227,7 @@ function TemperatureThresholds() {
                         type="number"
                         step="0.1"
                         value={deviceThresholds.targetTemperature ?? ""}
+                        {...requiredProps(deviceThresholds.targetTemperature)}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -224,6 +245,7 @@ function TemperatureThresholds() {
                         type="number"
                         step="0.1"
                         value={deviceThresholds.warningThreshold ?? ""}
+                        {...requiredProps(deviceThresholds.warningThreshold)}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -241,6 +263,7 @@ function TemperatureThresholds() {
                         type="number"
                         step="0.1"
                         value={deviceThresholds.criticalThreshold ?? ""}
+                        {...requiredProps(deviceThresholds.criticalThreshold)}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,
@@ -257,6 +280,7 @@ function TemperatureThresholds() {
                         })}
                         type="number"
                         value={deviceThresholds.pollInterval ?? ""}
+                        {...requiredProps(deviceThresholds.pollInterval)}
                         onChange={(e) =>
                           handleThresholdChange(
                             device.id,

@@ -14,6 +14,8 @@ vi.mock("../api", () => ({
   updateDeviceThresholds: vi.fn(),
 }));
 
+const addNotification = vi.fn();
+
 const renderFor = (roles) =>
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -24,7 +26,7 @@ const renderFor = (roles) =>
           value={{
             notificationVisible: false,
             setNotificationVisible: vi.fn(),
-            addNotification: vi.fn(),
+            addNotification,
           }}
         >
           <TemperatureThresholds />
@@ -123,5 +125,53 @@ describe("TemperatureThresholds zero values", () => {
 
     expect(updateDeviceThresholds).toHaveBeenCalledWith(1, -0.5, 2, 5, 60);
     await screen.findByRole("button", { name: SAVE_BUTTON });
+  });
+});
+
+describe("TemperatureThresholds empty fields", () => {
+  const freezer = (id, name) => ({
+    id,
+    name,
+    targetTemperature: -20,
+    warningThreshold: -18,
+    criticalThreshold: -15,
+    pollingIntervalSeconds: 60,
+  });
+
+  beforeEach(() => {
+    addNotification.mockReset();
+    updateDeviceThresholds.mockReset();
+    updateDeviceThresholds.mockResolvedValue({ success: true });
+    fetchDevices.mockResolvedValue([
+      freezer(1, "Freezer A"),
+      freezer(2, "Freezer B"),
+    ]);
+  });
+
+  it.each([
+    /Target Temperature/,
+    /Warning Threshold/,
+    /Critical Threshold/,
+    /Poll Interval/,
+  ])("saves no freezer while %s is empty", async (label) => {
+    renderFor(["Global Administrator"]);
+    const field = (await screen.findAllByLabelText(label))[1];
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.queryByText("This field is required")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: SAVE_BUTTON }));
+
+    expect(updateDeviceThresholds).not.toHaveBeenCalled();
+    expect(screen.getAllByText("This field is required")).toHaveLength(1);
+    expect(field).toBeInvalid();
+    expect(addNotification.mock.calls.map(([sent]) => sent.subtitle)).toEqual([
+      "Please fill in all required fields",
+    ]);
+
+    fireEvent.change(field, { target: { value: "0" } });
+    expect(field).toBeValid();
+    fireEvent.click(screen.getByRole("button", { name: SAVE_BUTTON }));
+    await screen.findByRole("button", { name: SAVE_BUTTON });
+    expect(updateDeviceThresholds).toHaveBeenCalledTimes(2);
   });
 });
