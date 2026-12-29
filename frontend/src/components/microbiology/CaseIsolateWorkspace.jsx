@@ -160,6 +160,7 @@ function IsolateAction({
     }));
   const referringRows = draft.referringAst;
   const referringValid =
+    referringRows.length > 0 &&
     referringRows.every(
       (row) =>
         row.antibioticId &&

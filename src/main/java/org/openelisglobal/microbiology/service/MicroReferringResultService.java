@@ -50,8 +50,10 @@ public class MicroReferringResultService {
 
     @Transactional
     public int save(MicroIsolate isolate, List<MicroIsolateWorkspaceRequestForm.ReferringAst> rows, String actor) {
+        if (rows == null || rows.isEmpty())
+            throw new IllegalArgumentException("MICROBIOLOGY_ISOLATE_REFERRING_AST");
         var seen = new HashSet<String>();
-        for (var row : rows == null ? List.<MicroIsolateWorkspaceRequestForm.ReferringAst>of() : rows) {
+        for (var row : rows) {
             if (row == null || row.antibioticId() == null || !seen.add(row.antibioticId())
                     || antibiotics.get(row.antibioticId()).isEmpty()
                     || row.method() != null && !METHODS.contains(row.method()) || row.interpretation() == null
@@ -64,7 +66,7 @@ public class MicroReferringResultService {
             if (!seen.contains(result.getAntibioticId()))
                 results.delete(result);
         var now = new Timestamp(System.currentTimeMillis());
-        for (var row : rows == null ? List.<MicroIsolateWorkspaceRequestForm.ReferringAst>of() : rows) {
+        for (var row : rows) {
             var result = existing.stream().filter(r -> r.getAntibioticId().equals(row.antibioticId())).findFirst()
                     .orElseGet(MicroReferringAstResult::new);
             boolean created = result.getEnteredAt() == null;

@@ -302,6 +302,25 @@ it("records the referring lab's AST, one row per antimicrobial", async () => {
     ),
   );
 });
+it("does not save a referring lab AST without an antimicrobial", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue({
+    ...referringWorkspace,
+    referringResults: {
+      i1: { ...referringWorkspace.referringResults.i1, agents: [] },
+    },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record referring lab AST" }),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Save",
+      exact: true,
+    }),
+  ).toBeDisabled();
+});
 it("a validator must provide a reason to acknowledge the sender mismatch", async () => {
   const service = api([
     {

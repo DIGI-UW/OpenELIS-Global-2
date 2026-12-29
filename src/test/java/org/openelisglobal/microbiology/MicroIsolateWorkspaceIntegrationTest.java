@@ -904,6 +904,12 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         corrected.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(ampicillin.getId(),
                 "DISK", new BigDecimal("16"), "INTERMEDIATE", "CLSI 2024"));
         workspace.act(c.getId(), carrier, "referring-ast", corrected, writer);
+        var empty = new MicroIsolateWorkspaceRequestForm();
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", empty, writer)).getMessage());
+        empty.referringAst = java.util.List.of();
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", empty, writer)).getMessage());
 
         var referring = reload().referringResults.get(carrier);
         assertEquals("API 20E", referring.identificationMethod());
