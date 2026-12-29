@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 // Carbon's Modal focuses its primary button on open, a no-op while it is disabled.
 export const MODAL_FIRST_FIELD = "select, input:not([type=hidden]), textarea";
 
+export const CASE_CURRENT_STEP = "microbiology-case-current-step";
+
 // Browsers drop focus to <body> when the focused control unmounts or turns disabled.
 export const returnFocus = (trigger) =>
   setTimeout(() => {

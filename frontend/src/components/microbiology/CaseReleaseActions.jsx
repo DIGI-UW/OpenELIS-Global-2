@@ -10,7 +10,7 @@ import {
 } from "@carbon/react";
 import ESignatureModal from "../esignature/ESignatureModal";
 import { isEsigEnabled } from "../esignature/api";
-import { ReturnFocus, returnFocus } from "./returnFocus";
+import { CASE_CURRENT_STEP, ReturnFocus, returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
 import ReleaseWithoutAstFields, {
@@ -172,6 +172,8 @@ export default function CaseReleaseActions({
       }
       await onReleased?.();
       setReleaseType(null);
+      if (type !== "preliminary")
+        setTimeout(() => document.getElementById(CASE_CURRENT_STEP)?.focus());
     } catch (releaseError) {
       setError(releaseError);
       if (
