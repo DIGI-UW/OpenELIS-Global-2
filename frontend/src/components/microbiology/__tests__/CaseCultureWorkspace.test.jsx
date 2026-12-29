@@ -1245,3 +1245,23 @@ it("records a different performing laboratory for a culture", async () => {
     ),
   );
 });
+it.each([
+  "MICROBIOLOGY_PERFORMING_LAB",
+  "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+  "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+])("explains a performing laboratory refused with %s", async (code) => {
+  const service = api();
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  service.cultureAction.mockRejectedValue({ response: { message: code } });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.action.performing-lab"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  expect(
+    await dialog.findByText(messages[`microbiology.m6.error.${code}`]),
+  ).toBeInTheDocument();
+});

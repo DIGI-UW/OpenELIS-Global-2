@@ -703,7 +703,11 @@ export default function CaseCultureWorkspace({
       const message =
         failure.response?.message || failure.response?.error || "";
       setError(
-        message.startsWith("MICROBIOLOGY_CULTURE_") ? message : "saveError",
+        /^MICROBIOLOGY_(CULTURE_|PERFORMING_LAB|REFERENCE_LAB_NUMBER)/.test(
+          message,
+        )
+          ? message
+          : "saveError",
       );
     } finally {
       if (live.current) setSaving(false);
