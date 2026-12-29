@@ -3,7 +3,9 @@ package org.openelisglobal.qc.service;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.UUID;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.qc.dao.QCResultDAO;
 import org.openelisglobal.qc.dao.QCStatisticsDAO;
 import org.openelisglobal.qc.service.calculator.SampleStatistics;
@@ -29,6 +31,9 @@ public class QCStatisticsServiceImpl extends AuditableBaseObjectServiceImpl<QCSt
     @Autowired
     private QCResultDAO resultDAO;
 
+    @Autowired
+    private UserContextHolder userContextHolder;
+
     public QCStatisticsServiceImpl() {
         super(QCStatistics.class);
     }
@@ -42,55 +47,78 @@ public class QCStatisticsServiceImpl extends AuditableBaseObjectServiceImpl<QCSt
     @Transactional
     public QCStatistics calculateInitialRunsStatistics(String controlLotId, Integer requiredRuns)
             throws IllegalArgumentException {
-        List<QCResult> results = resultDAO.findByControlLot(controlLotId);
+        return calculateInitialRunsStatistics(controlLotId, requiredRuns, null);
+    }
 
-        if (results.size() < requiredRuns) {
-            throw new IllegalArgumentException(
-                    String.format("Insufficient data: %d results found, %d required", results.size(), requiredRuns));
-        }
-
-        // Use only the first N results for initial runs
-        SampleStatistics stats = SampleStatistics.of(results.subList(0, requiredRuns), SCALE);
-
-        QCStatistics statistics = new QCStatistics();
-        statistics.setControlLotId(controlLotId);
-        statistics.setMean(stats.mean());
-        statistics.setStandardDeviation(stats.standardDeviation());
-        statistics.setNumValues(requiredRuns);
-        statistics.setCalculationMethod("INITIAL_RUNS");
-        statistics.setCalculationDate(new Timestamp(System.currentTimeMillis()));
-        statistics.setValidityStart(new Timestamp(System.currentTimeMillis()));
-
-        String id = statisticsDAO.insert(statistics);
-        return statisticsDAO.get(id).orElse(null);
+    @Override
+    @Transactional
+    public QCStatistics calculateInitialRunsStatistics(String controlLotId, Integer requiredRuns, Integer systemUserId)
+            throws IllegalArgumentException {
+        // Initial-runs statistics must use the earliest N runs in chronological order.
+        List<QCResult> results = resultDAO.findByControlLotIdOrderByRunDateTime(controlLotId);
+        validateSampleSize(requiredRuns, results);
+        return buildAndPersistStatistics(controlLotId, results.subList(0, requiredRuns), requiredRuns, "INITIAL_RUNS",
+                systemUserId);
     }
 
     @Override
     @Transactional
     public QCStatistics calculateRollingStatistics(String controlLotId, Integer windowSize)
             throws IllegalArgumentException {
-        List<QCResult> results = resultDAO.findByControlLot(controlLotId);
+        return calculateRollingStatistics(controlLotId, windowSize, null);
+    }
 
-        if (results.size() < windowSize) {
-            throw new IllegalArgumentException(
-                    String.format("Insufficient data: %d results found, %d required", results.size(), windowSize));
-        }
-
+    @Override
+    @Transactional
+    public QCStatistics calculateRollingStatistics(String controlLotId, Integer windowSize, Integer systemUserId)
+            throws IllegalArgumentException {
         // Use the most recent N results for rolling window. findByControlLot orders
         // by run date DESC, so the newest runs are at the head of the list.
-        SampleStatistics stats = SampleStatistics.of(results.subList(0, windowSize), SCALE);
+        List<QCResult> results = resultDAO.findByControlLot(controlLotId);
+        validateSampleSize(windowSize, results);
+        return buildAndPersistStatistics(controlLotId, results.subList(0, windowSize), windowSize, "ROLLING",
+                systemUserId);
+    }
 
+    private void validateSampleSize(Integer requestedRuns, List<QCResult> results) {
+        if (requestedRuns == null || requestedRuns < 2) {
+            throw new IllegalArgumentException("At least 2 runs are required to calculate statistics");
+        }
+        if (results.size() < requestedRuns) {
+            throw new IllegalArgumentException(
+                    String.format("Insufficient data: %d results found, %d required", results.size(), requestedRuns));
+        }
+    }
+
+    private QCStatistics buildAndPersistStatistics(String controlLotId, List<QCResult> sampleResults, int numValues,
+            String calculationMethod, Integer explicitSystemUserId) {
+        Integer resolvedUserId = resolveSystemUserId(explicitSystemUserId);
+        SampleStatistics stats = SampleStatistics.of(sampleResults, SCALE);
+
+        invalidateOldStatistics(controlLotId);
+
+        Timestamp now = new Timestamp(System.currentTimeMillis());
         QCStatistics statistics = new QCStatistics();
+        statistics.setId(UUID.randomUUID().toString());
         statistics.setControlLotId(controlLotId);
         statistics.setMean(stats.mean());
         statistics.setStandardDeviation(stats.standardDeviation());
-        statistics.setNumValues(windowSize);
-        statistics.setCalculationMethod("ROLLING");
-        statistics.setCalculationDate(new Timestamp(System.currentTimeMillis()));
-        statistics.setValidityStart(new Timestamp(System.currentTimeMillis()));
+        statistics.setNumValues(numValues);
+        statistics.setCalculationMethod(calculationMethod);
+        statistics.setCalculationDate(now);
+        statistics.setValidityStart(now);
+        statistics.setSystemUserId(resolvedUserId);
+        statistics.setSysUserId(String.valueOf(resolvedUserId));
 
         String id = statisticsDAO.insert(statistics);
         return statisticsDAO.get(id).orElse(null);
+    }
+
+    private Integer resolveSystemUserId(Integer explicitSystemUserId) {
+        if (explicitSystemUserId != null) {
+            return explicitSystemUserId;
+        }
+        return Integer.valueOf(userContextHolder.requireSysUserId());
     }
 
     @Override

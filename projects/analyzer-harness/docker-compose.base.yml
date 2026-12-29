@@ -128,9 +128,6 @@ services:
         condition: service_started
       oe.openelis.org:
         condition: service_healthy
-    ports:
-      - "80:80"
-      - "443:443"
 
 networks:
   default:

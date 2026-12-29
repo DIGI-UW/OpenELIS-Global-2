@@ -25,6 +25,12 @@ const source = {
 };
 beforeEach(() => vi.resetAllMocks());
 
+it("offers only traffic observed by the selected Bridge", () => {
+  const other = { ...source, id: "2~recv-v1:123", bridgeId: "2" };
+  expect(unassignedSources([source, other], "ASTM", "2")).toEqual([other]);
+  expect(unassignedSources([other, source], "ASTM")).toEqual([source]);
+});
+
 it("refreshes traffic received after opening Connect and adopts the observed identity without typing", async () => {
   getAnalyzerDeliveryIssues.mockImplementationOnce((callback) =>
     callback({ status: "success", data: { rows: [] } }),
