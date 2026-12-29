@@ -1,0 +1,155 @@
+import React, { useMemo, useState } from "react";
+import {
+  DataTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableToolbar,
+  TableToolbarContent,
+  TableToolbarSearch,
+  Tag,
+  Toggle,
+} from "@carbon/react";
+import { FormattedMessage, useIntl } from "react-intl";
+import { reportCatalog } from "./reportCatalog";
+
+/**
+ * The reports of Report Management (RM-4, RM-5): the reports OpenELIS prints,
+ * with a search over name and category. Only the patient report is configured
+ * here; the others are managed in code and listed only while "Show not
+ * configurable" is on.
+ */
+export default function ReportList() {
+  const intl = useIntl();
+  const [search, setSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const reports = useMemo(() => reportCatalog(intl), [intl]);
+
+  const term = search.trim().toLowerCase();
+  const visible = reports.filter(
+    (report) =>
+      (showAll || report.configurable) &&
+      `${report.name} ${report.category}`.toLowerCase().includes(term),
+  );
+  const hidden = reports.filter((report) => !report.configurable).length;
+
+  const headers = [
+    {
+      key: "name",
+      header: intl.formatMessage({ id: "admin.reports.list.col.report" }),
+    },
+    {
+      key: "category",
+      header: intl.formatMessage({ id: "admin.reports.list.col.category" }),
+    },
+    {
+      key: "template",
+      header: intl.formatMessage({ id: "admin.reports.list.col.template" }),
+    },
+  ];
+  const byId = Object.fromEntries(reports.map((report) => [report.id, report]));
+
+  return (
+    <>
+      <DataTable rows={visible} headers={headers}>
+        {({ rows, headers: columns, getHeaderProps, getTableProps }) => (
+          <TableContainer>
+            <TableToolbar>
+              <TableToolbarContent>
+                <TableToolbarSearch
+                  persistent
+                  placeholder={intl.formatMessage({
+                    id: "admin.reports.list.search",
+                  })}
+                  labelText={intl.formatMessage({
+                    id: "admin.reports.list.search",
+                  })}
+                  onChange={(event) => setSearch(event?.target?.value || "")}
+                />
+                <Toggle
+                  id="report-list-show-all"
+                  size="sm"
+                  className="reportManagement__showAll"
+                  labelText={intl.formatMessage({
+                    id: "admin.reports.list.showNotConfigurable",
+                  })}
+                  hideLabel
+                  labelA={intl.formatMessage({
+                    id: "admin.reports.list.showNotConfigurable",
+                  })}
+                  labelB={intl.formatMessage({
+                    id: "admin.reports.list.showNotConfigurable",
+                  })}
+                  toggled={showAll}
+                  onToggle={setShowAll}
+                />
+              </TableToolbarContent>
+            </TableToolbar>
+            <Table {...getTableProps()} data-testid="report-list">
+              <TableHead>
+                <TableRow>
+                  {columns.map((header) => (
+                    <TableHeader
+                      key={header.key}
+                      {...getHeaderProps({ header })}
+                    >
+                      {header.header}
+                    </TableHeader>
+                  ))}
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {rows.map((row) => {
+                  const report = byId[row.id];
+                  return (
+                    <TableRow key={row.id} data-testid={`report-${row.id}`}>
+                      <TableCell>{report.name}</TableCell>
+                      <TableCell>
+                        <Tag type="gray" size="sm">
+                          {report.category}
+                        </Tag>
+                      </TableCell>
+                      <TableCell>
+                        {report.configurable ? (
+                          <Tag type="gray" size="sm">
+                            <FormattedMessage id="admin.reports.source.shipped" />
+                          </Tag>
+                        ) : (
+                          <span className="cds--label">
+                            <FormattedMessage id="admin.reports.source.managedInCode" />
+                          </span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {rows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={columns.length}>
+                      <FormattedMessage id="admin.reports.list.empty" />
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        )}
+      </DataTable>
+      {!showAll && hidden > 0 && (
+        <p
+          className="cds--form__helper-text reportManagement__hiddenCount"
+          data-testid="report-list-hidden"
+        >
+          <FormattedMessage
+            id="admin.reports.list.hiddenCount"
+            values={{ count: hidden }}
+          />
+        </p>
+      )}
+    </>
+  );
+}

@@ -64,6 +64,10 @@ public class SiteInformationRestController extends BaseController {
 
     private static final String[] ALLOWED_FIELDS = new String[] { "paramName", "value", "localization.localeValues*" };
 
+    private static final String SAFE_HTML_CODE = "SafeHtml";
+
+    private static final String MARKUP_REFUSED = "error.SiteInformation.markup";
+
     @Autowired
     SiteInformationFormValidator formValidator;
     @Autowired
@@ -254,7 +258,7 @@ public class SiteInformationRestController extends BaseController {
         formValidator.validate(form, result);
         if (result.hasErrors()) {
             saveErrors(result);
-            return org.springframework.http.ResponseEntity.ok(form);
+            return ResponseEntity.badRequest().body(refusalBody(request));
         }
         if (isStale(request.getParameter(ID), form)) {
             return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
@@ -296,16 +300,24 @@ public class SiteInformationRestController extends BaseController {
      * Why a save stored nothing, as its message key and that message in the user's
      * language. A refused save used to answer 200 with the form, so the page said
      * the setting was saved (OGC-1786: an unreadable list of allowed login
-     * characters was refused, and the page still said Saved).
+     * characters was refused, and the page still said Saved). The same held for a
+     * value the form checks refused (a switch that is neither true nor false, a
+     * value with markup), until OGC-1111. A value with markup is named as such:
+     * settings take plain text, and the reports print them as typed.
      */
     private Map<String, String> refusalBody(HttpServletRequest request) {
         Errors refused = (Errors) request.getAttribute(Constants.REQUEST_ERRORS);
         ObjectError first = refused == null ? null
                 : refused.getAllErrors().stream().filter(error -> error.getCode() != null).findFirst().orElse(null);
         String code = first == null ? "errors.UpdateException" : first.getCode();
+        Object[] arguments = first == null ? null : first.getArguments();
+        if (SAFE_HTML_CODE.equals(code)) {
+            code = MARKUP_REFUSED;
+            arguments = null;
+        }
         Map<String, String> body = new HashMap<>();
         body.put("errorKey", code);
-        body.put("error", MessageUtil.getMessage(code, first == null ? null : first.getArguments()));
+        body.put("error", MessageUtil.getMessage(code, arguments));
         return body;
     }
 
