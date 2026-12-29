@@ -198,6 +198,24 @@ describe("AmendmentHistoryPanel", () => {
     expect(screen.getByText("Version 2")).toBeInTheDocument();
   });
 
+  it("names who opened an amendment instead of showing their user id", async () => {
+    const service = baseService();
+    service.getCaseAmendments.mockResolvedValue([
+      {
+        id: "amendment-1",
+        sequenceNumber: 1,
+        status: "RELEASED",
+        reason: "Correct organism identification",
+        openedBy: "113",
+        openedByDisplay: "Amendment Validator",
+      },
+    ]);
+    renderPanel({ service });
+
+    expect(await screen.findByText("Amendment Validator")).toBeInTheDocument();
+    expect(screen.queryByText("113")).not.toBeInTheDocument();
+  });
+
   it("requires a cancellation reason before relocking without release", async () => {
     const user = userEvent.setup();
     const service = baseService();

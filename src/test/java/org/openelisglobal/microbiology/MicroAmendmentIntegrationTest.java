@@ -796,6 +796,18 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void amendmentHistoryNamesWhoOpenedEachAmendment() throws Exception {
+        FinalCase fixture = createFinalCase();
+        amendmentService.openAmendment(fixture.caseId(), "Doubtful MIC", fixture.userId());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/rest/microbiology/cases/" + fixture.caseId() + "/amendments"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$[0].openedByDisplay").value("Amendment Validator"));
+    }
+
+    @Test
     public void withSignaturesOffAFinalReleaseNeedsNoSignature() {
         FinalCase fixture = readyToRelease(1, (microCase, sampleItem) -> {
         });
