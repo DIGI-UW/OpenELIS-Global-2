@@ -29,10 +29,10 @@ const STATUS_LIST = [
   "COMPLETED",
 ].map((id) => ({ id, value: id }));
 
-const renderDashboard = () =>
+const renderDashboard = ({ messageOverrides = {} } = {}) =>
   render(
     <MemoryRouter initialEntries={["/cytology"]}>
-      <IntlProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={{ ...messages, ...messageOverrides }}>
         <NotificationContext.Provider value={{ notificationVisible: false }}>
           <UserSessionDetailsContext.Provider
             value={{ userSessionDetails: {} }}
@@ -89,4 +89,16 @@ it("lists the stages by label in the status filter", async () => {
   ).map((o) => o.textContent);
   expect(options).toContain(messages["cytology.status.screening"]);
   expect(options).not.toContain("SCREENING");
+});
+
+describe("the loading spinner", () => {
+  it("shows the translated dashboard.loading text while the first load is pending", () => {
+    getFromOpenElisServer.mockImplementation(() => {});
+
+    renderDashboard({
+      messageOverrides: { "dashboard.loading": "Cargando panel..." },
+    });
+
+    expect(screen.getByText("Cargando panel...")).toBeInTheDocument();
+  });
 });

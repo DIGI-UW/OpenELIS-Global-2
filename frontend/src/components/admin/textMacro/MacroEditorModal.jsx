@@ -10,7 +10,11 @@ import {
   Toggle,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
-import { TEXT_MACRO_CATEGORIES, TEXT_MACRO_CONTEXTS } from "./textMacroConfig";
+import {
+  TEXT_MACRO_CATEGORIES,
+  TEXT_MACRO_CONTEXTS,
+  contextsOfferingCategory,
+} from "./textMacroConfig";
 
 const CODE_ERRORS = [
   "INVALID_MACRO_CODE",
@@ -42,11 +46,14 @@ const MacroEditorModal = ({
         : current.contexts.filter((item) => item !== context),
     }));
 
+  const offeredIn = draft.category
+    ? contextsOfferingCategory(draft.category)
+    : [];
   const invalid =
     !draft.code.trim() ||
     !draft.expansionText.trim() ||
     !draft.category ||
-    draft.contexts.length === 0;
+    (draft.contexts.length === 0 && offeredIn.length === 0);
   const codeError = CODE_ERRORS.includes(error?.code);
 
   return (
@@ -67,7 +74,7 @@ const MacroEditorModal = ({
             kind="error"
             lowContrast
             hideCloseButton
-            title={intl.formatMessage({ id: "textMacro.error" })}
+            title={intl.formatMessage({ id: "textMacro.phraseLibraryError" })}
             subtitle={error.message}
           />
         )}
@@ -89,7 +96,7 @@ const MacroEditorModal = ({
           helperText={intl.formatMessage({
             id: draft.category
               ? `textMacro.category.${draft.category}.helper`
-              : "textMacro.category.helper",
+              : "textMacro.category.fieldHelper",
           })}
           value={draft.category}
           onChange={(event) =>
@@ -128,6 +135,22 @@ const MacroEditorModal = ({
         />
         <fieldset className="text-macro-admin__contexts">
           <legend>{intl.formatMessage({ id: "textMacro.contexts" })}</legend>
+          {offeredIn.length > 0 && (
+            <p className="text-macro-admin__offered-in">
+              {intl.formatMessage(
+                { id: "textMacro.contexts.offeredIn" },
+                {
+                  fields: offeredIn
+                    .map((context) =>
+                      intl.formatMessage({
+                        id: `textMacro.context.${context}`,
+                      }),
+                    )
+                    .join(", "),
+                },
+              )}
+            </p>
+          )}
           {TEXT_MACRO_CONTEXTS.map((context) => (
             <Checkbox
               key={context}

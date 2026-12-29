@@ -5,6 +5,7 @@ import {
   Button,
   Column,
   ComboBox,
+  DismissibleTag,
   FilterableMultiSelect,
   FormGroup,
   Grid,
@@ -68,6 +69,9 @@ const emptyForm = (kind) => ({
   fax: "",
   email: "",
   internetAddress: "",
+  reportEmails: [],
+  reportEmailDraft: "",
+  reportPhone: "",
   identifiers: [{ label: "Code", value: "", reporting: true }],
   referral: { ...EMPTY_REFERRAL },
   site: { siteType: "", subtype: "", environmentalZone: "" },
@@ -109,6 +113,9 @@ const fromDetail = (detail) => ({
   fax: detail.fax || "",
   email: detail.email || "",
   internetAddress: detail.internetAddress || "",
+  reportEmails: detail.reportEmails ? [...detail.reportEmails] : [],
+  reportEmailDraft: "",
+  reportPhone: detail.reportPhone || "",
   identifiers:
     detail.identifiers && detail.identifiers.length
       ? detail.identifiers.map((i) => ({ ...i }))
@@ -127,6 +134,17 @@ const fromDetail = (detail) => ({
   lastupdated: detail.lastupdated,
   registry: detail.row.registry,
 });
+
+const EMAIL = /^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$/;
+
+/**
+ * OGC-1506 FR-B1: the report addresses to save, with one still typed in the
+ * add box, so Save never drops it.
+ */
+const reportAddresses = (form) =>
+  [...form.reportEmails, form.reportEmailDraft]
+    .map((address) => (address || "").trim())
+    .filter(Boolean);
 
 const toRequest = (form, kind) => ({
   kind,
@@ -154,6 +172,8 @@ const toRequest = (form, kind) => ({
   fax: form.fax,
   email: form.email,
   internetAddress: form.internetAddress,
+  reportEmails: kind === "facility" ? reportAddresses(form) : null,
+  reportPhone: kind === "facility" ? form.reportPhone : null,
   identifiers: form.identifiers.filter(
     (i) =>
       (i.value || "").trim() ||
@@ -195,6 +215,8 @@ const FIELD_ELEMENT = {
   phone: "phone",
   email: "email",
   internetAddress: "web",
+  reportEmails: "report-email",
+  reportPhone: "report-phone",
   referral: "ref-status",
   "referral.approvalStatus": "ref-status",
   "referral.accreditationBody": "ref-body",
@@ -256,6 +278,7 @@ const RecordForm = ({
   const [showHistory, setShowHistory] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [wardDrafts, setWardDrafts] = useState(0);
+  const [reportEmailChecked, setReportEmailChecked] = useState(false);
   const container = useRef(null);
   const kind = kindProp || (form && form.kind) || "facility";
 
@@ -328,6 +351,37 @@ const RecordForm = ({
     setDirty(true);
   };
 
+  /**
+   * OGC-1506 FR-B1: the typed address joins the report addresses, once; one
+   * that is not an email stays in the box with the message under it.
+   */
+  const addReportEmail = () => {
+    const address = (form.reportEmailDraft || "").trim();
+    if (!address) return;
+    if (!EMAIL.test(address)) {
+      setReportEmailChecked(true);
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      reportEmailDraft: "",
+      reportEmails: current.reportEmails.some(
+        (kept) => kept.toLowerCase() === address.toLowerCase(),
+      )
+        ? current.reportEmails
+        : [...current.reportEmails, address],
+    }));
+    setFieldErrors((current) => ({ ...current, reportEmails: undefined }));
+    setDirty(true);
+  };
+  const removeReportEmail = (address) => {
+    setForm((current) => ({
+      ...current,
+      reportEmails: current.reportEmails.filter((kept) => kept !== address),
+    }));
+    setDirty(true);
+  };
+
   const facilityTypes = lists ? lists.facilityTypes : [];
   const typeItems = facilityTypes.map((type) => ({
     id: type.id,
@@ -373,9 +427,25 @@ const RecordForm = ({
       isReferral && !form.referral.approvalStatus
         ? intl.formatMessage({ id: "error.locations.referral.status" })
         : null,
+    reportEmails:
+      kind === "facility" &&
+      form.reportEmailDraft.trim() &&
+      !EMAIL.test(form.reportEmailDraft.trim())
+        ? intl.formatMessage({ id: "admin.locations.delivery.emails.invalid" })
+        : null,
+    identifiers:
+      kind === "site" &&
+      !form.identifiers.some(
+        (identifier) => identifier.reporting && (identifier.value || "").trim(),
+      )
+        ? intl.formatMessage({ id: "error.locations.site.codeRequired" })
+        : null,
   };
   const errorFor = (field) =>
-    (tried && localErrors[field]) || fieldErrors[field] || null;
+    ((tried || (field === "reportEmails" && reportEmailChecked)) &&
+      localErrors[field]) ||
+    fieldErrors[field] ||
+    null;
   const overdue =
     form.referral.nextReviewDue &&
     form.referral.nextReviewDue < toLocalIsoDate(labNow());
@@ -514,6 +584,9 @@ const RecordForm = ({
     ["identifiers", "label.locations.section.identifiers"],
     ["location", "label.locations.section.location"],
     ["contact", "label.locations.section.contact"],
+    ...(kind === "facility"
+      ? [["delivery", "admin.locations.delivery.section"]]
+      : []),
     ...(isReferral ? [["referral", "label.locations.section.referral"]] : []),
     ...(kind === "site" ? [["site", "label.locations.section.site"]] : []),
     ...(kind === "facility" && !isNew
@@ -714,9 +787,9 @@ const RecordForm = ({
       </FormGroup>
 
       <FormGroup
-        legendText={intl.formatMessage({
+        legendText={`${intl.formatMessage({
           id: "label.locations.section.identifiers",
-        })}
+        })}${kind === "site" ? " *" : ""}`}
         id={sectionId("identifiers")}
       >
         <Table
@@ -1050,6 +1123,94 @@ const RecordForm = ({
           </Column>
         </Grid>
       </FormGroup>
+
+      {kind === "facility" && (
+        <FormGroup
+          legendText={intl.formatMessage({
+            id: "admin.locations.delivery.section",
+          })}
+          id={sectionId("delivery")}
+          data-testid="locations-delivery"
+        >
+          <Grid condensed>
+            <Column lg={8} md={4} sm={4}>
+              <div className="locationsReportEmailAdd">
+                <TextInput
+                  id={`report-email-${id || "new"}`}
+                  type="email"
+                  labelText={intl.formatMessage({
+                    id: "admin.locations.delivery.emails",
+                  })}
+                  placeholder={intl.formatMessage({
+                    id: "admin.locations.delivery.emails.placeholder",
+                  })}
+                  helperText={intl.formatMessage({
+                    id: "admin.locations.delivery.emails.helper",
+                  })}
+                  value={form.reportEmailDraft}
+                  invalid={!!errorFor("reportEmails")}
+                  invalidText={errorFor("reportEmails")}
+                  onChange={set("reportEmailDraft")}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      addReportEmail();
+                    }
+                  }}
+                />
+                <Button
+                  kind="ghost"
+                  size="md"
+                  renderIcon={Add}
+                  data-testid="locations-report-email-add"
+                  disabled={!form.reportEmailDraft.trim()}
+                  onClick={addReportEmail}
+                >
+                  <FormattedMessage id="admin.locations.delivery.emails.add" />
+                </Button>
+              </div>
+              <div
+                className="locationsReportEmails"
+                data-testid="locations-report-emails"
+              >
+                {form.reportEmails.map((address) => {
+                  const remove = intl.formatMessage(
+                    { id: "admin.locations.delivery.emails.remove" },
+                    { address },
+                  );
+                  return (
+                    <DismissibleTag
+                      key={address}
+                      type="gray"
+                      text={address}
+                      title={remove}
+                      dismissTooltipLabel={remove}
+                      onClose={() => removeReportEmail(address)}
+                    />
+                  );
+                })}
+              </div>
+            </Column>
+            <Column lg={4} md={4} sm={4}>
+              <TextInput
+                id={`report-phone-${id || "new"}`}
+                type="tel"
+                labelText={intl.formatMessage({
+                  id: "admin.locations.delivery.number",
+                })}
+                helperText={intl.formatMessage({
+                  id: "admin.locations.delivery.number.helper",
+                })}
+                value={form.reportPhone}
+                maxLength={20}
+                invalid={!!errorFor("reportPhone")}
+                invalidText={errorFor("reportPhone")}
+                onChange={set("reportPhone")}
+              />
+            </Column>
+          </Grid>
+        </FormGroup>
+      )}
 
       {isReferral && (
         <FormGroup
