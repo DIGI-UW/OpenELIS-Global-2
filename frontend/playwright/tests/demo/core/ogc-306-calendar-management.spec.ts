@@ -1,4 +1,5 @@
 import { test, expect } from "../../../helpers/test-base";
+import { UI_TIMEOUT } from "../../../helpers/timeouts";
 import { createDemoPresentation } from "../../../helpers/demo-presentation";
 import {
   seedHolidays,
@@ -38,7 +39,7 @@ test.describe("OGC-306: Calendar Management (US1)", () => {
 
     await test.step("US1.2 — Verify seeded holidays appear in table", async () => {
       await expect(page.getByText("New Year's Day")).toBeVisible({
-        timeout: 10_000,
+        timeout: UI_TIMEOUT,
       });
       await expect(page.getByText("Labour Day")).toBeVisible();
       await expect(

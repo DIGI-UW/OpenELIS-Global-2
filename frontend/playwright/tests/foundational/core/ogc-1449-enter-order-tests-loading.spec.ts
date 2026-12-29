@@ -111,7 +111,7 @@ test.describe("Enter Order tests loading (OGC-1449)", () => {
 
     await expect(section.getByRole("alert")).toHaveText(
       "The tests for this sample type could not be loaded.Retry",
-      { timeout: 10_000 },
+      { timeout: UI_TIMEOUT },
     );
     await expect(section.getByText(/^Loading/)).toHaveCount(0);
     await expect(sampleType).toHaveValue(first.value);

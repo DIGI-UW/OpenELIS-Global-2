@@ -1,4 +1,5 @@
 import { test, expect, Page } from "../../../helpers/test-base";
+import { SHORT_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 import { createDemoPresentation } from "../../../helpers/demo-presentation";
 import { createAndCompleteAccessions } from "../../../helpers/seed-tat-data";
 import { seedHolidays } from "../../../helpers/seed-calendar-data";
@@ -143,7 +144,7 @@ test.describe("OGC-307: TAT Report (US2-US5)", () => {
       await expect(page.locator('[data-testid="tab-detail"]')).toHaveAttribute(
         "aria-selected",
         "true",
-        { timeout: 5_000 },
+        { timeout: SHORT_TIMEOUT },
       );
       // Data-bearing: at least 1 detail row must render (we seeded 13).
       // NOTE: `data-testid="tab-detail"` is on the Carbon <Tab> button; the
@@ -155,7 +156,7 @@ test.describe("OGC-307: TAT Report (US2-US5)", () => {
       // was redundant and non-retrying (asserting on a raw number after a
       // one-shot snapshot), so it added flake surface without adding coverage.
       await expect(activePanel.locator("table tbody tr").first()).toBeVisible({
-        timeout: 10_000,
+        timeout: UI_TIMEOUT,
       });
       await demo.pause(2000);
       await demo.evidence("US3.1-detail-list-populated");
@@ -183,7 +184,7 @@ test.describe("OGC-307: TAT Report (US2-US5)", () => {
       await page.locator('[data-testid="tab-trends"]').click();
       await demo.pause(2000);
       await expect(page.locator("#trend-interval")).toBeVisible({
-        timeout: 10_000,
+        timeout: UI_TIMEOUT,
       });
       await demo.evidence("US4.1-trends-tab");
     });
@@ -205,7 +206,7 @@ test.describe("OGC-307: TAT Report (US2-US5)", () => {
 
     await test.step("US5.1 — Verify export menu exists", async () => {
       await expect(page.locator(".cds--overflow-menu").first()).toBeVisible({
-        timeout: 5_000,
+        timeout: SHORT_TIMEOUT,
       });
       await demo.evidence("US5.1-export-menu");
       await demo.pause(2000);
