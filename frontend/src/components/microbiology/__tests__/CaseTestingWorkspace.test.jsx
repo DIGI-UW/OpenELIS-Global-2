@@ -556,6 +556,9 @@ describe("case testing workspace", () => {
     await openEditor();
     enter("MTB", "12");
     fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    fireEvent.change(screen.getByLabelText("Performer type"), {
+      target: { value: "user" },
+    });
     const picker = screen.getByRole("combobox", { name: "Performed by" });
     fireEvent.click(picker);
     fireEvent.keyDown(picker, { key: "ArrowDown" });
@@ -590,6 +593,42 @@ describe("case testing workspace", () => {
         "20",
         expect.objectContaining({ version: "124" }),
       ),
+    );
+  });
+  test("tested elsewhere starts on Laboratory with no performer after a result entered here", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    expect(screen.getByLabelText("Performer type")).toHaveValue("lab");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "",
+    );
+  });
+  test("a test saved as tested elsewhere by a person reopens on Person", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        testedElsewhere: true,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Other technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    expect(screen.getByLabelText("Performer type")).toHaveValue("user");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "Other technician",
     );
   });
 });

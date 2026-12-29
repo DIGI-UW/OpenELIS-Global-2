@@ -40,6 +40,8 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroCultureService service;
     @Autowired
+    private MicroPatientReportService reports;
+    @Autowired
     private MicroCaseActivityDAO activities;
     @Autowired
     private MicroCaseTimelineService timeline;
@@ -83,8 +85,6 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private SystemUserService users;
     @Autowired
     private RoleService roles;
-    @Autowired
-    private MicroPatientReportService reports;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -839,6 +839,66 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals("first", loaded.readings.get(0).note());
         assertEquals("second", loaded.readings.get(1).note());
         assertNotEquals(loaded.readings.get(0).id(), loaded.readings.get(1).id());
+    }
+
+    @Test
+    public void thePatientReportPrintsEachCulturesLatestColonyCount() {
+        ensureVocabulary("Culture quantity", "Heavy");
+        var counted = create();
+        service.inoculate(microCase.getId(), request(), actor);
+        var uncounted = reload().get(1);
+        for (var quantity : new String[] { "Scant", "Heavy", null }) {
+            var read = new MicroCultureRequestForm();
+            read.readingId = code("Culture reading", 0);
+            read.quantityId = quantity == null ? null
+                    : dictionaries.getDictionaryEntryByNameAndCategoryName(quantity, "Culture quantity").getId();
+            read.note = String.valueOf(quantity);
+            service.act(microCase.getId(), counted.id, "reading", read, actor);
+        }
+        var hour = 0;
+        for (var note : List.of("Scant", "Heavy", "null"))
+            em.createQuery("update MicroCultureReading set recordedAt = :at where note = :note")
+                    .setParameter("at", Timestamp.from(received.toInstant().plusSeconds(3600L * ++hour)))
+                    .setParameter("note", note).executeUpdate();
+        var growth = new MicroCultureRequestForm();
+        growth.outcome = "GROWTH";
+        service.act(microCase.getId(), counted.id, "outcome", growth, actor);
+        var none = new MicroCultureRequestForm();
+        none.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), uncounted.id, "outcome", none, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+
+        assertTrue(lines.toString(), lines.stream().anyMatch(
+                line -> line.startsWith(counted.containerIdentifier + ":") && line.endsWith("; Colony count: Heavy")));
+        assertTrue(lines.toString(), lines.stream().anyMatch(
+                line -> line.startsWith(uncounted.containerIdentifier + ":") && !line.contains("Colony count")));
+    }
+
+    @Test
+    public void aCultureReadScantThenSetToNoGrowthPrintsNoColonyCount() {
+        ensureVocabulary("Culture quantity", "Scant");
+        var culture = create();
+        var read = new MicroCultureRequestForm();
+        read.readingId = code("Culture reading", 0);
+        read.quantityId = dictionaries.getDictionaryEntryByNameAndCategoryName("Scant", "Culture quantity").getId();
+        service.act(microCase.getId(), culture.id, "reading", read, actor);
+        var none = new MicroCultureRequestForm();
+        none.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), culture.id, "outcome", none, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .filter(line -> line.startsWith(culture.containerIdentifier + ":")).toList();
+
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0), lines.get(0).contains("No growth"));
+        assertFalse(lines.get(0), lines.get(0).contains("Colony count"));
     }
 
     @Test

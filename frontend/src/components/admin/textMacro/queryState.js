@@ -3,6 +3,7 @@ import { TEXT_MACRO_CATEGORIES, TEXT_MACRO_CONTEXTS } from "./textMacroConfig";
 const CONTEXTS = new Set(["all", ...TEXT_MACRO_CONTEXTS]);
 const CATEGORIES = new Set(["all", ...TEXT_MACRO_CATEGORIES]);
 const STATUSES = new Set(["active", "inactive", "all"]);
+const SOURCES = new Set(["all", "packaged", "local"]);
 const SORTS = new Set(["code:asc", "code:desc", "updated:asc", "updated:desc"]);
 const PAGE_SIZES = new Set([10, 20, 50, 100]);
 
@@ -11,6 +12,7 @@ export const DEFAULT_MACRO_LIBRARY_QUERY = Object.freeze({
   context: "all",
   category: "all",
   status: "active",
+  source: "all",
   sort: "code:asc",
   page: 1,
   pageSize: 20,
@@ -24,12 +26,14 @@ export const parseMacroLibraryQuery = (search) => {
   const context = params.get("context") || "all";
   const category = params.get("category") || "all";
   const status = params.get("status") || "active";
+  const source = params.get("source") || "all";
   const sort = params.get("sort") || "code:asc";
   return {
     q: params.get("q") || "",
     context: CONTEXTS.has(context) ? context : "all",
     category: CATEGORIES.has(category) ? category : "all",
     status: STATUSES.has(status) ? status : "active",
+    source: SOURCES.has(source) ? source : "all",
     sort: SORTS.has(sort) ? sort : "code:asc",
     page: Number.isInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.has(pageSize) ? pageSize : 20,
@@ -53,6 +57,7 @@ export const updateMacroLibraryQuery = (current, updates) => {
     "context",
     "category",
     "status",
+    "source",
     "sort",
     "pageSize",
   ].some((key) => key in updates && updates[key] !== current[key]);

@@ -17,7 +17,7 @@ vi.mock("../../../UserSessionDetailsContext", async () => {
 });
 import React from "react";
 import { vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -217,6 +217,11 @@ it("allows partial release by a results technician without final-release rights"
   fireEvent.click(
     await screen.findByRole("button", { name: t("partialRelease") }),
   );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
+  );
   await waitFor(() =>
     expect(service.releaseReport).toHaveBeenCalledWith(
       "c1",
@@ -230,6 +235,98 @@ it("allows partial release by a results technician without final-release rights"
     screen.queryByRole("button", { name: t("finalRelease") }),
   ).not.toBeInTheDocument();
 });
+it("releases a partial report without the waiting incoming results or their checkbox", async () => {
+  const service = show(
+    { canWrite: true, canValidate: false },
+    { pendingIncomingIds: ["incoming-1"] },
+  );
+  service.releaseReport.mockResolvedValue({});
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("partialRelease") }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const confirm = await within(dialog).findByRole("button", {
+    name: "Release partial",
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "preliminary",
+      [],
+      [],
+      [],
+    ),
+  );
+});
+it("opens the release confirmation on Cancel and returns focus to the release button", async () => {
+  show({ canWrite: true, canValidate: false });
+  const partial = await screen.findByRole("button", {
+    name: t("partialRelease"),
+  });
+  partial.focus();
+  fireEvent.click(partial);
+  const cancel = within(await screen.findByRole("dialog")).getByRole("button", {
+    name: "Cancel",
+  });
+  await waitFor(() => expect(cancel).toHaveFocus());
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(partial).toHaveFocus());
+});
+it.each([
+  ["refused", 500, "microbiology.release.failed"],
+  ["unanswered", 502, "microbiology.case.serverUnreachable"],
+])(
+  "puts focus on Cancel in the release confirmation after the release is %s",
+  async (_, status, messageId) => {
+    const service = show({ canWrite: true, canValidate: false });
+    let fail;
+    service.releaseReport.mockReturnValue(
+      new Promise((resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("partialRelease") }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const confirm = await within(dialog).findByRole("button", {
+      name: "Release partial",
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    await act(async () =>
+      fail(
+        Object.assign(new Error("request failed"), { response: { status } }),
+      ),
+    );
+    expect(
+      await within(dialog).findByText(messages[messageId]),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Cancel" }),
+      ).toHaveFocus(),
+    );
+  },
+);
+it("names the amended report in the confirmation during an amendment", async () => {
+  show(
+    { canWrite: true, canValidate: true, amendmentOpen: true },
+    { blockers: [], finalReleaseReady: true },
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Release amended report" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Release amended report?" }),
+  ).toBeInTheDocument();
+});
 it("says the server did not answer when a release gets a gateway error", async () => {
   const service = show({ canWrite: true, canValidate: false });
   service.releaseReport.mockRejectedValue(
@@ -237,6 +334,11 @@ it("says the server did not answer when a release gets a gateway error", async (
   );
   fireEvent.click(
     await screen.findByRole("button", { name: t("partialRelease") }),
+  );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
   );
   expect(
     await screen.findByText(
@@ -448,7 +550,7 @@ it("prints a rule note under its drug without an author", async () => {
   ).toBeInTheDocument();
 });
 
-it("offers no partial release before any result is validated", async () => {
+it("says partial release waits for a validated result", async () => {
   render(
     <IntlProvider locale="en" messages={messages}>
       <CaseReportWorkspace
@@ -468,7 +570,9 @@ it("offers no partial release before any result is validated", async () => {
     </IntlProvider>,
   );
   expect(
-    await screen.findByRole("button", { name: t("partialRelease") }),
+    await screen.findByRole("button", {
+      name: "Release partial report (no reportable result yet)",
+    }),
   ).toBeDisabled();
 });
 it("keeps the report result selection disabled while the browser is offline", async () => {
@@ -594,4 +698,23 @@ it("names the laboratory that performed a culture, an identification and AST, wi
   expect(screen.getByText("Performed at QMRL, lab number QM-2")).toBeVisible();
   expect(screen.getByText("Performed at QMRL")).toBeVisible();
   expect(screen.queryByText(/Incubation/)).toBeNull();
+});
+
+it("prints a culture's colony count, and nothing for a culture with none", async () => {
+  const data = report();
+  data.cultures = [
+    {
+      id: "c1",
+      label: "PLATE-1",
+      outcome: "GROWTH",
+      incubationHours: 48,
+      colonyCount: "Heavy",
+    },
+    { id: "c2", label: "PLATE-2", outcome: "NO_GROWTH", incubationHours: 48 },
+  ];
+  show(undefined, undefined, data);
+  expect(await screen.findByText(/^PLATE-1:/)).toHaveTextContent(
+    "· Colony count: Heavy",
+  );
+  expect(screen.getByText(/^PLATE-2:/)).not.toHaveTextContent("Colony count");
 });

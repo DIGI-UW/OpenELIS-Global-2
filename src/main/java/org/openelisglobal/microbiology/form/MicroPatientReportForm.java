@@ -24,10 +24,10 @@ public class MicroPatientReportForm {
     }
 
     public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
-            BigDecimal incubationHours, Lab lab) {
+            BigDecimal incubationHours, String colonyCount, Lab lab) {
         public Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
                 BigDecimal incubationHours) {
-            this(id, label, outcome, inoculatedAt, outcomeAt, incubationHours, null);
+            this(id, label, outcome, inoculatedAt, outcomeAt, incubationHours, null, null);
         }
     }
 

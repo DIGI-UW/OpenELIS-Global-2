@@ -45,8 +45,12 @@ import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
 import org.openelisglobal.microbiology.valueholder.MicroWhonetExportRun;
+import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.reports.service.MicroWhonetExportResult;
 import org.openelisglobal.reports.service.WHONetReportServiceImpl;
+import org.openelisglobal.requester.service.SampleRequesterService;
+import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -114,6 +118,12 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
 
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroAstPanelAntibioticDAO panelAntibioticDAO;
+
+    @Autowired
+    private OrganizationService organizationService;
+
+    @Autowired
+    private SampleRequesterService sampleRequesterService;
 
     private String scenarioActor;
 
@@ -240,6 +250,67 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
         MicroWhonetPreviewForm preview = reportService.previewMicrobiologyExport(exportQuery);
         assertTrue(preview.rows.stream().noneMatch(row -> scenario.accessionNumber.equals(row.accessionNumber)));
         assertEquals(0, preview.totalCases);
+    }
+
+    @Test
+    public void eachExportedRowNamesItsOrdersReferringSiteAndWard() {
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-16 09:00:00");
+        MicrobiologyUatScenarioForm referred = releasedCase(collectionDate);
+        String sampleId = caseDAO.get(referred.caseId).orElseThrow().getSampleId();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        orderedBy(sampleId, "Gerehu General Hospital " + suffix,
+                org.openelisglobal.common.services.TableIdService.getInstance().REFERRING_ORG_TYPE_ID);
+        orderedBy(sampleId, "Children's Ward " + suffix,
+                org.openelisglobal.common.services.TableIdService.getInstance().REFERRING_ORG_DEPARTMENT_TYPE_ID);
+
+        assertEquals(List.of("Gerehu General Hospital " + suffix, "Children's Ward " + suffix),
+                institutionAndWard(referred, collectionDate));
+    }
+
+    @Test
+    public void anOrderWithNoReferringSiteIsExportedAsThisLaboratoryWithNoWard() {
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-17 09:00:00");
+        MicrobiologyUatScenarioForm walkIn = releasedCase(collectionDate);
+        var properties = org.openelisglobal.common.util.ConfigurationProperties.getInstance();
+        var siteName = org.openelisglobal.common.util.ConfigurationProperties.Property.SiteName;
+        String configured = properties.getPropertyValue(siteName);
+        properties.setPropertyValue(siteName, "Central Public Health Laboratory");
+        try {
+            assertEquals(List.of("Central Public Health Laboratory", ""), institutionAndWard(walkIn, collectionDate));
+        } finally {
+            properties.setPropertyValue(siteName, configured);
+        }
+    }
+
+    private void orderedBy(String sampleId, String name, String organizationTypeId) {
+        assertFalse(organizationTypeId.isBlank());
+        var organization = new Organization();
+        organization.setOrganizationName(name);
+        organization.setIsActive("Y");
+        organization.setMlsSentinelLabFlag("N");
+        organization.setSysUserId(scenarioActor);
+        organizationService.insert(organization);
+        organizationService.linkOrganizationAndType(organization, organizationTypeId);
+        var requester = new SampleRequester();
+        requester.setSampleId(Long.parseLong(sampleId));
+        requester.setRequesterId(organization.getId());
+        requester.setRequesterTypeId(
+                org.openelisglobal.common.services.TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        requester.setSysUserId(scenarioActor);
+        sampleRequesterService.insert(requester);
+    }
+
+    private List<String> institutionAndWard(MicrobiologyUatScenarioForm scenario, Timestamp collectionDate) {
+        var csv = new String(
+                new WHONetReportServiceImpl(datasetService, exportRunDAO)
+                        .generateMicrobiologyExport(exportQuery(scenario, collectionDate), scenarioActor).getContent(),
+                java.nio.charset.StandardCharsets.UTF_8).lines().toList();
+        List<String> header = List.of(csv.get(0).split(","));
+        assertTrue(csv.get(0), header.containsAll(List.of("\"INSTITUTION\"", "\"WARD\"")));
+        String[] row = csv.stream().filter(line -> line.contains("\"" + scenario.accessionNumber + "\"")).findFirst()
+                .orElseThrow().split(",");
+        return List.of(row[header.indexOf("\"INSTITUTION\"")].replace("\"", ""),
+                row[header.indexOf("\"WARD\"")].replace("\"", ""));
     }
 
     private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate) {

@@ -863,23 +863,45 @@ public class MicroAstServiceImpl implements MicroAstService {
     @Override
     @Transactional
     public MicroAstRun selectReportableRun(String runId, String performedBy) {
-        MicroCaseServiceImpl.requireText(runId, "runId");
-        MicroAstRun selected = runDAO.get(runId).orElseThrow(() -> new IllegalArgumentException("AST run not found"));
-        if (!MicroAstRunStatus.REVIEWED.name().equals(selected.getStatus())) {
+        MicroAstRun selected = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(selected, performedBy);
+        for (MicroAstReading reading : reportChoices.latest(runId))
+            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
+                    "Select validated attempt", performedBy);
+        List<String> notTested = reportChoices.dropNotTested(selected, antibioticId -> true);
+        synchronizeReportableRuns(selected.getIsolateId());
+        String note = notTested.isEmpty() ? "Reportable AST attempt selected"
+                : "Reportable AST attempt selected; not tested: "
+                        + notTested.stream().map(this::agentName).collect(Collectors.joining(", "));
+        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy, note,
+                "{\"astRunId\":\"" + selected.getId() + "\",\"notTestedAntibioticIds\":["
+                        + notTested.stream().map(id -> "\"" + id + "\"").collect(Collectors.joining(",")) + "]}");
+        return selected;
+    }
+
+    @Override
+    @Transactional
+    public void selectNotTested(String runId, String antibioticId, String reason, String performedBy) {
+        MicroAstRun run = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(run, performedBy);
+        MicroCaseServiceImpl.requireText(reason, "reason");
+        if (reportChoices.dropNotTested(run, antibioticId::equals).isEmpty())
+            throw new MicroAstConflictException("AST_REPORT_NOTHING_TO_DROP");
+        synchronizeReportableRuns(isolate.getId());
+        recordAgentActivity(isolate, run, antibioticId, MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
+                "Reportable AST attempt selected; not tested: " + agentName(antibioticId) + "; reason: "
+                        + reason.trim());
+    }
+
+    private MicroIsolate requireSelectable(MicroAstRun run, String performedBy) {
+        if (!MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
             throw new MicroAstConflictException("REPORTABLE_AST_RUN_MUST_BE_REVIEWED");
-        }
-        MicroIsolate isolate = isolateDAO.get(selected.getIsolateId())
+        MicroIsolate isolate = isolateDAO.get(run.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         authorization.requireWrite(isolate.getCaseId(), performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         requireMutableCase(isolate.getCaseId());
-        for (MicroAstReading reading : reportChoices.latest(runId))
-            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
-                    "Select validated attempt", performedBy);
-        synchronizeReportableRuns(selected.getIsolateId());
-        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
-                "Reportable AST attempt selected", "{\"astRunId\":\"" + selected.getId() + "\"}");
-        return selected;
+        return isolate;
     }
 
     @Override

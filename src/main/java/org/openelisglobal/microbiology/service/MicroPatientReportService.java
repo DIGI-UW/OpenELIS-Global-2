@@ -27,6 +27,8 @@ public class MicroPatientReportService {
     private MicroCaseAmendmentDAO amendments;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroBreakpointRuleDAO breakpointRules;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.dictionary.service.DictionaryService dictionaries;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -107,7 +109,7 @@ public class MicroPatientReportService {
                 var component = definitions.stream()
                         .filter(d -> componentId == null ? d.getIsPrimary() : d.getId().equals(componentId)).findFirst()
                         .orElse(null);
-                if (component != null && !component.getIsPrimary() && !component.getShowOnReport())
+                if (!shown(component))
                     continue;
                 if (componentId != null && component == null)
                     throw new IllegalStateException("REPORT_COMPONENT_UNAVAILABLE");
@@ -142,7 +144,8 @@ public class MicroPatientReportService {
                 var lab = lab(row.getPerformingLabId(), row.getReferenceLabNumber());
                 form.cultures.add(new MicroPatientReportForm.Culture(row.getId(), row.getContainerIdentifier(),
                         row.getOutcome(), row.getOccurredAt(), row.getOutcomeAt(),
-                        lab == null ? MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt()) : null, lab));
+                        lab == null ? MicroCultureTiming.hours(row.getOccurredAt(), row.getOutcomeAt()) : null,
+                        colonyCount(row), lab));
             }
         var release = amendments.getByCaseId(caseId).stream()
                 .filter(a -> !MicroCaseAmendmentStatus.CANCELLED.name().equals(a.getStatus()))
@@ -186,16 +189,24 @@ public class MicroPatientReportService {
                     .distinct().toList();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
-                    choices.getValidatedAntibioticIds(isolate.getId()).size(),
+                    selectedReadings.size() + choices.getUnselectedValidatedAntibioticIds(isolate.getId()).size(),
                     lab(isolate.getIdentificationLabId(), isolate.getIdentificationLabNumber()), astLabs));
         }
-        form.classification = dst.evaluate(caseId).classification;
+        form.classification = dst.evaluate(caseId, true).classification;
         form.notes.addAll(0,
                 timeline.getReportNotes(caseId).stream().filter(n -> includedNoteTarget(form, n.targetType, n.targetId))
                         .map(n -> new MicroPatientReportForm.Note(n.note, n.performedByDisplay, n.occurredAt,
                                 n.targetType, n.targetId, false))
                         .toList());
         return form;
+    }
+
+    private String colonyCount(MicroCaseInoculation culture) {
+        if (!"GROWTH".equals(culture.getOutcome()))
+            return null;
+        return culture.getReadings().stream().map(MicroCultureReading::getQuantityId).filter(Objects::nonNull)
+                .reduce((earlier, later) -> later).map(id -> dictionaries.getDictionaryById(id).getLocalizedName())
+                .orElse(null);
     }
 
     static boolean includedNoteTarget(MicroPatientReportForm report, String type, String id) {
@@ -222,6 +233,10 @@ public class MicroPatientReportService {
      */
     public static boolean onPatientReport(Analysis analysis) {
         return !analysis.getTest().isInLabOnly();
+    }
+
+    static boolean shown(org.openelisglobal.testresultcomponent.valueholder.TestResultComponent component) {
+        return component == null || component.getIsPrimary() || component.getShowOnReport();
     }
 
     public static boolean selected(MicroCaseAnalysis link) {

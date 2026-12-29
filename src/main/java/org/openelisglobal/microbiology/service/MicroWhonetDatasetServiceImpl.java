@@ -152,7 +152,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                     context.birthDate, context.enteredDate, context.accessionNumber, context.collectionDate,
                     context.specimenType, "", "", "NEGATIVE", "", context.latitude, context.longitude)
                     .microbiologyContext(context.originCode, context.culturePurpose, "LOCAL", context.siteCode,
-                            context.siteName));
+                            context.siteName, context.institution, context.ward));
             var previewRow = new MicroWhonetPreviewRowForm();
             previewRow.caseId = c.getId();
             previewRow.accessionNumber = context.accessionNumber;
@@ -196,9 +196,11 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                         context.birthDate, context.enteredDate, context.accessionNumber, context.collectionDate,
                         candidate.specimenType(), "", organism.get().getWhonetCode(), "NTM", "", context.latitude,
                         context.longitude)
-                        .microbiologyContext(context.originCode, context.culturePurpose, candidate.external ? "EXTERNAL"
-                                : candidate.isolate.getReceivedFromOrganizationId() == null ? "LOCAL" : "REFERRED_IN",
-                                context.siteCode, context.siteName));
+                        .microbiologyContext(context.originCode, context.culturePurpose,
+                                candidate.external ? "EXTERNAL"
+                                        : candidate.isolate.getReceivedFromOrganizationId() == null ? "LOCAL"
+                                                : "REFERRED_IN",
+                                context.siteCode, context.siteName, context.institution, context.ward));
                 var row = new MicroWhonetPreviewRowForm();
                 row.caseId = candidate.microCase.getId();
                 row.isolateId = candidate.isolate.getId();
@@ -445,10 +447,19 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 worklistContextDAO.getWhonetPatientContexts(sampleItemIds), MicroWhonetPatientContext::sampleItemId);
         Map<String, MicroCaseOrderDetail> detailsByCase = indexBy(caseOrderDetailDAO.getByCaseIds(caseIds),
                 MicroCaseOrderDetail::getCaseId);
+        Map<String, MicroWorklistContextDAO.OrderLocation> locationsBySample = indexBy(
+                worklistContextDAO.getWhonetOrderLocations(
+                        cases.stream().map(MicroCase::getSampleId).filter(this::hasText).distinct().toList()),
+                MicroWorklistContextDAO.OrderLocation::sampleId);
         Map<String, PatientContext> contextsByCase = new LinkedHashMap<>();
         for (MicroCase microCase : cases) {
             var context = patientContext(patientContextsBySampleItem.get(microCase.getSampleItemId()),
                     detailsByCase.get(microCase.getId()));
+            var location = hasText(microCase.getSampleId()) ? locationsBySample.get(microCase.getSampleId()) : null;
+            if (location != null) {
+                context.institution = location.institution();
+                context.ward = location.ward();
+            }
             context.culturePurpose = microCase.getCulturePurpose();
             var meta = metadata.get(microCase.getId());
             context.track = (String) meta[2];
@@ -712,7 +723,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 .microbiologyContext(context.originCode, context.culturePurpose,
                         candidate.external ? "EXTERNAL"
                                 : candidate.isolate.getReceivedFromOrganizationId() != null ? "REFERRED_IN" : "LOCAL",
-                        context.siteCode, context.siteName);
+                        context.siteCode, context.siteName, context.institution, context.ward);
     }
 
     private MicroWhonetPreviewRowForm toPreviewRow(Candidate candidate, MicroOrganism organism,
@@ -864,6 +875,8 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         private String track;
         private String siteCode = "";
         private String siteName = "";
+        private String institution = "";
+        private String ward = "";
         private String patientId;
         private String nationalId;
         private String firstName;

@@ -95,6 +95,8 @@ public interface MicroAstService {
 
     MicroAstRun selectReportableRun(String runId, String performedBy);
 
+    void selectNotTested(String runId, String antibioticId, String reason, String performedBy);
+
     List<MicroAstRun> getRunsForIsolate(String isolateId);
 
     List<MicroAstReading> getReadingsForRun(String runId);

@@ -556,6 +556,12 @@ export default function CaseIsolateWorkspace({
   const [data, setData] = useState(null);
   const [options, setOptions] = useState(null);
   const [cultures, setCultures] = useState([]);
+  const pickable = cultures.some(
+    (row) =>
+      !row.receivedIsolate &&
+      row.outcome === "GROWTH" &&
+      row.sourceSampleItemId,
+  );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [action, setAction] = useState(
@@ -661,17 +667,10 @@ export default function CaseIsolateWorkspace({
             <Stack gap={3}>
               <Button
                 style={{ maxInlineSize: "100%" }}
-                disabled={
-                  !cultures.some(
-                    (row) =>
-                      !row.receivedIsolate &&
-                      row.outcome === "GROWTH" &&
-                      row.sourceSampleItemId,
-                  )
-                }
+                disabled={!pickable}
                 onClick={() => open("pick")}
               >
-                {t("pick")}
+                {t(pickable ? "pick" : "pickNoGrowth")}
               </Button>
               <Button
                 style={{ maxInlineSize: "100%" }}

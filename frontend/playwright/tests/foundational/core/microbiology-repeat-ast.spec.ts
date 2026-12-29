@@ -2,8 +2,8 @@ import { test, expect } from "../../../helpers/test-base";
 import { seedReviewedMicrobiologyCase } from "../../../helpers/seed-microbiology-data";
 import { readMicrobiologyPatientReport } from "../../../helpers/microbiology-patient-report";
 import {
-  caseBarButton,
   openMicrobiologyCaseScope,
+  releasePartialReport,
 } from "../../../helpers/microbiology-ui";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
@@ -52,7 +52,7 @@ test("preserves the original AST reading and reports the explicitly selected ret
     original.getByRole("row", { name: /Ciprofloxacin \(UAT\)/ }),
   ).toContainText("4");
   await openMicrobiologyCaseScope(page, "REPORT");
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await expect(
     page.getByLabel("Report version", { exact: true }).locator("option"),
   ).toHaveCount(2);

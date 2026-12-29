@@ -15,6 +15,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationSta
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +40,16 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
     private org.openelisglobal.common.services.IStatusService statuses;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroIncomingItemDAO incoming;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAstReadingDAO readings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAntibioticDAO antibiotics;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO runAntibiotics;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroReportVersionDAO reportVersions;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroReportProjectionService projection;
     private final MicroCaseDAO caseDAO;
     private final MicroIsolateDAO isolateDAO;
     private final MicroAstRunDAO astRunDAO;
@@ -59,6 +70,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
         MicroCase microCase = caseDAO.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
         MicroCaseReadinessForm readiness = new MicroCaseReadinessForm();
         readiness.caseId = microCase.getId();
+        var lastReport = reportVersions.getLatestByCaseId(caseId);
+        readiness.partialReportUnchanged = lastReport != null
+                && MicroReportVersionType.PRELIMINARY.name().equals(lastReport.getReleaseType())
+                && lastReport.getContent().equals(projection.preview(caseId).getContent());
         readiness.pendingIncomingIds = incoming.forCase(caseId).stream()
                 .filter(i -> java.util.Set.of("WAITING", "NEEDS_AMENDMENT").contains(i.getState())).map(i -> i.getId())
                 .toList();
@@ -139,10 +154,14 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                 readiness.finalReleaseReady = false;
                 addBlocker(readiness, "ISOLATE_IDENTIFICATION_REQUIRED");
             } else {
-                var chosen = choices.getChoices(isolate.getId()).stream().map(c -> c.getAntibioticId()).toList();
-                readiness.astResultsNotSelected += (int) choices.getValidatedAntibioticIds(isolate.getId()).stream()
-                        .filter(id -> !chosen.contains(id)).count();
-                readiness.astNewerAttemptReadingIds.addAll(choices.newerAttemptReadingIds(isolate.getId()));
+                readiness.astResultsNotSelected += choices.getUnselectedValidatedAntibioticIds(isolate.getId()).size();
+                for (String readingId : choices.newerAttemptReadingIds(isolate.getId())) {
+                    readiness.astNewerAttemptReadingIds.add(readingId);
+                    var antibioticId = readings.get(readingId).map(reading -> reading.getAntibioticId())
+                            .orElseGet(() -> runAntibiotics.get(readingId).orElseThrow().getAntibioticId());
+                    readiness.astNewerAttemptAgents.add(isolate.getIsolateLabel() + " "
+                            + antibiotics.get(antibioticId).orElseThrow().getDisplayName());
+                }
             }
             boolean unreviewedWork = activeRuns.stream()
                     .anyMatch(run -> "QC_FAILED".equals(run.getStatus()) || "FAILED".equals(run.getQcState()));
@@ -152,8 +171,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                     && choices.getChoices(isolate.getId()).isEmpty()
                     && (amending || !astNotPerformed.containsKey(isolate.getId()))) {
                 readiness.finalReleaseReady = false;
-                if (identified && activeRuns.isEmpty()) {
-                    readiness.significantIsolatesAwaitingAstSetup++;
+                if (identified && (activeRuns.isEmpty() || (reviewedRuns.size() == activeRuns.size()
+                        && choices.getUnselectedValidatedAntibioticIds(isolate.getId()).isEmpty()))) {
+                    if (activeRuns.isEmpty())
+                        readiness.significantIsolatesAwaitingAstSetup++;
                     addBlocker(readiness, "AST_RESULTS_MISSING");
                     readiness.astMissingIsolates
                             .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel(),

@@ -13,6 +13,9 @@ public class TextMacroAdminForm {
     public Set<String> contexts = new LinkedHashSet<>();
     public boolean active = true;
     public Timestamp lastupdated;
+    public String source;
+    public String packageName;
+    public String packageVersion;
     /**
      * Other categories that already use this code, returned on save. A field
      * offering two of them opens the list for the code instead of expanding it.

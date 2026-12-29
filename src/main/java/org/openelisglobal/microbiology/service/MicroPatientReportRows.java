@@ -18,8 +18,10 @@ public final class MicroPatientReportRows {
         tests(rows, report.initial, report.notes);
         heading(rows, "culture");
         for (var row : report.cultures) {
-            text(rows, row.label() + ": " + message("outcome." + row.outcome()) + (row.incubationHours() == null ? ""
-                    : "; " + message("incubation") + ": " + row.incubationHours() + " " + message("hours")));
+            text(rows, row.label() + ": " + message("outcome." + row.outcome())
+                    + (row.incubationHours() == null ? ""
+                            : "; " + message("incubation") + ": " + row.incubationHours() + " " + message("hours"))
+                    + (row.colonyCount() == null ? "" : "; " + message("colonyCount") + ": " + row.colonyCount()));
             performedAt(rows, row.lab());
             notes(rows, report.notes, "CULTURE", row.id());
         }
