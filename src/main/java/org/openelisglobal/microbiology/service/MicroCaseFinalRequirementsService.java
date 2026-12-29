@@ -65,7 +65,7 @@ public class MicroCaseFinalRequirementsService {
         var blockers = new ArrayList<String>();
         var microCase = cases.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
         if (microCase.getSiteId() != null) {
-            if (microCase.getProgramId() == null)
+            if (microCase.getProgramId() == null || hiddenProgram(microCase) != null)
                 blockers.add(programBlocker(microCase));
             return blockers;
         }
@@ -119,7 +119,10 @@ public class MicroCaseFinalRequirementsService {
         var program = c.getProgramId() == null ? null : programs.get(c.getProgramId());
         if (program == null) {
             var association = programSamples.getProgrammeSampleBySample(Integer.valueOf(c.getSampleId()), null);
-            program = association == null ? null : association.getProgram();
+            var domain = Domain.normalize(samples.get(c.getSampleId()).getDomain());
+            program = association == null || !domain.equals(Domain.normalize(association.getProgram().getDomain()))
+                    ? null
+                    : association.getProgram();
         }
         return program == null || program.isShowOnMicroCase() ? null : program;
     }

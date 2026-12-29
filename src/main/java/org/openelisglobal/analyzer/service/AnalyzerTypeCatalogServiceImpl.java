@@ -43,12 +43,19 @@ public class AnalyzerTypeCatalogServiceImpl implements AnalyzerTypeCatalogServic
 
     @Override
     public AnalyzerTypeCatalogView getCatalog() {
-        if (!bridgeCatalogService.isConfigured()) {
-            return AnalyzerTypeCatalogView.unavailable(SCHEMA_VERSION, false, false);
-        }
+        return getCatalog(null);
+    }
+
+    @Override
+    public AnalyzerTypeCatalogView getCatalog(String bridgeId) {
         BridgeProfileCatalog bridgeCatalog;
         try {
-            bridgeCatalog = bridgeCatalogService.getCatalog();
+            BridgeProfileCatalogService selected = bridgeId == null ? bridgeCatalogService
+                    : bridgeCatalogService.remote(bridgeId);
+            if (!selected.isConfigured()) {
+                return AnalyzerTypeCatalogView.unavailable(SCHEMA_VERSION, false, false);
+            }
+            bridgeCatalog = selected.getCatalog();
         } catch (BridgeProfileCatalogException e) {
             if (e.bridgeNotPaired()) {
                 return AnalyzerTypeCatalogView.unavailable(SCHEMA_VERSION, true, false);
@@ -57,7 +64,7 @@ public class AnalyzerTypeCatalogServiceImpl implements AnalyzerTypeCatalogServic
         }
         Map<String, List<Analyzer>> analyzersByProfileId = bridgeCatalog.profiles().stream()
                 .map(revision -> BridgeAnalyzerProfile.from(revision.profile()).profileId()).distinct()
-                .collect(Collectors.toMap(Function.identity(), this::affectedAnalyzers));
+                .collect(Collectors.toMap(Function.identity(), id -> affectedAnalyzers(id, bridgeId)));
         List<AnalyzerMappingCatalogService.TestOption> activeTests = mappingCatalogService.searchActiveTests(null);
         AnalyzerMappingCatalogState catalog = AnalyzerMappingCatalogState.load(mappingCatalogService, activeTests);
 
@@ -78,11 +85,12 @@ public class AnalyzerTypeCatalogServiceImpl implements AnalyzerTypeCatalogServic
     }
 
     @Override
-    public AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision) {
-        BridgeProfileCatalog.ProfileRevision profileRevision = bridgeCatalogService.getProfile(profileId, revision);
+    public AnalyzerTypeCatalogView.TypeSummary getType(String profileId, int revision, String bridgeId) {
+        BridgeProfileCatalog.ProfileRevision profileRevision = (bridgeId == null ? bridgeCatalogService
+                : bridgeCatalogService.remote(bridgeId)).getProfile(profileId, revision);
         BridgeAnalyzerProfile profile = BridgeAnalyzerProfile.from(profileRevision.profile());
         List<AnalyzerMappingCatalogService.TestOption> activeTests = mappingCatalogService.searchActiveTests(null);
-        return summarize(profileRevision, affectedAnalyzers(profile.profileId()), activeTests,
+        return summarize(profileRevision, affectedAnalyzers(profile.profileId(), bridgeId), activeTests,
                 AnalyzerMappingCatalogState.load(mappingCatalogService, activeTests));
     }
 
@@ -117,8 +125,9 @@ public class AnalyzerTypeCatalogServiceImpl implements AnalyzerTypeCatalogServic
                 affectedAnalyzers);
     }
 
-    private List<Analyzer> affectedAnalyzers(String profileId) {
-        return mappingDAO.findAnalyzersInForceOnProfile(profileId);
+    private List<Analyzer> affectedAnalyzers(String profileId, String bridgeId) {
+        return mappingDAO.findAnalyzersInForceOnProfile(profileId).stream()
+                .filter(a -> java.util.Objects.equals(a.getBridgeId(), bridgeId)).toList();
     }
 
     private AnalyzerTypeCatalogView.AffectedAnalyzer affectedAnalyzer(Analyzer analyzer, BridgeAnalyzerProfile profile,
