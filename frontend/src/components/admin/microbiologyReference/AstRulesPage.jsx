@@ -136,6 +136,7 @@ export default function AstRulesPage() {
     organismId: "",
     sampleTypeId: "",
     clinicalContext: "",
+    locationId: "",
     readings: [],
   });
   const [previewResult, setPreviewResult] = useState(null);
@@ -877,6 +878,19 @@ export default function AstRulesPage() {
           }
         >
           {indicationItems}
+        </Select>
+        <Select
+          id="reporting-rule-preview-location"
+          labelText={t("previewLocation")}
+          value={preview.locationId}
+          onChange={(event) =>
+            changePreview({ ...preview, locationId: event.target.value })
+          }
+        >
+          <SelectItem value="" text={t("anyLocation")} />
+          {options.locations.map((item) => (
+            <SelectItem key={item.id} value={item.id} text={item.label} />
+          ))}
         </Select>
         {preview.readings.map((reading, index) => (
           <div key={index}>

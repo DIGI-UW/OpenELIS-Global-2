@@ -184,7 +184,9 @@ it("limits a new rule to a chosen ward", async () => {
   await user.click(
     within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
   );
-  await user.click(await screen.findByRole("option", { name: "Ward 3" }));
+  await user.click(
+    await within(dialog).findByRole("option", { name: "Ward 3" }),
+  );
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(saveReportingRule).toHaveBeenCalledWith(
@@ -207,9 +209,9 @@ it("keeps a saved ward that is no longer offered when the rule is edited", async
     within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
   );
   expect(
-    await screen.findByRole("option", { name: "Closed ward" }),
+    await within(dialog).findByRole("option", { name: "Closed ward" }),
   ).toHaveAttribute("aria-selected", "true");
-  await user.click(screen.getByRole("option", { name: "Ward 3" }));
+  await user.click(within(dialog).getByRole("option", { name: "Ward 3" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(saveReportingRule).toHaveBeenCalledWith(
