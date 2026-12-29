@@ -201,18 +201,21 @@ public class TestCalculatedUtil {
     /**
      * One value of a calculation on an order: the result each parameter reads, the
      * tube the value belongs on (null when the order has no single tube for it, and
-     * the value goes where it always has), and the result that stands as its
-     * trigger for notes and lineage.
+     * the value goes where it always has), the result that stands as its trigger
+     * for notes and lineage, and whether it is the value of one tube among several
+     * rather than the order's single value.
      */
     private static final class Instance {
         private final Map<Integer, Integer> bindings;
         private final SampleItem home;
         private final Result trigger;
+        private final boolean ofOneTube;
 
-        private Instance(Map<Integer, Integer> bindings, SampleItem home, Result trigger) {
+        private Instance(Map<Integer, Integer> bindings, SampleItem home, Result trigger, boolean ofOneTube) {
             this.bindings = bindings;
             this.home = home;
             this.trigger = trigger;
+            this.ofOneTube = ofOneTube;
         }
     }
 
@@ -249,12 +252,12 @@ public class TestCalculatedUtil {
         for (ResultCalculation orphan : rows) {
             Result written = storedResult(orphan);
             if (written == null || StringUtils.isBlank(written.getValue())
-                    || written.getAnalysis() != null && !isLive(written.getAnalysis())) {
+                    || written.getAnalysis() != null && !liveNow(written.getAnalysis())) {
                 continue;
             }
             bind(orphan, new HashMap<>());
             Analysis analysis = evaluate(orphan, calculation, expression,
-                    instanceResultSet(run, addedUnder(written, run.result)), tubeOf(written), sysUserId);
+                    instanceResultSet(run, addedUnder(written, run.result)), tubeOf(written), true, sysUserId);
             if (analysis != null) {
                 analyses.add(analysis);
                 rewritten(orphan, saved);
@@ -273,7 +276,7 @@ public class TestCalculatedUtil {
             }
             bind(row, instance.bindings);
             Analysis analysis = evaluate(row, calculation, expression, instanceResultSet(run, instance.trigger),
-                    instance.home, sysUserId);
+                    instance.home, instance.ofOneTube, sysUserId);
             if (analysis != null) {
                 analyses.add(analysis);
                 rewritten(row, saved);
@@ -328,7 +331,7 @@ public class TestCalculatedUtil {
         for (Result result : reached) {
             if (result != null && result.getId() != null && !live.containsKey(result.getId())
                     && (orderId == null || sampleIdOf(result) == null || orderId.equals(sampleIdOf(result)))
-                    && result.getAnalysis() != null && isLive(result.getAnalysis())
+                    && result.getAnalysis() != null && liveNow(result.getAnalysis())
                     && isUsableOperandValue(result.getValue())) {
                 live.put(result.getId(), result);
             }
@@ -348,6 +351,18 @@ public class TestCalculatedUtil {
                 statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab),
                 statusService.getStatusID(AnalysisStatus.TechnicalRejected))).contains(analysis.getStatusId())
                 && (analysis.getSampleItem() == null || !analysis.getSampleItem().isRejected());
+    }
+
+    /**
+     * Whether the analysis is live as this save left it. A result read in this save
+     * can point at a copy of its analysis loaded before the save changed it: the
+     * audit trail detaches the copy it updates, so a calculated test rejected in
+     * the same save as its input's correction still looked live, and took the
+     * corrected value.
+     */
+    private boolean liveNow(Analysis analysis) {
+        Analysis current = analysis.getId() == null ? null : analysisService.get(analysis.getId());
+        return isLive(current == null ? analysis : current);
     }
 
     /**
@@ -407,7 +422,7 @@ public class TestCalculatedUtil {
                 bound.add(result);
             }));
             return List.of(new Instance(bindings, singleHome(calculation, bound, orderAnalyses),
-                    triggerOf(bound, saved, runTrigger, null)));
+                    triggerOf(bound, saved, runTrigger, null), false));
         }
         Map<String, SampleItem> tubes = new LinkedHashMap<>();
         Set<String> types = new HashSet<>();
@@ -440,7 +455,7 @@ public class TestCalculatedUtil {
                     bound.add(result);
                 }
             });
-            return List.of(new Instance(bindings, null, triggerOf(bound, saved, runTrigger, null)));
+            return List.of(new Instance(bindings, null, triggerOf(bound, saved, runTrigger, null), false));
         }
         for (Map.Entry<String, SampleItem> tube : inTubeOrder) {
             if (!placeable(tube.getValue(), calculation)) {
@@ -456,7 +471,8 @@ public class TestCalculatedUtil {
                     bound.add(result);
                 }
             });
-            instances.add(new Instance(bindings, tube.getValue(), triggerOf(bound, saved, null, tube.getValue())));
+            instances
+                    .add(new Instance(bindings, tube.getValue(), triggerOf(bound, saved, null, tube.getValue()), true));
         }
         return instances;
     }
@@ -616,7 +632,7 @@ public class TestCalculatedUtil {
      */
     private boolean writesLive(ResultCalculation row) {
         Result written = storedResult(row);
-        return written == null || written.getAnalysis() == null || isLive(written.getAnalysis());
+        return written == null || written.getAnalysis() == null || liveNow(written.getAnalysis());
     }
 
     private boolean writtenOn(ResultCalculation row, SampleItem tube) {
@@ -683,10 +699,12 @@ public class TestCalculatedUtil {
      * tube, does not write again: rewriting it put the test back on the worklist
      * the lab had taken it off. When the lab ordered the test again where the value
      * goes, the row moves to that test and fills it. A row that has written nothing
-     * writes nothing on a tube the lab took the resulting test off.
+     * writes nothing where the lab took the resulting test off (see
+     * {@link #takenOff}).
      */
     private Analysis evaluate(ResultCalculation resultCalculation, Calculation calculation,
-            CalculationExpression expression, ResultSet resultSet, SampleItem home, String sysUserId) {
+            CalculationExpression expression, ResultSet resultSet, SampleItem home, boolean ofOneTube,
+            String sysUserId) {
         if (!writesLive(resultCalculation)) {
             Analysis cancelled = storedResult(resultCalculation).getAnalysis();
             Analysis orderedAgain = orderedDestination(resultSet.result, calculation, home);
@@ -695,7 +713,8 @@ public class TestCalculatedUtil {
                 return null;
             }
             resultCalculation.setResult(null);
-        } else if (storedResult(resultCalculation) == null && takenOff(resultSet.result, calculation, home)) {
+        } else if (storedResult(resultCalculation) == null
+                && takenOff(resultSet.result, calculation, home, ofOneTube)) {
             return null;
         }
         boolean isMissingParams = hasUnboundOperand(resultCalculation);
@@ -880,22 +899,46 @@ public class TestCalculatedUtil {
     }
 
     /**
-     * Whether the lab took the resulting test off the tube the value goes on: the
-     * tube carries it, and every copy there is cancelled or rejected. A rule then
-     * writes nothing there, rather than filling the rejected test or adding the
-     * test back as a calculated one.
+     * Whether the lab took the resulting test off where the value goes, so a rule
+     * writes nothing rather than filling the rejected test or adding the test back
+     * as a calculated one.
+     * <ul>
+     * <li>The value of one tube looks at its own tube: the tube carries the test,
+     * and every copy there is cancelled or rejected.
+     * <li>The order's single value looks at every tube of the order it could be
+     * written on that is not itself rejected: the order carries the test there, and
+     * no copy is live. It used to look only at the tube it would be written on, so
+     * with the test cancelled or rejected on another tube, a rule that had not
+     * written yet (a second coded rule, a test cancelled before its input had a
+     * value, an input rejected and typed again) added the test on the input's tube.
+     * A copy on a rejected tube does not count: the lab took the specimen off, not
+     * the test.
+     * </ul>
      */
-    private boolean takenOff(Result trigger, Calculation calculation, SampleItem home) {
+    private boolean takenOff(Result trigger, Calculation calculation, SampleItem home, boolean ofOneTube) {
         Analysis currentAnalysis = trigger.getAnalysis();
         if (currentAnalysis == null || calculation.getTestId() == null) {
             return false;
         }
-        SampleItem tube = destinationTube(currentAnalysis, calculation, home);
-        if (tube == null || tube.getId() == null) {
-            return false;
-        }
         String test = calculation.getTestId().toString();
-        List<Analysis> copies = analysisService.getAnalysesBySampleItem(tube).stream()
+        List<Analysis> carried;
+        if (ofOneTube) {
+            SampleItem tube = destinationTube(currentAnalysis, calculation, home);
+            if (tube == null || tube.getId() == null) {
+                return false;
+            }
+            carried = analysisService.getAnalysesBySampleItem(tube);
+        } else {
+            Sample order = currentAnalysis.getSampleItem() == null ? null : currentAnalysis.getSampleItem().getSample();
+            if (order == null || order.getId() == null) {
+                return false;
+            }
+            carried = analysisService.getAnalysesBySampleId(order.getId()).stream()
+                    .filter(analysis -> placeable(analysis.getSampleItem(), calculation)
+                            && !analysis.getSampleItem().isRejected())
+                    .collect(Collectors.toList());
+        }
+        List<Analysis> copies = carried.stream()
                 .filter(analysis -> analysis.getTest() != null && test.equals(analysis.getTest().getId()))
                 .collect(Collectors.toList());
         return !copies.isEmpty() && copies.stream().noneMatch(TestCalculatedUtil::isLive);

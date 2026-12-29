@@ -369,6 +369,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         jdbc.update("DELETE FROM clinlims.result_limits WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST,
                 THIRD_TEST);
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST, THIRD_TEST);
+        jdbc.update("DELETE FROM clinlims.dictionary WHERE dict_entry LIKE 'CalcTarget%'");
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST,
                 THIRD_TEST);
         jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST, THIRD_TEST);
@@ -1349,6 +1350,295 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
                 jdbc.queryForObject("SELECT count(*)::int FROM clinlims.analysis a JOIN"
                         + " clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?",
                         Integer.class, GLUCOSE_TEST, sampleId));
+    }
+
+    /**
+     * OGC-1822 review round 3: with Glucose cancelled on tube 1, rejecting its
+     * input on tube 2 and typing it again added a Glucose on tube 2. The rejection
+     * left the cancelled row reading nothing, so the input typed again matched no
+     * row.
+     */
+    @Test
+    public void aCancelledResultTestStaysOffWhenItsInputIsRejectedAndEnteredAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondOperand = inputOnTubeTwo("20");
+        runCalculations(secondOperand);
+        assertEquals(List.of(itemId + "=40"), glucoseByTube());
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+        rejectOnTheResultsPage(analysisOfResult(secondOperand));
+
+        enterAgain(secondOperand, "25");
+        runCalculations(secondOperand);
+
+        assertEquals("no Glucose is added", List.of(itemId + "=40"), glucoseByTube());
+    }
+
+    /** The same with Glucose rejected on the Results page rather than cancelled. */
+    @Test
+    public void aRejectedResultTestStaysOffWhenItsInputIsRejectedAndEnteredAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondOperand = inputOnTubeTwo("20");
+        runCalculations(secondOperand);
+        rejectOnTheResultsPage(glucoseAnalysis);
+        rejectOnTheResultsPage(analysisOfResult(secondOperand));
+
+        enterAgain(secondOperand, "25");
+        runCalculations(secondOperand);
+
+        assertEquals("no Glucose is added", List.of(itemId + "="), glucoseByTube());
+    }
+
+    /**
+     * The same with a rule reading two tests, the second rejected and typed again:
+     * the value was left waiting on a new row for tube 2, which then wrote.
+     */
+    @Test
+    public void aCancelledResultTestStaysOffWhenAnotherInputIsRejectedAndEnteredAgain() {
+        sum(GLUCOSE_TEST, null, THIRD_TEST);
+        long secondOperand = inputOnTubeTwo("3");
+        long third = resultOn(insertAnalysis(THIRD_TEST, notStarted, analysisTube(secondOperand)), THIRD_TEST, "10");
+        runCalculations(secondOperand, third);
+        assertEquals(List.of(itemId + "=13"), glucoseByTube());
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+        rejectOnTheResultsPage(analysisOfResult(third));
+
+        enterAgain(third, "10");
+        runCalculations(third);
+
+        assertEquals("no Glucose is added", List.of(itemId + "=13"), glucoseByTube());
+    }
+
+    /**
+     * OGC-1822 review round 3: two coded rules write one test, Positive when the
+     * input is 10 or more and Negative when it is 9 or less. With the Negative
+     * written on tube 1 and that test cancelled, correcting the input on tube 2
+     * added a Positive there: the rule that had not written yet only looked at tube
+     * 2.
+     */
+    @Test
+    public void aSecondCodedRuleDoesNotAddATestTakenOffAnotherTube() {
+        long[] answers = codedPair();
+        long third = insertAnalysis(THIRD_TEST, notStarted);
+        long secondOperand = inputOnTubeTwo("6");
+        runCalculations(secondOperand);
+        assertEquals(List.of(itemId + "=" + answers[1]), byTube(THIRD_TEST));
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), third);
+
+        jdbc.update("UPDATE clinlims.result SET value = '21' WHERE id = ?", secondOperand);
+        runCalculations(secondOperand);
+
+        assertEquals("no Positive is added", List.of(itemId + "=" + answers[1]), byTube(THIRD_TEST));
+    }
+
+    /**
+     * The resulting test cancelled on tube 1 before its input on tube 2 had a value
+     * is not added on tube 2 either.
+     */
+    @Test
+    public void aResultTestCancelledBeforeItsInputOnAnotherTubeIsNotAdded() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+        long secondOperand = inputOnTubeTwo("20");
+
+        runCalculations(secondOperand);
+
+        assertEquals(List.of(), glucoseByTube());
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject("SELECT count(*)::int FROM clinlims.analysis a JOIN"
+                        + " clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?",
+                        Integer.class, GLUCOSE_TEST, sampleId));
+    }
+
+    /**
+     * A resulting test on a rejected tube was taken off with its specimen, not by
+     * itself: the value goes on the tube collected again.
+     */
+    @Test
+    public void aResultTestOnARejectedTubeIsAddedOnTheTubeCollectedAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondOperand = inputOnTubeTwo("20");
+        jdbc.update("UPDATE clinlims.sample_item SET rejected = true WHERE id = ?", itemId);
+
+        runCalculations(secondOperand);
+
+        assertEquals(List.of(analysisTube(secondOperand) + "=40"), glucoseByTube());
+    }
+
+    /**
+     * A resulting test cancelled on a tube of a type the calculation does not
+     * report on is not where the value goes, and does not stop it.
+     */
+    @Test
+    public void aResultTestCancelledOnAnotherSpecimenTypeDoesNotStopTheValue() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("UPDATE clinlims.analysis SET sampitem_id = ?, status_id = ?::numeric WHERE id = ?",
+                tube(2, OTHER_SPECIMEN), statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+
+        runCalculations();
+
+        assertEquals(List.of(itemId + "=24"), glucoseByTube());
+    }
+
+    /**
+     * OGC-1822 review round 3: one save that corrected the input and rejected the
+     * calculated test wrote the corrected value into the rejected test. Storing the
+     * rejection detached the copy of the test the calculated result still pointed
+     * at, so the rule saw it as it was before.
+     */
+    @Test
+    public void oneSaveCorrectingTheInputAndRejectingTheResultTestLeavesItEmpty() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        assertEquals(List.of(itemId + "=24"), glucoseByTube());
+
+        oneSaveCorrectingAndRejecting(operandResult, "7", glucoseAnalysis);
+
+        assertEquals(List.of(itemId + "="), glucoseByTube());
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalRejected), statusOf(glucoseAnalysis));
+    }
+
+    /** The same with the input on tube 2: no Glucose is added there. */
+    @Test
+    public void oneSaveCorrectingTheInputAndRejectingTheResultTestOnAnotherTubeAddsNone() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondOperand = inputOnTubeTwo("20");
+        runCalculations(secondOperand);
+        assertEquals(List.of(itemId + "=40"), glucoseByTube());
+
+        oneSaveCorrectingAndRejecting(secondOperand, "7", glucoseAnalysis);
+
+        assertEquals("no Glucose is added", List.of(itemId + "="), glucoseByTube());
+    }
+
+    /**
+     * The order's PCR moved to a second tube: the first tube keeps only Glucose.
+     * Returns the PCR component A result on tube 2.
+     */
+    private long inputOnTubeTwo(String value) {
+        jdbc.update("DELETE FROM clinlims.result WHERE id = ?", operandResult);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", pcrAnalysis);
+        return operandOn(insertAnalysis(PCR_TEST, notStarted, tube(2)), componentA, value);
+    }
+
+    private long analysisOfResult(long resultId) {
+        return jdbc.queryForObject("SELECT analysis_id FROM clinlims.result WHERE id = ?", Long.class, resultId);
+    }
+
+    private long analysisTube(long resultId) {
+        return jdbc.queryForObject("SELECT a.sampitem_id FROM clinlims.analysis a JOIN clinlims.result r"
+                + " ON r.analysis_id = a.id WHERE r.id = ?", Long.class, resultId);
+    }
+
+    /**
+     * Typing a value on a result rejected on the Results page: the result takes it
+     * and its test leaves Technical Rejected.
+     */
+    private void enterAgain(long resultId, String value) {
+        jdbc.update("UPDATE clinlims.result SET value = ? WHERE id = ?", value, resultId);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), analysisOfResult(resultId));
+    }
+
+    /**
+     * Makes the third test coded, with two rules on PCR component A writing it:
+     * Positive from 10 up, Negative up to 9. Returns { Positive, Negative }.
+     */
+    private long[] codedPair() {
+        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id = ?", THIRD_TEST);
+        long[] answers = new long[2];
+        String[] names = { "CalcTarget Positive", "CalcTarget Negative" };
+        for (int i = 0; i < 2; i++) {
+            answers[i] = next("dictionary_seq");
+            jdbc.update("INSERT INTO clinlims.dictionary (id, dict_entry, is_active, lastupdated) VALUES (?, ?, 'Y',"
+                    + " NOW())", answers[i], names[i]);
+            jdbc.update(
+                    "INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, value, sort_order, is_active,"
+                            + " lastupdated) VALUES (nextval('clinlims.test_result_seq'), ?, 'D', ?, ?, true, NOW())",
+                    THIRD_TEST, String.valueOf(answers[i]), i + 1);
+        }
+        codedRule(answers[0], ">=", "10");
+        codedRule(answers[1], "<=", "9");
+        return answers;
+    }
+
+    private void codedRule(long answer, String comparison, String bound) {
+        Calculation calculation = new Calculation();
+        calculation.setName("CalcTarget coded " + answer + " " + System.nanoTime());
+        calculation.setSampleId(Integer.valueOf(specimen));
+        calculation.setTestId((int) THIRD_TEST);
+        calculation.setResult(String.valueOf(answer));
+        calculation.setActive(true);
+        calculation.setToggled(true);
+        List<Operation> operations = new ArrayList<>();
+        Operation pcr = new Operation();
+        pcr.setOrder(0);
+        pcr.setType(Operation.OperationType.TEST_RESULT);
+        pcr.setValue(String.valueOf(PCR_TEST));
+        pcr.setSampleId(Integer.valueOf(specimen));
+        pcr.setComponentId(componentA);
+        operations.add(pcr);
+        Operation compare = new Operation();
+        compare.setOrder(1);
+        compare.setType(Operation.OperationType.MATH_FUNCTION);
+        compare.setValue(comparison);
+        operations.add(compare);
+        Operation limit = new Operation();
+        limit.setOrder(2);
+        limit.setType(Operation.OperationType.INTEGER);
+        limit.setValue(bound);
+        operations.add(limit);
+        calculation.setOperations(operations);
+        calculations.add(calculationService.save(calculation).getId());
+    }
+
+    /**
+     * One save of two rows, as the LogbookResults save makes it: the rows were
+     * loaded with the page; the save stores each result, then each analysis, then
+     * runs the rules on the results. The input is corrected and the calculated test
+     * rejected in that one save.
+     */
+    private void oneSaveCorrectingAndRejecting(long operand, String value, long rejectedAnalysis) {
+        String rejectedResult = jdbc.queryForObject("SELECT id::text FROM clinlims.result WHERE analysis_id = ?",
+                String.class, rejectedAnalysis);
+        jdbc.update("UPDATE clinlims.sample_item SET lastupdated = NOW() WHERE samp_id = ? AND lastupdated IS NULL",
+                sampleId);
+        List<Result> loadedByThePage = new TransactionTemplate(transactionManager).execute(status -> {
+            List<Result> results = new ArrayList<>();
+            for (String id : List.of(String.valueOf(operand), rejectedResult)) {
+                Result result = resultService.get(id);
+                Hibernate.initialize(result.getTestResult());
+                Hibernate.initialize(result.getAnalysis());
+                Hibernate.initialize(result.getAnalysis().getTest());
+                Hibernate.initialize(result.getAnalysis().getSampleItem());
+                Hibernate.initialize(result.getAnalysis().getSampleItem().getSample());
+                results.add(result);
+            }
+            return results;
+        });
+        loadedByThePage.get(0).setValue(value);
+        loadedByThePage.get(1).setValue("");
+        Analysis rejectedByThePage = loadedByThePage.get(1).getAnalysis();
+        rejectedByThePage.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalRejected));
+        rejectedByThePage.setSysUserId(userId);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (Result loaded : loadedByThePage) {
+                Result saved = resultService.get(loaded.getId());
+                saved.setValue(loaded.getValue());
+                saved.setSysUserId(userId);
+                resultService.update(saved);
+            }
+            analysisService.update(rejectedByThePage);
+            List<ResultSet> resultSets = new ArrayList<>();
+            for (Result loaded : loadedByThePage) {
+                resultSets.add(new ResultSet(loaded, null, null, patientService.get(String.valueOf(patientId)),
+                        sampleService.get(String.valueOf(sampleId)), new HashMap<>(), false));
+            }
+            testCalculatedUtil.addNewTestsToDBForCalculatedTests(resultSets, userId);
+        });
     }
 
     /**

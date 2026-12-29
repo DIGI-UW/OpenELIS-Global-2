@@ -1,7 +1,11 @@
 package org.openelisglobal.notifications.service;
 
 import java.time.OffsetDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
@@ -63,5 +67,23 @@ public class HeaderNotificationServiceImpl implements HeaderNotificationService 
                 LogEvent.logError(e);
             }
         }
+    }
+
+    /**
+     * Each order is named once: a save that calculated ten tests on one order named
+     * it ten times.
+     */
+    @Override
+    @Transactional
+    public void notifyOrders(String userId, String message, List<String> accessionNumbers) {
+        if (accessionNumbers == null) {
+            return;
+        }
+        Set<String> orders = accessionNumbers.stream().filter(Objects::nonNull).map(String::trim)
+                .filter(accession -> !accession.isEmpty()).collect(Collectors.toCollection(LinkedHashSet::new));
+        if (orders.isEmpty()) {
+            return;
+        }
+        notifyUser(userId, message + " " + String.join(", ", orders));
     }
 }

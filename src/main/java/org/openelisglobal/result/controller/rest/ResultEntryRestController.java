@@ -727,8 +727,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return;
         }
         try {
-            headerNotificationService.notifyUser(currentUser,
-                    MessageUtil.getMessage(messageKey) + " " + String.join(", ", accessions));
+            headerNotificationService.notifyOrders(currentUser, MessageUtil.getMessage(messageKey), accessions);
         } catch (RuntimeException ex) {
             // Recording the notification must never fail the save it describes.
             LogEvent.logError(ex);
