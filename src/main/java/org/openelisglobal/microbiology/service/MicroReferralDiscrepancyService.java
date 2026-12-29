@@ -125,6 +125,8 @@ public class MicroReferralDiscrepancyService {
             return null;
         var s = words(site);
         var c = words(cphl);
+        if (s.length == 0 || c.length == 0)
+            return null;
         if (abbreviates(s[0], c[0]))
             s[0] = c[0];
         else if (abbreviates(c[0], s[0]))

@@ -45,6 +45,11 @@ public class MicroReferralDiscrepancyServiceTest {
     }
 
     @Test
+    public void organismTextWithNoWordsIsNotGraded() {
+        assertNull(grading.organism(",", "Escherichia coli"));
+    }
+
+    @Test
     public void anotherGenusDiffersAtGenusLevel() {
         assertEquals("GENUS", grading.organism("Escherichia coli", "Klebsiella pneumoniae"));
     }
