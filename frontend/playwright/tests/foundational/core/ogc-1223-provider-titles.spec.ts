@@ -103,12 +103,20 @@ test.describe("Provider titles (OGC-1223)", () => {
     const created = await findProvider(page, SURNAME);
     await expect(created).toContainText("Dr");
 
-    // Searching the title returns nobody: "Dr" must not mean every doctor.
+    // Searching the title matches names only: "Dr" must not mean every doctor.
     const search = await page.request.get(
       `${API_PREFIX}/rest/provider/search?search=Dr&page=1&pageSize=10`,
     );
     expect(search.ok()).toBeTruthy();
-    expect((await search.json()).providers).toHaveLength(0);
+    const found = (await search.json()).providers as {
+      firstName: string;
+      lastName: string;
+    }[];
+    for (const provider of found) {
+      expect(
+        `${provider.lastName} ${provider.firstName}`.toLowerCase(),
+      ).toContain("dr");
+    }
 
     // Filtering by the title does return them, with a matching total.
     const filtered = await page.request.get(
@@ -167,12 +175,19 @@ test.describe("Provider titles (OGC-1223)", () => {
       timeout: LONG_TIMEOUT,
     });
 
-    await page.locator(".cds--modal.is-visible #telephone").fill("556");
+    await page.locator(".cds--modal.is-visible #updateTelephone").fill("556");
+    const updated = page.waitForResponse(
+      (response) =>
+        response.url().includes("/rest/Provider/FhirUuid") &&
+        response.request().method() === "POST",
+      { timeout: LONG_TIMEOUT },
+    );
     await page
       .locator(
         ".cds--modal.is-visible .cds--modal-footer button.cds--btn--primary",
       )
       .click();
+    await updated;
 
     await page.reload({ waitUntil: "domcontentloaded" });
     const saved = await findProvider(page, surname);

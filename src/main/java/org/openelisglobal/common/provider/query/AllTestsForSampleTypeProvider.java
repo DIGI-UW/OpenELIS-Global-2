@@ -29,7 +29,6 @@ import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
-import org.owasp.encoder.Encode;
 
 public class AllTestsForSampleTypeProvider extends BaseQueryProvider {
 
@@ -66,7 +65,7 @@ public class AllTestsForSampleTypeProvider extends BaseQueryProvider {
                 jString = "Internal error, please contact Admin and file bug report";
             }
         }
-        ajaxServlet.sendData(Encode.forXmlContent(jString), Encode.forXmlContent(jResult), request, response);
+        ajaxServlet.sendData(jString, jResult, request, response);
     }
 
     @SuppressWarnings("unchecked")
