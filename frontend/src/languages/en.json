@@ -10668,6 +10668,8 @@
   "microbiology.reagentLots.status.QUARANTINED": "Quarantined",
   "microbiology.reagentLots.title": "Reagent and lot traceability",
   "microbiology.reagentLots.used": "Quantity used",
+  "microbiology.release.signatureRequired": "Releasing this report needs your electronic signature.",
+  "microbiology.release.signatureInvalid": "Your electronic signature could not be used for this release. Sign again.",
   "microbiology.release.failed": "The report could not be released. Review the requirements and try again.",
   "microbiology.release.final": "Release final report",
   "microbiology.release.final.missingCount": "Release final report ({count} missing)",

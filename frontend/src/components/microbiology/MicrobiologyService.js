@@ -378,11 +378,11 @@ export const cancelCaseAmendment = (caseId, payload) =>
     );
   });
 
-export const releaseAmendedReport = (caseId) =>
+export const releaseAmendedReport = (caseId, signatureId = null) =>
   new Promise((resolve) => {
     postToOpenElisServerJsonResponse(
       `/rest/microbiology/cases/${caseId}/release/amended`,
-      JSON.stringify({}),
+      JSON.stringify({ signatureId }),
       resolve,
     );
   });

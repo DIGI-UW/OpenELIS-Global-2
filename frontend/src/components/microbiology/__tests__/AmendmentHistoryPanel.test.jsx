@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 vi.mock("../../common/textMacro/TextMacroService", () => ({
   getTextMacros: vi.fn(() => Promise.resolve([])),
 }));
@@ -7,6 +24,7 @@ import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import AmendmentHistoryPanel from "../AmendmentHistoryPanel";
+import { executeSignature, isEsigEnabled } from "../../esignature/api";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -24,6 +42,7 @@ const renderPanel = ({
     <IntlProvider locale="en" messages={messages}>
       <AmendmentHistoryPanel
         caseId="case-1"
+        sampleItemId="55"
         finalReleaseState={finalReleaseState}
         service={service}
         onCaseUpdated={onCaseUpdated}
@@ -179,6 +198,24 @@ describe("AmendmentHistoryPanel", () => {
     expect(screen.getByText("Version 2")).toBeInTheDocument();
   });
 
+  it("names who opened an amendment instead of showing their user id", async () => {
+    const service = baseService();
+    service.getCaseAmendments.mockResolvedValue([
+      {
+        id: "amendment-1",
+        sequenceNumber: 1,
+        status: "RELEASED",
+        reason: "Correct organism identification",
+        openedBy: "113",
+        openedByDisplay: "Amendment Validator",
+      },
+    ]);
+    renderPanel({ service });
+
+    expect(await screen.findByText("Amendment Validator")).toBeInTheDocument();
+    expect(screen.queryByText("113")).not.toBeInTheDocument();
+  });
+
   it("requires a cancellation reason before relocking without release", async () => {
     const user = userEvent.setup();
     const service = baseService();
@@ -211,6 +248,53 @@ describe("AmendmentHistoryPanel", () => {
       }),
     );
     await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
+  });
+
+  it("signs the amended release on the report when e-signatures are on", async () => {
+    isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+    const service = baseService();
+    service.releaseAmendedReport.mockResolvedValue({
+      finalReleaseState: "FINAL_RELEASED",
+    });
+    renderPanel({ finalReleaseState: "AMENDMENT_IN_PROGRESS", service });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Release amended report" }),
+    );
+    const password = await screen.findByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+    await waitFor(() =>
+      expect(executeSignature).toHaveBeenCalledWith(
+        expect.objectContaining({ recordType: "REPORT", recordId: 55 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(service.releaseAmendedReport).toHaveBeenCalledWith("case-1", 9),
+    );
+  });
+
+  it("says in words why the server refused the release signature", async () => {
+    const service = baseService();
+    service.releaseAmendedReport.mockResolvedValue({
+      status: 400,
+      message: "MICROBIOLOGY_RELEASE_SIGNATURE_INVALID",
+    });
+    renderPanel({ finalReleaseState: "AMENDMENT_IN_PROGRESS", service });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Release amended report" }),
+    );
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.release.signatureInvalid"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID"),
+    ).not.toBeInTheDocument();
   });
 
   it("shows lifecycle errors and only relocks after a successful amended release", async () => {

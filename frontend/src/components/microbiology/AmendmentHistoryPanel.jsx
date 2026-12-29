@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import ESignatureButton from "../esignature/ESignatureButton";
 import {
   Button,
   InlineNotification,
@@ -18,8 +19,16 @@ import { MicrobiologyReportBlock } from "./CaseReportWorkspace";
 const isErrorResponse = (response) =>
   response?.status === 0 || response?.status >= 400;
 
+const signatureRefusals = {
+  MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED:
+    "microbiology.release.signatureRequired",
+  MICROBIOLOGY_RELEASE_SIGNATURE_INVALID:
+    "microbiology.release.signatureInvalid",
+};
+
 const AmendmentHistoryPanel = ({
   caseId,
+  sampleItemId,
   finalReleaseState,
   service = MicrobiologyService,
   onCaseUpdated,
@@ -152,7 +161,11 @@ const AmendmentHistoryPanel = ({
           title={intl.formatMessage({
             id: "microbiology.amendment.actionError",
           })}
-          subtitle={formatMicrobiologyEnum(error, intl)}
+          subtitle={
+            signatureRefusals[error]
+              ? intl.formatMessage({ id: signatureRefusals[error] })
+              : formatMicrobiologyEnum(error, intl)
+          }
         />
       )}
 
@@ -189,19 +202,29 @@ const AmendmentHistoryPanel = ({
                     id: "microbiology.amendment.cancel",
                   })}
                 </Button>
-                <Button
+                <ESignatureButton
+                  meaning="VALIDATED_AND_RELEASED"
+                  recordType="REPORT"
+                  recordId={Number(sampleItemId)}
+                  kind="primary"
                   disabled={saving}
-                  onClick={() =>
+                  context={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  label={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  onSign={(signature) =>
                     runAction(
-                      () => service.releaseAmendedReport(caseId),
+                      () =>
+                        service.releaseAmendedReport(
+                          caseId,
+                          signature?.signatureId ?? null,
+                        ),
                       "microbiology.amendment.released",
                     )
                   }
-                >
-                  {intl.formatMessage({
-                    id: "microbiology.amendment.release",
-                  })}
-                </Button>
+                />
               </>
             ) : (
               <Button
@@ -277,9 +300,9 @@ const AmendmentHistoryPanel = ({
                       >
                         {formatMicrobiologyEnum(amendment.status, intl)}
                       </Tag>
-                      {amendment.openedBy && (
+                      {amendment.openedByDisplay && (
                         <div className="microbiology-list__meta">
-                          {amendment.openedBy}
+                          {amendment.openedByDisplay}
                         </div>
                       )}
                     </StructuredListCell>

@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
@@ -67,7 +84,7 @@ const show = (
   };
   render(
     <UserSessionDetailsContext.Provider
-      value={{ userSessionDetails: { roles } }}
+      value={{ userSessionDetails: { roles, userId: "1" } }}
     >
       <IntlProvider locale="en" messages={messages}>
         <CaseReportWorkspace
@@ -318,6 +335,7 @@ it("asks to confirm the exact waiting incoming results in the final release dial
       ["incoming-1"],
       [],
       [],
+      null,
     ),
   );
 });
