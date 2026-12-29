@@ -56,4 +56,57 @@ describe("AutoComplete", () => {
     expect(screen.getByText("Kampala Clinic")).toBeInTheDocument();
     expect(screen.queryByText("CAMES")).not.toBeInTheDocument();
   });
+
+  describe("after text that matches nothing", () => {
+    const typeUnknown = (props) => {
+      const onSelect = vi.fn();
+      render(
+        <AutoComplete
+          id="siteName"
+          label="Search Site Name"
+          suggestions={sites}
+          onSelect={onSelect}
+          {...props}
+        />,
+      );
+      const field = screen.getByLabelText("Search Site Name");
+      const type = (value) => fireEvent.change(field, { target: { value } });
+      type("zzz");
+      return { field, type, onSelect };
+    };
+
+    it("is invalid only while the text matches nothing", () => {
+      const { field, type } = typeUnknown();
+      expect(field).toBeInvalid();
+
+      type("kam");
+      expect(screen.getByText("Kampala Clinic")).toBeInTheDocument();
+      expect(field).toBeValid();
+
+      type("kamx");
+      expect(field).toBeInvalid();
+
+      type("");
+      expect(field).toBeValid();
+    });
+
+    it("stays valid where free text is allowed", () => {
+      expect(typeUnknown({ allowFreeText: true }).field).toBeValid();
+    });
+
+    it("selects on Enter only from a list that is showing", () => {
+      const { field, type, onSelect } = typeUnknown();
+
+      type("");
+      fireEvent.keyDown(field, { keyCode: 13 });
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(field.value).toBe("");
+
+      type("a");
+      fireEvent.keyDown(field, { keyCode: 40 });
+      fireEvent.keyDown(field, { keyCode: 13 });
+      expect(onSelect.mock.calls).toEqual([["2"]]);
+      expect(field.value).toBe("Kampala Clinic");
+    });
+  });
 });

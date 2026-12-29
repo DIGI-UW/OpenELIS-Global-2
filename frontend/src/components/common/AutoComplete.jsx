@@ -56,9 +56,9 @@ function AutoComplete(props) {
     setShowSuggestions(true);
     setInnitialised(true);
 
-    if (filteredSuggestions.length == 0 && !allowFreeText) {
-      setInvalid(true);
-    }
+    setInvalid(
+      userInput !== "" && filteredSuggestions.length === 0 && !allowFreeText,
+    );
     if (typeof props.onChange === "function") {
       props.onChange(e);
     }
@@ -82,7 +82,12 @@ function AutoComplete(props) {
     // Handeling enter key
     const { onSelect } = props;
     if (e.keyCode === 13) {
-      if (filteredSuggestions[activeSuggestion]) {
+      // An emptied field matches every suggestion, but no list is showing.
+      if (
+        showSuggestions &&
+        userInput &&
+        filteredSuggestions[activeSuggestion]
+      ) {
         const selectedValue = filteredSuggestions[activeSuggestion].value;
         setUserInput(selectedValue);
         setTextValue(selectedValue);
