@@ -7,6 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -20,7 +21,10 @@ import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.qc.builder.QCControlLotBuilder;
+import org.openelisglobal.qc.builder.QCStatisticsBuilder;
 import org.openelisglobal.qc.dto.InstrumentQCStatus;
 import org.openelisglobal.qc.dto.QCDashboardSummary;
 import org.openelisglobal.qc.dto.RuleConfigSummary;
@@ -29,6 +33,7 @@ import org.openelisglobal.qc.service.QCDashboardService;
 import org.openelisglobal.qc.service.QCStatisticsService;
 import org.openelisglobal.qc.service.WestgardRuleConfigService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCStatistics;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -195,5 +200,56 @@ public class QCRestControllerTest {
                 .andExpect(status().isOk());
 
         verify(ruleConfigService).findByTestAndInstrument("42", "7");
+    }
+
+    // ==================== Statistics recalculation ====================
+
+    @Test
+    public void calculateInitialRunsStatistics_authenticated_forwardsUserIdAndReturns200() throws Exception {
+        UserSessionData usd = new UserSessionData();
+        usd.setSytemUserId(7);
+        QCStatistics stats = QCStatisticsBuilder.create().withId("stats-1").withControlLotId("lot-1").asInitialRuns(20)
+                .build();
+        when(statisticsService.calculateInitialRunsStatistics("lot-1", 20, 7)).thenReturn(stats);
+
+        mockMvc.perform(post("/rest/qc/controlLot/lot-1/statistics/initialRuns").param("requiredRuns", "20")
+                .requestAttr(IActionConstants.USER_SESSION_DATA, usd)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("stats-1"))
+                .andExpect(jsonPath("$.calculationMethod").value("INITIAL_RUNS"));
+
+        verify(statisticsService).calculateInitialRunsStatistics("lot-1", 20, 7);
+    }
+
+    @Test
+    public void calculateInitialRunsStatistics_unauthenticated_returns401() throws Exception {
+        mockMvc.perform(post("/rest/qc/controlLot/lot-1/statistics/initialRuns").param("requiredRuns", "20"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    public void calculateRollingStatistics_authenticated_forwardsUserIdAndReturns200() throws Exception {
+        UserSessionData usd = new UserSessionData();
+        usd.setSytemUserId(7);
+        QCStatistics stats = QCStatisticsBuilder.create().withId("stats-2").withControlLotId("lot-1").asRollingWindow()
+                .withNumValues(10).build();
+        when(statisticsService.calculateRollingStatistics("lot-1", 10, 7)).thenReturn(stats);
+
+        mockMvc.perform(post("/rest/qc/controlLot/lot-1/statistics/rolling").param("windowSize", "10")
+                .requestAttr(IActionConstants.USER_SESSION_DATA, usd)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("stats-2"))
+                .andExpect(jsonPath("$.calculationMethod").value("ROLLING"));
+
+        verify(statisticsService).calculateRollingStatistics("lot-1", 10, 7);
+    }
+
+    @Test
+    public void calculateRollingStatistics_invalidWindow_returns400() throws Exception {
+        UserSessionData usd = new UserSessionData();
+        usd.setSytemUserId(7);
+        when(statisticsService.calculateRollingStatistics("lot-1", 1, 7))
+                .thenThrow(new IllegalArgumentException("At least 2 runs are required to calculate statistics"));
+
+        mockMvc.perform(post("/rest/qc/controlLot/lot-1/statistics/rolling").param("windowSize", "1")
+                .requestAttr(IActionConstants.USER_SESSION_DATA, usd)).andExpect(status().isBadRequest());
     }
 }
