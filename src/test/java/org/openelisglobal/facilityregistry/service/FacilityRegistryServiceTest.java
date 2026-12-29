@@ -467,7 +467,8 @@ public class FacilityRegistryServiceTest extends BaseWebContextSensitiveTest {
         }
         locationsService.save(new SaveRequest(row.getId(), null, detail.row().name(), detail.row().shortName(),
                 List.of(type.getId()), null, null, null, null, null, null, null, null, new BigDecimal("-1.2921"),
-                new BigDecimal("36.8219"), null, null, null, null, null, List.of(), null, null, null, null, null), "1");
+                new BigDecimal("36.8219"), null, null, null, null, null, List.of(), null, null, null, null, null, null,
+                null), "1");
 
         Organization saved = organizationService
                 .getOrganizationByShortName(FhirFacilityOrganizationService.FACILITY_ORG_SHORT_NAME, false);

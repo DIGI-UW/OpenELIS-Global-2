@@ -65,6 +65,7 @@ import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.organization.valueholder.OrganizationChange;
 import org.openelisglobal.organization.valueholder.OrganizationIdentifier;
 import org.openelisglobal.organization.valueholder.OrganizationType;
+import org.openelisglobal.organization.valueholder.ReportEmails;
 import org.openelisglobal.organization.valueholder.WardServiceType;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
@@ -86,6 +87,9 @@ public class LocationsServiceImpl implements LocationsService {
     static final String ZONE_LIST = "Environmental Zone";
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern REPORT_PHONE = Pattern.compile("^\\+?[0-9 ()./-]{6,20}$");
+    private static final int REPORT_PHONE_LENGTH = 20;
+    private static final int MAX_REPORT_EMAILS_LENGTH = 2000;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final int DEFAULT_PAGE_SIZE = 25;
     private static final int MAX_PAGE_SIZE = 100;
@@ -559,7 +563,8 @@ public class LocationsServiceImpl implements LocationsService {
                 organization.getGpsLatitude(), organization.getGpsLongitude(), organization.getServiceType(),
                 organization.getSource(), identifiers, wards, referral, site, millis(organization),
                 changeService.getForOrganization(numericId).size(), isFacilityPosition(organization),
-                organization.getFhirUuidAsString(), supervisingFacilityOf(organization));
+                organization.getFhirUuidAsString(), supervisingFacilityOf(organization),
+                organization.getReportEmailList(), organization.getReportPhone());
     }
 
     private Organization supervisorOf(Organization organization) {
@@ -724,13 +729,13 @@ public class LocationsServiceImpl implements LocationsService {
     public SaveResult save(SaveRequest request, String sysUserId, String actor) {
         Map<String, OrganizationType> types = organizationTypeService.getAllOrganizationTypes().stream()
                 .collect(Collectors.toMap(OrganizationType::getId, t -> t, (a, b) -> a, LinkedHashMap::new));
-        Checked checked = checked(request, types, new ArrayList<>());
+        List<String> warnings = new ArrayList<>();
+        Checked checked = checked(request, types, LocationsImportContext.writingRows() ? null : warnings);
         Organization organization = checked.organization();
         boolean isNew = checked.isNew();
         String kind = checked.kind();
         List<String> typeIds = checked.typeIds();
         List<Identifier> identifiers = checked.identifiers();
-        List<String> warnings = checked.warnings();
 
         Map<String, String> before = snapshot(organization, types);
         if (!isNew) {
@@ -1044,6 +1049,14 @@ public class LocationsServiceImpl implements LocationsService {
         organization.setFax(limited(request.fax(), 20, "fax", "Fax", errors));
         organization.setEmail(limited(request.email(), 255, "email", "Email", errors));
         organization.setInternetAddress(limited(request.internetAddress(), 40, "internetAddress", "Website", errors));
+        if (LocationsApi.KIND_FACILITY.equals(kind)) {
+            if (request.reportEmails() != null) {
+                organization.setReportEmail(reportEmails(request.reportEmails(), errors));
+            }
+            if (request.reportPhone() != null) {
+                organization.setReportPhone(reportPhone(request.reportPhone(), errors));
+            }
+        }
         WardServiceType serviceType = WardServiceType.parse(request.serviceType());
         organization.setServiceType(serviceType == null ? null : serviceType.name());
         Identifier reporting = identifiers.stream().filter(Identifier::reporting).findFirst().orElse(null);
@@ -1071,6 +1084,48 @@ public class LocationsServiceImpl implements LocationsService {
         if (LocationsApi.KIND_SITE.equals(kind) && reporting == null) {
             errors.put("identifiers", "A sampling site needs a code");
         }
+    }
+
+    /**
+     * OGC-1506 FR-B1: report addresses as stored, or null when there are none. Each
+     * must be a valid email holding no separator; an address given twice is kept
+     * once.
+     */
+    private static String reportEmails(List<String> addresses, Map<String, String> errors) {
+        List<String> clean = ReportEmails.distinct(addresses);
+        for (String address : clean) {
+            if (!EMAIL.matcher(address).matches() || address.contains(ReportEmails.SEPARATOR)
+                    || address.contains(",")) {
+                errors.put("reportEmails", address + " is not a valid email address");
+                return null;
+            }
+        }
+        String joined = ReportEmails.join(clean);
+        if (joined != null && joined.length() > MAX_REPORT_EMAILS_LENGTH) {
+            errors.put("reportEmails",
+                    "The report email addresses can be at most " + MAX_REPORT_EMAILS_LENGTH + " characters together");
+            return null;
+        }
+        return joined;
+    }
+
+    /**
+     * OGC-1506 FR-B1: the report SMS or WhatsApp number, or null when blank: digits
+     * with spaces, dashes, dots or brackets and an optional leading "+", at least
+     * six digits and no longer than the column's 20 characters.
+     */
+    private static String reportPhone(String phone, Map<String, String> errors) {
+        String value = blankToNull(phone);
+        if (value != null && value.length() > REPORT_PHONE_LENGTH) {
+            errors.put("reportPhone",
+                    "Report SMS or WhatsApp number can be at most " + REPORT_PHONE_LENGTH + " characters");
+            return null;
+        }
+        if (value != null && (!REPORT_PHONE.matcher(value).matches() || value.replaceAll("\\D", "").length() < 6)) {
+            errors.put("reportPhone", "Enter a phone number: digits, with an optional leading +");
+            return null;
+        }
+        return value;
     }
 
     /**
@@ -1170,6 +1225,9 @@ public class LocationsServiceImpl implements LocationsService {
         fields.put("phone", Organization::getPhone);
         fields.put("fax", Organization::getFax);
         fields.put("email", Organization::getEmail);
+        fields.put("reportEmails",
+                o -> o.getReportEmailList().isEmpty() ? null : String.join("; ", o.getReportEmailList()));
+        fields.put("reportPhone", Organization::getReportPhone);
         fields.put("internetAddress", Organization::getInternetAddress);
         fields.put("categoryId", Organization::getCategoryId);
         fields.put("ownershipId", Organization::getOwnershipId);
@@ -1224,11 +1282,12 @@ public class LocationsServiceImpl implements LocationsService {
     /**
      * Only the pickers built from organizations are rebuilt; a full
      * {@code refreshLists()} reloads every catalog and made a save take ten
-     * seconds.
+     * seconds. While an import writes its rows they are rebuilt once, after the
+     * last row (OGC-1805).
      */
-    private static void refreshDisplayLists() {
+    static void refreshDisplayLists() {
         DisplayListService lists = DisplayListService.getInstance();
-        if (lists != null) {
+        if (lists != null && !LocationsImportContext.writingRows()) {
             lists.refreshList(DisplayListService.ListType.SAMPLE_PATIENT_REFERRING_CLINIC);
             lists.refreshList(DisplayListService.ListType.REFERRAL_ORGANIZATIONS);
         }
@@ -1340,7 +1399,7 @@ public class LocationsServiceImpl implements LocationsService {
         return new Ward(ward.getId(), ward.getOrganizationName(), ward.getCode(), ward.getServiceType(),
                 ward.getContactName(), ward.getPhone(), ward.getEmail(), latitude, longitude,
                 inherited && (latitude != null || longitude != null), usage == null ? new Usage(0, 0) : usage,
-                active(ward), millis(ward));
+                active(ward), millis(ward), ward.getReportEmailList());
     }
 
     @Override
@@ -1401,6 +1460,9 @@ public class LocationsServiceImpl implements LocationsService {
         limited(request.contactName(), 100, "contactName", "Contact name", errors);
         limited(request.phone(), 20, "phone", "Phone", errors);
         limited(request.email(), 255, "email", "Email", errors);
+        if (request.reportEmails() != null) {
+            reportEmails(request.reportEmails(), errors);
+        }
         checkIdentifierClashes(wardIdentifiers(request), LocationsApi.KIND_WARD, ward.getId(), errors);
         if (!errors.isEmpty()) {
             throw new LocationsValidationException("The ward was not saved", errors);
@@ -1434,6 +1496,9 @@ public class LocationsServiceImpl implements LocationsService {
         ward.setContactName(trimTo(request.contactName(), 100));
         ward.setPhone(trimTo(request.phone(), 20));
         ward.setEmail(trimTo(request.email(), 255));
+        if (request.reportEmails() != null) {
+            ward.setReportEmail(ReportEmails.join(request.reportEmails()));
+        }
         ward.setGpsLatitude(request.gpsLatitude());
         ward.setGpsLongitude(request.gpsLongitude());
         ward.setOrganization(parent);

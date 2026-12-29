@@ -312,6 +312,32 @@ describe("MethodsSection", () => {
     ).toBeNull();
   });
 
+  /** #3481: a code is 2-16 letters, digits or hyphens. */
+  it("refuses a code outside the format and accepts a hyphen", async () => {
+    postToOpenElisServerJsonResponse.mockClear();
+    const { container } = renderSection();
+    await openInlineCreate(container);
+    const code = screen.getByLabelText(
+      messages["admin.testCatalog.methods.inline.code"],
+    );
+    for (const bad of ["A", "A_B", "ABCDEFGHIJKLMNOPQ"]) {
+      fireEvent.change(code, { target: { value: bad } });
+      fireEvent.click(createAndLinkButton());
+      expect(
+        screen.getByText(
+          messages["admin.testCatalog.methods.error.codeFormat"],
+        ),
+      ).toBeInTheDocument();
+    }
+    expect(postToOpenElisServerJsonResponse).not.toHaveBeenCalled();
+
+    fireEvent.change(code, { target: { value: "GXPT-XPERT-HIVVL" } });
+    fireEvent.click(createAndLinkButton());
+    expect(
+      JSON.parse(postToOpenElisServerJsonResponse.mock.calls[0][1]).code,
+    ).toBe("GXPT-XPERT-HIVVL");
+  });
+
   /** OGC-1464: a taken method name is reported as the name, not the code. */
   it("a duplicate method name (409, field name) says the name is taken", async () => {
     postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>

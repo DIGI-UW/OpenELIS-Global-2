@@ -67,10 +67,10 @@ const okPut = (membershipsOf = (payload) => payload.memberships) =>
       json: () =>
         Promise.resolve({
           testId: "42",
-          memberships: membershipsOf(parsed).map((m, i) => ({
+          memberships: membershipsOf(parsed).map((m) => ({
             panelId: m.panelId,
             panelName: `Panel ${m.panelId}`,
-            position: m.position == null ? i + 1 : m.position,
+            position: m.position,
           })),
         }),
     });
@@ -100,7 +100,12 @@ describe("PanelsSection", () => {
     fireEvent.click(combo);
     fireEvent.click(screen.getByText("Metabolic Panel"));
     // Membership row appears.
-    expect(await screen.findByTestId("panel-membership-2")).toBeInTheDocument();
+    const added = await screen.findByTestId("panel-membership-2");
+    expect(
+      within(added).getByRole("spinbutton", {
+        name: "Position in Metabolic Panel",
+      }),
+    ).toHaveAttribute("placeholder", "Not placed");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(putToOpenElisServerFullResponse).toHaveBeenCalled(),
@@ -125,6 +130,58 @@ describe("PanelsSection", () => {
     expect(
       JSON.parse(putToOpenElisServerFullResponse.mock.calls[0][1]).memberships,
     ).toEqual([{ panelId: "1", position: 5 }]);
+  });
+
+  it("keeps an unplaced row unplaced until a position is typed (OGC-1798)", async () => {
+    wire([
+      { panelId: "1", panelName: "Lipid Panel", position: 2 },
+      { panelId: "2", panelName: "Metabolic Panel", position: null },
+    ]);
+    renderSection();
+    await screen.findByText("Metabolic Panel");
+    const moveEarlier = messages["label.testCatalog.panels.moveUp"];
+    const moveLater = messages["label.testCatalog.panels.moveDown"];
+    const unplaced = screen.getByTestId("panel-membership-2");
+    const unplacedField = within(unplaced).getByRole("spinbutton", {
+      name: "Position in Metabolic Panel",
+    });
+    expect(unplacedField).toHaveAttribute("placeholder", "Not placed");
+    fireEvent.change(unplacedField, { target: { value: "4" } });
+    expect(unplacedField).not.toHaveAttribute("placeholder");
+    expect(unplacedField).not.toHaveAttribute("title");
+    fireEvent.change(unplacedField, { target: { value: "" } });
+    expect(unplacedField).toHaveAttribute("placeholder", "Not placed");
+    expect(
+      within(unplaced).getByRole("button", { name: moveEarlier }),
+    ).toBeDisabled();
+    expect(
+      within(unplaced).getByRole("button", { name: moveLater }),
+    ).toBeDisabled();
+    const placed = screen.getByTestId("panel-membership-1");
+    const placedField = within(placed).getByRole("spinbutton", {
+      name: "Position in Lipid Panel",
+    });
+    expect(placedField).not.toHaveAttribute("placeholder");
+    expect(placedField).not.toHaveAttribute("title");
+    fireEvent.change(placedField, { target: { value: "" } });
+    expect(placedField).toHaveAttribute("placeholder", "Stays at 2");
+    fireEvent.change(placedField, { target: { value: "2" } });
+    fireEvent.click(within(placed).getByRole("button", { name: moveLater }));
+    expect(
+      within(placed).getByRole("spinbutton", {
+        name: "Position in Lipid Panel",
+      }),
+    ).toHaveValue(3);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalled(),
+    );
+    expect(
+      JSON.parse(putToOpenElisServerFullResponse.mock.calls[0][1]).memberships,
+    ).toEqual([
+      { panelId: "1", position: 3 },
+      { panelId: "2", position: null },
+    ]);
   });
 
   it("removes a membership so it drops out of the payload", async () => {
@@ -344,6 +401,11 @@ describe("PanelsSection", () => {
       const row = screen.getByTestId("panel-membership-1");
       expect(within(row).getByRole("spinbutton")).toHaveValue(7);
     });
+    const field = within(screen.getByTestId("panel-membership-1")).getByRole(
+      "spinbutton",
+    );
+    fireEvent.change(field, { target: { value: "" } });
+    expect(field).toHaveAttribute("placeholder", "Stays at 7");
   });
 
   it("a failed save keeps the staged edits and does not fake success", async () => {
@@ -428,11 +490,16 @@ describe("PanelsSection", () => {
       document.querySelector(".cds--modal-footer .cds--btn--danger"),
     );
     expect(screen.queryByTestId("panel-membership-1")).toBeNull();
+    wire([{ panelId: "1", panelName: "Lipid Panel", position: 4 }]);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(putToOpenElisServerFullResponse).toHaveBeenCalled(),
     );
-    expect(await screen.findByTestId("panel-membership-1")).toBeInTheDocument();
+    const restored = await screen.findByTestId("panel-membership-1");
+    const field = within(restored).getByRole("spinbutton");
+    expect(field).toHaveValue(4);
+    fireEvent.change(field, { target: { value: "" } });
+    expect(field).toHaveAttribute("placeholder", "Stays at 4");
   });
 
   it("shows an error state when the fetch fails", async () => {

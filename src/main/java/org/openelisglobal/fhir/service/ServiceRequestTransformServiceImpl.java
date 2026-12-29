@@ -25,6 +25,7 @@ import org.hl7.fhir.r4.model.ServiceRequest.ServiceRequestStatus;
 import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.SampleAddService.SampleTestCollection;
@@ -111,6 +112,8 @@ public class ServiceRequestTransformServiceImpl implements ServiceRequestTransfo
 
     @Autowired
     private SampleLocationService sampleLocationService;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
 
     private static final String PATIENTLESS_SUBJECT_ID = "subject";
 
@@ -268,6 +271,7 @@ public class ServiceRequestTransformServiceImpl implements ServiceRequestTransfo
         serviceRequest.setCode(terminologyTransformService.transformTestToCodeableConcept(test.getId(),
                 analysisSampleItem == null ? null : analysisSampleItem.getTypeOfSampleId()));
         serviceRequest.setAuthoredOnElement(authoredOnFor(sample));
+        serviceRequest.setReasonCode(clinicalFindingService.reasonsForSample(sample.getId()));
         List<Note> analysisNotes = noteService.getNotes(analysis);
         if (analysisNotes != null) {
             for (Note note : analysisNotes) {
