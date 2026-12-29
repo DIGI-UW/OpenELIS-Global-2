@@ -47,4 +47,10 @@ public interface SampleItemService extends BaseObjectService<SampleItem, String>
             List<List<String>> analysisGroups);
 
     Optional<SampleItemQcProfile> getQcProfile(String sampleItemId);
+
+    /** The QC profiles of those of the sample items that have one. */
+    List<SampleItemQcProfile> getQcProfiles(List<String> sampleItemIds);
+
+    /** The QC profiles of the field duplicates made of the sample items. */
+    List<SampleItemQcProfile> getDuplicatesOf(List<String> parentSampleItemIds);
 }

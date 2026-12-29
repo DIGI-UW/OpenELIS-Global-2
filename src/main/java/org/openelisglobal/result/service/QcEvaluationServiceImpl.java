@@ -3,7 +3,15 @@ package org.openelisglobal.result.service;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.log.LogEvent;
@@ -54,74 +62,148 @@ public class QcEvaluationServiceImpl implements QcEvaluationService {
     @Override
     @Transactional
     public void evaluateQc(Result result) {
-        if (result == null || result.getAnalysis() == null) {
+        Optional<Judgement> judgement = judge(result);
+        judgement.ifPresent(found -> setEvaluation(result, found.evaluation(), found.detail()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<QcItemRules.Outcome> outcomeOf(Result result) {
+        return judge(result).map(Judgement::outcome);
+    }
+
+    @Override
+    @Transactional
+    public void reevaluateDuplicatesOf(Collection<Result> savedResults) {
+        if (savedResults == null) {
             return;
+        }
+        Map<String, Set<String>> testsByParent = new LinkedHashMap<>();
+        Map<String, String> actorByParent = new HashMap<>();
+        for (Result saved : savedResults) {
+            Analysis analysis = saved == null ? null : saved.getAnalysis();
+            if (analysis == null || analysis.getTest() == null || analysis.getSampleItem() == null
+                    || analysis.getSampleItem().getId() == null) {
+                continue;
+            }
+            String parentId = analysis.getSampleItem().getId();
+            testsByParent.computeIfAbsent(parentId, id -> new LinkedHashSet<>()).add(analysis.getTest().getId());
+            if (saved.getSysUserId() != null) {
+                actorByParent.putIfAbsent(parentId, saved.getSysUserId());
+            }
+        }
+        if (testsByParent.isEmpty()) {
+            return;
+        }
+        for (SampleItemQcProfile duplicate : sampleItemService.getDuplicatesOf(List.copyOf(testsByParent.keySet()))) {
+            String parentId = String.valueOf(duplicate.getParentSampleItemId());
+            for (String testId : testsByParent.getOrDefault(parentId, Set.of())) {
+                Analysis duplicateAnalysis = analysisService
+                        .getAnalysisBySampleItemAndTest(String.valueOf(duplicate.getSampleItemId()), testId);
+                if (duplicateAnalysis == null) {
+                    continue;
+                }
+                for (Result result : resultService.getResultsByAnalysis(duplicateAnalysis)) {
+                    reevaluate(result, actorByParent.get(parentId));
+                }
+            }
+        }
+    }
+
+    private void reevaluate(Result result, String actor) {
+        QcEvaluation before = result.getQcEvaluation();
+        String detailBefore = result.getQcEvaluationDetail();
+        evaluateQc(result);
+        if (result.getQcEvaluation() != before || !Objects.equals(result.getQcEvaluationDetail(), detailBefore)) {
+            if (actor != null) {
+                result.setSysUserId(actor);
+            }
+            resultService.update(result);
+        }
+    }
+
+    /** What a QC item's result came to, in both the stored and the run's terms. */
+    private record Judgement(QcItemRules.Outcome outcome, QcEvaluation evaluation, String detail) {
+
+        static Judgement of(QcItemRules.Outcome outcome) {
+            return new Judgement(outcome, switch (outcome.evaluation()) {
+            case PASS -> QcEvaluation.PASS;
+            case FAIL -> QcEvaluation.FAIL;
+            case NOT_EVALUATED, BELOW_LOQ -> QcEvaluation.N_A;
+            }, outcome.detail());
+        }
+
+        static Judgement of(QcEvaluation evaluation, String detail) {
+            return new Judgement(new QcItemRules.Outcome(switch (evaluation) {
+            case PASS -> QcItemRules.Evaluation.PASS;
+            case FAIL -> QcItemRules.Evaluation.FAIL;
+            case N_A -> QcItemRules.Evaluation.NOT_EVALUATED;
+            }, detail), evaluation, detail);
+        }
+    }
+
+    /**
+     * The judgement of a result whose sample item has a QC profile; empty for any
+     * other result.
+     */
+    private Optional<Judgement> judge(Result result) {
+        if (result == null || result.getAnalysis() == null) {
+            return Optional.empty();
         }
 
         Analysis analysis = result.getAnalysis();
         SampleItem sampleItem = analysis.getSampleItem();
         if (sampleItem == null || sampleItem.getId() == null) {
-            return;
+            return Optional.empty();
         }
 
         SampleItemQcProfile qcProfile = sampleItemService.getQcProfile(sampleItem.getId()).orElse(null);
         if (qcProfile == null) {
-            return;
+            return Optional.empty();
         }
 
         Test test = analysis.getTest();
         if (test == null) {
-            return;
+            return Optional.empty();
         }
 
         BigDecimal resultValue = parseNumericValue(result.getValue());
         if (resultValue == null) {
-            setEvaluation(result, QcEvaluation.N_A, "Non-numeric result");
-            return;
+            return Optional.of(Judgement.of(QcEvaluation.N_A, "Non-numeric result"));
         }
 
         TestQcThreshold threshold = testService.getQcThreshold(test.getId()).orElse(null);
 
-        switch (qcProfile.getQcType()) {
-        case "BLANK":
-            evaluateBlank(result, resultValue, threshold);
-            break;
-        case "DUPLICATE":
-            evaluateDuplicate(result, resultValue, threshold, qcProfile, analysis);
-            break;
-        case "CONTROL":
-            evaluateControl(result, resultValue, threshold, qcProfile);
-            break;
-        default:
-            setEvaluation(result, QcEvaluation.N_A, "Unknown QC type: " + qcProfile.getQcType());
-            break;
-        }
+        return Optional.of(switch (qcProfile.getQcType()) {
+        case "BLANK" -> evaluateBlank(resultValue, threshold);
+        case "DUPLICATE" -> evaluateDuplicate(resultValue, threshold, qcProfile, analysis);
+        case "CONTROL" -> evaluateControl(resultValue, threshold, qcProfile);
+        default -> Judgement.of(QcEvaluation.N_A, "Unknown QC type: " + qcProfile.getQcType());
+        });
     }
 
-    private void evaluateBlank(Result result, BigDecimal resultValue, TestQcThreshold threshold) {
-        setEvaluation(result, QcItemRules.blank(resultValue, threshold == null ? null : threshold.getBlankThreshold()));
+    private Judgement evaluateBlank(BigDecimal resultValue, TestQcThreshold threshold) {
+        return Judgement.of(QcItemRules.blank(resultValue, threshold == null ? null : threshold.getBlankThreshold()));
     }
 
-    private void evaluateDuplicate(Result result, BigDecimal dupValue, TestQcThreshold threshold,
-            SampleItemQcProfile qcProfile, Analysis dupAnalysis) {
+    private Judgement evaluateDuplicate(BigDecimal dupValue, TestQcThreshold threshold, SampleItemQcProfile qcProfile,
+            Analysis dupAnalysis) {
         if (qcProfile.getParentSampleItemId() == null) {
-            setEvaluation(result, QcEvaluation.N_A, "Parent sample item not linked");
-            return;
+            return Judgement.of(QcEvaluation.N_A, "Parent sample item not linked");
         }
 
         BigDecimal rpdLimit = threshold != null && threshold.getRpdThreshold() != null ? threshold.getRpdThreshold()
                 : DEFAULT_RPD_THRESHOLD;
 
         BigDecimal parentValue = findParentResultValue(qcProfile.getParentSampleItemId(), dupAnalysis.getTest());
-        setEvaluation(result, QcItemRules.duplicate(parentValue, dupValue, rpdLimit, null));
+        return Judgement.of(QcItemRules.duplicate(parentValue, dupValue, rpdLimit, null));
     }
 
-    private void evaluateControl(Result result, BigDecimal resultValue, TestQcThreshold threshold,
+    private Judgement evaluateControl(BigDecimal resultValue, TestQcThreshold threshold,
             SampleItemQcProfile qcProfile) {
         BigDecimal expectedValue = qcProfile.getExpectedValue();
         if (expectedValue == null || expectedValue.compareTo(BigDecimal.ZERO) == 0) {
-            setEvaluation(result, QcEvaluation.N_A, "Expected value not set");
-            return;
+            return Judgement.of(QcEvaluation.N_A, "Expected value not set");
         }
 
         BigDecimal windowPct = threshold != null && threshold.getRecoveryWindowPct() != null
@@ -137,7 +219,7 @@ public class QcEvaluationServiceImpl implements QcEvaluationService {
         String detail = String.format("Recovery = %s%% (window %s%% - %s%%)",
                 recovery.setScale(1, RoundingMode.HALF_UP).toPlainString(), lowerBound.toPlainString(),
                 upperBound.toPlainString());
-        setEvaluation(result, pass ? QcEvaluation.PASS : QcEvaluation.FAIL, detail);
+        return Judgement.of(pass ? QcEvaluation.PASS : QcEvaluation.FAIL, detail);
     }
 
     private BigDecimal findParentResultValue(Integer parentSampleItemId, Test test) {
@@ -170,14 +252,6 @@ public class QcEvaluationServiceImpl implements QcEvaluationService {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private void setEvaluation(Result result, QcItemRules.Outcome outcome) {
-        setEvaluation(result, switch (outcome.evaluation()) {
-        case PASS -> QcEvaluation.PASS;
-        case FAIL -> QcEvaluation.FAIL;
-        case NOT_EVALUATED, BELOW_LOQ -> QcEvaluation.N_A;
-        }, outcome.detail());
     }
 
     private void setEvaluation(Result result, QcEvaluation evaluation, String detail) {

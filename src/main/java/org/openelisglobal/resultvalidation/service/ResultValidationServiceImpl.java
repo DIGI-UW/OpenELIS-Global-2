@@ -48,6 +48,9 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @org.springframework.context.annotation.Lazy
     @Autowired
     private org.openelisglobal.resultrun.service.RunQcService runQcService;
+    @org.springframework.context.annotation.Lazy
+    @Autowired
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
     @Autowired
     private org.openelisglobal.qc.dao.SampleItemQcProfileDAO sampleItemQcProfileDAO;
     @Autowired
@@ -118,6 +121,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
 
         runQcService.parentResultsSaved(resultUpdateList.stream().map(Result::getAnalysis)
                 .filter(java.util.Objects::nonNull).map(Analysis::getId).toList(), sysUserId);
+        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
 
         checkIfSamplesFinished(resultItemList, sampleUpdateList);
 

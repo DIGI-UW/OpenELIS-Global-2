@@ -134,6 +134,12 @@ public class RunQcServiceImpl implements RunQcService {
     @Lazy
     @Autowired
     private org.openelisglobal.dictionary.service.DictionaryService dictionaryService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
 
     @Override
     @Transactional(readOnly = true)
@@ -384,19 +390,21 @@ public class RunQcServiceImpl implements RunQcService {
         Map<String, ResultRunTestDisposition> decisions = new HashMap<>();
         dispositionDAO.getDispositions(runId).forEach(decision -> decisions.put(decision.getTestId(), decision));
         String reagentLot = reagentLotOf(runId);
+        Map<String, List<RunQcBlock.ItemLine>> fieldItems = fieldItemsOf(runId);
         Map<String, RunQcFact> facts = new HashMap<>();
         verdicts.forEach((testId, verdict) -> {
             ResultRunTestDisposition decision = decisions.get(testId);
-            facts.put(testId,
-                    new RunQcFact(runId, ResultRun.labelOf(runId), verdict.name(),
-                            decision == null ? null : decision.getAction().name(),
-                            decision == null ? null : decision.getReason(),
-                            decision == null || decision.getNceId() == null ? null : nceNumberOf(decision.getNceId()),
-                            controls.stream().filter(control -> testId.equals(control.getTestId()))
-                                    .map(control -> controlLine(control, lots)).toList(),
-                            assessment.missing().getOrDefault(testId, List.of()),
+            facts.put(testId, new RunQcFact(runId, ResultRun.labelOf(runId), verdict.name(),
+                    decision == null ? null : decision.getAction().name(),
+                    decision == null ? null : decision.getReason(),
+                    decision == null || decision.getNceId() == null ? null : nceNumberOf(decision.getNceId()),
+                    controls.stream().filter(control -> testId.equals(control.getTestId()))
+                            .map(control -> controlLine(control, lots)).toList(),
+                    assessment.missing().getOrDefault(testId, List.of()),
+                    itemLinesOf(testId,
                             items.stream().filter(item -> testId.equals(item.getTestId())).map(this::itemLine).toList(),
-                            reagentLot));
+                            fieldItems),
+                    reagentLot));
         });
         return facts;
     }
@@ -612,6 +620,7 @@ public class RunQcServiceImpl implements RunQcService {
         Map<String, List<RunLink>> retestOf = retestOf(runId);
         Map<String, List<RunLink>> supersededBy = supersededBy(runId);
         List<ResultRunQcItem> items = qcItemDAO.getItems(List.of(runId));
+        Map<String, List<RunQcBlock.ItemLine>> fieldItems = fieldItemsOf(runId);
         List<RunQcBlock.TestLine> lines = verdicts.entrySet().stream().map(entry -> {
             ResultRunTestDisposition decision = decisions.get(entry.getKey());
             List<String> missing = assessment.missing().getOrDefault(entry.getKey(), List.of());
@@ -626,8 +635,9 @@ public class RunQcServiceImpl implements RunQcService {
                             ? retestSuggestions(runId, entry.getKey())
                             : List.of(),
                     supersededBy.getOrDefault(entry.getKey(), List.of()), held.get(entry.getKey()),
-                    whenMissingOf(missing, assessment.policies().get(entry.getKey())), missing, items.stream()
-                            .filter(item -> entry.getKey().equals(item.getTestId())).map(this::itemLine).toList());
+                    whenMissingOf(missing, assessment.policies().get(entry.getKey())), missing,
+                    itemLinesOf(entry.getKey(), items.stream().filter(item -> entry.getKey().equals(item.getTestId()))
+                            .map(this::itemLine).toList(), fieldItems));
         }).toList();
         return new RunQcBlock(overallOf(verdicts.values(), held.keySet(), everHeld), lines);
     }
@@ -693,7 +703,82 @@ public class RunQcServiceImpl implements RunQcService {
         return new RunQcBlock.ItemLine(item.getId(), item.getKind().name(), observed, parentAccession,
                 item.getEvaluation().name(), item.getDetail(),
                 user == null ? null : StringUtils.trim(user.getNameForDisplay()),
-                item.getRecordedAt() == null ? null : item.getRecordedAt().toInstant().toString());
+                item.getRecordedAt() == null ? null : item.getRecordedAt().toInstant().toString(),
+                RunQcBlock.ItemLine.LAB, null);
+    }
+
+    /**
+     * FR-C13: the field blanks and duplicates made at environmental order entry
+     * whose results landed in the run, by test, each judged by the S-08 evaluator
+     * exactly as Validation's acknowledgment reads it. They are shown, never
+     * counted: a field item's failure flags its own order at validation and holds
+     * neither the run nor the test, and it stands in for no lab item a policy
+     * requires.
+     */
+    private Map<String, List<RunQcBlock.ItemLine>> fieldItemsOf(Long runId) {
+        List<Result> results = resultRunDAO.getResultsOfRun(runId).stream()
+                .filter(result -> StringUtils.isNotBlank(result.getValue()) && result.getAnalysis() != null
+                        && result.getAnalysis().getTest() != null && result.getAnalysis().getSampleItem() != null)
+                .toList();
+        if (results.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, org.openelisglobal.qc.valueholder.SampleItemQcProfile> profiles = new HashMap<>();
+        sampleItemService.getQcProfiles(
+                results.stream().map(result -> result.getAnalysis().getSampleItem().getId()).distinct().toList())
+                .forEach(profile -> profiles.put(String.valueOf(profile.getSampleItemId()), profile));
+        Map<String, List<RunQcBlock.ItemLine>> lines = new LinkedHashMap<>();
+        Set<String> shownAnalyses = new HashSet<>();
+        for (Result result : results) {
+            org.openelisglobal.analysis.valueholder.Analysis analysis = result.getAnalysis();
+            org.openelisglobal.qc.valueholder.SampleItemQcProfile profile = profiles
+                    .get(analysis.getSampleItem().getId());
+            RunQcItemKind kind = profile == null ? null : fieldKindOf(profile.getQcType());
+            if (kind == null || !shownAnalyses.add(analysis.getId())) {
+                continue;
+            }
+            QcItemRules.Outcome outcome = qcEvaluationService.outcomeOf(result)
+                    .orElse(new QcItemRules.Outcome(QcItemRules.Evaluation.NOT_EVALUATED, null));
+            SystemUser user = StringUtils.isBlank(result.getSysUserId()) ? null
+                    : systemUserService.getUserById(result.getSysUserId());
+            lines.computeIfAbsent(analysis.getTest().getId(), testId -> new java.util.ArrayList<>())
+                    .add(new RunQcBlock.ItemLine(Long.valueOf(result.getId()), kind.name(), observedOf(result), null,
+                            outcome.evaluation().name(), outcome.detail(),
+                            user == null ? null : StringUtils.trim(user.getNameForDisplay()),
+                            result.getLastupdated() == null ? null : result.getLastupdated().toInstant().toString(),
+                            RunQcBlock.ItemLine.FIELD, analysis.getSampleItem().getSample() == null ? null
+                                    : analysis.getSampleItem().getSample().getAccessionNumber()));
+        }
+        return lines;
+    }
+
+    /** A field item FR-C13 shows: a blank or a duplicate, not a field control. */
+    private static RunQcItemKind fieldKindOf(String qcType) {
+        if (RunQcItemKind.BLANK.name().equals(qcType)) {
+            return RunQcItemKind.BLANK;
+        }
+        return RunQcItemKind.DUPLICATE.name().equals(qcType) ? RunQcItemKind.DUPLICATE : null;
+    }
+
+    /** A result's value as the run shows it: a coded answer by its name. */
+    private String observedOf(Result result) {
+        if (ResultType.isDictionaryVariant(result.getResultType()) && StringUtils.isNumeric(result.getValue())) {
+            org.openelisglobal.dictionary.valueholder.Dictionary entry = dictionaryService
+                    .getDictionaryById(result.getValue());
+            if (entry != null) {
+                return entry.getDisplayValue();
+            }
+        }
+        BigDecimal number = numberOf(result.getValue());
+        return number == null ? result.getValue() : number.stripTrailingZeros().toPlainString();
+    }
+
+    /** The run's own items of a test, then the field items that landed in it. */
+    private static List<RunQcBlock.ItemLine> itemLinesOf(String testId, List<RunQcBlock.ItemLine> runItems,
+            Map<String, List<RunQcBlock.ItemLine>> fieldItems) {
+        List<RunQcBlock.ItemLine> lines = new java.util.ArrayList<>(runItems);
+        lines.addAll(fieldItems.getOrDefault(testId, List.of()));
+        return lines;
     }
 
     @Override

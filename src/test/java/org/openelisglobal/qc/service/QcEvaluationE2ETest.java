@@ -4,11 +4,15 @@ import static org.junit.Assert.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
+import org.openelisglobal.analyzerresults.valueholder.SampleGrouping;
+import org.openelisglobal.common.services.StatusSet;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
@@ -45,6 +49,12 @@ public class QcEvaluationE2ETest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private SampleService sampleService;
+
+    @Autowired
+    private AnalyzerResultsService analyzerResultsService;
+
+    @Autowired
+    private org.openelisglobal.resultvalidation.service.ResultValidationService resultValidationService;
 
     private Sample sample;
 
@@ -238,7 +248,126 @@ public class QcEvaluationE2ETest extends BaseWebContextSensitiveTest {
                 savedControl.getQcEvaluationDetail().contains("window 95"));
     }
 
+    /**
+     * OGC-1200 FR-C13: a field duplicate entered ahead of its parent in the same
+     * save is held to the parent's result, not left "no result yet".
+     */
+    @Test
+    public void duplicateSavedAheadOfItsParentIsEvaluatedAgainstTheParent() {
+        Result duplicateResult = buildResult("15.0", analysisService.get("3"));
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+
+        ResultsUpdateDataSet dataSet = new ResultsUpdateDataSet("1");
+        dataSet.getNewResults().add(toResultSet(duplicateResult));
+        dataSet.getNewResults().add(toResultSet(parentResult));
+        logbookPersistService.persistDataSet(dataSet, new ArrayList<>(), "1");
+
+        Result savedDuplicate = resultService.get(duplicateResult.getId());
+        assertEquals(QcEvaluation.FAIL, savedDuplicate.getQcEvaluation());
+        assertTrue(savedDuplicate.getQcEvaluationDetail(),
+                savedDuplicate.getQcEvaluationDetail().contains("RPD = 35.3%"));
+    }
+
+    /**
+     * A field duplicate saved before its parent has a result is evaluated again
+     * when the parent's result is saved later.
+     */
+    @Test
+    public void parentSavedAfterItsDuplicateEvaluatesTheDuplicateAgain() {
+        Result duplicateResult = buildResult("15.0", analysisService.get("3"));
+        ResultsUpdateDataSet first = new ResultsUpdateDataSet("1");
+        first.getNewResults().add(toResultSet(duplicateResult));
+        logbookPersistService.persistDataSet(first, new ArrayList<>(), "1");
+        assertEquals("no parent result yet", QcEvaluation.N_A,
+                resultService.get(duplicateResult.getId()).getQcEvaluation());
+
+        ResultsUpdateDataSet second = new ResultsUpdateDataSet("1");
+        second.getNewResults().add(toResultSet(buildResult("10.5", analysisService.get("1"))));
+        logbookPersistService.persistDataSet(second, new ArrayList<>(), "1");
+
+        assertEquals(QcEvaluation.FAIL, resultService.get(duplicateResult.getId()).getQcEvaluation());
+    }
+
+    /** Correcting the parent's result re-judges its field duplicate. */
+    @Test
+    public void correctingTheParentEvaluatesItsDuplicateAgain() {
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+        Result duplicateResult = buildResult("11.5", analysisService.get("3"));
+        ResultsUpdateDataSet first = new ResultsUpdateDataSet("1");
+        first.getNewResults().add(toResultSet(parentResult));
+        first.getNewResults().add(toResultSet(duplicateResult));
+        logbookPersistService.persistDataSet(first, new ArrayList<>(), "1");
+        assertEquals(QcEvaluation.PASS, resultService.get(duplicateResult.getId()).getQcEvaluation());
+
+        Result savedParent = resultService.get(parentResult.getId());
+        savedParent.setValue("15.0");
+        savedParent.setSysUserId("1");
+        ResultsUpdateDataSet correction = new ResultsUpdateDataSet("1");
+        correction.getModifiedResults().add(toResultSet(savedParent));
+        logbookPersistService.persistDataSet(correction, new ArrayList<>(), "1");
+
+        Result savedDuplicate = resultService.get(duplicateResult.getId());
+        assertEquals(QcEvaluation.FAIL, savedDuplicate.getQcEvaluation());
+        assertTrue(savedDuplicate.getQcEvaluationDetail(),
+                savedDuplicate.getQcEvaluationDetail().contains("RPD = 26.4%"));
+    }
+
+    /** A parent's result changed at validation re-judges its field duplicate. */
+    @Test
+    public void aParentChangedAtValidationEvaluatesItsDuplicateAgain() {
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+        Result duplicateResult = buildResult("11.5", analysisService.get("3"));
+        ResultsUpdateDataSet first = new ResultsUpdateDataSet("1");
+        first.getNewResults().add(toResultSet(parentResult));
+        first.getNewResults().add(toResultSet(duplicateResult));
+        logbookPersistService.persistDataSet(first, new ArrayList<>(), "1");
+        assertEquals(QcEvaluation.PASS, resultService.get(duplicateResult.getId()).getQcEvaluation());
+
+        Result validated = resultService.get(parentResult.getId());
+        validated.setValue("15.0");
+        validated.setSysUserId("1");
+        resultValidationService.persistdata(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(List.of(validated)),
+                new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null, new ArrayList<>(), "1");
+
+        assertEquals(QcEvaluation.FAIL, resultService.get(duplicateResult.getId()).getQcEvaluation());
+    }
+
+    /**
+     * A field blank and duplicate accepted from an analyzer are judged as Results
+     * Entry judges them, so a failure reaches the acknowledgment at validation.
+     */
+    @Test
+    public void fieldItemsAcceptedFromAnAnalyzerAreEvaluated() {
+        Result blankResult = buildResult("1.2", analysisService.get("2"));
+        Result duplicateResult = buildResult("15.0", analysisService.get("3"));
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+
+        analyzerResultsService.persistAnalyzerResults(new ArrayList<>(),
+                new ArrayList<>(List.of(grouping(blankResult), grouping(duplicateResult), grouping(parentResult))),
+                "1");
+
+        Result savedBlank = resultService.get(blankResult.getId());
+        assertEquals(QcEvaluation.FAIL, savedBlank.getQcEvaluation());
+        assertTrue(savedBlank.getQcEvaluationDetail(), savedBlank.getQcEvaluationDetail().contains("Result = 1.2"));
+        assertEquals("the duplicate ahead of its parent is held to the parent", QcEvaluation.FAIL,
+                resultService.get(duplicateResult.getId()).getQcEvaluation());
+        assertNull("the parent is no QC item", resultService.get(parentResult.getId()).getQcEvaluation());
+    }
+
     // ── helpers ──
+
+    private SampleGrouping grouping(Result result) {
+        result.getAnalysis().setSysUserId("1");
+        SampleGrouping grouping = new SampleGrouping();
+        grouping.sample = sample;
+        grouping.sampleItem = result.getAnalysis().getSampleItem();
+        grouping.analysisList = new ArrayList<>(List.of(result.getAnalysis()));
+        grouping.resultList = new ArrayList<>(List.of(result));
+        grouping.noteList = new ArrayList<>(List.of(new ArrayList<>()));
+        grouping.triggersToSelectedReflexesMap = new HashMap<>();
+        grouping.statusSet = new StatusSet();
+        return grouping;
+    }
 
     private Result buildResult(String value, Analysis analysis) {
         Result result = new Result();

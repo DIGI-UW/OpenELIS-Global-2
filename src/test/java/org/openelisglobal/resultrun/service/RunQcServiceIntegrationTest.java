@@ -100,6 +100,8 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private org.openelisglobal.analysis.service.AnalysisService analysisService;
     @Autowired
+    private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+    @Autowired
     private javax.sql.DataSource dataSource;
     @PersistenceContext
     private EntityManager entityManager;
@@ -1136,6 +1138,94 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
         } catch (IllegalArgumentException expected) {
             assertFalse(expected.getMessage().isBlank());
         }
+    }
+
+    /**
+     * FR-C13: a field blank and a field duplicate from environmental order entry
+     * whose results land in the run show in its QC block with their order, judged
+     * by the S-08 evaluator; failing, they hold neither the run nor the test, and
+     * they stand in for no lab blank or duplicate the test requires.
+     */
+    @Test
+    public void fieldItemsShowInTheRunWithTheirOrderAndHoldNothing() {
+        limits(TEST, "0.5", "10");
+        SampleItem parent = fixtures.createSampleWithSampleItem("RQF");
+        SampleItem blank = sampleItemOf(parent, "2");
+        SampleItem duplicate = sampleItemOf(parent, "3");
+        fieldProfile(blank, "BLANK", null);
+        fieldProfile(duplicate, "DUPLICATE", parent);
+        String parentAnalysis = fixtures.createAnalysis(parent, testService.get(TEST)).getId();
+        String blankResult = resultIn(run, fixtures.createAnalysis(blank, testService.get(TEST)).getId(), "0.9");
+        String duplicateResult = resultIn(run, fixtures.createAnalysis(duplicate, testService.get(TEST)).getId(),
+                "130");
+        resultIn(run, parentAnalysis, "100");
+        SampleItem control = sampleItemOf(parent, "4");
+        fieldProfile(control, "CONTROL", null);
+        resultIn(run, fixtures.createAnalysis(control, testService.get(TEST)).getId(), "48");
+        String order = parent.getSample().getAccessionNumber();
+
+        List<RunQcBlock.ItemLine> items = line(run.getId(), TEST).items();
+        assertEquals("neither the parent's own result nor a field control is a field item", 2, items.size());
+        RunQcBlock.ItemLine blankLine = items.stream().filter(item -> "BLANK".equals(item.kind())).findFirst()
+                .orElseThrow();
+        assertEquals("FIELD", blankLine.scope());
+        assertEquals(order, blankLine.orderNumber());
+        assertEquals(Long.valueOf(blankResult), blankLine.id());
+        assertEquals("0.9", blankLine.observed());
+        assertEquals("FAIL", blankLine.evaluation());
+        assertEquals("Result = 0.9 (threshold 0.5)", blankLine.detail());
+        RunQcBlock.ItemLine duplicateLine = items.stream().filter(item -> "DUPLICATE".equals(item.kind())).findFirst()
+                .orElseThrow();
+        assertEquals(Long.valueOf(duplicateResult), duplicateLine.id());
+        assertEquals("FIELD", duplicateLine.scope());
+        assertEquals(order, duplicateLine.orderNumber());
+        assertEquals("FAIL", duplicateLine.evaluation());
+        assertTrue(duplicateLine.detail(), duplicateLine.detail().startsWith("RPD = 26.1%"));
+
+        assertEquals("a field failure is not the run's", RunTestVerdict.NOT_REQUIRED,
+                runQcService.testVerdicts(run.getId()).get(TEST));
+        assertTrue(runQcService.holdCauses(run.getId()).isEmpty());
+        runQcService.refreshState(run.getId(), "1");
+        entityManager.flush();
+        assertEquals(ResultRunState.OPEN, resultRunService.get(run.getId()).getState());
+        assertEquals("the row and Validation see the same field items", 2,
+                runQcService.qcOfAnalyses(List.of(parentAnalysis)).get(parentAnalysis).items().stream()
+                        .filter(item -> "FIELD".equals(item.scope())).count());
+
+        jdbc.update("INSERT INTO clinlims.test_qc_policy (test_id, control_required, blank_required,"
+                + " blank_when_missing, last_updated) VALUES (?::numeric, false, true, 'HOLD', NOW())", TEST);
+        assertEquals("a field blank is not the lab blank the test requires", List.of("BLANK"),
+                runQcService.missingQc(run.getId()).get(TEST));
+        item(TEST, RunQcItemKind.BLANK, "0.1", null);
+        assertEquals("a passing lab blank passes the test beside a failing field blank", RunTestVerdict.PASS,
+                runQcService.testVerdicts(run.getId()).get(TEST));
+        assertEquals("LAB", line(run.getId(), TEST).items().stream().filter(item -> item.orderNumber() == null)
+                .findFirst().orElseThrow().scope());
+    }
+
+    private SampleItem sampleItemOf(SampleItem sibling, String sortOrder) {
+        SampleItem item = new SampleItem();
+        item.setSample(sibling.getSample());
+        item.setSortOrder(sortOrder);
+        item.setStatusId(sibling.getStatusId());
+        item.setSysUserId("1");
+        sampleItemService.insert(item);
+        return item;
+    }
+
+    private void fieldProfile(SampleItem item, String kind, SampleItem parent) {
+        jdbc.update(
+                "INSERT INTO clinlims.sample_item_qc_profile (id, sample_item_id, qc_type, parent_sample_item_id,"
+                        + " sys_user_id, last_updated) VALUES (?, ?::int, ?, ?::int, 1, NOW())",
+                UUID.randomUUID().toString(), item.getId(), kind, parent == null ? null : parent.getId());
+    }
+
+    private String resultIn(ResultRun target, String analysisId, String value) {
+        String id = jdbc.queryForObject("SELECT CAST(nextval('clinlims.result_seq') AS VARCHAR)", String.class);
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, value, result_type, run_id, lastupdated) VALUES"
+                + " (?::numeric, ?::numeric, ?, 'N', ?, now())", id, analysisId, value, target.getId());
+        entityManager.flush();
+        return id;
     }
 
     private ResultRunQcItem item(String testId, RunQcItemKind kind, String value, String parentAnalysisId) {
