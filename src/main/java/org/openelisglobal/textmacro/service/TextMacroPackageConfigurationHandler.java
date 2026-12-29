@@ -19,18 +19,22 @@ public class TextMacroPackageConfigurationHandler extends AbstractCatalogCsvHand
         this.phrases = phrases;
     }
 
+    @Override
     public String getDomainName() {
         return "text-macro-packages";
     }
 
+    @Override
     public int getLoadOrder() {
         return 900;
     }
 
+    @Override
     protected String[] requiredColumns() {
         return new String[] { "package", "version", "code", "expansion_text", "category", "contexts" };
     }
 
+    @Override
     protected void load(List<CsvRow> rows, RowTransactionRunner transaction, CsvLoadSummary summary, String fileName) {
         for (CsvRow row : rows) {
             TextMacroAdminForm phrase = new TextMacroAdminForm();
@@ -41,9 +45,8 @@ public class TextMacroPackageConfigurationHandler extends AbstractCatalogCsvHand
                     .filter(context -> !context.isEmpty()).collect(Collectors.toCollection(LinkedHashSet::new));
             phrase.active = row.flag("active", true);
             try {
-                summary.record(
-                        transaction
-                                .run(() -> phrases.adoptPackaged(row.get("package"), row.get("version"), phrase, "1")),
+                summary.record(transaction
+                        .run(() -> phrases.adoptPackaged(row.get("package"), row.get("version"), phrase, SYS_USER_ID)),
                         getClass().getSimpleName(), row.lineNumber());
             } catch (RuntimeException e) {
                 summary.skipped(getClass().getSimpleName(), row.lineNumber(), rowError(row.lineNumber(), e));
