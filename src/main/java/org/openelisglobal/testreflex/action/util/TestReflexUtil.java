@@ -20,16 +20,21 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.analyte.service.AnalyteService;
 import org.openelisglobal.analyte.valueholder.Analyte;
+import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.RuleResultScope;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -46,7 +51,6 @@ import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.test.valueholder.Test;
-import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions;
 import org.openelisglobal.testreflex.service.TestReflexService;
@@ -268,27 +272,12 @@ public class TestReflexUtil {
          * would trigger the same reflex twice
          */
         Map<String, List<String>> sampleIdToHandledTestReflexIds = new HashMap<>();
+        // the conditions each order meets, read once per save
+        Map<String, Set<String>> metConditionsBySample = new HashMap<>();
 
         // keep track of analysis which have triggered reflexes
         List<Analysis> parentAnalysisList = new ArrayList<>();
         List<Analysis> reflexAnalysises = new ArrayList<>();
-
-        Map<Integer, Set<Integer>> analyteTestMap = new HashMap<>();
-        for (TestReflexBean reflexBean : newResults) {
-            List<TestReflex> reflexesForResult = getReflexTests(reflexBean);
-            if (!reflexesForResult.isEmpty()) {
-                TestAnalyte testAnalyte = reflexesForResult.get(0).getTestAnalyte();
-                Set<Integer> testAnalyteIds = new HashSet<>();
-                reflexesForResult
-                        .forEach(reflex -> testAnalyteIds.add(Integer.valueOf(reflex.getTestAnalyte().getId())));
-                Integer analyteId = Integer.valueOf(testAnalyte.getAnalyte().getId());
-                if (analyteTestMap.keySet().contains(analyteId)) {
-                    analyteTestMap.get(analyteId).addAll(testAnalyteIds);
-                } else {
-                    analyteTestMap.put(analyteId, testAnalyteIds);
-                }
-            }
-        }
 
         for (TestReflexBean reflexBean : newResults) {
             // list may be empty or have previous handled reflexes
@@ -296,31 +285,10 @@ public class TestReflexUtil {
 
             // use cases 1-6, 10
             if (reflexBean.getTriggersToSelectedReflexesMap().isEmpty()) {
-                List<Analysis> newReflexAnalyses = new ArrayList<>();
-                Analyte analyte = reflexBean.getResult().getAnalyte();
-                if (analyte != null) {
-                    Integer analyteId = Integer.valueOf(analyte.getId());
-                    ReflexRule rule = testReflexService.getReflexRuleByAnalyteId(analyte.getId());
-                    if (rule != null) {
-                        if (rule.getOverall().equals(ReflexRuleOptions.OverallOptions.ALL)) {
-                            Set<Integer> testAnalyteIds = new HashSet<>();
-                            rule.getConditions().forEach(c -> testAnalyteIds.add(c.getTestAnalyteId()));
-                            if (analyteTestMap.get(analyteId) != null) {
-                                if (testAnalyteIds.size() == analyteTestMap.get(analyteId).size()) {
-                                    newReflexAnalyses = handleAutomaticReflexes(parentAnalysisList, reflexBean,
-                                            handledReflexIdList, sysUserId);
-                                }
-                            }
-                        } else {
-                            newReflexAnalyses = handleAutomaticReflexes(parentAnalysisList, reflexBean,
-                                    handledReflexIdList, sysUserId);
-                        }
-                    } else {
-                        newReflexAnalyses = handleAutomaticReflexes(parentAnalysisList, reflexBean, handledReflexIdList,
-                                sysUserId);
-                    }
+                if (reflexBean.getResult().getAnalyte() != null) {
+                    reflexAnalysises.addAll(handleAutomaticReflexes(parentAnalysisList, reflexBean, handledReflexIdList,
+                            metConditionsBySample, sysUserId));
                 }
-                reflexAnalysises.addAll(newReflexAnalyses);
             } else { // use cases 7,8,9
                 reflexAnalysises.addAll(handleUserSelectedReflexes(parentAnalysisList, reflexBean, sysUserId));
             }
@@ -328,27 +296,81 @@ public class TestReflexUtil {
         return reflexAnalysises;
     }
 
-    private List<TestReflex> getReflexTests(TestReflexBean reflexBean) {
-        if (reflexBean.getResult().getTestResult() == null) {
+    private boolean needsAllConditions(TestReflex reflex) {
+        ReflexRule rule = ruleOf(reflex);
+        return rule != null && ReflexRuleOptions.OverallOptions.ALL.equals(rule.getOverall());
+    }
+
+    private ReflexRule ruleOf(TestReflex reflex) {
+        return testReflexService.getReflexRuleByAnalyteId(reflex.getTestAnalyte().getAnalyte().getId());
+    }
+
+    private boolean allConditionsHold(TestReflex reflex, Set<String> metConditions) {
+        return ruleOf(reflex).getConditions().stream()
+                .allMatch(condition -> metConditions.contains(String.valueOf(condition.getTestAnalyteId())));
+    }
+
+    /**
+     * The rule conditions, by test analyte id, that the order's own results meet.
+     * The results are read back rather than taken from the results being saved:
+     * those can belong to several orders, and a condition can have been met by a
+     * result saved earlier.
+     */
+    private Set<String> conditionsMetOnOrder(Sample sample) {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        Set<String> notCounted = Stream
+                .of(AnalysisStatus.Canceled, AnalysisStatus.SampleRejected, AnalysisStatus.TechnicalRejected,
+                        AnalysisStatus.BiologistRejected, AnalysisStatus.RejectedByReferenceLab)
+                .map(statusService::getStatusID).collect(Collectors.toSet());
+        Set<String> metConditions = new HashSet<>();
+        for (Result result : resultService.getResultsForSample(sample)) {
+            if (result.getTestResult() == null || GenericValidator.isBlankOrNull(result.getValue())
+                    || notCounted.contains(result.getAnalysis().getStatusId())) {
+                continue;
+            }
+            for (TestReflex reflex : getReflexesInScope(result)) {
+                if (holds(reflex, result)) {
+                    metConditions.add(reflex.getTestAnalyte().getId());
+                }
+            }
+        }
+        return metConditions;
+    }
+
+    /** Whether the result meets the condition of this one reflex. */
+    private boolean holds(TestReflex reflex, Result result) {
+        switch (resultTypeOf(result)) {
+        case "D":
+            return applyDictionaryRelationRulesForReflex(reflex, result);
+        case "N":
+            return applyNumericRelationRulesForReflex(reflex, result);
+        default:
+            return applyTextRelationRulesForReflex(reflex, result);
+        }
+    }
+
+    private List<TestReflex> getReflexTests(Result result) {
+        if (result.getTestResult() == null) {
             return new ArrayList<>();
         }
-        String resultType = resultTypeOf(reflexBean.getResult());
+        return getReflexesInScope(result).stream().filter(e -> isTestTriggeredByResult(e.getAddedTest(), result))
+                .collect(Collectors.toList());
+    }
+
+    private List<TestReflex> getReflexesInScope(Result result) {
         List<TestReflex> reflexesForResult;
-        if (resultType.equals("D")) {
-            reflexesForResult = reflexResolver.getTestReflexsByAnalyteAndTest(reflexBean.getResult());
+        if (resultTypeOf(result).equals("D")) {
+            reflexesForResult = reflexResolver.getTestReflexsByAnalyteAndTest(result);
         } else {
-            reflexesForResult = reflexResolver.getTestReflexesForResult(reflexBean.getResult());
+            reflexesForResult = reflexResolver.getTestReflexesForResult(result);
         }
         // A reflex names a measurement, not a test. Without this the Ct Value
         // rule is evaluated against the coded PCR Result saved beside it, and a
         // rule authored for one specimen fires on every specimen the test runs
         // on.
-        reflexesForResult = reflexesForResult.stream()
-                .filter(e -> ruleResultScope.matchesTrigger(reflexBean.getResult(), e.getTestId(), e.getComponentId(),
-                        e.getSampleTypeId()))
-                .filter(e -> isTestTriggeredByResult(e.getAddedTest(), reflexBean.getResult()))
+        return reflexesForResult.stream().filter(
+                e -> ruleResultScope.matchesTrigger(result, e.getTestId(), e.getComponentId(), e.getSampleTypeId()))
                 .collect(Collectors.toList());
-        return reflexesForResult;
     }
 
     private List<Analysis> handleUserSelectedReflexes(List<Analysis> parentAnalysisList, TestReflexBean reflexBean,
@@ -391,11 +413,11 @@ public class TestReflexUtil {
     }
 
     private List<Analysis> handleAutomaticReflexes(List<Analysis> parentAnalysisList, TestReflexBean reflexBean,
-            List<String> handledReflexIdList, String sysUserId) {
+            List<String> handledReflexIdList, Map<String, Set<String>> metConditionsBySample, String sysUserId) {
         // More than one reflex may be returned if more than one action
         // should be taken by the result
 
-        List<TestReflex> reflexesForResult = getReflexTests(reflexBean);
+        List<TestReflex> reflexesForResult = getReflexTests(reflexBean.getResult());
 
         List<Analysis> reflexAnalysises = new ArrayList<>();
         for (TestReflex reflexForResult : reflexesForResult) {
@@ -406,6 +428,12 @@ public class TestReflexUtil {
             }
 
             handledReflexIdList.add(reflexForResult.getId());
+
+            boolean needsAllConditions = needsAllConditions(reflexForResult);
+            if (needsAllConditions && !allConditionsHold(reflexForResult, metConditionsBySample.computeIfAbsent(
+                    reflexBean.getSample().getId(), id -> conditionsMetOnOrder(reflexBean.getSample())))) {
+                continue;
+            }
 
             List<TestReflex> siblingsOfResultReflex = getSiblings(reflexForResult);
 
@@ -420,10 +448,13 @@ public class TestReflexUtil {
             // All the conditions are satisfied so we can handle the
             // reflexes
             if (siblingsSatisfied) {
-                boolean allSibAnalysisCausedReflex = doAllAnalysisHaveReflex(parentAnalysisList, reflexBean);
+                // Each condition of an ALL rule has its own row for the same
+                // added test, so the test may already be on the order.
+                boolean failOnDuplicateTest = needsAllConditions
+                        || doAllAnalysisHaveReflex(parentAnalysisList, reflexBean);
 
                 Optional<Analysis> newAnalysis = addReflexTest(reflexForResult, reflexBean.getResult(),
-                        patientIdOf(reflexBean), reflexBean.getSample(), true, true, null, allSibAnalysisCausedReflex,
+                        patientIdOf(reflexBean), reflexBean.getSample(), true, true, null, failOnDuplicateTest,
                         sysUserId);
                 if (newAnalysis.isPresent()) {
                     reflexAnalysises.add(newAnalysis.get());
@@ -438,7 +469,7 @@ public class TestReflexUtil {
                             && !siblingReflex.getActionScriptletId().equals(reflexForResult.getActionScriptletId());
 
                     newAnalysis = addReflexTest(siblingReflex, reflexBean.getResult(), patientIdOf(reflexBean),
-                            reflexBean.getSample(), addTest, handleAction, null, allSibAnalysisCausedReflex, sysUserId);
+                            reflexBean.getSample(), addTest, handleAction, null, failOnDuplicateTest, sysUserId);
                     if (newAnalysis.isPresent()) {
                         reflexAnalysises.add(newAnalysis.get());
                     }
@@ -458,12 +489,14 @@ public class TestReflexUtil {
         if (reflexTest.getRelation() == null) {
             return false;
         }
-        // a blanked value (e.g. a rejected result, OGC-1023) can trigger nothing —
+        // a blanked value (e.g. a rejected result, OGC-1023) or one that is not a
+        // plain number ("<5") can trigger nothing —
         // parsing it would throw and fail the whole save
-        if (GenericValidator.isBlankOrNull(result.getValue())
+        if (!BoundedDecimal.isBoundedDecimal(StringUtils.trimToEmpty(result.getValue()))
                 || GenericValidator.isBlankOrNull(reflexTest.getNonDictionaryValue())) {
             return false;
         }
+        boolean rangeKnown = result.getMinNormal() != null && result.getMaxNormal() != null;
         switch (reflexTest.getRelation()) {
         case EQUALS:
             return Double.valueOf(reflexTest.getNonDictionaryValue()).equals(Double.valueOf(result.getValue()));
@@ -478,10 +511,10 @@ public class TestReflexUtil {
         case LESS_THAN_OR_EQUAL:
             return Double.valueOf(reflexTest.getNonDictionaryValue()) >= Double.valueOf(result.getValue());
         case INSIDE_NORMAL_RANGE:
-            return Double.valueOf(result.getValue()) >= result.getMinNormal()
+            return rangeKnown && Double.valueOf(result.getValue()) >= result.getMinNormal()
                     && Double.valueOf(result.getValue()) <= result.getMaxNormal();
         case OUTSIDE_NORMAL_RANGE:
-            return !(Double.valueOf(result.getValue()) >= result.getMinNormal()
+            return rangeKnown && !(Double.valueOf(result.getValue()) >= result.getMinNormal()
                     && Double.valueOf(result.getValue()) <= result.getMaxNormal());
         case BETWEEN:
             String value1 = reflexTest.getNonDictionaryValue().split("-")[0];
@@ -708,7 +741,7 @@ public class TestReflexUtil {
 
     private boolean duplicateTest(String newTestId, Analysis existingAnalysis, Analysis newAnalysis) {
         return newTestId.equals(existingAnalysis.getTest().getId())
-                && existingAnalysis.getSampleTypeName().equals(newAnalysis.getSampleTypeName());
+                && Objects.equals(existingAnalysis.getSampleTypeName(), newAnalysis.getSampleTypeName());
     }
 
     private void markSibAnalysisAsParent(List<Analysis> parentAnalysisList, String sysUserId) {
@@ -865,48 +898,48 @@ public class TestReflexUtil {
     }
 
     public boolean doesDictionaryRelationRulesForReflexApply(Test potentialReflexTest, Result potentialTriggerResult) {
-        return reflexResolver.getTestReflexsByAnalyteAndTest(potentialTriggerResult).stream().anyMatch(reflexTest -> {
-            if (reflexTest.getAddedTest().getId().equals(potentialReflexTest.getId())) {
-                if (reflexTest.getRelation() != null) {
-                    switch (reflexTest.getRelation()) {
-                    case EQUALS:
-                        if (reflexTest.getTestResult().getValue().equals(potentialTriggerResult.getValue())) {
-                            return true;
-                        }
-                        break;
-                    case NOT_EQUALS:
-                        if (!(reflexTest.getTestResult().getValue().equals(potentialTriggerResult.getValue()))) {
-                            return true;
-                        }
-                        break;
-                    case INSIDE_NORMAL_RANGE:
-                        List<ResultLimit> resultLimits = SpringContext.getBean(ResultLimitService.class)
-                                .getResultLimits(potentialTriggerResult.getTestResult().getTest());
-                        if (!resultLimits.isEmpty()
-                                && StringUtils.isNotBlank(resultLimits.get(0).getDictionaryNormalId())) {
-                            if (potentialTriggerResult.getValue().equals(resultLimits.get(0).getDictionaryNormalId())) {
-                                return true;
-                            }
-                        }
-                        break;
-                    case OUTSIDE_NORMAL_RANGE:
-                        List<ResultLimit> limits = SpringContext.getBean(ResultLimitService.class)
-                                .getResultLimits(potentialTriggerResult.getTestResult().getTest());
-                        if (!limits.isEmpty() && StringUtils.isNotBlank(limits.get(0).getDictionaryNormalId())) {
-                            if (!(potentialTriggerResult.getValue().equals(limits.get(0).getDictionaryNormalId()))) {
-                                return true;
-                            }
-                        }
-                        break;
-                    default:
-                        break;
-                    }
+        return reflexResolver.getTestReflexsByAnalyteAndTest(potentialTriggerResult).stream()
+                .anyMatch(reflexTest -> reflexTest.getAddedTest().getId().equals(potentialReflexTest.getId())
+                        && applyDictionaryRelationRulesForReflex(reflexTest, potentialTriggerResult));
+    }
+
+    private boolean applyDictionaryRelationRulesForReflex(TestReflex reflexTest, Result result) {
+        if (reflexTest.getRelation() == null) {
+            return false;
+        }
+        switch (reflexTest.getRelation()) {
+        case EQUALS:
+            if (reflexTest.getTestResult().getValue().equals(result.getValue())) {
+                return true;
+            }
+            break;
+        case NOT_EQUALS:
+            if (!(reflexTest.getTestResult().getValue().equals(result.getValue()))) {
+                return true;
+            }
+            break;
+        case INSIDE_NORMAL_RANGE:
+            List<ResultLimit> resultLimits = SpringContext.getBean(ResultLimitService.class)
+                    .getResultLimits(result.getTestResult().getTest());
+            if (!resultLimits.isEmpty() && StringUtils.isNotBlank(resultLimits.get(0).getDictionaryNormalId())) {
+                if (result.getValue().equals(resultLimits.get(0).getDictionaryNormalId())) {
+                    return true;
                 }
             }
-
-            return false;
-
-        });
+            break;
+        case OUTSIDE_NORMAL_RANGE:
+            List<ResultLimit> limits = SpringContext.getBean(ResultLimitService.class)
+                    .getResultLimits(result.getTestResult().getTest());
+            if (!limits.isEmpty() && StringUtils.isNotBlank(limits.get(0).getDictionaryNormalId())) {
+                if (!(result.getValue().equals(limits.get(0).getDictionaryNormalId()))) {
+                    return true;
+                }
+            }
+            break;
+        default:
+            break;
+        }
+        return false;
     }
 
     private boolean doesNumericRulesForReflexApply(Test potentialReflexTest, Result potentialTriggerResult) {

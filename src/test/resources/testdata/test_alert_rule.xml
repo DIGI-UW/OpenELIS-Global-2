@@ -28,10 +28,10 @@
     <unit_of_measure id="2" name="g/L"
         description="Grams per liter" />
 
-    <method id="1" name="Spectrophotometry"
+    <method id="1" name="Spectrophotometry" code="SPECTROPHOTOMETR"
         description="Spectrophotometric method"
         lastupdated="2025-01-01 00:00:00" />
-    <method id="2" name="Dipstick"
+    <method id="2" name="Dipstick" code="DIPSTICK"
         description="Dipstick urinalysis method"
         lastupdated="2025-01-01 00:00:00" />
 
