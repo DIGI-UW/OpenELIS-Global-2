@@ -682,7 +682,8 @@ public class TestCalculatedUtil {
      * A row whose test has since been cancelled or rejected, or sits on a rejected
      * tube, does not write again: rewriting it put the test back on the worklist
      * the lab had taken it off. When the lab ordered the test again where the value
-     * goes, the row moves to that test and fills it.
+     * goes, the row moves to that test and fills it. A row that has written nothing
+     * writes nothing on a tube the lab took the resulting test off.
      */
     private Analysis evaluate(ResultCalculation resultCalculation, Calculation calculation,
             CalculationExpression expression, ResultSet resultSet, SampleItem home, String sysUserId) {
@@ -694,6 +695,8 @@ public class TestCalculatedUtil {
                 return null;
             }
             resultCalculation.setResult(null);
+        } else if (storedResult(resultCalculation) == null && takenOff(resultSet.result, calculation, home)) {
+            return null;
         }
         boolean isMissingParams = hasUnboundOperand(resultCalculation);
         for (Map.Entry<Integer, Integer> entry : resultCalculation.getOperandResultMap().entrySet()) {
@@ -783,10 +786,23 @@ public class TestCalculatedUtil {
      * A calculated result that a user has just saved a value on is theirs from then
      * on: the calculation lets go of the row, so a later change to one of its
      * inputs does not write over what they entered.
+     *
+     * <p>
+     * A result saved as rejected ("Reject result") stays with its row, so the rule
+     * goes on leaving the rejected test alone; letting it go made the next
+     * correction of the input write into the rejected test, or add a new one on the
+     * input's tube. The analysis is read as this save stored it: the result the
+     * page hands over still carries the copy loaded before the rejection.
      */
     private void releaseResultsSavedByHand(List<ResultSet> resultSetList) {
         for (ResultSet resultSet : resultSetList) {
             if (resultSet.result == null || resultSet.result.getId() == null) {
+                continue;
+            }
+            Analysis savedOn = resultSet.result.getAnalysis() == null || resultSet.result.getAnalysis().getId() == null
+                    ? null
+                    : analysisService.get(resultSet.result.getAnalysis().getId());
+            if (savedOn != null && !isLive(savedOn)) {
                 continue;
             }
             for (ResultCalculation owner : resultcalculationService
@@ -839,19 +855,50 @@ public class TestCalculatedUtil {
         if (currentAnalysis == null || calculation.getTestId() == null) {
             return null;
         }
-        Test test = testService.get(calculation.getTestId().toString());
-        SampleItem targetItem = null;
+        SampleItem targetItem = destinationTube(currentAnalysis, calculation, home);
+        if (targetItem == null) {
+            return null;
+        }
+        return orderedTargetAnalysis(currentAnalysis, testService.get(calculation.getTestId().toString()), targetItem);
+    }
+
+    /**
+     * The existing tube the value goes on: its own tube when it may be written
+     * there, else the order's tube of the type the calculation reports on, else the
+     * trigger's tube; null when the order has no such tube yet.
+     */
+    private SampleItem destinationTube(Analysis currentAnalysis, Calculation calculation, SampleItem home) {
         if (placeable(home, calculation)) {
-            targetItem = home;
-        } else if (calculation.getSampleId() != null) {
-            targetItem = currentAnalysis.getSampleItem() == null ? null
+            return home;
+        }
+        if (calculation.getSampleId() != null) {
+            return currentAnalysis.getSampleItem() == null ? null
                     : ruleResultScope.sampleItemForTarget(currentAnalysis.getSampleItem().getSample(),
                             calculation.getSampleId().toString());
-            if (targetItem == null) {
-                return null;
-            }
         }
-        return orderedTargetAnalysis(currentAnalysis, test, targetItem);
+        return currentAnalysis.getSampleItem();
+    }
+
+    /**
+     * Whether the lab took the resulting test off the tube the value goes on: the
+     * tube carries it, and every copy there is cancelled or rejected. A rule then
+     * writes nothing there, rather than filling the rejected test or adding the
+     * test back as a calculated one.
+     */
+    private boolean takenOff(Result trigger, Calculation calculation, SampleItem home) {
+        Analysis currentAnalysis = trigger.getAnalysis();
+        if (currentAnalysis == null || calculation.getTestId() == null) {
+            return false;
+        }
+        SampleItem tube = destinationTube(currentAnalysis, calculation, home);
+        if (tube == null || tube.getId() == null) {
+            return false;
+        }
+        String test = calculation.getTestId().toString();
+        List<Analysis> copies = analysisService.getAnalysesBySampleItem(tube).stream()
+                .filter(analysis -> analysis.getTest() != null && test.equals(analysis.getTest().getId()))
+                .collect(Collectors.toList());
+        return !copies.isEmpty() && copies.stream().noneMatch(TestCalculatedUtil::isLive);
     }
 
     /**
@@ -1338,10 +1385,11 @@ public class TestCalculatedUtil {
 
     /**
      * The analysis the order already holds for the calculation's resulting test on
-     * the target specimen. A calculation that writes another component of the test
-     * it reads writes into that same analysis, and a calculation whose resulting
-     * test was ordered fills that order; creating a second analysis instead left
-     * the ordered one empty forever and printed the test twice on the report.
+     * the target specimen, never one cancelled or rejected (a rejected one was
+     * filled again). A calculation that writes another component of the test it
+     * reads writes into that same analysis, and a calculation whose resulting test
+     * was ordered fills that order; creating a second analysis instead left the
+     * ordered one empty forever and printed the test twice on the report.
      */
     private Analysis orderedTargetAnalysis(Analysis currentAnalysis, Test test, SampleItem targetItem) {
         SampleItem item = targetItem != null ? targetItem : currentAnalysis.getSampleItem();
@@ -1356,10 +1404,8 @@ public class TestCalculatedUtil {
         if (item.getId() == null) {
             return null;
         }
-        String canceled = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
         for (Analysis ordered : analysisService.getAnalysesBySampleItem(item)) {
-            if (ordered.getTest() != null && test.getId().equals(ordered.getTest().getId())
-                    && !canceled.equals(ordered.getStatusId())) {
+            if (ordered.getTest() != null && test.getId().equals(ordered.getTest().getId()) && isLive(ordered)) {
                 return ordered;
             }
         }

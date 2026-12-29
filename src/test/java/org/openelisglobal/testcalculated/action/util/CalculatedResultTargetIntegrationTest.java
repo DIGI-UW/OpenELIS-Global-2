@@ -10,16 +10,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.Hibernate;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.testcalculated.service.TestCalculationService;
@@ -54,6 +58,8 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     private TestCalculationService calculationService;
     @Autowired
     private ResultService resultService;
+    @Autowired
+    private AnalysisService analysisService;
     @Autowired
     private PatientService patientService;
     @Autowired
@@ -1245,6 +1251,139 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
         assertEquals(List.of(itemId + "="), byTube(THIRD_TEST));
         assertEquals(rejected, statusOf(third));
+    }
+
+    /**
+     * OGC-1822 walk of review round 2: "Reject result" is a save of the calculated
+     * result, and a save let the calculation go of the result as typed by hand, so
+     * the next correction of the input wrote into the rejected test (21 then 7 gave
+     * 14 on a Technical Rejected test).
+     */
+    @Test
+    public void aCalculatedTestRejectedOnTheResultsPageIsNotWrittenAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        rejectOnTheResultsPage(glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '7' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(List.of(itemId + "="), glucoseByTube());
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalRejected), statusOf(glucoseAnalysis));
+    }
+
+    /**
+     * With the resulting test ordered on tube 1 and its input on tube 2, rejecting
+     * the test on the Results page and correcting the input added a new one on tube
+     * 2, as cancelling it did.
+     */
+    @Test
+    public void aCalculatedTestRejectedOnAnotherTubeIsNotAddedAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("DELETE FROM clinlims.result WHERE id = ?", operandResult);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", pcrAnalysis);
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+        runCalculations(secondOperand);
+        assertEquals(List.of(itemId + "=40"), glucoseByTube());
+        rejectOnTheResultsPage(glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '25' WHERE id = ?", secondOperand);
+        runCalculations(secondOperand);
+
+        assertEquals("no Glucose is added", List.of(itemId + "="), glucoseByTube());
+    }
+
+    /**
+     * A calculated test rejected and then ordered again on the same tube: the one
+     * ordered again is filled, and the rejected one stays empty.
+     */
+    @Test
+    public void aCalculatedTestRejectedAndOrderedAgainFillsTheNewOne() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        rejectOnTheResultsPage(glucoseAnalysis);
+        long again = insertAnalysis(GLUCOSE_TEST, notStarted);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals("the rejected one stays empty", "", plain(valueOn(glucoseAnalysis)));
+        assertEquals("the one ordered again is filled", "30", plain(valueOn(again)));
+    }
+
+    /**
+     * A row already let go by such a save before this fix still does not write into
+     * the rejected test it had written.
+     */
+    @Test
+    public void aRowLetGoByARejectionDoesNotWriteIntoTheRejectedTest() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.TechnicalRejected), glucoseAnalysis);
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE analysis_id = ?", glucoseAnalysis);
+        jdbc.update("UPDATE clinlims.result_calculation SET result_id = NULL WHERE result_id ="
+                + " (SELECT id FROM clinlims.result WHERE analysis_id = ?)", glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '7' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(List.of(itemId + "="), glucoseByTube());
+    }
+
+    /**
+     * The resulting test the lab cancelled before its input had a value is not
+     * added back as a calculated test on that tube.
+     */
+    @Test
+    public void aCalculatedTestCancelledBeforeItsInputIsNotAddedBack() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+
+        runCalculations();
+
+        assertEquals(List.of(), glucoseByTube());
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject("SELECT count(*)::int FROM clinlims.analysis a JOIN"
+                        + " clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?",
+                        Integer.class, GLUCOSE_TEST, sampleId));
+    }
+
+    /**
+     * The save "Reject result" makes, as the Results page makes it: the page loads
+     * the result before the save, and the save marks the analysis Technical
+     * Rejected, clears the value and runs the rules on that result, whose analysis
+     * is still the copy loaded before the rejection.
+     */
+    private void rejectOnTheResultsPage(long analysisId) {
+        String resultId = jdbc.queryForObject("SELECT id::text FROM clinlims.result WHERE analysis_id = ?",
+                String.class, analysisId);
+        Result loadedByThePage = new TransactionTemplate(transactionManager).execute(status -> {
+            Result result = resultService.get(resultId);
+            Hibernate.initialize(result.getTestResult());
+            Hibernate.initialize(result.getAnalysis());
+            Hibernate.initialize(result.getAnalysis().getTest());
+            Hibernate.initialize(result.getAnalysis().getSampleItem());
+            Hibernate.initialize(result.getAnalysis().getSampleItem().getSample());
+            return result;
+        });
+        loadedByThePage.setValue("");
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            Analysis analysis = analysisService.get(String.valueOf(analysisId));
+            analysis.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalRejected));
+            analysis.setSysUserId(userId);
+            analysisService.update(analysis);
+            Result saved = resultService.get(resultId);
+            saved.setValue("");
+            saved.setSysUserId(userId);
+            resultService.update(saved);
+            testCalculatedUtil.addNewTestsToDBForCalculatedTests(
+                    List.of(new ResultSet(loadedByThePage, null, null, patientService.get(String.valueOf(patientId)),
+                            sampleService.get(String.valueOf(sampleId)), new HashMap<>(), false)),
+                    userId);
+        });
     }
 
     /**
