@@ -101,3 +101,17 @@ Promonocytes%. Manual,N,,,1,Y,Y,N,3,,
 Monocytes%. Manual,N,,,1,Y,Y,N,3,,
 NRBCs%. Manual,N,,,1,Y,Y,N,3,,
 Reticulocytes%. Manual,N,,,1,Y,Y,N,3,,
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,
+Ebola PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,EBOV
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,EBOV
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,IC
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,N,,,IC
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,
+Marburg PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,MARV
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,MARV
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,IC
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,N,,,IC

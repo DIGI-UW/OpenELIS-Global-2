@@ -48,6 +48,7 @@ public class AnalyzerAdoptionServiceTest {
     @Before
     public void analyzerOnRevisionOne() throws Exception {
         mapping = new AnalyzerMapping();
+        mapping.setAnalyzer(analyzer);
         mapping.setId("71");
         mapping.setProfileId("site.adoption");
         mapping.setProfileRevision(1);

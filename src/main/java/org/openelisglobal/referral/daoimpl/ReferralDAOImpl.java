@@ -20,6 +20,7 @@ import java.util.List;
 import org.apache.commons.lang3.ObjectUtils;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
+import org.hibernate.query.NativeQuery;
 import org.hibernate.query.Query;
 import org.openelisglobal.common.daoimpl.BaseDAOImpl;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -157,6 +158,22 @@ public class ReferralDAOImpl extends BaseDAOImpl<Referral, String> implements Re
             handleException(e, "getAllReferralsByStatus");
         }
         return null;
+    }
+
+    @Override
+    public void setFhirSendPending(String referralId, boolean pending) {
+        entityManager.createNativeQuery("UPDATE clinlims.referral SET fhir_send_pending = :pending WHERE id = :id")
+                .unwrap(NativeQuery.class).addSynchronizedEntityClass(Referral.class).setParameter("pending", pending)
+                .setParameter("id", Integer.valueOf(referralId)).executeUpdate();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getReferralIdsAwaitingFhirSend(int maxResults) {
+        return entityManager
+                .createQuery("select r.id from Referral r where r.fhirSendPending = true and r.status = :status"
+                        + " order by r.id", String.class)
+                .setParameter("status", ReferralStatus.REQUESTED).setMaxResults(maxResults).getResultList();
     }
 
     @Transactional(readOnly = true)

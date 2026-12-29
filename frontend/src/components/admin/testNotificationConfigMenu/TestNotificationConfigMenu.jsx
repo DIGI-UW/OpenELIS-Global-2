@@ -192,14 +192,12 @@ function TestNotificationConfigMenu() {
   }
 
   function testNotificationConfigMenuSavePostCallBack(res) {
-    if (res) {
+    if (res && !res.status) {
       addNotification({
         title: intl.formatMessage({
           id: "notification.title",
         }),
-        message: intl.formatMessage({
-          id: "notification.user.post.save.success",
-        }),
+        message: intl.formatMessage({ id: "save.success" }),
         kind: NotificationKinds.success,
       });
       setNotificationVisible(true);
