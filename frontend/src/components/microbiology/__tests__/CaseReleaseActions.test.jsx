@@ -137,6 +137,76 @@ it("says nothing changed when a partial release would repeat the last one", asyn
   ).toBeInTheDocument();
 });
 
+const renderWithCurrentStep = (detail, readiness, extra = {}) => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi.fn().mockResolvedValue(readiness),
+    releaseReport: vi.fn().mockResolvedValue({}),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <p id="microbiology-case-current-step" tabIndex={-1}>
+        Final report released
+      </p>
+      <CaseReleaseActions
+        detail={detail}
+        service={service}
+        readiness={readiness}
+        onReleased={vi.fn().mockResolvedValue()}
+        {...extra}
+      />
+    </IntlProvider>,
+  );
+  return service;
+};
+
+it("after a final release moves focus to the case's current step", async () => {
+  const service = renderWithCurrentStep(
+    { id: "c1", canValidate: true },
+    { finalReleaseReady: true, blockers: [] },
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.finalRelease"],
+    }),
+  );
+  const confirm = await within(await screen.findByRole("dialog")).findByRole(
+    "button",
+    { name: messages["microbiology.release.final.confirm"] },
+  );
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+
+  await waitFor(() => expect(service.releaseReport).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(
+      document.getElementById("microbiology-case-current-step"),
+    ).toHaveFocus(),
+  );
+});
+
+it("a partial release returns focus to its button", async () => {
+  renderWithCurrentStep(
+    { id: "c1", canWrite: true },
+    { finalReleaseReady: false, blockers: [] },
+    { partialReady: true },
+  );
+  const partial = screen.getByRole("button", {
+    name: messages["microbiology.m6.partialRelease"],
+  });
+  partial.focus();
+  fireEvent.click(partial);
+  const confirm = await within(await screen.findByRole("dialog")).findByRole(
+    "button",
+    { name: "Release partial" },
+  );
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+
+  await waitFor(() => expect(partial).toHaveFocus());
+});
+
 it("asks to confirm release when validated AST results are not selected for report", async () => {
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
