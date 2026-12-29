@@ -1,8 +1,10 @@
 package org.openelisglobal.testcatalog.controller;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
 import java.util.UUID;
 import org.junit.After;
 import org.junit.Before;
@@ -24,6 +26,7 @@ import org.openelisglobal.testcatalog.controller.rest.TestCatalogEditorRestContr
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultinterpretation.service.TestResultInterpretationService;
+import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -251,6 +254,21 @@ public class TestCatalogEditorPanelsIntegrationTest extends BaseWebContextSensit
         assertEquals(Integer.valueOf(9), find(loaded, panelAId).position);
         assertEquals(Long.valueOf(1L), membershipRowCount(panelAId));
         assertEquals(Long.valueOf(0L), membershipRowCount(panelBId));
+    }
+
+    /**
+     * OGC-1798: the Panels section sends no position for a row the user did not
+     * touch. Saving leaves this test where it stands in that panel, and a panel
+     * joined without a position takes the test after its positioned tests, never at
+     * the panel's row number in this test's list.
+     */
+    @org.junit.Test
+    public void aMembershipSavedWithoutAPositionKeepsItsPlace() {
+        put(membership(panelAId, 5));
+        put(membership(panelAId, null), membership(panelBId, null));
+        TestPanelsResponse loaded = controller.getTestPanels(testId()).getBody();
+        assertEquals("the untouched panel", Integer.valueOf(5), find(loaded, panelAId).position);
+        assertNull("the panel joined without a position", find(loaded, panelBId).position);
     }
 
     @org.junit.Test
@@ -667,6 +685,69 @@ public class TestCatalogEditorPanelsIntegrationTest extends BaseWebContextSensit
             jdbc.update("DELETE FROM clinlims.sampletype_test WHERE id = 952226");
             jdbc.update("DELETE FROM clinlims.panel WHERE id = ?", Long.parseLong(panelId));
         }
+    }
+
+    /**
+     * OGC-1798: the lab-order search reads a panel's sample types through the
+     * sample-type cache, which holds active panels only. A panel that gains a test
+     * from either side of the one model, and a new panel that its first test
+     * activates, are seen through a cache that was built before the write.
+     */
+    @Test
+    public void panelWritesAreSeenThroughTheSampleTypeCacheAtOnce() throws Exception {
+        com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+        String sampleTypeId = String.valueOf(ensureSampleType());
+        jdbc.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id) VALUES (952227, ?, ?)",
+                Long.parseLong(sampleTypeId), TEST_ID);
+        String createdPanelId = null;
+        try {
+            typeOfSampleService.getTypeOfSampleForPanelId(panelAId);
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .put("/rest/test-catalog/panels/" + panelAId + "/tests")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .content("{\"tests\":[{\"testId\":\"" + testId() + "\",\"position\":1}]}").session(authedSession()))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            assertEquals("the panel given a test", List.of(sampleTypeId), cachedSampleTypeIds(panelAId));
+
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .put("/rest/test-catalog/tests/" + testId() + "/panels")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .content("{\"memberships\":[{\"panelId\":\"" + panelAId + "\",\"position\":1},{\"panelId\":\""
+                            + panelBId + "\",\"position\":2}]}")
+                    .session(authedSession()))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            assertEquals("the panel the test joins", List.of(sampleTypeId), cachedSampleTypeIds(panelBId));
+
+            org.springframework.test.web.servlet.MvcResult created = mockMvc
+                    .perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .post("/rest/test-catalog/panels")
+                            .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"PanelsIT Cached\",\"active\":false}").session(authedSession()))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                    .andReturn();
+            createdPanelId = json.readTree(created.getResponse().getContentAsString()).get("id").asText();
+            typeOfSampleService.getTypeOfSampleForPanelId(panelAId);
+            mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .put("/rest/test-catalog/panels/" + createdPanelId + "/tests")
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .content("{\"tests\":[{\"testId\":\"" + testId() + "\",\"position\":1}],\"autoActivate\":true}")
+                    .session(authedSession()))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            assertEquals("the new panel its first test activates", List.of(sampleTypeId),
+                    cachedSampleTypeIds(createdPanelId));
+        } finally {
+            if (createdPanelId != null) {
+                jdbc.update("DELETE FROM clinlims.sampletype_panel WHERE panel_id = ?", Long.parseLong(createdPanelId));
+                jdbc.update("DELETE FROM clinlims.panel_item WHERE panel_id = ?", Long.parseLong(createdPanelId));
+                jdbc.update("DELETE FROM clinlims.panel WHERE id = ?", Long.parseLong(createdPanelId));
+            }
+            jdbc.update("DELETE FROM clinlims.sampletype_test WHERE id = 952227");
+        }
+    }
+
+    private List<String> cachedSampleTypeIds(String panelId) {
+        List<TypeOfSample> types = typeOfSampleService.getTypeOfSampleForPanelId(panelId);
+        return types == null ? List.of() : types.stream().map(TypeOfSample::getId).toList();
     }
 
     /**
