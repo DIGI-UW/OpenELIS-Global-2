@@ -867,6 +867,25 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("RR", reports.preview(tb.caseId()).classification);
     }
 
+    @Test
+    public void aMolecularComponentHiddenFromTheReportStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        em.createQuery("from TestResultComponent where testId = :test",
+                org.openelisglobal.testresultcomponent.valueholder.TestResultComponent.class)
+                .setParameter("test",
+                        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId())
+                                .getTest().getId())
+                .getSingleResult().setShowOnReport(false);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        var report = reports.preview(tb.caseId());
+        assertEquals("INCOMPLETE", report.classification);
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .noneMatch(row -> "Rifampicin resistant".equals(row.getText())));
+    }
+
     private void keepInTheLab(TbCase tb) {
         em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId()).getTest()
                 .setInLabOnly(true);

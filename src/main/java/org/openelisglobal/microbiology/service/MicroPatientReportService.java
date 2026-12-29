@@ -107,7 +107,7 @@ public class MicroPatientReportService {
                 var component = definitions.stream()
                         .filter(d -> componentId == null ? d.getIsPrimary() : d.getId().equals(componentId)).findFirst()
                         .orElse(null);
-                if (component != null && !component.getIsPrimary() && !component.getShowOnReport())
+                if (!shown(component))
                     continue;
                 if (componentId != null && component == null)
                     throw new IllegalStateException("REPORT_COMPONENT_UNAVAILABLE");
@@ -220,6 +220,10 @@ public class MicroPatientReportService {
      */
     public static boolean onPatientReport(Analysis analysis) {
         return !analysis.getTest().isInLabOnly();
+    }
+
+    static boolean shown(org.openelisglobal.testresultcomponent.valueholder.TestResultComponent component) {
+        return component == null || component.getIsPrimary() || component.getShowOnReport();
     }
 
     public static boolean selected(MicroCaseAnalysis link) {

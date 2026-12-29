@@ -10,6 +10,7 @@ import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroDstForm;
 import org.openelisglobal.microbiology.valueholder.*;
 import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,11 +27,12 @@ public class MicroDstService {
     private final ResultService results;
     private final IStatusService statuses;
     private final MicroCaseAuthorizationService authorization;
+    private final TestResultComponentService components;
 
     public MicroDstService(MicroIsolateDAO isolates, MicroOrganismDAO organisms, MicroAntibioticDAO antibiotics,
             MicroAstReportChoiceService choices, MicroCaseAnalysisDAO links, MicroMolecularDstBindingDAO bindings,
             MicroDstResolutionDAO resolutions, ResultService results, IStatusService statuses,
-            MicroCaseAuthorizationService authorization) {
+            MicroCaseAuthorizationService authorization, TestResultComponentService components) {
         this.isolates = isolates;
         this.organisms = organisms;
         this.antibiotics = antibiotics;
@@ -41,6 +43,7 @@ public class MicroDstService {
         this.results = results;
         this.statuses = statuses;
         this.authorization = authorization;
+        this.components = components;
     }
 
     public MicroDstForm evaluate(String caseId) {
@@ -84,6 +87,7 @@ public class MicroDstService {
                 continue;
             boolean hide = printed
                     && !(MicroPatientReportService.selected(link) && MicroPatientReportService.onPatientReport(a));
+            var definitions = components.getComponentsByTestId(a.getTest().getId());
             for (var result : results.getResultsByAnalysis(a)) {
                 if (result.getTestResult() == null || result.getTestResult().getComponentId() == null)
                     continue;
@@ -95,7 +99,8 @@ public class MicroDstService {
                                         : "INDETERMINATE";
                         var molecular = new MicroDstForm.Evidence("MOLECULAR", result.getId(), interpretation);
                         evidence.computeIfAbsent(b.getAntibioticId(), x -> new ArrayList<>()).add(molecular);
-                        if (hide)
+                        if (hide || printed && !MicroPatientReportService.shown(definitions.stream()
+                                .filter(d -> d.getId().equals(b.getComponentId())).findFirst().orElse(null)))
                             hidden.add(molecular);
                     }
             }
