@@ -157,9 +157,20 @@ public class MicrobiologyTestFixtures {
         lab.setMlsSentinelLabFlag("N");
         lab.setSysUserId(defaultUserId());
         fixtureOrganizations.insert(lab);
-        fixtureOrganizations.linkOrganizationAndType(lab,
-                fixtureOrganizationTypes.getOrganizationTypeByName("referralLab").getId());
+        fixtureOrganizations.linkOrganizationAndType(lab, referralLabType().getId());
         return lab;
+    }
+
+    private org.openelisglobal.organization.valueholder.OrganizationType referralLabType() {
+        var type = fixtureOrganizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(defaultUserId());
+            fixtureOrganizationTypes.insert(type);
+        }
+        return type;
     }
 
     public String defaultUserId() {
