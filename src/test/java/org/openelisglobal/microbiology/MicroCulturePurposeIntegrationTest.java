@@ -218,4 +218,24 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
                 .contentType(MediaType.APPLICATION_JSON).content(purpose("bad code", "Bad")))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    public void thePurposeNewCasesDefaultToCannotBeMadeUnavailable() throws Exception {
+        var session = administrator();
+        for (String code : new String[] { "DIAGNOSTIC", "ROUTINE_MONITORING" }) {
+            String rows = mockMvc.perform(
+                    get(ADMIN_PURPOSES).param("q", code).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String id = com.jayway.jsonpath.JsonPath.read(rows, "$.rows[0].id");
+
+            mockMvc.perform(patch(ADMIN_PURPOSES + "/" + id + "/active").param("active", "false")
+                    .requestAttr(IActionConstants.USER_SESSION_DATA, session)).andExpect(status().isBadRequest());
+            mockMvc.perform(put(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(purpose(code, "Default").replace("\"active\":true", "\"active\":false")))
+                    .andExpect(status().isBadRequest());
+        }
+        assertTrue(purposes.options(false).contains("DIAGNOSTIC"));
+        assertTrue(purposes.options(true).contains("ROUTINE_MONITORING"));
+    }
 }

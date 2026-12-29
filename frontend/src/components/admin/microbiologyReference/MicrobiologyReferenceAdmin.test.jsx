@@ -506,6 +506,42 @@ describe("microbiology reference administration", () => {
     ).toBeDisabled();
   });
 
+  it("says why a reference entry could not be made unavailable", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    setReferenceActive.mockRejectedValue(
+      new Error("New cases default to this purpose"),
+    );
+    getReferenceItem.mockResolvedValue({
+      id: "purpose-1",
+      code: "DIAGNOSTIC",
+      displayName: "Diagnostic",
+      active: true,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "deactivate:purpose-1" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Deactivate$/ }));
+
+    expect(
+      await screen.findByText("New cases default to this purpose"),
+    ).toBeInTheDocument();
+  });
+
   it("renders Patient Origins as a read-only Carbon reference list", async () => {
     const setQuery = vi.fn();
     getReferencePage.mockResolvedValue({
