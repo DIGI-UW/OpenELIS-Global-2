@@ -343,9 +343,11 @@ public class TestReflexUtil {
 
     /**
      * Whether the tube the generated test goes on already holds that test
-     * (OGC-1821). The triggering analysis does not count, so a test whose rule
-     * orders it again gets its repeat, and neither does one cancelled or rejected,
-     * so a cancelled test can be ordered again.
+     * (OGC-1821). The triggering analysis and the analyses it was reflexed from do
+     * not count, so a rule that orders a test again gets its repeat, directly or
+     * after a confirmation the test itself ordered; a test already twice in that
+     * line is not added a third time, so a repeat stops after one. One cancelled or
+     * rejected does not count either, so a cancelled test can be ordered again.
      */
     private boolean testOnItsSpecimen(Analysis newAnalysis, Analysis trigger) {
         if (newAnalysis == null || newAnalysis.getSampleItem() == null || newAnalysis.getSampleItem().getId() == null) {
@@ -353,10 +355,20 @@ public class TestReflexUtil {
         }
         Set<String> notCounted = cancelledOrRejected();
         String testId = newAnalysis.getTest().getId();
-        String triggerId = trigger == null ? null : trigger.getId();
+        Set<String> line = new HashSet<>();
+        int timesInLine = 0;
+        for (Analysis link = trigger; link != null && link.getId() != null
+                && line.add(link.getId()); link = link.getParentAnalysis()) {
+            if (link.getTest() != null && testId.equals(link.getTest().getId())) {
+                timesInLine++;
+            }
+        }
+        if (timesInLine > 1) {
+            return true;
+        }
         return analysisService.getAnalysesBySampleItem(newAnalysis.getSampleItem()).stream()
                 .anyMatch(analysis -> analysis.getTest() != null && testId.equals(analysis.getTest().getId())
-                        && !analysis.getId().equals(triggerId) && !notCounted.contains(analysis.getStatusId()));
+                        && !line.contains(analysis.getId()) && !notCounted.contains(analysis.getStatusId()));
     }
 
     /** Whether the result meets the condition of this one reflex. */

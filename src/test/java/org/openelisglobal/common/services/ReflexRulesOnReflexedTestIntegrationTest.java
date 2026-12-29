@@ -153,6 +153,37 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
         assertEquals(List.of(SCREEN, CONFIRM), addedTests(runReflexes(result(screen, SCREEN, POSITIVE))));
     }
 
+    /**
+     * OGC-1821: only the triggering analysis was left out of the check for a test
+     * already on the tube, so a confirmation that orders the screen again found the
+     * screen it was reflexed from and added nothing.
+     */
+    @Test
+    public void aConfirmationThatOrdersTheScreenAgainGetsTheRepeat() {
+        rule(MIDDLE, POSITIVE, SCREEN);
+        newOrder();
+        long screen = analysis(SCREEN, null);
+        long confirmation = analysis(MIDDLE, screen);
+
+        assertEquals(List.of(SCREEN), addedTests(runReflexes(result(confirmation, MIDDLE, POSITIVE))));
+    }
+
+    /**
+     * A test already twice in the line of analyses the trigger was reflexed from is
+     * not added a third time, so the repeat stops after one.
+     */
+    @Test
+    public void aScreenRepeatedOnceByItsConfirmationIsNotRepeatedAgain() {
+        rule(MIDDLE, POSITIVE, SCREEN);
+        newOrder();
+        long screen = analysis(SCREEN, null);
+        long confirmation = analysis(MIDDLE, screen);
+        long repeat = analysis(SCREEN, confirmation);
+        long secondConfirmation = analysis(MIDDLE, repeat);
+
+        assertEquals(List.of(), addedTests(runReflexes(result(secondConfirmation, MIDDLE, POSITIVE))));
+    }
+
     @Test
     public void aRepeatOfItsOwnTestIsLimitedToTheRuleAtItsDepth() {
         newOrder();

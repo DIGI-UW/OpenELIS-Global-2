@@ -43,6 +43,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
     private static final long PCR_TEST = 95471L;
     private static final long GLUCOSE_TEST = 95472L;
+    private static final long THIRD_TEST = 95475L;
     private static final long SPECIMEN = 95473L;
     private static final long OTHER_SPECIMEN = 95474L;
 
@@ -98,7 +99,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         specimen = String.valueOf(SPECIMEN);
         ensureAnalysisStatuses();
         String notStarted = statusService.getStatusID(AnalysisStatus.NotStarted);
-        for (long test : new long[] { PCR_TEST, GLUCOSE_TEST }) {
+        for (long test : new long[] { PCR_TEST, GLUCOSE_TEST, THIRD_TEST }) {
             long name = next("localization_seq");
             jdbc.update(
                     "INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, 'CalcTarget', NOW())",
@@ -119,6 +120,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         long testResultA = insertTestResult(PCR_TEST, componentA);
         insertTestResult(PCR_TEST, componentB);
         insertTestResult(GLUCOSE_TEST, null);
+        insertTestResult(THIRD_TEST, null);
         insertLimit(PCR_TEST, componentA, null, 20, 30);
         insertLimit(PCR_TEST, componentB, null, 12, 18);
         insertLimit(PCR_TEST, componentB, specimen, 41, 44);
@@ -336,7 +338,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
     private void cleanup() {
         String analyses = "SELECT a.id FROM clinlims.analysis a WHERE a.test_id IN (" + PCR_TEST + ", " + GLUCOSE_TEST
-                + ")";
+                + ", " + THIRD_TEST + ")";
         jdbc.update("DELETE FROM clinlims.note WHERE reference_id IN (" + analyses + ")");
         String ourCalculations = "SELECT rc.id FROM clinlims.result_calculation rc JOIN clinlims.calculation c"
                 + " ON c.id = rc.calculation_id WHERE c.name LIKE 'CalcTarget%'";
@@ -348,7 +350,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
                 + " clinlims.calculation WHERE name LIKE 'CalcTarget%')");
         jdbc.update("DELETE FROM clinlims.calculation WHERE name LIKE 'CalcTarget%'");
         jdbc.update("DELETE FROM clinlims.result WHERE analysis_id IN (" + analyses + ")");
-        jdbc.update("DELETE FROM clinlims.analysis WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST, THIRD_TEST);
         jdbc.update("DELETE FROM clinlims.sample_item WHERE samp_id IN (SELECT id FROM clinlims.sample WHERE"
                 + " accession_number LIKE 'CALCTGT%')");
         jdbc.update("DELETE FROM clinlims.sample_human WHERE samp_id IN (SELECT id FROM clinlims.sample WHERE"
@@ -357,10 +359,12 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         jdbc.update("DELETE FROM clinlims.patient WHERE person_id IN (SELECT id FROM clinlims.person WHERE last_name"
                 + " = 'CALCTARGET')");
         jdbc.update("DELETE FROM clinlims.person WHERE last_name = 'CALCTARGET'");
-        jdbc.update("DELETE FROM clinlims.result_limits WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
-        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
-        jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
-        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?)", PCR_TEST, GLUCOSE_TEST);
+        jdbc.update("DELETE FROM clinlims.result_limits WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST,
+                THIRD_TEST);
+        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST, THIRD_TEST);
+        jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST,
+                THIRD_TEST);
+        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", PCR_TEST, GLUCOSE_TEST, THIRD_TEST);
         jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", SPECIMEN, OTHER_SPECIMEN);
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'CalcTarget')");
@@ -762,12 +766,13 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
     /**
      * A calculation reading one test on each of two tubes of a type still takes
-     * both, and its value goes where the resulting test was ordered, whichever
-     * tube's result is read first.
+     * both when neither tube carries the other's test, and its value goes where the
+     * resulting test was ordered, whichever tube's result is read first.
      */
     @Test
     public void aCalculationReadingTwoTubesOfOneTypeTakesBoth() {
         pcrPlusGlucose();
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", glucoseAnalysis);
         long secondItem = tube(2);
         long glucose = enteredOn(insertAnalysis(GLUCOSE_TEST, notStarted, secondItem), "5");
 
@@ -780,26 +785,112 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     }
 
     /**
-     * A value calculated from two tubes stays on the tube it was first written on
-     * when the other tube's input changes.
+     * A value calculated from two tubes, added as a test the order did not carry,
+     * stays on the tube it was first written on when the other tube's input
+     * changes.
      */
     @Test
     public void aValueFromTwoTubesStaysOnTheTubeItWasWrittenOn() {
-        sumOfBothComponents(GLUCOSE_TEST);
+        pcrPlusGlucoseInto(THIRD_TEST);
         jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", glucoseAnalysis);
         long secondItem = tube(2);
-        long componentBOnSecond = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentB, "5");
+        long glucose = enteredOn(insertAnalysis(GLUCOSE_TEST, notStarted, secondItem), "5");
 
         runCalculations();
-        runCalculations(componentBOnSecond);
-        List<String> written = glucoseByTube();
-        assertEquals(written.toString(), 1, written.size());
-        String tube = written.get(0).split("=")[0];
-        assertEquals("17", written.get(0).split("=")[1]);
+        runCalculations(glucose);
+        assertEquals(List.of(secondItem + "=17"), byTube(THIRD_TEST));
 
         jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
         runCalculations();
-        assertEquals("the same tube, the new value", List.of(tube + "=20"), glucoseByTube());
+        assertEquals("the same tube, the new value", List.of(secondItem + "=20"), byTube(THIRD_TEST));
+    }
+
+    /**
+     * OGC-1821: with both tests on both tubes, a result saved on the second tube
+     * joined the first tube's half-filled calculation, so each tube's value mixed
+     * in the other tube's input and stayed wrong.
+     */
+    @Test
+    public void twoTubesSavedOutOfOrderEachKeepTheirOwnInputs() {
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondGlucose = insertAnalysis(GLUCOSE_TEST, notStarted, secondItem);
+
+        runCalculations(operandResult);
+        runCalculations(enteredOn(secondGlucose, "30"));
+        runCalculations(operandOn(secondPcr, componentA, "200"));
+        runCalculations(enteredOn(glucoseAnalysis, "1"));
+
+        assertEquals("tube 1: 12 + 1", 13.0, Double.parseDouble(componentBValue(pcrAnalysis)), 0.0);
+        assertEquals("tube 2: 200 + 30", 230.0, Double.parseDouble(componentBValue(secondPcr)), 0.0);
+    }
+
+    /**
+     * OGC-1821: with the resulting test ordered on the first tube only, the second
+     * tube's value used to replace the first tube's own.
+     */
+    @Test
+    public void aTubeWithoutTheResultingTestDoesNotOverwriteTheOtherTubesValue() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "200");
+
+        runCalculations(operandResult);
+        runCalculations(secondOperand);
+
+        assertEquals(List.of(itemId + "=24", secondItem + "=400"), glucoseByTube());
+    }
+
+    /** The same, both tubes saved at once. */
+    @Test
+    public void aTubeWithoutTheResultingTestDoesNotOverwriteTheOtherTubesValueInOneSave() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "200");
+
+        runCalculations(operandResult, secondOperand);
+
+        assertEquals(List.of(itemId + "=24", secondItem + "=400"), glucoseByTube());
+    }
+
+    /**
+     * OGC-1821: a rejected input still counted as filled, so its repeat on another
+     * tube started a calculation that never got the other input.
+     */
+    @Test
+    public void aRejectedInputRepeatedOnAnotherTubeIsUsed() {
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE id = ?", operandResult);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), pcrAnalysis);
+
+        runCalculations(operandResult);
+        runCalculations(operandOn(secondPcr, componentA, "200"));
+        runCalculations(enteredOn(glucoseAnalysis, "1"));
+
+        assertEquals("the repeat's 200 plus 1", 201.0, Double.parseDouble(componentBValue(secondPcr)), 0.0);
+    }
+
+    /**
+     * OGC-1821: reading a calculation's operations sorted the stored list, which
+     * marked every active calculation as changed on each result save; the rule page
+     * then refused its next save as changed by someone else.
+     */
+    @Test
+    public void savingAResultLeavesTheCalculationUnchanged() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        Integer id = calculations.get(0);
+        jdbc.update("UPDATE clinlims.calculation SET last_updated = TIMESTAMP '2026-01-01 00:00:00' WHERE id = ?", id);
+
+        runCalculations();
+
+        assertEquals("the calculation's version is not rewritten", Boolean.TRUE, jdbc.queryForObject(
+                "SELECT last_updated = TIMESTAMP '2026-01-01 00:00:00' FROM clinlims.calculation" + " WHERE id = ?",
+                Boolean.class, id));
+        assertEquals("the value is still written", 24.0, Double.parseDouble(valueOn(glucoseAnalysis)), 0.0);
     }
 
     /** A second tube of the order's specimen type. */
@@ -833,22 +924,36 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
 
     /** Each Glucose result of the order as "tube=value", in tube order. */
     private List<String> glucoseByTube() {
+        return byTube(GLUCOSE_TEST);
+    }
+
+    /** Each result of the test on the order as "tube=value", in tube order. */
+    private List<String> byTube(long test) {
         return jdbc.query(
                 "SELECT a.sampitem_id, r.value FROM clinlims.result r JOIN clinlims.analysis a ON a.id = r.analysis_id"
                         + " JOIN clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?"
                         + " ORDER BY i.sort_order",
                 (row, n) -> row.getLong(1) + "="
                         + new java.math.BigDecimal(row.getString(2)).stripTrailingZeros().toPlainString(),
-                GLUCOSE_TEST, sampleId);
+                test, sampleId);
     }
 
     /** PCR component A plus Glucose, written to PCR component B. */
     private void pcrPlusGlucose() {
+        pcrPlusGlucose(PCR_TEST, componentB);
+    }
+
+    /** PCR component A plus Glucose, written to another test's primary. */
+    private void pcrPlusGlucoseInto(long resultingTest) {
+        pcrPlusGlucose(resultingTest, null);
+    }
+
+    private void pcrPlusGlucose(long resultingTest, String destinationComponent) {
         Calculation calculation = new Calculation();
         calculation.setName("CalcTarget pcr plus glucose " + System.nanoTime());
         calculation.setSampleId(Integer.valueOf(specimen));
-        calculation.setTestId((int) PCR_TEST);
-        calculation.setComponentId(componentB);
+        calculation.setTestId((int) resultingTest);
+        calculation.setComponentId(destinationComponent);
         calculation.setActive(true);
         calculation.setToggled(true);
         List<Operation> operations = new ArrayList<>();

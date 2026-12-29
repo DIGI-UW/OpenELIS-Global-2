@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -277,7 +278,7 @@ public class TestCalculatedUtil {
         if (resultCalculation.getResult() != null || calculation.getTestId() == null) {
             return null;
         }
-        Analysis destination = orderedDestination(resultSet.result, calculation);
+        Analysis destination = orderedDestination(resultSet.result, calculation, resultCalculation);
         if (destination == null || destination.getId() == null) {
             return null;
         }
@@ -297,7 +298,7 @@ public class TestCalculatedUtil {
      * The analysis of the resulting test the order already carries on the specimen
      * the calculation reports on, found without creating anything.
      */
-    private Analysis orderedDestination(Result trigger, Calculation calculation) {
+    private Analysis orderedDestination(Result trigger, Calculation calculation, ResultCalculation owner) {
         Analysis currentAnalysis = trigger.getAnalysis();
         if (currentAnalysis == null || calculation.getTestId() == null) {
             return null;
@@ -306,7 +307,7 @@ public class TestCalculatedUtil {
         SampleItem targetItem = null;
         if (calculation.getSampleId() != null) {
             targetItem = currentAnalysis.getSampleItem() == null ? null
-                    : reportingTube(currentAnalysis, test, calculation.getSampleId().toString(), false, null);
+                    : reportingTube(currentAnalysis, test, calculation.getSampleId().toString(), false, null, owner);
             if (targetItem == null) {
                 return null;
             }
@@ -421,7 +422,7 @@ public class TestCalculatedUtil {
             analysis = createCalculatedAnalysis(resultCalculation.getResult() == null ? null : result.getAnalysis(),
                     test, resultSet.result, value, calculation.getName(), systemUserId, resultCalculated,
                     calculation.getNote(),
-                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString());
+                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString(), resultCalculation);
             if (analysis == null) {
                 return null;
             }
@@ -471,7 +472,7 @@ public class TestCalculatedUtil {
     private boolean holdsOwnAnswer(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
         Result current = storedResult(resultCalculation);
         if (current == null) {
-            Analysis destination = orderedDestination(resultSet.result, calculation);
+            Analysis destination = orderedDestination(resultSet.result, calculation, resultCalculation);
             current = destination == null || destination.getId() == null ? null
                     : recordedResultFor(destination, getTestResultForCalculation(calculation));
         }
@@ -674,9 +675,8 @@ public class TestCalculatedUtil {
             return ageDate(triggerItem, resultSet.sample);
         }
         // Not on the order yet: the specimen that gets added takes the order's date.
-        return ageDate(
-                reportingTube(trigger, testService.get(calculation.getTestId().toString()), targetType, false, null),
-                triggerItem.getSample());
+        return ageDate(reportingTube(trigger, testService.get(calculation.getTestId().toString()), targetType, false,
+                null, resultCalculation), triggerItem.getSample());
     }
 
     /**
@@ -750,41 +750,77 @@ public class TestCalculatedUtil {
      * The calculations of the order that a result on this tube belongs to
      * (OGC-1821). A calculation used to be kept once per order, so with two tubes
      * of one type the second tube's result replaced the first's as the input and
-     * its value was written on the first tube. A calculation whose input this
-     * result fills already holds that input from another tube of the same type
-     * belongs to that tube; of the rest, those already holding a result of this
-     * tube come first. A calculation reading one test on each of two tubes of a
-     * type still takes both.
+     * its value was written on the first tube. A calculation already holding a
+     * result of this tube is this tube's. Otherwise the result may complete a
+     * calculation of another tube of the same type, so that one reading one test on
+     * each of two tubes takes both; see {@link #mayJoin}.
      */
     private List<ResultCalculation> ofItsTube(List<ResultCalculation> candidates, Result result) {
         SampleItem tube = tubeOf(result);
         if (tube == null || tube.getId() == null || candidates.isEmpty()) {
             return candidates;
         }
-        List<ResultCalculation> open = candidates.stream().filter(calc -> !filledFromAnotherTube(calc, result, tube))
+        List<ResultCalculation> onThisTube = candidates.stream().filter(calc -> holdsResultOf(calc, tube))
                 .collect(Collectors.toList());
-        List<ResultCalculation> onThisTube = open.stream().filter(calc -> holdsResultOf(calc, tube))
-                .collect(Collectors.toList());
-        return onThisTube.isEmpty() ? open : onThisTube;
+        if (!onThisTube.isEmpty()) {
+            return onThisTube;
+        }
+        return candidates.stream().filter(calc -> mayJoin(calc, result, tube)).collect(Collectors.toList());
     }
 
-    private boolean filledFromAnotherTube(ResultCalculation resultCalculation, Result result, SampleItem tube) {
+    /**
+     * Whether a result on this tube may complete a calculation started on another
+     * tube of the same type: none of the inputs it fills there holds a usable value
+     * from that other tube, and this tube does not carry the tests of the inputs
+     * that other tube filled, since then it gets its own calculation. A rejected or
+     * blank input counts as not filled, so a repeat on another tube takes its
+     * place.
+     */
+    private boolean mayJoin(ResultCalculation resultCalculation, Result result, SampleItem tube) {
         Map<Integer, Integer> bound = resultCalculation.getOperandResultMap();
         if (bound == null) {
-            return false;
+            return true;
         }
+        Set<String> notCounted = cancelledOrRejected();
         for (Operation operation : resultCalculation.getCalculation().getOperations()) {
-            Integer boundId = operandReads(operation, result) ? bound.get(operation.getId()) : null;
+            Integer boundId = bound.get(operation.getId());
             if (boundId == null || boundId.toString().equals(result.getId())) {
                 continue;
             }
-            SampleItem boundTube = tubeOf(resultService.get(boundId.toString()));
-            if (boundTube != null && !tube.getId().equals(boundTube.getId())
-                    && Objects.equals(tube.getTypeOfSampleId(), boundTube.getTypeOfSampleId())) {
-                return true;
+            Result boundResult = resultService.get(boundId.toString());
+            SampleItem boundTube = tubeOf(boundResult);
+            if (boundTube == null || tube.getId().equals(boundTube.getId())
+                    || !Objects.equals(tube.getTypeOfSampleId(), boundTube.getTypeOfSampleId())
+                    || !usable(boundResult, notCounted)) {
+                continue;
+            }
+            if (operandReads(operation, result) || carriesTest(tube, operation.getValue(), notCounted)) {
+                return false;
             }
         }
-        return false;
+        return true;
+    }
+
+    private static boolean usable(Result result, Set<String> notCounted) {
+        return result != null && isUsableOperandValue(result.getValue()) && result.getAnalysis() != null
+                && !notCounted.contains(result.getAnalysis().getStatusId());
+    }
+
+    /** Whether the tube has the test, neither cancelled nor rejected. */
+    private boolean carriesTest(SampleItem tube, String testId, Set<String> notCounted) {
+        if (StringUtils.isBlank(testId)) {
+            return false;
+        }
+        return analysisService.getAnalysesBySampleItem(tube).stream().anyMatch(analysis -> analysis.getTest() != null
+                && testId.trim().equals(analysis.getTest().getId()) && !notCounted.contains(analysis.getStatusId()));
+    }
+
+    private static Set<String> cancelledOrRejected() {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        return Stream
+                .of(AnalysisStatus.Canceled, AnalysisStatus.SampleRejected, AnalysisStatus.TechnicalRejected,
+                        AnalysisStatus.BiologistRejected, AnalysisStatus.RejectedByReferenceLab)
+                .map(statusService::getStatusID).collect(Collectors.toSet());
     }
 
     private boolean holdsResultOf(ResultCalculation resultCalculation, SampleItem tube) {
@@ -801,13 +837,16 @@ public class TestCalculatedUtil {
     /**
      * The tube a calculation's result goes on (OGC-1821). When the triggering
      * result's own tube is of the calculation's sample type: that tube if it holds
-     * the resulting test, else another tube of the type where that test was
-     * ordered, else that tube. Otherwise the order's first tube of the type, added
-     * when {@code create} is set and the order has none. The first tube of the type
-     * used to be taken every time, so with two tubes of one type the second tube's
-     * value was written on the first.
+     * the resulting test, else another tube of the type where that test was ordered
+     * and no other calculation has written its value, else that tube. Otherwise the
+     * order's first tube of the type, added when {@code create} is set and the
+     * order has none. The first tube of the type used to be taken every time, so
+     * with two tubes of one type the second tube's value was written on the first.
+     *
+     * @param owner the calculation whose value is placed
      */
-    private SampleItem reportingTube(Analysis trigger, Test test, String typeId, boolean create, String sysUserId) {
+    private SampleItem reportingTube(Analysis trigger, Test test, String typeId, boolean create, String sysUserId,
+            ResultCalculation owner) {
         SampleItem own = trigger.getSampleItem();
         Sample sample = own == null ? null : own.getSample();
         if (own != null && own.getId() != null && test != null && typeId != null
@@ -819,7 +858,7 @@ public class TestCalculatedUtil {
                     : sampleItemService.getSampleItemsBySampleId(sample.getId());
             for (SampleItem item : items == null ? List.<SampleItem>of() : items) {
                 if (typeId.equals(item.getTypeOfSampleId()) && !own.getId().equals(item.getId())
-                        && holdsTest(item, test, true)) {
+                        && holdsTest(item, test, true) && !writtenByAnotherCalculation(item, test, owner)) {
                     return item;
                 }
             }
@@ -827,6 +866,25 @@ public class TestCalculatedUtil {
         }
         return create ? ruleResultScope.resolveOrCreateSampleItemForTarget(sample, typeId, sysUserId)
                 : ruleResultScope.sampleItemForTarget(sample, typeId);
+    }
+
+    /**
+     * Whether the tube's analysis of the test holds a value another calculation
+     * wrote, such as the tube's own calculation reading its own inputs.
+     */
+    private boolean writtenByAnotherCalculation(SampleItem item, Test test, ResultCalculation owner) {
+        for (Analysis analysis : analysisService.getAnalysesBySampleItem(item)) {
+            if (analysis.getTest() == null || !test.getId().equals(analysis.getTest().getId())) {
+                continue;
+            }
+            for (Result written : resultService.getResultsByAnalysis(analysis)) {
+                if (resultcalculationService.getResultCalculationsByResultId(written.getId()).stream()
+                        .anyMatch(other -> owner == null || !Objects.equals(other.getId(), owner.getId()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -964,7 +1022,7 @@ public class TestCalculatedUtil {
 
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId) {
+            String targetSampleTypeId, ResultCalculation owner) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
@@ -972,7 +1030,7 @@ public class TestCalculatedUtil {
                     resultCalculated, externalNote);
         }
         if (existingAnalysis == null) {
-            SampleItem targetItem = reportingTube(currentAnalysis, test, targetSampleTypeId, true, systemUserId);
+            SampleItem targetItem = reportingTube(currentAnalysis, test, targetSampleTypeId, true, systemUserId, owner);
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
@@ -1007,7 +1065,7 @@ public class TestCalculatedUtil {
         // whatever happened to feed it.
         SampleItem targetItem = existingAnalysis != null && keepsItsTube(generatedAnalysis, targetSampleTypeId)
                 ? generatedAnalysis.getSampleItem()
-                : reportingTube(currentAnalysis, test, targetSampleTypeId, true, systemUserId);
+                : reportingTube(currentAnalysis, test, targetSampleTypeId, true, systemUserId, owner);
         if (targetItem != null) {
             generatedAnalysis.setSampleItem(targetItem);
             generatedAnalysis.setSampleTypeName(
