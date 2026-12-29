@@ -178,7 +178,8 @@ public class MicroReferralDiscrepancyService {
     }
 
     private static String[] words(String organism) {
-        return organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+");
+        var words = organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+");
+        return Arrays.copyOf(words, Math.min(2, words.length));
     }
 
     private static boolean abbreviates(String abbreviation, String genus) {

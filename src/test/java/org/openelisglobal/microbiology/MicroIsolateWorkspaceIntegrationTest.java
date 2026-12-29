@@ -155,8 +155,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         cases.insert(c);
         membership.addSample(c.getId(), source.getId(), writer);
         method = fixtures.createMethodId();
-        organismA = fixtures.createOrganism("M5 organism A " + UUID.randomUUID(), "M5", null).getId();
-        organismB = fixtures.createOrganism("M5 organism B " + UUID.randomUUID(), "M5", null).getId();
+        organismA = fixtures.createOrganism("M5 alpha " + UUID.randomUUID(), "M5", null).getId();
+        organismB = fixtures.createOrganism("M5 beta " + UUID.randomUUID(), "M5", null).getId();
         em.flush();
     }
 
@@ -665,7 +665,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(organismA, i.reportedOrganismId());
         assertEquals(organismB, i.organismId());
         assertTrue(i.mismatch());
-        assertTrue(i.reportedOrganismName().startsWith("M5 organism A"));
+        assertTrue(i.reportedOrganismName().startsWith("M5 alpha"));
         assertEquals("SPECIES", i.organismDiscrepancy());
         assertTrue(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         var ack = identification(i.id(), organismB);
