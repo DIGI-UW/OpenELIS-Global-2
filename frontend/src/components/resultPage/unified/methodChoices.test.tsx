@@ -6,6 +6,7 @@ import {
   clearMethodChoices,
   methodOptions,
   useMethodChoices,
+  useTestMethodChoices,
 } from "./methodChoices";
 import { getFromOpenElisServer } from "../../utils/Utils";
 
@@ -28,10 +29,49 @@ const Choices = ({ testId }: { testId?: string }) => {
   );
 };
 
+const ChoicesWithDefault = ({ testId }: { testId?: string }) => {
+  const { choices, defaultMethodId } = useTestMethodChoices(testId);
+  return (
+    <div data-testid="result">
+      {choices ? choices.map((m) => m.value).join(",") : "loading"}|
+      {defaultMethodId ?? "none"}
+    </div>
+  );
+};
+
 describe("a result's Method list (OGC-1614)", () => {
   beforeEach(() => {
     clearMethodChoices();
     vi.mocked(getFromOpenElisServer).mockReset();
+  });
+
+  it("exposes defaultMethodId alongside choices, or null when missing", async () => {
+    vi.mocked(getFromOpenElisServer)
+      .mockImplementationOnce((url: string, callback: (r: unknown) => void) =>
+        callback({
+          methods: [
+            { id: "41", value: "STAIN" },
+            { id: "48", value: "AUTO" },
+          ],
+          defaultMethodId: "48",
+        }),
+      )
+      .mockImplementationOnce((url: string, callback: (r: unknown) => void) =>
+        callback({
+          methods: [{ id: "41", value: "STAIN" }],
+        }),
+      );
+
+    const first = render(<ChoicesWithDefault testId="4" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("result").textContent).toBe("STAIN,AUTO|48"),
+    );
+    first.unmount();
+
+    render(<ChoicesWithDefault testId="5" />);
+    await waitFor(() =>
+      expect(screen.getByTestId("result").textContent).toBe("STAIN|none"),
+    );
   });
 
   it("loads the test's own methods once per test", async () => {

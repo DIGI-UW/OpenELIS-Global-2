@@ -45,6 +45,14 @@ export function MicrobiologyReportBlock({ report }) {
     tests.map((test) => (
       <div key={test.analysisId}>
         <h5>{test.name}</h5>
+        {test.performingLab && (
+          <p>
+            {intl.formatMessage(
+              { id: "microbiology.m6.performedAt" },
+              { lab: test.performingLab },
+            )}
+          </p>
+        )}
         {test.values.map((value, index) => (
           <p key={index}>
             {value.component}: {value.value}

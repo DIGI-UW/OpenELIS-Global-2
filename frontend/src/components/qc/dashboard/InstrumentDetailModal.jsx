@@ -28,6 +28,7 @@ import {
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import PropTypes from "prop-types";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   getComplianceTagType,
   getComplianceLabelKey,
@@ -40,6 +41,7 @@ import "./InstrumentDetailModal.css";
 
 const InstrumentDetailModal = ({ instrument, open, onClose }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const [activeSubTab, setActiveSubTab] = useState(0);
 
   if (!instrument) return null;
@@ -112,7 +114,7 @@ const InstrumentDetailModal = ({ instrument, open, onClose }) => {
                 <div className="instrument-detail-analyte-card__detail">
                   {analyte.lastRunTime && (
                     <span className="instrument-detail-analyte-card__time">
-                      {formatTimestamp(analyte.lastRunTime)}
+                      {formatTimestamp(analyte.lastRunTime, pattern)}
                     </span>
                   )}
                 </div>

@@ -30,7 +30,8 @@ import org.springframework.web.servlet.ModelAndView;
 
 @Controller
 public class MethodCreateController extends BaseController {
-    private static final String[] ALLOWED_FIELDS = new String[] { "methodEnglishName", "methodFrenchName" };
+    private static final String[] ALLOWED_FIELDS = new String[] { "methodEnglishName", "methodFrenchName",
+            "methodCode" };
 
     public static final String NAME_SEPARATOR = "$";
 
@@ -81,6 +82,9 @@ public class MethodCreateController extends BaseController {
     @RequestMapping(value = "/MethodCreate", method = RequestMethod.POST)
     public ModelAndView postMethodCreate(HttpServletRequest request,
             @ModelAttribute("form") @Valid MethodCreateForm form, BindingResult result) {
+        if (!result.hasFieldErrors("methodCode") && isCodeTaken(form.getMethodCode())) {
+            result.rejectValue("methodCode", "errors.DuplicateRecord", new Object[] { form.getMethodCode() }, null);
+        }
         if (result.hasErrors()) {
             saveErrors(result);
             setupDisplayMethods(form);
@@ -92,7 +96,7 @@ public class MethodCreateController extends BaseController {
 
         Localization localization = createLocalization(form.getMethodFrenchName(), identifyingName, userId);
 
-        Method method = createMethod(identifyingName, userId);
+        Method method = createMethod(identifyingName, form.getMethodCode(), userId);
 
         SystemModule workplanModule = createSystemModule("Workplan", identifyingName, userId);
         SystemModule resultModule = createSystemModule("LogbookResults", identifyingName, userId);
@@ -118,6 +122,10 @@ public class MethodCreateController extends BaseController {
         return findForward(FWD_SUCCESS_INSERT, form);
     }
 
+    private boolean isCodeTaken(String code) {
+        return methodService.getAll().stream().anyMatch(method -> code.trim().equalsIgnoreCase(method.getCode()));
+    }
+
     private Localization createLocalization(String french, String english, String currentUserId) {
         Localization localization = new Localization();
         localization.setEnglish(english);
@@ -139,14 +147,14 @@ public class MethodCreateController extends BaseController {
         return roleModule;
     }
 
-    private Method createMethod(String identifyingName, String userId) {
+    private Method createMethod(String identifyingName, String code, String userId) {
         Method method = new Method();
         method.setDescription(identifyingName);
         method.setMethodName(identifyingName);
         method.setIsActive("N");
         String identifyingNameKey = identifyingName.replaceAll(" ", "_");
         method.setNameKey("method." + identifyingNameKey);
-
+        method.setCode(code);
         method.setSysUserId(userId);
         return method;
     }
