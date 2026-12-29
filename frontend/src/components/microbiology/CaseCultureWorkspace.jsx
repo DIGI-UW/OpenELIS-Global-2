@@ -1126,7 +1126,15 @@ export default function CaseCultureWorkspace({
           </p>
         ))}
       {options?.sources
-        .filter((source) => source.receivedIsolate)
+        .filter(
+          (source) =>
+            source.receivedIsolate &&
+            !rows.some(
+              (row) =>
+                row.sourceSampleItemId === source.sampleItemId &&
+                row.outcome === "GROWTH",
+            ),
+        )
         .flatMap((source) =>
           rows
             .filter(

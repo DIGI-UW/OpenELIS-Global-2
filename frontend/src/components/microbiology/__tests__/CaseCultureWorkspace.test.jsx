@@ -1287,3 +1287,52 @@ it("a subculture of a culture done at a laboratory no longer in the active list 
     }).selected,
   ).toBe(true);
 });
+it("offers no non-viable report for a received isolate once another of its plates grew", async () => {
+  const received = [
+    { ...sources[0], label: "TUBE-1", receivedIsolate: true },
+    {
+      ...sources[0],
+      sampleItemId: "s2",
+      label: "TUBE-2",
+      receivedIsolate: true,
+    },
+  ];
+  const service = {
+    ...api([
+      { ...row, outcome: "NO_GROWTH" },
+      { ...row, id: "r2", containerIdentifier: "PLATE-2", outcome: "GROWTH" },
+      {
+        ...row,
+        id: "r3",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-3",
+        outcome: "NO_GROWTH",
+      },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: received }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseCultureWorkspace
+        detail={{ ...detail, referringSite: "Lae Provincial Lab" }}
+        service={service}
+        onSelect={vi.fn()}
+        onChooseTests={vi.fn()}
+      />
+    </IntlProvider>,
+  );
+
+  const links = await screen.findAllByRole("link", {
+    name: "Report non-viable isolate",
+  });
+  expect(links).toHaveLength(1);
+  expect(
+    new URL(links[0].getAttribute("href"), "http://lab").searchParams.get(
+      "description",
+    ),
+  ).toBe(
+    "TUBE-2 from Lae Provincial Lab did not grow when plated on receipt (PLATE-3).",
+  );
+});
