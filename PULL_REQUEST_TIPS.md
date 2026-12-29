@@ -95,6 +95,10 @@ guidelines:
 - Request review from appropriate team members
 - Add PR URL as comment on the issue
 - Address review comments promptly
+- When you review, run the change too: at least the tests it adds, and if you
+  can, the same tests with the old code, where they should fail
+- Say in the review what you ran and what passed or failed, or that you only read
+  the code
 
 ## 11. UI Changes
 
