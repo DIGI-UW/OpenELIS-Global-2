@@ -61,6 +61,7 @@ public class ShipmentFhirImportIntegrationTest extends BaseWebContextSensitiveTe
 
     @Before
     public void aReceivingLab() {
+        ensureSiteInformation("siteOrganizationFhirUuid", "");
         jdbcTemplate
                 .update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, is_active, lastupdated)"
                         + " VALUES (nextval('clinlims.organization_seq'), ?, 'N', 'Y', now())", RECEIVING_LAB);
