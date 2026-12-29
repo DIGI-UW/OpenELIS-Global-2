@@ -419,9 +419,8 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             return;
         }
         MicroPatientReportForm report = work.microReports.values().iterator().next();
-        if (order.getVersion() != null) {
-            order.setVersion(Math.max(order.getVersion(), report.reportVersion));
-        }
+        order.setVersion(
+                order.getVersion() == null ? report.reportVersion : Math.max(order.getVersion(), report.reportVersion));
         MicroPatientReportForm.Version replaced = cultureRelease(report, 1);
         if (order.isCorrected() && replaced != null) {
             order.setReplacedIssueTime(reportTime(replaced.at()));
