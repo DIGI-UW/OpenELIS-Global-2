@@ -40,6 +40,45 @@ const openFinalRelease = async (service) => {
   };
 };
 
+it("does not offer a new partial version when nothing changed since the last one", async () => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([{}]),
+    getReadiness: vi.fn().mockResolvedValue({
+      finalReleaseReady: false,
+      blockers: [],
+      partialReportUnchanged: true,
+    }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canWrite: true }}
+        service={service}
+        readiness={{ finalReleaseReady: false, blockers: [] }}
+        partialReady
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.partialRelease"],
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(
+      "Nothing has changed since the last partial report, so there is nothing new to release.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByText(/will be released as report version/),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "Release partial" }),
+  ).toBeDisabled();
+});
+
 it("says nothing changed when a partial release would repeat the last one", async () => {
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),

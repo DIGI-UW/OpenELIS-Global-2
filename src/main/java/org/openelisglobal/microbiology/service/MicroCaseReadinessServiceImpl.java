@@ -15,6 +15,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationSta
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +46,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
     private org.openelisglobal.microbiology.dao.MicroAntibioticDAO antibiotics;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO runAntibiotics;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroReportVersionDAO reportVersions;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroReportProjectionService projection;
     private final MicroCaseDAO caseDAO;
     private final MicroIsolateDAO isolateDAO;
     private final MicroAstRunDAO astRunDAO;
@@ -65,6 +70,10 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
         MicroCase microCase = caseDAO.get(caseId).orElseThrow(() -> new IllegalArgumentException("Case not found"));
         MicroCaseReadinessForm readiness = new MicroCaseReadinessForm();
         readiness.caseId = microCase.getId();
+        var lastReport = reportVersions.getLatestByCaseId(caseId);
+        readiness.partialReportUnchanged = lastReport != null
+                && MicroReportVersionType.PRELIMINARY.name().equals(lastReport.getReleaseType())
+                && lastReport.getContent().equals(projection.preview(caseId).getContent());
         readiness.pendingIncomingIds = incoming.forCase(caseId).stream()
                 .filter(i -> java.util.Set.of("WAITING", "NEEDS_AMENDMENT").contains(i.getState())).map(i -> i.getId())
                 .toList();

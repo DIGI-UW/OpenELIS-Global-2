@@ -58,6 +58,7 @@ export default function CaseReleaseActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const shown = preliminary ? {} : current || readiness;
+  const unchanged = preliminary && current?.partialReportUnchanged;
   const pendingIncomingIds = shown?.pendingIncomingIds || [];
   const unselected = shown?.astResultsNotSelected || 0;
   const newerIds = shown?.astNewerAttemptReadingIds || [];
@@ -226,6 +227,7 @@ export default function CaseReleaseActions({
               busy ||
               !online ||
               !summary ||
+              unchanged ||
               (pendingIncomingIds.length > 0 && !confirmIncoming) ||
               (unselected > 0 && !confirmUnselected) ||
               (newerIds.length > 0 && !confirmNewer) ||
@@ -237,10 +239,14 @@ export default function CaseReleaseActions({
           >
             {summary ? (
               <p>
-                {intl.formatMessage(
-                  { id: confirmKeys[releaseType].body },
-                  { count: summary.count, version: summary.version },
-                )}
+                {unchanged
+                  ? intl.formatMessage({
+                      id: "microbiology.release.partial.noChange",
+                    })
+                  : intl.formatMessage(
+                      { id: confirmKeys[releaseType].body },
+                      { count: summary.count, version: summary.version },
+                    )}
               </p>
             ) : (
               <InlineLoading
