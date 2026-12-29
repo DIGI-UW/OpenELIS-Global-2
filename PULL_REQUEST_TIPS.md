@@ -43,9 +43,9 @@ guidelines:
   ```
 - Run this daily when working on longer tickets
 
-## 6. Formating the Source code after making changes
+## 6. Formatting the source code after making changes
 
-1.  After making UI changes to the [frontend](./frontend/) directory , run the
+1.  After making UI changes to the [frontend](./frontend/) directory, run the
     formatter to properly format the Frontend code
 
         cd frontend

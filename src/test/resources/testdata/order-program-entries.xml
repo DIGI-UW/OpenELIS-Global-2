@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- The Order Programs dashboard's entries. OPE26000001 is a Histopathology
+    order whose pathology case was referred to immunohistochemistry: the referral
+    made an IHC case on the same order, program and questionnaire. OPE26000002
+    and OPE26000004 are orders entered under the Immunohistochemistry program,
+    and OPE26000003 an order under a program with no bench. -->
+<dataset>
+    <program id="901" lastupdated="2024-06-10 12:00:00.0"
+        code="OPEPATH" name="Entries Histopathology" manually_changed="false" />
+    <program id="902" lastupdated="2024-06-10 12:00:00.0"
+        code="OPEIHC" name="Entries Immunohistochemistry"
+        manually_changed="false" />
+    <program id="903" lastupdated="2024-06-10 12:00:00.0"
+        code="OPEROUT" name="Entries Routine" manually_changed="false" />
+
+    <sample id="901" accession_number="OPE26000001"
+        received_date="2024-06-03 00:00:00.0"
+        entered_date="2024-06-03 00:00:00.0"
+        collection_date="2024-06-03 00:00:00.0"
+        lastupdated="2024-06-03 12:00:00" />
+    <sample id="902" accession_number="OPE26000002"
+        received_date="2024-06-03 00:00:00.0"
+        entered_date="2024-06-03 00:00:00.0"
+        collection_date="2024-06-03 00:00:00.0"
+        lastupdated="2024-06-03 12:00:00" />
+    <sample id="903" accession_number="OPE26000003"
+        received_date="2024-06-03 00:00:00.0"
+        entered_date="2024-06-03 00:00:00.0"
+        collection_date="2024-06-03 00:00:00.0"
+        lastupdated="2024-06-03 12:00:00" />
+    <sample id="904" accession_number="OPE26000004"
+        received_date="2024-06-04 00:00:00.0"
+        entered_date="2024-06-04 00:00:00.0"
+        collection_date="2024-06-04 00:00:00.0"
+        lastupdated="2024-06-04 12:00:00" />
+
+    <pathology_sample id="9801"
+        last_updated="2024-06-10 12:00:00.0" program_id="901" sample_id="901"
+        questionnaire_response_uuid="5f0e8b9a-3c1d-4e2f-9a7b-6c5d4e3f2a10"
+        status="UNDER_REVIEW" />
+
+    <immunohistochemistry_sample id="9802"
+        last_updated="2024-06-10 12:00:00.0" program_id="901" sample_id="901"
+        questionnaire_response_uuid="5f0e8b9a-3c1d-4e2f-9a7b-6c5d4e3f2a10"
+        pathology_sample_id="9801" reffered="true" status="IN_PROGRESS" />
+    <immunohistochemistry_sample id="9803"
+        last_updated="2024-06-10 12:00:00.0" program_id="902" sample_id="902"
+        reffered="false" status="IN_PROGRESS" />
+    <immunohistochemistry_sample id="9805"
+        last_updated="2024-06-10 12:00:00.0" program_id="902" sample_id="904"
+        reffered="false" status="IN_PROGRESS" />
+
+    <program_sample id="9804" program_id="903"
+        sample_id="903" last_updated="2024-06-10 12:00:00" />
+</dataset>

@@ -72,6 +72,11 @@
             type="java.lang.String" not-null="false" />
         <property name="manuallyEntered" type="java.lang.Boolean"
             column="manually_entered" not-null="false" />
+        <!-- OGC-1802: written only by ReferralDAO.setFhirSendPending, so that
+            marking a referral as not sent neither bumps its version nor is undone by
+            a stale copy of the referral saved later. -->
+        <property name="fhirSendPending" type="java.lang.Boolean"
+            column="fhir_send_pending" insert="false" update="false" />
 
         <!-- OGC-803/804 reception actions -->
         <property name="reconciled" type="java.lang.Boolean"

@@ -16,12 +16,15 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.eqa.valueholder.SampleEQA;
+import org.openelisglobal.microbiology.dao.MicroBreakpointRuleDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetExportRunDAO;
@@ -75,6 +78,9 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
 
     @Autowired
     private MicroWhonetDatasetService datasetService;
+
+    @Autowired
+    private MicroBreakpointRuleDAO breakpointRules;
 
     @Autowired
     private SampleEQAService sampleEQAService;
@@ -160,12 +166,41 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
+    public void aSusceptibleDoseDependentReadingIsExportedAsSdd() {
+        Timestamp collectionDate = Timestamp.valueOf("2026-07-15 09:00:00");
+        AtomicReference<String> sddAntibiotic = new AtomicReference<>();
+        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate, null, provisioned -> {
+            sddAntibiotic.set(astService.getPanelAntibiotics(provisioned.astPanelId).get(0).getAntibioticId());
+            breakpointRules.getByStandardId(provisioned.activeBreakpointStandardId).stream()
+                    .filter(rule -> sddAntibiotic.get().equals(rule.getAntibioticId())).forEach(rule -> {
+                        rule.setSusceptibleValue(new BigDecimal("2"));
+                        rule.setSddLowerValue(new BigDecimal("4"));
+                        rule.setSddUpperValue(new BigDecimal("4"));
+                        breakpointRules.update(rule);
+                    });
+        });
+
+        WHONetReportServiceImpl reportService = new WHONetReportServiceImpl(datasetService, exportRunDAO);
+        MicroWhonetPreviewForm preview = reportService.previewMicrobiologyExport(exportQuery(scenario, collectionDate));
+        assertTrue(preview.rows.stream().anyMatch(
+                row -> scenario.accessionNumber.equals(row.accessionNumber) && "SDD".equals(row.interpretation)));
+        assertTrue(preview.warnings.stream().noneMatch(warning -> "AST_INTERPRETATION_REQUIRED".equals(warning.code)));
+
+        LocalDate day = collectionDate.toLocalDateTime().toLocalDate();
+        assertEquals(List.of("SDD"),
+                datasetService.selectFirstIsolates(day, day).stream().flatMap(isolate -> isolate.results().stream())
+                        .filter(result -> sddAntibiotic.get().equals(result.antibioticId()))
+                        .map(result -> result.interpretation()).toList());
+    }
+
+    @Test
     public void aNotTestedAgentIsExportedWithAnEmptyResultAndNeverCountsAsTested() {
         Timestamp collectionDate = Timestamp.valueOf("2026-07-14 09:00:00");
         var cycloserine = new org.openelisglobal.microbiology.valueholder.MicroAntibiotic();
         cycloserine.setDisplayName("Cycloserine");
         cycloserine.setWhonetCode("CYC" + UUID.randomUUID().toString().substring(0, 6));
-        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate, cycloserine);
+        MicrobiologyUatScenarioForm scenario = releasedCase(collectionDate, cycloserine, provisioned -> {
+        });
         MicroWhonetExportQueryForm exportQuery = exportQuery(scenario, collectionDate);
         WHONetReportServiceImpl reportService = new WHONetReportServiceImpl(datasetService, exportRunDAO);
 
@@ -208,11 +243,13 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
     }
 
     private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate) {
-        return releasedCase(collectionDate, null);
+        return releasedCase(collectionDate, null, scenario -> {
+        });
     }
 
     private MicrobiologyUatScenarioForm releasedCase(Timestamp collectionDate,
-            org.openelisglobal.microbiology.valueholder.MicroAntibiotic notTested) {
+            org.openelisglobal.microbiology.valueholder.MicroAntibiotic notTested,
+            Consumer<MicrobiologyUatScenarioForm> beforeReadings) {
         String performedBy = scenarioActor;
         MicrobiologyUatScenarioRequestForm request = new MicrobiologyUatScenarioRequestForm();
         request.scenario = "M4";
@@ -229,6 +266,7 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
         sampleType.setSysUserId(performedBy);
         typeOfSampleService.update(sampleType);
 
+        beforeReadings.accept(scenario);
         MicroIsolate isolate = isolateService.createIsolate(scenario.caseId, "WHONET-INTEGRATION", "Gram negative rods",
                 "Lactose fermenting colonies", MicroIsolateSignificance.CLINICALLY_SIGNIFICANT, performedBy);
         isolateService.updateIdentification(isolate.getId(), scenario.organismId, "Reference organism (integration)",
