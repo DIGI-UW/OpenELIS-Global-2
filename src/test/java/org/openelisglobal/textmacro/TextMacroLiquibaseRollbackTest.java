@@ -43,9 +43,14 @@ public class TextMacroLiquibaseRollbackTest {
                 assertTrue(tableExists(connection, "text_macro"));
                 assertTrue(tableExists(connection, "text_macro_context"));
                 assertTrue(columnExists(connection, "text_macro", "category"));
-                assertTrue(indexExists(connection, "text_macro", "uq_text_macro_code"));
+                assertFalse(indexExists(connection, "text_macro", "uq_text_macro_code"));
+                assertTrue(indexExists(connection, "text_macro", "uq_text_macro_code_category"));
                 assertTrue(sequenceExists(connection, "text_macro_seq"));
                 assertTrue(textMacroAuditRegistrationExists(connection));
+
+                changelog.rollback(1, "test");
+                assertTrue(indexExists(connection, "text_macro", "uq_text_macro_code"));
+                assertFalse(indexExists(connection, "text_macro", "uq_text_macro_code_category"));
 
                 changelog.rollback(2, "test");
                 assertFalse(tableExists(connection, "text_macro_context"));
@@ -56,6 +61,7 @@ public class TextMacroLiquibaseRollbackTest {
                 changelog.update(new Contexts("test"));
                 assertTrue(tableExists(connection, "text_macro"));
                 assertTrue(tableExists(connection, "text_macro_context"));
+                assertTrue(indexExists(connection, "text_macro", "uq_text_macro_code_category"));
                 assertTrue(sequenceExists(connection, "text_macro_seq"));
                 assertTrue(textMacroAuditRegistrationExists(connection));
             }

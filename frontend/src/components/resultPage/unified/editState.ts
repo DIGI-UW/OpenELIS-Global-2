@@ -39,7 +39,9 @@ export type RowEditEvent =
   // The referral was withdrawn before being saved.
   | { type: "DISPOSITION_CLEARED" }
   | { type: "EDIT_CLICKED" }
-  | { type: "SAVE_SUCCEEDED" }
+  // changedSince: the row was changed while its save was on its way. The save
+  // stored what it sent; the rest is a change to the result it saved.
+  | { type: "SAVE_SUCCEEDED"; changedSince?: boolean }
   | { type: "SAVE_REJECTED_STALE" };
 
 /**
@@ -159,7 +161,7 @@ export function nextRowState(
       }
       return state === "SAVED" ? "EDITING" : state;
     case "SAVE_SUCCEEDED":
-      return "SAVED";
+      return event.changedSince ? "EDITING_DIRTY" : "SAVED";
     case "SAVE_REJECTED_STALE":
       // The stale editor loses (FR-O2): the row stays in its editing state so
       // the user can refresh; nothing is silently merged.

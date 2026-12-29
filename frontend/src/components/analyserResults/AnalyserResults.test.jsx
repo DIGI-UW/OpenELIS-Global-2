@@ -184,6 +184,40 @@ describe("AnalyserResults", () => {
     expect(decision("2002").checked).toBe(true);
   });
 
+  it("marks a later reading with another value and asks before accepting its sample", () => {
+    const first = matched("2051", 1, { rawTestCode: "MTB" });
+    const later = matched("2052", 1, {
+      rawTestCode: "MTB",
+      // A waiting reading carries its answer's words, not its id.
+      result: "MTB DETECTED",
+      readOnly: true,
+      differentReading: true,
+    });
+    renderResults([first, later]);
+
+    expect(
+      within(screen.getByTestId("result-row-2051")).getByText("NOT DETECTED"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("result-row-2052")).getByText("MTB DETECTED"),
+    ).toBeInTheDocument();
+
+    expect(screen.getByTestId("result-row-2052")).toHaveTextContent(
+      "Different value",
+    );
+    expect(screen.getByTestId("result-row-2051")).not.toHaveTextContent(
+      "Different value",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
+    const dialog = screen.getByRole("dialog", { name: /Accept all/ });
+    expect(dialog).toHaveTextContent("two different values");
+    expect(dialog).not.toHaveTextContent("not matched to one order");
+    expect(decision("2051").checked).toBe(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Accept all" }));
+    expect(decision("2051").checked).toBe(true);
+  });
+
   it("asks before accepting a sample whose patient cannot be checked against the order", () => {
     const first = matched("2101", 1, {
       placement: {
@@ -826,6 +860,213 @@ describe("AnalyserResults", () => {
     );
   });
 
+  it("links the held value to its own component without changing the assay code", async () => {
+    renderResults([{ ...heldResult, rawSubIdentity: "E&Ct" }]);
+    const link = await screen.findByRole("link", {
+      name: "Review analyzer mapping",
+    });
+    const query = new URL(link.href).searchParams;
+    expect(query.get("focusTest")).toBe(heldResult.rawTestCode);
+    expect(query.get("focusSubIdentity")).toBe("E&Ct");
+    expect(
+      screen.getByTestId(`held-analyzer-result-${heldResult.id}`),
+    ).toHaveTextContent("QUAL_RESULT E&Ct");
+  });
+
+  it("marks the analyzer's probe and cycle readings apart from the sample's results", () => {
+    const held = {
+      ...heldResult,
+      importIssueReason: "unknown_analyzer_test",
+      deliveryReceiptId: "receipt-1",
+    };
+    renderResults([
+      {
+        ...held,
+        id: "8102",
+        rawTestCode: "MTB-RIF_ULTRA",
+        rawSubIdentity: "IS1081-IS6110",
+        rawResultValue: "POS",
+        instrumentReading: true,
+      },
+      {
+        ...held,
+        id: "8101",
+        rawTestCode: "MTB Trace",
+        assayName: "Xpert MTB-RIF Ultra",
+        rawResultValue: "NOT DETECTED",
+        instrumentReading: false,
+      },
+      {
+        ...held,
+        id: "8103",
+        rawTestCode: "MTB-RIF_ULTRA",
+        rawSubIdentity: "IS1081-IS6110&Ct",
+        rawResultValue: "27.1",
+        instrumentReading: true,
+      },
+    ]);
+
+    const call = screen.getByTestId("held-analyzer-result-8101");
+    const probe = screen.getByTestId("held-analyzer-result-8102");
+    const cycle = screen.getByTestId("held-analyzer-result-8103");
+    expect(within(call).queryByText("Instrument reading")).toBeNull();
+    expect(within(probe).getByText("Instrument reading")).toBeInTheDocument();
+    expect(within(cycle).getByText("Instrument reading")).toBeInTheDocument();
+    expect(
+      call.compareDocumentPosition(probe) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "An instrument reading is a probe or cycle value the analyzer sends with an assay's result. It is not the patient's result.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("marks no row the server did not mark as a reading", () => {
+    const held = {
+      ...heldResult,
+      importIssueReason: "unknown_analyzer_test",
+      deliveryReceiptId: "receipt-1",
+    };
+    renderResults([
+      {
+        ...held,
+        id: "8201",
+        rawTestCode: "MTB-RIF_ULTRA",
+        rawSubIdentity: "IS1081-IS6110",
+        instrumentReading: false,
+      },
+      {
+        ...held,
+        id: "8202",
+        rawTestCode: "MTB Trace",
+        assayName: "Xpert MTB-RIF Ultra",
+        instrumentReading: false,
+      },
+      {
+        ...held,
+        id: "8203",
+        rawTestCode: "HIVVL",
+        rawSubIdentity: "HIV-1",
+      },
+    ]);
+
+    expect(screen.queryByText("Instrument reading")).toBeNull();
+    expect(screen.queryByText(/^An instrument reading is a probe/)).toBeNull();
+  });
+
+  it("marks a held reading shown beneath its test", () => {
+    const failed = {
+      ...heldResult,
+      testId: "301",
+      importIssueReason: "run_failed",
+      deliveryReceiptId: "receipt-1",
+    };
+    renderResults([
+      {
+        ...failed,
+        id: "8301",
+        rawTestCode: "HIVVL",
+        assayName: "Xpert HIV-1 Viral Load XC",
+        rawResultValue: "ERROR",
+      },
+      {
+        ...failed,
+        id: "8302",
+        rawTestCode: "HIVVL",
+        rawSubIdentity: "HIV-1&Ct",
+        componentId: "comp-1",
+        componentLabel: "HIV-1 Ct",
+        rawResultValue: "0.0",
+        instrumentReading: true,
+      },
+    ]);
+
+    const head = screen.getByTestId("held-analyzer-result-8301");
+    const part = within(head).getByTestId("held-analyzer-result-8302");
+    expect(within(part).getByText("Instrument reading")).toBeInTheDocument();
+    expect(head.querySelectorAll(".analyzerResults__readingTag")).toHaveLength(
+      1,
+    );
+  });
+
+  it("marks a reading decided on its own while its assay's result is held, saying once what a reading is", () => {
+    const held = {
+      ...heldResult,
+      importIssueReason: "unknown_analyzer_test",
+      deliveryReceiptId: "receipt-1",
+    };
+    renderResults([
+      {
+        ...held,
+        id: "8401",
+        rawTestCode: "HIV-1_VL 2 2 2",
+        assayName: "Xpert HIV-1 Viral Load XC",
+        rawResultValue: "1250",
+        instrumentReading: false,
+      },
+      {
+        ...held,
+        id: "8402",
+        rawTestCode: "HIV-1_VL 2 2 2",
+        rawSubIdentity: "HIV-1",
+        rawResultValue: "POS",
+        instrumentReading: true,
+      },
+      matched("8403", 1, {
+        testId: "380",
+        testName: "HIV-1 Viral Load",
+        componentId: "c-dct",
+        componentLabel: "HIV-1 Delta Ct",
+        result: "2.1",
+        testResultType: "N",
+        dictionaryResultList: undefined,
+        deliveryReceiptId: "receipt-1",
+        instrumentReading: true,
+      }),
+    ]);
+
+    expect(
+      within(screen.getByTestId("result-row-8403")).getByText(
+        "Instrument reading",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByText(
+        "An instrument reading is a probe or cycle value the analyzer sends with an assay's result. It is not the patient's result.",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("leaves a reading shown with its assay's result as one of its parts", () => {
+    renderResults([
+      matched("8501", 1, {
+        testId: "380",
+        testName: "HIV-1 Viral Load",
+        result: "1250",
+        testResultType: "N",
+        dictionaryResultList: undefined,
+        deliveryReceiptId: "receipt-2",
+      }),
+      matched("8502", 1, {
+        testId: "380",
+        testName: "HIV-1 Viral Load",
+        componentId: "c-ct",
+        componentLabel: "HIV-1 Ct",
+        result: "31.2",
+        testResultType: "N",
+        dictionaryResultList: undefined,
+        deliveryReceiptId: "receipt-2",
+        instrumentReading: true,
+      }),
+    ]);
+
+    expect(screen.queryByTestId("result-row-8502")).toBeNull();
+    expect(screen.getByTestId("result-row-8501")).toHaveTextContent("HIV-1 Ct");
+    expect(screen.queryByText("Instrument reading")).toBeNull();
+    expect(screen.queryByText(/^An instrument reading is a probe/)).toBeNull();
+  });
+
   it("directs conflicting old spelling mappings to the local mapping editor", async () => {
     renderResults([
       { ...heldResult, importIssueReason: "conflicting_answer_mapping" },
@@ -1430,6 +1671,38 @@ describe("AnalyserResults", () => {
     expect(resent.resultList[0].result).toBe("25");
     expect(resent.resultList[0].criticalAcknowledged).toBe(true);
   });
+});
+
+it("keeps identical readings distinguishable by assay and component in setup evidence", () => {
+  const readings = [
+    ["", "NEGATIVE"],
+    ["E", "NEG"],
+    ["E&Ct", "0.0"],
+    ["E&EndPt", "2.0"],
+    ["N2", "NEG"],
+    ["N2&Ct", "0.0"],
+    ["N2&EndPt", "-5.0"],
+  ];
+  renderResults(
+    readings.map(([rawSubIdentity, rawResultValue], i) => ({
+      ...heldResult,
+      id: String(8300 + i),
+      importIssueReason: "setup_capture",
+      rawTestCode: "SARSCOV2",
+      testName: "SARSCOV2",
+      rawSubIdentity,
+      rawResultValue,
+    })),
+  );
+  const section = within(screen.getByTestId("analyzer-setup-evidence"));
+  fireEvent.click(
+    section.getByRole("button", { name: "Retained setup samples (7)" }),
+  );
+  for (const [component, value] of readings) {
+    const code = component ? `SARSCOV2 ${component}` : "SARSCOV2";
+    const row = section.getByRole("cell", { name: code }).closest("tr");
+    expect(within(row).getByText(value)).toBeVisible();
+  }
 });
 
 it("separates retained setup evidence from actionable clinical results", () => {

@@ -48,11 +48,14 @@ public class TypeOfSampleDAOImpl extends BaseDAOImpl<TypeOfSample, String> imple
         super(TypeOfSample.class);
     }
 
-    private static Map<String, String> ID_NAME_MAP = null;
+    private static final Object MAP_LOCK = new Object();
+    private static volatile Map<String, String> ID_NAME_MAP = null;
 
     @Override
     public void clearMap() {
-        ID_NAME_MAP = null;
+        synchronized (MAP_LOCK) {
+            ID_NAME_MAP = null;
+        }
     }
 
     @Override
@@ -383,21 +386,25 @@ public class TypeOfSampleDAOImpl extends BaseDAOImpl<TypeOfSample, String> imple
     @Override
     @Transactional(readOnly = true)
     public String getNameForTypeOfSampleId(String id) {
-        if (ID_NAME_MAP == null) {
-            List<TypeOfSample> allTypes = getAllTypeOfSamples();
-
-            if (allTypes != null) {
-                ID_NAME_MAP = new HashMap<>();
-
-                for (Object typeOfSample : allTypes) {
-                    TypeOfSample sample = (TypeOfSample) typeOfSample;
-
-                    ID_NAME_MAP.put(sample.getId(), sample.getDescription());
+        Map<String, String> map = ID_NAME_MAP;
+        if (map == null) {
+            synchronized (MAP_LOCK) {
+                map = ID_NAME_MAP;
+                if (map == null) {
+                    List<TypeOfSample> allTypes = getAllTypeOfSamples();
+                    if (allTypes != null) {
+                        Map<String, String> loaded = new HashMap<>();
+                        for (TypeOfSample sample : allTypes) {
+                            loaded.put(sample.getId(), sample.getDescription());
+                        }
+                        ID_NAME_MAP = loaded;
+                        map = loaded;
+                    }
                 }
             }
         }
 
-        return ID_NAME_MAP != null ? ID_NAME_MAP.get(id) : id;
+        return map != null ? map.get(id) : id;
     }
 
     @Override

@@ -33,7 +33,6 @@ import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
-import org.owasp.encoder.Encode;
 
 public class TestResultLimitsProvider extends BaseQueryProvider {
 
@@ -68,7 +67,7 @@ public class TestResultLimitsProvider extends BaseQueryProvider {
                 jString = "Internal error, please contact Admin and file bug report";
             }
         }
-        ajaxServlet.sendData(Encode.forXmlContent(jString), Encode.forXmlContent(jResult), request, response);
+        ajaxServlet.sendData(jString, jResult, request, response);
     }
 
     @SuppressWarnings("unchecked")

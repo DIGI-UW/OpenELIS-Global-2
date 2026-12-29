@@ -2,11 +2,20 @@ testName,resultType,resultValue,dictionaryCategory,sortOrder,isQuantifiable,isAc
 SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,
 SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,
 SARS-CoV-2 PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
+SARS-CoV-2 PCR,D,Presumptive positive,Analyzer harness answers,4,N,Y,N,,,
 SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,SARS-CoV-2
 SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,SARS-CoV-2
 SARS-CoV-2 PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,SARS-CoV-2
 SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,SARS-CoV-2 Ct
 SARS-CoV-2 PCR,N,,,1,Y,Y,N,1,,SARS-CoV-2 EndPt
+SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,E
+SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,E
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,E Ct
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,E EndPt
+SARS-CoV-2 PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,N2
+SARS-CoV-2 PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,N2
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,N2 Ct
+SARS-CoV-2 PCR,N,,,1,Y,Y,N,,,N2 EndPt
 Influenza A PCR,D,Positive,Analyzer harness answers,1,N,Y,N,,,
 Influenza A PCR,D,Negative,Analyzer harness answers,2,N,Y,Y,,,
 Influenza A PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
@@ -92,3 +101,17 @@ Promonocytes%. Manual,N,,,1,Y,Y,N,3,,
 Monocytes%. Manual,N,,,1,Y,Y,N,3,,
 NRBCs%. Manual,N,,,1,Y,Y,N,3,,
 Reticulocytes%. Manual,N,,,1,Y,Y,N,3,,
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,
+Ebola PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,EBOV
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,EBOV
+Ebola PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,IC
+Ebola PCR,D,Not detected,Analyzer harness answers,2,N,Y,N,,,IC
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,
+Marburg PCR,D,Invalid,Analyzer harness answers,3,N,Y,N,,,
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,MARV
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,Y,,,MARV
+Marburg PCR,D,Detected,Analyzer harness answers,1,N,Y,N,,,IC
+Marburg PCR,D,Not detected,Analyzer harness answers,2,N,Y,N,,,IC

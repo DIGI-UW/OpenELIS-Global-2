@@ -19,9 +19,19 @@
     background: $layer-02;
   }
 
+  &__heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: $spacing-02 $spacing-03;
+    padding: $spacing-03 $spacing-05;
+    border-block-end: 1px solid $border-subtle-01;
+    background: $layer-accent-01;
+  }
+
   &__option {
     display: grid;
-    grid-template-columns: minmax(5rem, auto) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(5rem, auto) minmax(0, 1fr);
     gap: $spacing-04;
     inline-size: 100%;
     min-block-size: 3rem;
@@ -51,13 +61,14 @@
   }
 
   &__category {
-    align-self: start;
-    padding: 0 $spacing-03;
-    border-radius: 1rem;
-    background: $layer-accent-01;
+    color: $text-primary;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  &__category-helper {
     color: $text-secondary;
     font-size: 0.75rem;
-    line-height: 1.5rem;
   }
 
   &__status {

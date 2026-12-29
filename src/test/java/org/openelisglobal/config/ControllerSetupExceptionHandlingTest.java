@@ -1,11 +1,16 @@
 package org.openelisglobal.config;
 
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.Map;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.coldstorage.controller.FreezerMonitoringExceptionHandler;
@@ -19,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,12 +47,23 @@ public class ControllerSetupExceptionHandlingTest {
         public OrderPriority priority;
     }
 
+    static class MultiConstraintForm {
+        @NotBlank(message = "value is required")
+        @Size(min = 3, message = "value must be at least 3 characters")
+        public String code;
+    }
+
     @RestController
     static class ThrowingController extends BaseRestController {
 
         @PostMapping("/priority")
         public String priority(@RequestBody PriorityForm form) {
             return form.priority.name();
+        }
+
+        @PostMapping("/multi-constraint")
+        public String multiConstraint(@Valid @RequestBody MultiConstraintForm form) {
+            return form.code;
         }
 
         @GetMapping("/denied")
@@ -107,8 +124,11 @@ public class ControllerSetupExceptionHandlingTest {
 
     @Before
     public void setUp() {
+        LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
+        validator.setMessageInterpolator(new ParameterMessageInterpolator());
+        validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(new ThrowingController()).setControllerAdvice(new ControllerSetup())
-                .build();
+                .setValidator(validator).build();
     }
 
     @Test
@@ -178,6 +198,14 @@ public class ControllerSetupExceptionHandlingTest {
     public void readableBody_isNotRefused() throws Exception {
         mockMvc.perform(post("/priority").contentType(MediaType.APPLICATION_JSON).content("{\"priority\":\"ROUTINE\"}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    public void multipleFieldErrorsOnSameField_answers400WithMergedMessages() throws Exception {
+        mockMvc.perform(post("/multi-constraint").contentType(MediaType.APPLICATION_JSON).content("{\"code\":\"\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.code", containsString("value is required")))
+                .andExpect(jsonPath("$.errors.code", containsString("value must be at least 3 characters")));
     }
 
     /**

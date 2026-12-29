@@ -64,7 +64,7 @@ public class ProgramSampleDAOImpl extends BaseDAOImpl<ProgramSample, Integer> im
         if (programId == null || programId.isBlank()) {
             return 0L;
         }
-        String sql = "select count(ps) from ProgramSample ps where ps.program.id = :programId";
+        String sql = "select count(distinct ps.sample.id) from ProgramSample ps where ps.program.id = :programId";
         Query<Long> query = entityManager.unwrap(Session.class).createQuery(sql, Long.class);
         query.setParameter("programId", programId);
         Long result = query.uniqueResult();

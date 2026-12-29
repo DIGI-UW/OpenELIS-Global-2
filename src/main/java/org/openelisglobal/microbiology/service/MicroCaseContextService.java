@@ -58,7 +58,9 @@ public class MicroCaseContextService {
         form.domain = environmental ? "ENVIRONMENTAL" : "CLINICAL";
         form.orderId = c.getSampleId();
         form.programId = c.getProgramId();
-        form.programs = MicroCaseFinalRequirementsService.programChoices(programs.getAll(), form.domain).stream()
+        var all = programs.getAll();
+        var choices = MicroCaseFinalRequirementsService.programChoices(all, form.domain);
+        form.programs = all.stream().filter(p -> p.getId().equals(c.getProgramId()) || choices.contains(p))
                 .map(p -> new org.openelisglobal.common.util.IdValuePair(p.getId(), p.getProgramName())).toList();
         if (c.getProgramId() != null) {
             var program = programs.get(c.getProgramId());
@@ -115,18 +117,32 @@ public class MicroCaseContextService {
         var person = samples.getPersonRequester(order, tableIds.REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
         if (person == null)
             person = samples.getPersonRequester(order);
-        var organization = samples.getOrganizationRequester(order, tableIds.REFERRING_ORG_TYPE_ID);
-        if (organization == null)
-            organization = samples.getOrganizationRequester(order, tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID);
+        String siteType = tableIds.REFERRING_ORG_TYPE_ID;
+        var organization = samples.getOrganizationRequester(order, siteType);
+        if (organization == null) {
+            siteType = tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID;
+            organization = samples.getOrganizationRequester(order, siteType);
+        }
         String name = person == null ? ""
                 : java.util.stream.Stream.of(person.getFirstName(), person.getLastName())
                         .filter(part -> !GenericValidator.isBlankOrNull(part)).map(String::trim)
                         .collect(java.util.stream.Collectors.joining(" "));
         String phone = person == null || GenericValidator.isBlankOrNull(person.getWorkPhone())
-                ? (organization == null ? null : organization.getPhone())
+                ? (organization == null ? null : sitePhoneForOrder(order, siteType, organization.getPhone()))
                 : person.getWorkPhone();
         return new Requester(name.isEmpty() ? null : name,
                 organization == null ? null : organization.getOrganizationName(), phone);
+    }
+
+    /**
+     * The phone typed for the site on this order alone at order entry (OGC-1506
+     * FR-B8), otherwise the site's own.
+     */
+    private String sitePhoneForOrder(org.openelisglobal.sample.valueholder.Sample order, String siteType,
+            String sitesOwn) {
+        var siteLink = samples.getOrganizationSampleRequester(order, siteType);
+        return siteLink == null || GenericValidator.isBlankOrNull(siteLink.getContactPhone()) ? sitesOwn
+                : siteLink.getContactPhone();
     }
 
     @Transactional

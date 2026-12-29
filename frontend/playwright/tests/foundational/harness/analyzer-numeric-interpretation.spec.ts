@@ -120,7 +120,7 @@ for (const decimal of [
       await page.goto(`/analyzers/${analyzer.id}/mapping`);
       await mappingRow(page, code);
       const received = page.getByRole("table", {
-        name: `Received held results for ${code}`,
+        name: `Received values for ${code}`,
       });
       await expect(received).toContainText(decimal.raw);
       await expect(received).toContainText("Text");
@@ -264,7 +264,7 @@ for (const decimal of [
       await page.goto(`/analyzers/${analyzer.id}/mapping`);
       await mappingRow(page, extraCode);
       const numericReceived = page.getByRole("table", {
-        name: `Received held results for ${extraCode}`,
+        name: `Received values for ${extraCode}`,
       });
       await expect(numericReceived).toContainText("Number");
       await expect(numericReceived).toContainText(decimal.raw);

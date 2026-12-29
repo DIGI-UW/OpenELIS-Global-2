@@ -43,11 +43,17 @@ vi.mock("../esignature/api", () => ({
   isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
 }));
 
+vi.mock("../common/textMacro/TextMacroService", () => ({
+  getTextMacros: vi.fn(() => Promise.resolve([])),
+}));
+
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
 import { isEsigEnabled } from "../esignature/api";
+import { getTextMacros } from "../common/textMacro/TextMacroService";
+import userEvent from "@testing-library/user-event";
 
 const row = (id, overrides = {}) => ({
   id,
@@ -1131,5 +1137,64 @@ describe("Validation: why bulk release is unavailable for orders without a patie
     expect(
       screen.queryByText(/patient sex or age is not recorded/),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("Validation — a phrase code waiting in a row's note (OGC-1684)", () => {
+  it("the bulk release waits until the phrase is in the note, then sends it", async () => {
+    postToOpenElisServerJsonResponse.mockReset();
+    let arrive = () => undefined;
+    getTextMacros.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          arrive = () =>
+            resolve([
+              {
+                id: "rev",
+                code: ".rev",
+                expansionText: "Reviewed against the previous result.",
+                category: "VALIDATION_NOTES",
+              },
+            ]);
+        }),
+    );
+    const user = userEvent.setup();
+    renderValidation([row(0)], BULK_ON, "?type=order&accessionNumber=ACC0");
+
+    await user.click(screen.getAllByRole("button", { name: "Expand Row" })[0]);
+    const note = screen.getByLabelText("Validation note");
+    await user.click(note);
+    await user.type(note, ".rev ");
+    fireEvent.click(screen.getByTestId("release-all-clear"));
+    const sign = screen
+      .getByTestId("release-all-clear-sign")
+      .querySelector("button");
+    expect(sign).toBeDisabled();
+
+    await act(async () => arrive());
+
+    expect(sign).not.toBeDisabled();
+    fireEvent.click(sign);
+    const [, body] = postToOpenElisServerJsonResponse.mock.calls[0];
+    expect(JSON.parse(body).rows[0].note).toBe(
+      "Reviewed against the previous result. ",
+    );
+  });
+});
+
+describe("Validation — priority results waiting for validation (OGC-1506 FR-E10)", () => {
+  it("tags the row the server marks as a priority alert, in the order the server sent, and no other row", () => {
+    renderValidation([
+      row(0, { accessionNumber: "ACC9", priorityAlert: true }),
+      row(1),
+    ]);
+
+    const tags = screen.getAllByTestId("priority-alert-tag");
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toHaveTextContent("Priority alert");
+    const labNos = screen.getAllByTestId("LabNo");
+    expect(labNos[0]).toHaveTextContent("ACC9");
+    expect(labNos[0].closest('[role="row"]')).toContainElement(tags[0]);
+    expect(labNos[1].closest('[role="row"]')).not.toContainElement(tags[0]);
   });
 });

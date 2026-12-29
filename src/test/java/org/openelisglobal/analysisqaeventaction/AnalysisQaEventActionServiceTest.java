@@ -10,18 +10,35 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import javax.sql.DataSource;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.action.service.ActionService;
+import org.openelisglobal.analysisqaevent.service.AnalysisQaEventService;
 import org.openelisglobal.analysisqaeventaction.service.AnalysisQaEventActionService;
 import org.openelisglobal.analysisqaeventaction.valueholder.AnalysisQaEventAction;
 import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 public class AnalysisQaEventActionServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private AnalysisQaEventActionService analysisQaEventActionService;
+
+    @Autowired
+    private AnalysisQaEventService analysisQaEventService;
+
+    @Autowired
+    private ActionService actionService;
+
+    @Autowired
+    private SystemUserService systemUserService;
+
+    @Autowired
+    private DataSource dataSource;
 
     private List<AnalysisQaEventAction> analysisQaEventActions;
     private Map<String, Object> propertyValues;
@@ -205,5 +222,28 @@ public class AnalysisQaEventActionServiceTest extends BaseWebContextSensitiveTes
         List<AnalysisQaEventAction> delectedAnalysisQaEventAction = analysisQaEventActionService.getAll();
         assertNotNull(delectedAnalysisQaEventAction);
         assertEquals(0, delectedAnalysisQaEventAction.size());
+    }
+
+    @Test
+    public void insert_ShouldGenerateIdAndPersistQaEventActionAndUserJoinColumns() {
+        AnalysisQaEventAction eventAction = new AnalysisQaEventAction();
+        eventAction.setAnalysisQaEvent(analysisQaEventService.get("2001"));
+        eventAction.setAction(actionService.get("1002"));
+        eventAction.setSystemUser(systemUserService.get("501"));
+        eventAction.setCreatedDate(Date.valueOf("2025-07-02"));
+        eventAction.setSysUserId("1");
+
+        String id = analysisQaEventActionService.insert(eventAction);
+
+        assertNotNull(id);
+        assertTrue(Integer.parseInt(id) > 3);
+        AnalysisQaEventAction reloaded = analysisQaEventActionService.get(id);
+        assertEquals("2025-07-02", new Date(reloaded.getCreatedDate().getTime()).toString());
+        Map<String, Object> row = new JdbcTemplate(dataSource).queryForMap(
+                "SELECT analysis_qaevent_id, action_id, sys_user_id FROM clinlims.analysis_qaevent_action WHERE id = ?",
+                Integer.parseInt(id));
+        assertEquals(2001, ((Number) row.get("analysis_qaevent_id")).intValue());
+        assertEquals(1002, ((Number) row.get("action_id")).intValue());
+        assertEquals(501, ((Number) row.get("sys_user_id")).intValue());
     }
 }
