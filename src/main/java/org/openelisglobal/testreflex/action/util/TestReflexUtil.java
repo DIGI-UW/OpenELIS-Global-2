@@ -301,6 +301,17 @@ public class TestReflexUtil {
         return rule != null && ReflexRuleOptions.OverallOptions.ALL.equals(rule.getOverall());
     }
 
+    /**
+     * Whether the row's rule has more than one condition (OGC-1821). Each condition
+     * writes its own row for the same added test, so with several conditions one
+     * order can meet more than one, say Serum and Plasma both above the limit, and
+     * the rule adds its test once rather than once per condition met.
+     */
+    private boolean hasSeveralConditions(TestReflex reflex) {
+        ReflexRule rule = ruleOf(reflex);
+        return rule != null && rule.getConditions() != null && rule.getConditions().size() > 1;
+    }
+
     private ReflexRule ruleOf(TestReflex reflex) {
         return testReflexService.getReflexRuleByAnalyteId(reflex.getTestAnalyte().getAnalyte().getId());
     }
@@ -349,12 +360,18 @@ public class TestReflexUtil {
         }
     }
 
+    /**
+     * The reflex rows of this result that add a test and whose own condition holds
+     * (OGC-1821). Asking instead whether any row adding the same test held let a
+     * row fire on another row's condition: one on another sample type, or one of
+     * another rule, even a rule switched off. "Serum above 100 or Plasma above 10"
+     * then ordered its test for a Serum result of 50.
+     */
     private List<TestReflex> getReflexTests(Result result) {
         if (result.getTestResult() == null) {
             return new ArrayList<>();
         }
-        return getReflexesInScope(result).stream()
-                .filter(e -> e.getAddedTest() != null && isTestTriggeredByResult(e.getAddedTest(), result))
+        return getReflexesInScope(result).stream().filter(e -> e.getAddedTest() != null && holds(e, result))
                 .collect(Collectors.toList());
     }
 
@@ -451,7 +468,7 @@ public class TestReflexUtil {
             if (siblingsSatisfied) {
                 // Each condition of an ALL rule has its own row for the same
                 // added test, so the test may already be on the order.
-                boolean failOnDuplicateTest = needsAllConditions
+                boolean failOnDuplicateTest = needsAllConditions || hasSeveralConditions(reflexForResult)
                         || doAllAnalysisHaveReflex(parentAnalysisList, reflexBean);
 
                 Optional<Analysis> newAnalysis = addReflexTest(reflexForResult, reflexBean.getResult(),

@@ -25,7 +25,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * A reflex rule set to ALL adds its test when every condition holds on the same
  * order. Results of other orders saved together with it do not count, and the
- * order's own results count whether they were saved now or earlier.
+ * order's own results count whether they were saved now or earlier. A rule set
+ * to ANY fires on a condition of its own that holds, and adds its test once
+ * however many of its conditions an order meets.
  */
 public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -36,6 +38,8 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     private static final long ANALYTE = 96415L;
     private static final int RULE = 96416;
     private static final long NO_TEST = 96417L;
+    private static final long OTHER_SPECIMEN = 96418L;
+    private static final long OTHER_RULE = 96419L;
 
     @Autowired
     private ResultService resultService;
@@ -167,6 +171,72 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         assertEquals(1, addedTests(order));
     }
 
+    /**
+     * OGC-1821: a row fired when any row adding the same test held, so "above 100
+     * on this specimen or above 10 on another" ordered its test for 50 here.
+     */
+    @Test
+    public void aRowFiresOnlyOnItsOwnCondition() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        condition(SECOND, FIRST, "GREATER_THAN", "10", OTHER_SPECIMEN);
+
+        long fifty = newOrder();
+        save(result(fifty, FIRST, "50"));
+        assertEquals("50 is above 10 only on the other specimen", 0, addedTests(fifty));
+
+        long hundredFifty = newOrder();
+        save(result(hundredFifty, FIRST, "150"));
+        assertEquals(1, addedTests(hundredFifty));
+    }
+
+    /**
+     * OGC-1821: another rule's row adding the same test, here of a rule switched
+     * off, made this rule fire on a value its own condition does not take.
+     */
+    @Test
+    public void anotherRuleAddingTheSameTestDoesNotFireThisOne() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, 'AllRuleIT other',"
+                + " 'Y', NOW())", OTHER_RULE);
+        jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
+                + " VALUES (?, 'AllRuleIT other', 'ANY', false, false, ?)", (int) OTHER_RULE, (int) OTHER_RULE);
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", OTHER_RULE, FIRST, OTHER_RULE);
+        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
+                + " SELECT ?, ?, tr.id, ?, 'GREATER_THAN', '10', ?, ?, ?, NOW() FROM clinlims.test_result tr"
+                + " WHERE tr.test_id = ?", OTHER_RULE, FIRST, ADDED, SPECIMEN, SPECIMEN, OTHER_RULE, FIRST);
+
+        long order = newOrder();
+        save(result(order, FIRST, "50"));
+
+        assertEquals(0, addedTests(order));
+    }
+
+    /**
+     * OGC-1821: each condition met added the rule's test again, so an order meeting
+     * two conditions of one ANY rule got the test twice.
+     */
+    @Test
+    public void anAnyRuleMetTwiceOnOneOrderAddsTheTestOnce() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "10", SPECIMEN);
+        condition(SECOND, SECOND, "GREATER_THAN", "10", SPECIMEN);
+
+        long order = newOrder();
+        save(result(order, FIRST, "20"), result(order, SECOND, "20"));
+
+        assertEquals(1, addedTests(order));
+    }
+
+    /** The rule becomes ANY, with no conditions yet. */
+    private void anyOf() {
+        clearConditions();
+        jdbc.update("UPDATE clinlims.reflex_rule SET overall = 'ANY' WHERE id = ?", RULE);
+    }
+
     private void save(String... resultIds) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             List<TestReflexBean> beans = new ArrayList<>();
@@ -218,6 +288,10 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
                 + " sort_order, name_localization_id, lastupdated) VALUES (?, 'AllRuleIT swab', 'H', 'ARI', true,"
                 + " 9641, ?, NOW())", SPECIMEN, specimenName);
+        long otherName = localization("AllRuleIT blood");
+        jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                + " sort_order, name_localization_id, lastupdated) VALUES (?, 'AllRuleIT blood', 'H', 'ARB', true,"
+                + " 9642, ?, NOW())", OTHER_SPECIMEN, otherName);
         for (long test : new long[] { FIRST, SECOND, ADDED }) {
             long name = localization("AllRuleIT" + test);
             jdbc.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
@@ -240,18 +314,25 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         condition(SECOND, SECOND, "LESS_THAN", "25");
     }
 
-    /** The condition, its test analyte and its reflex row share one id. */
     private void condition(long id, long test, String relation, String value) {
+        condition(id, test, relation, value, SPECIMEN);
+    }
+
+    /**
+     * The condition, its test analyte and its reflex row share one id; the rule
+     * adds ADDED on SPECIMEN.
+     */
+    private void condition(long id, long test, String relation, String value, long specimen) {
         jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
                 + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", id, test, ANALYTE);
         jdbc.update(
                 "INSERT INTO clinlims.reflex_rule_condition (id, sample_id, test_name, test_id, relation, value,"
                         + " reflex_rule_id, test_analyte_id) VALUES (?, ?, 'AllRuleIT', ?, ?, ?, ?, ?)",
-                (int) id, String.valueOf(SPECIMEN), String.valueOf(test), relation, value, RULE, (int) id);
+                (int) id, String.valueOf(specimen), String.valueOf(test), relation, value, RULE, (int) id);
         jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
                 + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
                 + " SELECT ?, ?, tr.id, ?, ?, ?, ?, ?, ?, NOW() FROM clinlims.test_result tr WHERE tr.test_id = ?", id,
-                test, ADDED, relation, value, SPECIMEN, SPECIMEN, id, test);
+                test, ADDED, relation, value, specimen, SPECIMEN, id, test);
     }
 
     private void clearConditions() {
@@ -296,14 +377,14 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("DELETE FROM clinlims.sample_item WHERE samp_id IN " + samples);
         jdbc.update("DELETE FROM clinlims.sample WHERE id IN " + samples);
         clearConditions();
-        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id = ?", NO_TEST);
-        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id = ?", NO_TEST);
-        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id IN (?, ?)", RULE, (int) NO_TEST);
-        jdbc.update("DELETE FROM clinlims.analyte WHERE id IN (?, ?)", ANALYTE, NO_TEST);
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?)", NO_TEST, OTHER_RULE);
+        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", NO_TEST, OTHER_RULE);
+        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id IN (?, ?, ?)", RULE, (int) NO_TEST, (int) OTHER_RULE);
+        jdbc.update("DELETE FROM clinlims.analyte WHERE id IN (?, ?, ?)", ANALYTE, NO_TEST, OTHER_RULE);
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
         jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
         jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", FIRST, SECOND, ADDED);
-        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", SPECIMEN, OTHER_SPECIMEN);
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'AllRuleIT')");
         jdbc.update("DELETE FROM clinlims.localization WHERE description = 'AllRuleIT'");
