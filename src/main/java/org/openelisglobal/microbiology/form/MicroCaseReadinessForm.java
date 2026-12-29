@@ -17,6 +17,7 @@ public class MicroCaseReadinessForm {
     public int astResultsNotSelected;
     public List<String> astNewerAttemptReadingIds = new ArrayList<>();
     public boolean releasableWithReason;
+    public boolean partialReportUnchanged;
     public List<MissingIsolate> astMissingIsolates = new ArrayList<>();
 
     public record MissingIsolate(String id, String label, MicroReportReleaseRequestForm.AstNotPerformed previous) {

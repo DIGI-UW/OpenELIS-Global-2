@@ -909,6 +909,24 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void readinessSaysThePartialReportIsUnchangedUntilTheReportChanges() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.reviewRun(first.getId(), validator);
+        assertFalse(readiness.getReadiness(c.getId()).partialReportUnchanged);
+
+        releases.releasePreliminary(c.getId(), writer);
+        assertTrue(readiness.getReadiness(c.getId()).partialReportUnchanged);
+
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm resistance",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        var repeated = enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        choices.select(isolate, reference.antibiotic().getId(), repeated.get(0).getId(), "Confirmed", validator);
+        assertFalse(readiness.getReadiness(c.getId()).partialReportUnchanged);
+    }
+
+    @Test
     public void aSecondPartialReleaseWithNothingChangedIsRefusedAndAddsNoVersion() {
         var run = start(isolate);
         enter(run, "4");

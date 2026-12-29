@@ -10666,6 +10666,7 @@
   "microbiology.reagentLots.used": "Quantity used",
   "microbiology.release.failed": "The report could not be released. Review the requirements and try again.",
   "microbiology.release.partial.notReady": "Release partial report (no validated result yet)",
+  "microbiology.release.partial.noChange": "Nothing has changed since the last partial report, so there is nothing new to release.",
   "microbiology.release.partial.confirmTitle": "Release partial report?",
   "microbiology.release.partial.confirm": "Release partial",
   "microbiology.release.partial.confirmBody": "{count, plural, one {# result} other {# results}} will be released as report version {version}. The case stays open for more results.",

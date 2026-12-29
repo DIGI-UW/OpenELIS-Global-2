@@ -73,6 +73,8 @@ public class MicroCaseReadinessServiceTest {
                 org.mockito.Mockito.mock(org.openelisglobal.referral.dao.ReferralDAO.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "statuses",
                 org.mockito.Mockito.mock(org.openelisglobal.common.services.IStatusService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "reportVersions",
+                org.mockito.Mockito.mock(org.openelisglobal.microbiology.dao.MicroReportVersionDAO.class));
     }
 
     @Test
