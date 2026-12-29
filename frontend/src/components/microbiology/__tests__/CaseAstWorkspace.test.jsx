@@ -1542,6 +1542,7 @@ it("says the reagent lots could not be loaded instead of offering none", async (
           service={{
             ...MicrobiologyService,
             getAstWorkspace: vi.fn().mockResolvedValue(data),
+            getIsolateOptions: vi.fn().mockResolvedValue({}),
           }}
         />
       </IntlProvider>,
