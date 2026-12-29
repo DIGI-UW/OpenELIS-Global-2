@@ -669,7 +669,12 @@ export default function AstRulesPage() {
           modalHeading={draft.id ? t("editRule") : t("addRule")}
           primaryButtonText={t("save")}
           secondaryButtonText={t("cancel")}
-          onRequestClose={() => !busy && setDraft(null)}
+          onRequestClose={(event) =>
+            // Carbon's Modal takes Escape before an open list sees it, so close the list here.
+            event?.target?.getAttribute?.("aria-expanded") === "true"
+              ? event.target.click()
+              : !busy && setDraft(null)
+          }
           onRequestSubmit={save}
           primaryButtonDisabled={busy}
         >
