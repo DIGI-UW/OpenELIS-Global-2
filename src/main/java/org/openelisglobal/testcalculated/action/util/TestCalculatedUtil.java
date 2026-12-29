@@ -2,9 +2,11 @@ package org.openelisglobal.testcalculated.action.util;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -76,6 +78,19 @@ public class TestCalculatedUtil {
 
     private String CALCULATION_SUBJECT = "Calculated Result Note";
 
+    /**
+     * Recalculates every calculation one of the saved results is a parameter of,
+     * once per order, from the order's results as they now stand.
+     *
+     * <p>
+     * A calculation used to be one stored row per order that each saved result was
+     * bound into, so with two tubes of one sample type the second tube's input
+     * replaced the first tube's and the value was written on whichever tube the
+     * lookup found first (OGC-1822). Each run now reads the order's live results
+     * for every parameter: a parameter found on one tube is shared, a parameter
+     * found on several tubes of one type gives one value per tube, each from that
+     * tube's own copy and written on that tube.
+     */
     public List<Analysis> addNewTestsToDBForCalculatedTests(List<ResultSet> resultSetList, String sysUserId)
             throws IllegalStateException {
         calculatedResults.clear();
@@ -94,145 +109,478 @@ public class TestCalculatedUtil {
                         "Invalid Calculation Rule: " + calculation.getId() + ": " + e.getMessage());
             }
         }
+        Set<String> saved = new HashSet<>();
         for (ResultSet resultSet : resultSetList) {
-            if (resultSet.result == null) {
+            if (resultSet.result != null && resultSet.result.getId() != null) {
+                saved.add(resultSet.result.getId());
+            }
+        }
+        Map<String, ResultSet> runs = new LinkedHashMap<>();
+        Map<String, Calculation> calculationOfRun = new HashMap<>();
+        for (ResultSet resultSet : resultSetList) {
+            if (resultSet.result == null || resultSet.result.getTestResult() == null) {
                 continue;
             }
-            if (resultSet.result.getTestResult() == null) {
-                continue;
-            }
+            Sample order = orderOf(resultSet);
             for (Calculation calculation : calculations) {
-                if (!isActive(calculation)) {
+                if (!runsFor(ruleResultScope, calculation, resultSet.result)) {
                     continue;
                 }
-                List<ResultCalculation> resultCalculations = resultcalculationService
-                        .getResultCalculationByPatientAndCalculation(resultSet.patient, calculation).stream()
-                        .filter(calc -> sameOrder(calc, resultSet.result)).collect(Collectors.toList());
-
-                if (resultCalculations.isEmpty()) {
-                    Boolean createResultCalculation = false;
-                    for (Operation oper : calculation.getOperations()) {
-                        if (operandReads(oper, resultSet.result)) {
-                            createResultCalculation = true;
-                            break;
-                        }
-                    }
-                    if (createResultCalculation) {
-                        ResultCalculation calc = new ResultCalculation();
-                        calc.setCalculation(calculation);
-                        calc.setPatient(resultSet.patient);
-                        Set<Test> tests = new HashSet<>();
-                        calculation.getOperations().forEach(oper -> {
-                            if (oper.getType().equals(Operation.OperationType.TEST_RESULT)) {
-                                Test test = testService.getActiveTestById(Integer.valueOf(oper.getValue()));
-                                tests.add(test);
-                            }
-                        });
-                        calc.setTest(tests);
-                        Map<Integer, Integer> map = new HashMap<>();
-                        // One slot per operand, not per test: two components of
-                        // the same test are two operands and two measurements.
-                        calculation.getOperations().forEach(oper -> {
-                            if (oper.getType().equals(Operation.OperationType.TEST_RESULT)) {
-                                map.put(oper.getId(), null);
-                            }
-                        });
-                        for (Operation oper : calculation.getOperations()) {
-                            if (operandReads(oper, resultSet.result) && resultSet.result.getId() != null) {
-                                map.put(oper.getId(), Integer.valueOf(resultSet.result.getId()));
-                            }
-                        }
-                        calc.setOperandResultMap(map);
-                        resultcalculationService.insert(calc);
-                    }
-
-                } else {
-                    for (ResultCalculation resultCalculation : resultCalculations) {
-                        if (resultSet.result.getId() != null) {
-                            for (Operation oper : resultCalculation.getCalculation().getOperations()) {
-                                if (operandReads(oper, resultSet.result)) {
-                                    resultCalculation.getOperandResultMap().put(oper.getId(),
-                                            Integer.valueOf(resultSet.result.getId()));
-                                }
-                            }
-                        }
-
-                        resultcalculationService.update(resultCalculation);
-                    }
+                String run = calculation.getId() + ":" + (order == null ? "" : order.getId());
+                if (!runs.containsKey(run)) {
+                    runs.put(run, resultSet);
+                    calculationOfRun.put(run, calculation);
                 }
             }
         }
+        for (Map.Entry<String, ResultSet> run : runs.entrySet()) {
+            Calculation calculation = calculationOfRun.get(run.getKey());
+            analyses.addAll(recalculate(calculation, expressions.get(calculation.getId()), run.getValue(),
+                    resultSetList, saved, sysUserId));
+        }
+        return analyses;
+    }
 
-        for (ResultSet resultSet : resultSetList) {
-            if (resultSet.result == null) {
+    /**
+     * One value of a calculation on an order: the result each parameter reads, the
+     * tube the value belongs on (null when the order has no single tube for it, and
+     * the value goes where it always has), and the result that stands as its
+     * trigger for notes and lineage.
+     */
+    private static final class Instance {
+        private final Map<Integer, Integer> bindings;
+        private final SampleItem home;
+        private final Result trigger;
+
+        private Instance(Map<Integer, Integer> bindings, SampleItem home, Result trigger) {
+            this.bindings = bindings;
+            this.home = home;
+            this.trigger = trigger;
+        }
+    }
+
+    /**
+     * Recalculates one calculation on one order. Each value is matched to the
+     * stored row that wrote it on the same tube, so a correction updates that value
+     * in place; a stored row no value matches any more (its input was cancelled,
+     * rejected or blanked, or it now has a copy on another tube) has the value it
+     * wrote cleared, as a blanked input always cleared it. Those are cleared first,
+     * so a value written to the same place in this run is not cleared after it.
+     *
+     * <p>
+     * A value whose inputs and their results are unchanged and that this save did
+     * not touch is left alone, so saving one tube does not rewrite the others.
+     */
+    private List<Analysis> recalculate(Calculation calculation, CalculationExpression expression, ResultSet run,
+            List<ResultSet> resultSetList, Set<String> saved, String sysUserId) {
+        List<ResultCalculation> rows = resultcalculationService
+                .getResultCalculationByPatientAndCalculation(run.patient, calculation).stream()
+                .filter(row -> sameOrder(row, run.result)).collect(Collectors.toList());
+        List<Result> live = liveResults(orderOf(run), run.result, resultSetList, rows);
+        List<Instance> instances = instances(calculation, live, run.result, saved);
+        Map<Instance, ResultCalculation> matched = match(instances, rows);
+        List<Analysis> analyses = new ArrayList<>();
+        for (ResultCalculation orphan : rows) {
+            Result written = storedResult(orphan);
+            if (written == null || StringUtils.isBlank(written.getValue())) {
                 continue;
             }
-            List<ResultCalculation> resultCalculations = new ArrayList<>();
-            if (resultSet.result.getTestResult() == null) {
-                continue;
-            } else {
-                resultCalculations = resultcalculationService
-                        .getResultCalculationByPatientAndTest(resultSet.patient,
-                                resultSet.result.getTestResult().getTest())
-                        .stream().filter(calc -> expressions.containsKey(calc.getCalculation().getId()))
-                        .filter(calc -> runsFor(ruleResultScope, calc.getCalculation(), resultSet.result))
-                        .filter(calc -> sameOrder(calc, resultSet.result)).collect(Collectors.toList());
+            bind(orphan, new HashMap<>());
+            Analysis analysis = evaluate(orphan, calculation, expression, run, tubeOf(written), sysUserId);
+            if (analysis != null) {
+                analyses.add(analysis);
             }
-
-            if (!resultCalculations.isEmpty()) {
-                for (ResultCalculation resultCalculation : resultCalculations) {
-                    Boolean isMissingParams = hasUnboundOperand(resultCalculation);
-                    for (Map.Entry<Integer, Integer> entry : resultCalculation.getOperandResultMap().entrySet()) {
-                        if (isMissingParams || entry.getValue() == null) {
-                            isMissingParams = true;
-                            break;
-                        }
-                        // a parameter whose result was blanked (e.g. rejected,
-                        // OGC-1023) is as missing as one never entered — its empty
-                        // value would otherwise reach the math expression and blow
-                        // up the whole save with a NumberFormatException
-                        Result paramResult = resultService.get(entry.getValue().toString());
-                        if (paramResult == null || !isUsableOperandValue(paramResult.getValue())) {
-                            isMissingParams = true;
-                            break;
-                        }
-                    }
-                    Calculation calculation = resultCalculation.getCalculation();
-                    if (!isMissingParams && usesAgeWithoutBirthDate(calculation, resultSet.patient)) {
-                        isMissingParams = true;
-                    }
-                    String value = null;
-                    if (!isMissingParams) {
-                        try {
-                            value = expressions.get(calculation.getId()).evaluate(operation -> {
-                                if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
-                                    return new CalculationExpression.Operand(
-                                            DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
-                                                    ageDate(resultCalculation, resultSet, calculation)));
-                                }
-                                return calculationOperand(operation, resultCalculation);
-                            });
-                        } catch (IllegalArgumentException e) {
-                            // A rejected rule must not clear or overwrite a recorded clinical result.
-                            LogEvent.logError("TestCalculatedUtil", "addNewTestsToDBForCalculatedTests",
-                                    "Invalid Calculation Rule: " + calculation.getId() + ": " + e.getMessage());
-                            continue;
-                        }
-                    }
-                    Result entered = enteredAtDestination(resultCalculation, resultSet, calculation);
-                    if (entered != null) {
-                        noteKeptEntry(entered, calculation, value, sysUserId);
-                        continue;
-                    }
-                    Analysis analysis = createCalculatedResult(resultCalculation, resultSet, calculation, value,
-                            sysUserId);
-                    if (analysis != null) {
-                        analyses.add(analysis);
-                    }
+        }
+        for (Instance instance : instances) {
+            ResultCalculation row = matched.get(instance);
+            if (row == null) {
+                if (instance.bindings.isEmpty()) {
+                    continue;
                 }
+                row = newResultCalculation(calculation, run.patient);
+            } else if (boundTo(row).equals(instance.bindings)
+                    && instance.bindings.values().stream().noneMatch(id -> saved.contains(String.valueOf(id)))) {
+                continue;
+            }
+            bind(row, instance.bindings);
+            Analysis analysis = evaluate(row, calculation, expression, instanceResultSet(run, instance.trigger),
+                    instance.home, sysUserId);
+            if (analysis != null) {
+                analyses.add(analysis);
             }
         }
         return analyses;
+    }
+
+    /**
+     * The results the order's parameters can be read from: a usable value on an
+     * analysis that is not cancelled or rejected, on a specimen that is not
+     * rejected. The run's trigger, the order's results this save recorded and the
+     * results a stored row already reads are added when the order's tubes do not
+     * reach them, as for an analysis that hangs off no tube.
+     */
+    private List<Result> liveResults(Sample order, Result trigger, List<ResultSet> resultSetList,
+            List<ResultCalculation> rows) {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        Set<String> excluded = new HashSet<>(List.of(statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected),
+                statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab)));
+        Map<String, Result> live = new LinkedHashMap<>();
+        if (order != null && order.getId() != null) {
+            for (Analysis analysis : analysisService.getAnalysesBySampleIdExcludedByStatusId(order.getId(), excluded)) {
+                if (isLive(analysis, excluded)) {
+                    for (Result result : resultService.getResultsByAnalysis(analysis)) {
+                        if (isUsableOperandValue(result.getValue())) {
+                            live.putIfAbsent(result.getId(), result);
+                        }
+                    }
+                }
+            }
+        }
+        String orderId = order == null ? null : order.getId();
+        List<Result> reached = new ArrayList<>();
+        reached.add(trigger);
+        for (ResultSet resultSet : resultSetList) {
+            if (resultSet.result != null && orderId != null && orderId.equals(sampleIdOf(resultSet.result))) {
+                reached.add(resultSet.result);
+            }
+        }
+        for (ResultCalculation row : rows) {
+            for (Integer bound : boundTo(row).values()) {
+                reached.add(resultService.get(bound.toString()));
+            }
+        }
+        for (Result result : reached) {
+            if (result != null && result.getId() != null && !live.containsKey(result.getId())
+                    && (orderId == null || sampleIdOf(result) == null || orderId.equals(sampleIdOf(result)))
+                    && result.getAnalysis() != null && isLive(result.getAnalysis(), excluded)
+                    && isUsableOperandValue(result.getValue())) {
+                live.put(result.getId(), result);
+            }
+        }
+        return new ArrayList<>(live.values());
+    }
+
+    private static boolean isLive(Analysis analysis, Set<String> excluded) {
+        return !excluded.contains(analysis.getStatusId())
+                && (analysis.getSampleItem() == null || !analysis.getSampleItem().isRejected());
+    }
+
+    /**
+     * The values the calculation has on the order. A parameter read on one tube is
+     * shared by every value; parameters read on several tubes of one sample type
+     * give one value per such tube, each reading that tube's copy, and a tube
+     * without a copy leaves that parameter unread for its value.
+     *
+     * <p>
+     * Two cases have no tube to tell the values apart, and give none: parameters on
+     * several tubes of two different types, and per-tube values whose resulting
+     * test belongs on another type, which would all land on one place.
+     */
+    private List<Instance> instances(Calculation calculation, List<Result> live, Result runTrigger, Set<String> saved) {
+        Map<Integer, Map<String, Result>> byTube = new LinkedHashMap<>();
+        for (Operation operation : calculation.getOperations()) {
+            if (!Operation.OperationType.TEST_RESULT.equals(operation.getType())) {
+                continue;
+            }
+            Map<String, Result> tubes = new LinkedHashMap<>();
+            for (Result result : live) {
+                if (operandReads(operation, result)) {
+                    tubes.merge(tubeKey(result), result, TestCalculatedUtil::later);
+                }
+            }
+            byTube.put(operation.getId(), tubes);
+        }
+        List<Integer> perTube = byTube.entrySet().stream().filter(entry -> entry.getValue().size() > 1)
+                .map(Map.Entry::getKey).collect(Collectors.toList());
+        if (perTube.isEmpty()) {
+            Map<Integer, Integer> bindings = new HashMap<>();
+            List<Result> bound = new ArrayList<>();
+            byTube.forEach((operation, tubes) -> tubes.values().forEach(result -> {
+                bindings.put(operation, Integer.valueOf(result.getId()));
+                bound.add(result);
+            }));
+            return List.of(
+                    new Instance(bindings, singleHome(calculation, bound), triggerOf(bound, saved, runTrigger, null)));
+        }
+        Map<String, SampleItem> tubes = new LinkedHashMap<>();
+        Set<String> types = new HashSet<>();
+        for (Integer operation : perTube) {
+            for (Result result : byTube.get(operation).values()) {
+                SampleItem tube = tubeOf(result);
+                tubes.putIfAbsent(tubeKey(result), tube);
+                types.add(tube == null ? "" : String.valueOf(tube.getTypeOfSampleId()));
+            }
+        }
+        if (types.size() > 1) {
+            return List.of();
+        }
+        List<Instance> instances = new ArrayList<>();
+        List<Map.Entry<String, SampleItem>> inTubeOrder = new ArrayList<>(tubes.entrySet());
+        inTubeOrder.sort(Comparator
+                .comparingLong((Map.Entry<String, SampleItem> tube) -> tube.getValue() == null ? 0L
+                        : numericId(tube.getValue().getSortOrder()))
+                .thenComparingLong(tube -> numericId(tube.getKey())));
+        for (Map.Entry<String, SampleItem> tube : inTubeOrder) {
+            if (!placeable(tube.getValue(), calculation)) {
+                return List.of();
+            }
+            Map<Integer, Integer> bindings = new HashMap<>();
+            List<Result> bound = new ArrayList<>();
+            byTube.forEach((operation, onTubes) -> {
+                Result result = perTube.contains(operation) ? onTubes.get(tube.getKey())
+                        : onTubes.values().stream().findFirst().orElse(null);
+                if (result != null) {
+                    bindings.put(operation, Integer.valueOf(result.getId()));
+                    bound.add(result);
+                }
+            });
+            instances.add(new Instance(bindings, tube.getValue(), triggerOf(bound, saved, null, tube.getValue())));
+        }
+        return instances;
+    }
+
+    /** Of two copies of a parameter on one tube, the one recorded last. */
+    private static Result later(Result one, Result other) {
+        return numericId(other.getAnalysis().getId()) > numericId(one.getAnalysis().getId())
+                || numericId(other.getAnalysis().getId()) == numericId(one.getAnalysis().getId())
+                        && numericId(other.getId()) > numericId(one.getId()) ? other : one;
+    }
+
+    private static long numericId(String id) {
+        return StringUtils.isNumeric(id) ? Long.parseLong(id) : 0L;
+    }
+
+    /**
+     * The tube a single value belongs on: the tube of the parameter it writes into
+     * when it writes a test it reads, otherwise the one tube of the resulting
+     * test's type its parameters were read on. Null when there is no single such
+     * tube, and the value goes where it always has.
+     */
+    private SampleItem singleHome(Calculation calculation, List<Result> bound) {
+        String resultingTest = calculation.getTestId() == null ? null : calculation.getTestId().toString();
+        Map<String, SampleItem> ofResultingTest = new LinkedHashMap<>();
+        Map<String, SampleItem> ofResultingType = new LinkedHashMap<>();
+        for (Result result : bound) {
+            SampleItem tube = tubeOf(result);
+            if (tube == null) {
+                continue;
+            }
+            if (resultingTest != null && result.getTestResult() != null && result.getTestResult().getTest() != null
+                    && resultingTest.equals(result.getTestResult().getTest().getId())) {
+                ofResultingTest.put(tube.getId(), tube);
+            }
+            if (placeable(tube, calculation)) {
+                ofResultingType.put(tube.getId(), tube);
+            }
+        }
+        Map<String, SampleItem> candidates = ofResultingTest.isEmpty() ? ofResultingType : ofResultingTest;
+        return candidates.size() == 1 ? candidates.values().iterator().next() : null;
+    }
+
+    /**
+     * The result standing as a value's trigger: one this save recorded among those
+     * it reads, else the save's own trigger for a single value, else what it reads
+     * on its tube.
+     */
+    private static Result triggerOf(List<Result> bound, Set<String> saved, Result runTrigger, SampleItem home) {
+        for (Result result : bound) {
+            if (saved.contains(result.getId())) {
+                return result;
+            }
+        }
+        if (runTrigger != null) {
+            return runTrigger;
+        }
+        for (Result result : bound) {
+            SampleItem tube = tubeOf(result);
+            if (tube != null && home != null && tube.getId().equals(home.getId())) {
+                return result;
+            }
+        }
+        return bound.isEmpty() ? null : bound.get(0);
+    }
+
+    /**
+     * Pairs each value with the stored row that wrote it on its tube, or that read
+     * that tube before writing anything; then the rest with a row not yet written,
+     * a single value with no tube of its own taking the order's one row as before.
+     * The rows left in {@code rows} afterwards match no value.
+     */
+    private Map<Instance, ResultCalculation> match(List<Instance> instances, List<ResultCalculation> rows) {
+        Map<Instance, ResultCalculation> matched = new HashMap<>();
+        for (Instance instance : instances) {
+            if (instance.home == null) {
+                continue;
+            }
+            ResultCalculation row = rows.stream().filter(candidate -> writtenOn(candidate, instance.home)).findFirst()
+                    .orElseGet(() -> rows.stream()
+                            .filter(candidate -> candidate.getResult() == null && readsOn(candidate, instance.home))
+                            .findFirst().orElse(null));
+            if (row != null) {
+                matched.put(instance, row);
+                rows.remove(row);
+            }
+        }
+        for (Instance instance : instances) {
+            if (matched.containsKey(instance)) {
+                continue;
+            }
+            ResultCalculation row = null;
+            if (instance.home == null && instances.size() == 1) {
+                row = rows.stream().filter(candidate -> candidate.getResult() != null).findFirst()
+                        .orElse(rows.isEmpty() ? null : rows.get(0));
+            } else {
+                row = rows.stream().filter(candidate -> candidate.getResult() == null).findFirst().orElse(null);
+            }
+            if (row != null) {
+                matched.put(instance, row);
+                rows.remove(row);
+            }
+        }
+        return matched;
+    }
+
+    private boolean writtenOn(ResultCalculation row, SampleItem tube) {
+        SampleItem written = tubeOf(storedResult(row));
+        return written != null && written.getId().equals(tube.getId());
+    }
+
+    private boolean readsOn(ResultCalculation row, SampleItem tube) {
+        for (Integer bound : boundTo(row).values()) {
+            SampleItem read = tubeOf(resultService.get(bound.toString()));
+            if (read != null && read.getId().equals(tube.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Map<Integer, Integer> boundTo(ResultCalculation row) {
+        return row.getOperandResultMap() == null ? new HashMap<>() : new HashMap<>(row.getOperandResultMap());
+    }
+
+    private ResultCalculation newResultCalculation(Calculation calculation, Patient patient) {
+        ResultCalculation row = new ResultCalculation();
+        row.setCalculation(calculation);
+        row.setPatient(patient);
+        Set<Test> tests = new HashSet<>();
+        for (Operation operation : calculation.getOperations()) {
+            if (Operation.OperationType.TEST_RESULT.equals(operation.getType())) {
+                tests.add(testService.getActiveTestById(Integer.valueOf(operation.getValue())));
+            }
+        }
+        row.setTest(tests);
+        return row;
+    }
+
+    private void bind(ResultCalculation row, Map<Integer, Integer> bindings) {
+        if (row.getOperandResultMap() == null) {
+            row.setOperandResultMap(new HashMap<>(bindings));
+        } else {
+            row.getOperandResultMap().clear();
+            row.getOperandResultMap().putAll(bindings);
+        }
+        if (row.getId() == null) {
+            resultcalculationService.insert(row);
+        } else {
+            resultcalculationService.update(row);
+        }
+    }
+
+    private static ResultSet instanceResultSet(ResultSet run, Result trigger) {
+        if (trigger == null || trigger == run.result) {
+            return run;
+        }
+        return new ResultSet(trigger, null, null, run.patient, run.sample, run.triggersToSelectedReflexesMap, false);
+    }
+
+    /**
+     * Computes one value from the parameters its row reads and writes it, unless a
+     * parameter is unread or unusable, the rule cannot be evaluated, or someone
+     * entered a value where it would go.
+     */
+    private Analysis evaluate(ResultCalculation resultCalculation, Calculation calculation,
+            CalculationExpression expression, ResultSet resultSet, SampleItem home, String sysUserId) {
+        boolean isMissingParams = hasUnboundOperand(resultCalculation);
+        for (Map.Entry<Integer, Integer> entry : resultCalculation.getOperandResultMap().entrySet()) {
+            if (isMissingParams || entry.getValue() == null) {
+                isMissingParams = true;
+                break;
+            }
+            Result paramResult = resultService.get(entry.getValue().toString());
+            if (paramResult == null || !isUsableOperandValue(paramResult.getValue())) {
+                isMissingParams = true;
+                break;
+            }
+        }
+        if (!isMissingParams && usesAgeWithoutBirthDate(calculation, resultSet.patient)) {
+            isMissingParams = true;
+        }
+        String value = null;
+        if (!isMissingParams) {
+            try {
+                value = expression.evaluate(operation -> {
+                    if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
+                        return new CalculationExpression.Operand(
+                                DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
+                                        ageDate(resultCalculation, resultSet, calculation, home)));
+                    }
+                    return calculationOperand(operation, resultCalculation);
+                });
+            } catch (IllegalArgumentException e) {
+                LogEvent.logError("TestCalculatedUtil", "addNewTestsToDBForCalculatedTests",
+                        "Invalid Calculation Rule: " + calculation.getId() + ": " + e.getMessage());
+                return null;
+            }
+        }
+        Result entered = enteredAtDestination(resultCalculation, resultSet, calculation, home);
+        if (entered != null) {
+            noteKeptEntry(entered, calculation, value, sysUserId);
+            return null;
+        }
+        return createCalculatedResult(resultCalculation, resultSet, calculation, value, home, sysUserId);
+    }
+
+    private Sample orderOf(ResultSet resultSet) {
+        Result result = resultSet.result;
+        if (result != null && result.getAnalysis() != null && result.getAnalysis().getSampleItem() != null
+                && result.getAnalysis().getSampleItem().getSample() != null) {
+            return result.getAnalysis().getSampleItem().getSample();
+        }
+        return resultSet.sample;
+    }
+
+    private static SampleItem tubeOf(Result result) {
+        return result == null || result.getAnalysis() == null ? null : result.getAnalysis().getSampleItem();
+    }
+
+    private static String tubeKey(Result result) {
+        SampleItem tube = tubeOf(result);
+        return tube == null || tube.getId() == null ? "" : tube.getId();
+    }
+
+    /**
+     * Whether a value may be written on this tube: the calculation reports on the
+     * tube's type, or names no type.
+     */
+    private static boolean placeable(SampleItem tube, Calculation calculation) {
+        return tube != null && (calculation.getSampleId() == null
+                || calculation.getSampleId().toString().equals(tube.getTypeOfSampleId()));
+    }
+
+    /**
+     * The tube a value is written on: its own when it may be written there,
+     * otherwise the order's tube of the calculation's type, added when missing.
+     */
+    private SampleItem targetItem(SampleItem home, Calculation calculation, Analysis currentAnalysis,
+            String systemUserId) {
+        if (placeable(home, calculation)) {
+            return home;
+        }
+        return ruleResultScope.resolveOrCreateSampleItemForTarget(
+                currentAnalysis.getSampleItem() == null ? null : currentAnalysis.getSampleItem().getSample(),
+                calculation.getSampleId() == null ? null : calculation.getSampleId().toString(), systemUserId);
     }
 
     /**
@@ -265,11 +613,11 @@ public class TestCalculatedUtil {
      * the row it wrote itself that nobody has since saved by hand.
      */
     private Result enteredAtDestination(ResultCalculation resultCalculation, ResultSet resultSet,
-            Calculation calculation) {
+            Calculation calculation, SampleItem home) {
         if (resultCalculation.getResult() != null || calculation.getTestId() == null) {
             return null;
         }
-        Analysis destination = orderedDestination(resultSet.result, calculation);
+        Analysis destination = orderedDestination(resultSet.result, calculation, home);
         if (destination == null || destination.getId() == null) {
             return null;
         }
@@ -287,16 +635,19 @@ public class TestCalculatedUtil {
 
     /**
      * The analysis of the resulting test the order already carries on the specimen
-     * the calculation reports on, found without creating anything.
+     * the calculation reports on, found without creating anything: the value's own
+     * tube when it may be written there.
      */
-    private Analysis orderedDestination(Result trigger, Calculation calculation) {
+    private Analysis orderedDestination(Result trigger, Calculation calculation, SampleItem home) {
         Analysis currentAnalysis = trigger.getAnalysis();
         if (currentAnalysis == null || calculation.getTestId() == null) {
             return null;
         }
         Test test = testService.get(calculation.getTestId().toString());
         SampleItem targetItem = null;
-        if (calculation.getSampleId() != null) {
+        if (placeable(home, calculation)) {
+            targetItem = home;
+        } else if (calculation.getSampleId() != null) {
             targetItem = currentAnalysis.getSampleItem() == null ? null
                     : ruleResultScope.sampleItemForTarget(currentAnalysis.getSampleItem().getSample(),
                             calculation.getSampleId().toString());
@@ -354,14 +705,14 @@ public class TestCalculatedUtil {
      * hand, and a rule that cannot produce a value has nothing to put in its place.
      */
     private Analysis createCalculatedResult(ResultCalculation resultCalculation, ResultSet resultSet,
-            Calculation calculation, String value, String systemUserId) {
+            Calculation calculation, String value, SampleItem home, String systemUserId) {
         Test test = testService.get(calculation.getTestId().toString());
         String resultType = test == null ? null
                 : ruleResultScope.resultTypeForComponent(test.getId(), calculation.getComponentId(),
                         testService.getResultType(test));
         Analysis analysis = null;
         if (test != null) {
-            if (hasUnboundOperand(resultCalculation)) {
+            if (hasUnboundOperand(resultCalculation) && resultCalculation.getResult() == null) {
                 if (Boolean.valueOf(value)) {
                     if (StringUtils.isNotBlank(calculation.getNote())) {
                         Note note = noteService.createSavableNote(resultSet.result.getAnalysis(), NoteType.EXTERNAL,
@@ -374,7 +725,7 @@ public class TestCalculatedUtil {
                 return analysis;
             }
             if (isAnswerType(resultType) && !"true".equals(value)
-                    && !holdsOwnAnswer(resultCalculation, resultSet, calculation)) {
+                    && !holdsOwnAnswer(resultCalculation, resultSet, calculation, home)) {
                 return null;
             }
             TestResult testResult = getTestResultForCalculation(calculation);
@@ -413,8 +764,7 @@ public class TestCalculatedUtil {
             }
             analysis = createCalculatedAnalysis(resultCalculation.getResult() == null ? null : result.getAnalysis(),
                     test, resultSet.result, value, calculation.getName(), systemUserId, resultCalculated,
-                    calculation.getNote(),
-                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString());
+                    calculation.getNote(), calculation, home);
             if (analysis == null) {
                 return null;
             }
@@ -461,10 +811,11 @@ public class TestCalculatedUtil {
 
     // Rules share a coded result; one whose condition fails clears only its own
     // answer.
-    private boolean holdsOwnAnswer(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+    private boolean holdsOwnAnswer(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation,
+            SampleItem home) {
         Result current = storedResult(resultCalculation);
         if (current == null) {
-            Analysis destination = orderedDestination(resultSet.result, calculation);
+            Analysis destination = orderedDestination(resultSet.result, calculation, home);
             current = destination == null || destination.getId() == null ? null
                     : recordedResultFor(destination, getTestResultForCalculation(calculation));
         }
@@ -651,7 +1002,8 @@ public class TestCalculatedUtil {
      * result is reported on. That is not always the specimen of the result that
      * made the rule run, and the two can be collected on different days.
      */
-    private Date ageDate(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+    private Date ageDate(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation,
+            SampleItem home) {
         Analysis trigger = resultSet.result.getAnalysis();
         SampleItem triggerItem = trigger == null ? null : trigger.getSampleItem();
         Result stored = storedResult(resultCalculation);
@@ -661,6 +1013,9 @@ public class TestCalculatedUtil {
         if (written != null && (written.getParentAnalysis() == null
                 || trigger != null && written.getId().equals(trigger.getId()))) {
             return ageDate(written.getSampleItem(), resultSet.sample);
+        }
+        if (placeable(home, calculation)) {
+            return ageDate(home, resultSet.sample);
         }
         if (calculation.getSampleId() == null || triggerItem == null) {
             return ageDate(triggerItem, resultSet.sample);
@@ -851,7 +1206,7 @@ public class TestCalculatedUtil {
 
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId) {
+            Calculation calculation, SampleItem home) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
@@ -859,9 +1214,7 @@ public class TestCalculatedUtil {
                     resultCalculated, externalNote);
         }
         if (existingAnalysis == null) {
-            SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
-                    currentAnalysis.getSampleItem() == null ? null : currentAnalysis.getSampleItem().getSample(),
-                    targetSampleTypeId, systemUserId);
+            SampleItem targetItem = targetItem(home, calculation, currentAnalysis, systemUserId);
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
@@ -894,9 +1247,7 @@ public class TestCalculatedUtil {
         // order is given that specimen when it does not already hold one, so a
         // calculation configured to report on DBS reports on DBS rather than on
         // whatever happened to feed it.
-        SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
-                currentAnalysis.getSampleItem() == null ? null : currentAnalysis.getSampleItem().getSample(),
-                targetSampleTypeId, systemUserId);
+        SampleItem targetItem = targetItem(home, calculation, currentAnalysis, systemUserId);
         if (targetItem != null) {
             generatedAnalysis.setSampleItem(targetItem);
             generatedAnalysis.setSampleTypeName(
