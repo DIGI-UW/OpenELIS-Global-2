@@ -1381,6 +1381,25 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void previewForAWardAppliesTheRuleForItsSiteLikeAnOrderFromThatWard() {
+        withLocationTypes((siteType, departmentType) -> {
+            var site = ward("Hospital A " + UUID.randomUUID(), siteType);
+            var ward3 = organizationService.get(ward("Ward 3 " + UUID.randomUUID(), departmentType).getId());
+            ward3.setOrganization(site);
+            organizationService.update(ward3);
+            em.flush();
+            var forSite = ruleWithId("00000000-0000-0000-0000-00000000c001", List.of(), List.of(site.getId()),
+                    "DONT_REPORT");
+            var request = new org.openelisglobal.microbiology.form.MicroReportingRulePreviewForm();
+            request.organismId = reference.organism().getId();
+            request.locationId = ward3.getId();
+            request.readings = List.of(previewReading(drugB, "SUSCEPTIBLE"));
+            assertEquals(forSite.getId(), ast.previewReportingRules(request).rows.get(0).reportRuleId);
+            return null;
+        });
+    }
+
+    @Test
     public void aRuleKeepsAWardThatWasDeactivatedWhenItIsEdited() {
         withLocationTypes((siteType, departmentType) -> {
             var ward3 = ward("Ward 3 " + UUID.randomUUID(), departmentType);

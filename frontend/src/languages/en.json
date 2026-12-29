@@ -10883,6 +10883,7 @@
   "microbiology.admin.astRules.previewDefaultPanel": "Default panel: {name}",
   "microbiology.admin.astRules.previewIndication": "Preview indication",
   "microbiology.admin.astRules.previewInterpretedAs": "Interpreted as",
+  "microbiology.admin.astRules.previewLocation": "Preview location or ward",
   "microbiology.admin.astRules.previewMeasured": "Measured",
   "microbiology.admin.astRules.previewOrganism": "Preview organism",
   "microbiology.admin.astRules.previewPanelOrDefault": "Panel or default: {behavior}",
