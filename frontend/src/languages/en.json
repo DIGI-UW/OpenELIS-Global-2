@@ -10577,7 +10577,7 @@
   "microbiology.culturePurpose.label": "Culture purpose",
   "microbiology.culturePurpose.screening": "Active screening or carriage",
   "microbiology.culturePurpose.unspecified": "Unspecified",
-  "microbiology.offline.notice": "You are offline. Changes can't be saved until the connection returns.",
+  "microbiology.offline.cannotSave": "You are offline. Changes can't be saved until the connection returns.",
   "microbiology.orderDetail.antibioticExposure": "Patient has recent antibiotic exposure (within 2 weeks)",
   "microbiology.orderDetail.admissionDate": "Date of admission",
   "microbiology.orderDetail.admissionDateFuture": "Date of admission cannot be in the future.",

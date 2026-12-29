@@ -352,7 +352,7 @@ describe("WhonetExport", () => {
       });
       expect(generate).toBeDisabled();
       expect(
-        screen.getByText(messages["microbiology.offline.notice"]),
+        screen.getByText(messages["microbiology.offline.cannotSave"]),
       ).toBeInTheDocument();
 
       onLine.mockReturnValue(true);
@@ -361,7 +361,7 @@ describe("WhonetExport", () => {
       });
       expect(generate).toBeEnabled();
       expect(
-        screen.queryByText(messages["microbiology.offline.notice"]),
+        screen.queryByText(messages["microbiology.offline.cannotSave"]),
       ).not.toBeInTheDocument();
     } finally {
       onLine.mockRestore();
