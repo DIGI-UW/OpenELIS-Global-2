@@ -80,6 +80,11 @@ function MenuSettings({ item, drafts, onChange, saving, label, level = 0 }) {
   const locked = saving || contributed;
   const isTopLevel = level === 0;
   const isSection = isTopLevel && current.presentationStyle === "section";
+  const canConfigureStyle =
+    isTopLevel &&
+    (childMenus.length > 0 ||
+      menu.presentationStyle === "section" ||
+      current.presentationStyle === "section");
   return (
     <AccordionItem
       title={label(menu.displayKey || menu.elementId)}
@@ -105,7 +110,7 @@ function MenuSettings({ item, drafts, onChange, saving, label, level = 0 }) {
             disabled={locked}
             onToggle={(value) => onChange(menu, "isActive", value)}
           />
-          {isTopLevel && (
+          {canConfigureStyle && (
             <Select
               id={`${menu.elementId}-style`}
               labelText={label("menu.presentation.style")}

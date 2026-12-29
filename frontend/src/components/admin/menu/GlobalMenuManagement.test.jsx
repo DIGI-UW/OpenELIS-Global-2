@@ -61,21 +61,42 @@ beforeEach(() => {
 });
 
 test("persists only edited entries and reloads the returned effective menu", async () => {
+  const editableWithChild = {
+    ...editable,
+    childMenus: [
+      {
+        menu: {
+          elementId: "custom_child",
+          displayKey: "banner.menu.patient.addOrEdit",
+          isActive: true,
+          actionURL: "/PatientManagement",
+          icon: null,
+          presentationStyle: null,
+        },
+        childMenus: [],
+      },
+    ],
+  };
+  fetchFromOpenElisServer.mockResolvedValue([editableWithChild, configured]);
   postToOpenElisServerFullResponse.mockImplementation((url, body, done) => {
     const [changed] = JSON.parse(body);
-    done({ ok: true, json: async () => [changed, configured] });
+    done({
+      ok: true,
+      json: async () => [
+        { ...editableWithChild, menu: changed.menu },
+        configured,
+      ],
+    });
   });
   const view = mount();
   fireEvent.click(
     await screen.findByRole("button", { name: "Patient", exact: true }),
   );
-  const patient = screen
-    .getByRole("button", { name: "Patient", exact: true })
-    .closest("li");
-  fireEvent.change(within(patient).getByLabelText("Icon"), {
+  const patientFields = screen.getByTestId("menu-fields-custom");
+  fireEvent.change(within(patientFields).getByLabelText("Icon"), {
     target: { value: "patient" },
   });
-  fireEvent.change(within(patient).getByLabelText("Display as"), {
+  fireEvent.change(within(patientFields).getByLabelText("Display as"), {
     target: { value: "section" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
@@ -95,7 +116,7 @@ test("persists only edited entries and reloads the returned effective menu", asy
   view.unmount();
   fetchFromOpenElisServer.mockResolvedValue([
     {
-      ...editable,
+      ...editableWithChild,
       menu: { ...editable.menu, icon: "patient", presentationStyle: "section" },
     },
     configured,
@@ -105,11 +126,7 @@ test("persists only edited entries and reloads the returned effective menu", asy
     await screen.findByRole("button", { name: "Patient", exact: true }),
   );
   expect(
-    within(
-      screen
-        .getByRole("button", { name: "Patient", exact: true })
-        .closest("li"),
-    ).getByLabelText("Icon"),
+    within(screen.getByTestId("menu-fields-custom")).getByLabelText("Icon"),
   ).toHaveValue("patient");
 });
 
@@ -354,5 +371,33 @@ describe("section heading restrictions (#5805)", () => {
     const iconSelect = within(childFields).getByLabelText("Icon");
     expect(iconSelect).toBeEnabled();
     expect(iconSelect).toHaveValue("reports");
+  });
+
+  test("hides 'Display as' for a top-level leaf item (level 0, no children) while keeping 'Icon' enabled", async () => {
+    fetchFromOpenElisServer.mockResolvedValue([editable]);
+    mount();
+
+    const fields = await screen.findByTestId("menu-fields-custom");
+    expect(within(fields).queryByLabelText("Display as")).toBeNull();
+    expect(
+      within(fields).queryByRole("option", { name: "Section heading" }),
+    ).toBeNull();
+    expect(within(fields).getByLabelText("Icon")).toBeEnabled();
+  });
+
+  test("keeps 'Display as' visible for a top-level leaf item already saved as 'section' so it can be reverted to 'Menu item'", async () => {
+    fetchFromOpenElisServer.mockResolvedValue([configured]);
+    mount();
+
+    const fields = await screen.findByTestId("menu-fields-managed");
+    const styleSelect = within(fields).getByLabelText("Display as");
+    expect(styleSelect).toBeEnabled();
+    expect(styleSelect).toHaveValue("section");
+    expect(within(fields).getByLabelText("Icon")).toBeDisabled();
+
+    fireEvent.change(styleSelect, { target: { value: "" } });
+
+    expect(within(fields).getByLabelText("Display as")).toHaveValue("");
+    expect(within(fields).getByLabelText("Icon")).toBeEnabled();
   });
 });
