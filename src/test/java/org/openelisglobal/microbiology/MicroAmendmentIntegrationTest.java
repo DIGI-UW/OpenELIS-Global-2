@@ -34,6 +34,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
+import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures.ReferenceData;
@@ -120,6 +121,8 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private MicroIsolateService isolateService;
+    @Autowired
+    private MicroIsolateDAO isolateDAO;
 
     @Autowired
     private MicroAstService astService;
@@ -296,6 +299,17 @@ public class MicroAmendmentIntegrationTest extends BaseWebContextSensitiveTest {
         assertEquals("MICROBIOLOGY_AST_NEWER_ATTEMPT_CONFIRM_RELEASE", refused.getMessage());
         reportReleaseService.releaseAmended(fixture.caseId(), fixture.userId(), List.of(), current, List.of());
         assertEquals(originalReadingId, printedReadingId(fixture));
+    }
+
+    @Test
+    public void isolatesAddedInAnAmendmentListInNumberOrder() {
+        FinalCase fixture = createFinalCase();
+        var amendment = amendmentService.openAmendment(fixture.caseId(), "More organisms", fixture.userId());
+        for (String label : List.of("ISO-10", "ISO-2"))
+            isolateService.createIsolate(fixture.caseId(), label, "Gram negative rods", null, null, fixture.userId());
+
+        assertEquals(List.of("ISO-2", "ISO-10"),
+                isolateDAO.getByAmendmentId(amendment.getId()).stream().map(MicroIsolate::getIsolateLabel).toList());
     }
 
     @Test
