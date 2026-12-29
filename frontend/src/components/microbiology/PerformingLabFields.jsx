@@ -27,6 +27,12 @@ export default function PerformingLabFields({
         }
       >
         <SelectItem value="" text={t("label.locations.thisLab.title")} />
+        {labId && !labs.some((lab) => lab.id === labId) && (
+          <SelectItem
+            value={labId}
+            text={t("microbiology.performingLab.notListed")}
+          />
+        )}
         {labs.map((lab) => (
           <SelectItem key={lab.id} value={lab.id} text={lab.value} />
         ))}

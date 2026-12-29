@@ -904,7 +904,9 @@ it("names the level of a sender mismatch and reports it as an NCE against the se
     await screen.findByText(/Species-level difference/),
   ).toBeInTheDocument();
   const link = new URL(
-    screen.getByRole("link", { name: "Report NCE" }).getAttribute("href"),
+    screen
+      .getByRole("link", { name: "Report NCE for ISO-1" })
+      .getAttribute("href"),
     "http://lab",
   );
   expect(link.pathname).toBe("/ReportNonConformingEvent");
@@ -942,7 +944,7 @@ it("offers no NCE when the sender's wording differs but the organism is the same
     await screen.findByText("Sender and local organism identifications differ"),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("link", { name: "Report NCE" }),
+    screen.queryByRole("link", { name: /Report NCE/ }),
   ).not.toBeInTheDocument();
 });
 
@@ -995,7 +997,7 @@ it("shows each agent beside the referring lab's result and reports a graded disa
   expect(within(cipro).getByText("Major error")).toBeInTheDocument();
   const link = new URL(
     within(cipro)
-      .getByRole("link", { name: "Report NCE" })
+      .getByRole("link", { name: "Report NCE for ISO-1, Ciprofloxacin" })
       .getAttribute("href"),
     "http://lab",
   );
@@ -1007,17 +1009,18 @@ it("shows each agent beside the referring lab's result and reports a graded disa
   expect(within(meropenem).getByText("Not tested")).toBeInTheDocument();
   expect(within(meropenem).queryByRole("link")).toBeNull();
 });
-it("an isolate identified at a reference laboratory names that laboratory on its card", async () => {
+it("an isolate identified at a reference laboratory names that laboratory on its card, even once it is no longer an active reference laboratory", async () => {
   const service = api([
     {
       ...isolate,
       organismId: "o1",
       performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+      performingLabName: "QMRL",
     },
   ]);
   service.getIsolateOptions.mockResolvedValue({
     ...options,
-    referralOrganizations: [{ id: "7", value: "QMRL" }],
+    referralOrganizations: [],
   });
   show(service);
   expect(
