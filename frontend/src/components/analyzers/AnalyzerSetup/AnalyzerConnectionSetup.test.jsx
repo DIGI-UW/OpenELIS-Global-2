@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { createMemoryHistory } from "history";
@@ -1061,6 +1061,54 @@ describe("AnalyzerConnectionSetup", () => {
     expect(onClose).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "updated" }),
     );
+  });
+
+  it("says when saved settings are not in use yet, and why, instead of closing", async () => {
+    const onClose = vi.fn();
+    updateAnalyzer.mockImplementation((_id, _payload, callback) =>
+      callback({
+        ...candidate,
+        status: "ACTIVE",
+        connectionErrorKey: "analyzer.activation.blocker.mappings",
+      }),
+    );
+    renderConnection({ onClose, shown: { ...candidate, status: "ACTIVE" } });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Save changes" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "This analyzer is still using its previous settings.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Analyzer mappings must be verified again\./),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Connection settings could not be saved or tested."),
+    ).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("says when an analyzer opened for editing runs on earlier settings", async () => {
+    const running = (configRevision) => ({
+      ...candidate,
+      status: "ACTIVE",
+      connection: {
+        ...connection,
+        actualRuntimeState: "ACTIVE",
+        activeRuntimeRef: { configRevision },
+      },
+    });
+    const title = "This analyzer is still using its previous settings.";
+    renderConnection({ shown: running(connection.configRevision) });
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    cleanup();
+
+    renderConnection({ shown: running(connection.configRevision - 1) });
+    expect(await screen.findByText(title)).toBeVisible();
   });
 });
 

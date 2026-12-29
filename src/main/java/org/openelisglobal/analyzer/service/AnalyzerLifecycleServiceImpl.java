@@ -95,11 +95,13 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         if (analyzer.getBridgeConnectionId() == null || analyzer.getBridgeConnectionId().isBlank()) {
             return;
         }
+        String bridgeId = analyzer.getBridgeId();
         ObjectNode connection;
         try {
-            connection = bridgeClient.getConnection(analyzer.getBridgeConnectionId());
+            connection = (bridgeId == null ? bridgeClient : bridgeClient.remote(bridgeId))
+                    .getConnection(analyzer.getBridgeConnectionId());
         } catch (BridgeAnalyzerConnectionException failure) {
-            if (BridgeConnectionLoss.confirmed(failure, profileCatalogService)) {
+            if (BridgeConnectionLoss.confirmed(failure, profileCatalogService, bridgeId)) {
                 return;
             }
             throw failure;

@@ -52,6 +52,7 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
 
         Analyzer analyzer = new Analyzer();
         analyzer.ensureFhirUuid();
+        analyzer.setBridgeId(request.getBridgeId());
         analyzer.setName(name);
         analyzer.setTestUnitIds(labUnitIds);
         analyzer.setStatus(Analyzer.AnalyzerStatus.SETUP);
@@ -91,6 +92,9 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new IllegalArgumentException("Analyzer request is required");
         }
         Analyzer analyzer = copyForUpdate(find(analyzerId));
+        if (request.getBridgeId() != null && !request.getBridgeId().equals(analyzer.getBridgeId())) {
+            throw new IllegalArgumentException("An existing analyzer cannot change its Bridge");
+        }
         AnalyzerProfilePin profile = analyzer.getPinnedProfile();
         String exactActor = requireText(actor, "actor");
         String name = requireText(request.getName(), "Analyzer name");
@@ -216,11 +220,11 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
         if (profile == null) {
             // Preserved pre-Bridge records must remain visible while migration is pending.
             return new AnalyzerInstanceState(analyzer.getId(), analyzer.getName(), analyzer.getTestUnitIds(), "", 0, "",
-                    null, analyzer.getStatus(), heldResultCount);
+                    null, analyzer.getStatus(), heldResultCount, analyzer.getBridgeId());
         }
         return new AnalyzerInstanceState(analyzer.getId(), analyzer.getName(), analyzer.getTestUnitIds(),
                 profile.getProfileId(), profile.getProfileRevision(), profile.getProfileFingerprint(),
-                analyzer.getBridgeConnectionId(), analyzer.getStatus(), heldResultCount);
+                analyzer.getBridgeConnectionId(), analyzer.getStatus(), heldResultCount, analyzer.getBridgeId());
     }
 
     private static boolean isUnconfiguredDraft(Analyzer analyzer) {

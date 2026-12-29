@@ -48,7 +48,6 @@ vi.mock("../common/AutoComplete", () => ({ default: () => <div /> }));
 vi.mock("../common/CustomDatePicker", () => ({ default: () => <div /> }));
 vi.mock("../common/CustomTimePicker", () => ({ default: () => <div /> }));
 vi.mock("../common/CustomLabNumberInput", () => ({ default: () => <div /> }));
-vi.mock("./OrderResultReporting", () => ({ default: () => <div /> }));
 
 import AddOrder from "./AddOrder";
 
@@ -346,124 +345,114 @@ describe("AddOrder — order-level label aggregation (OGC-285 M5b)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Result Reporting sample headings — a sample is named by the specimen the user
-// chose on it, not only by the position of the box it sits in. "Sample 2" says
-// nothing about what is in it; on an order carrying three specimens the reader
-// has to scroll back up and count to find out.
-// ---------------------------------------------------------------------------
-describe("AddOrder — Result Reporting sample headings", () => {
-  const SAMPLE_TYPES = [
-    { id: "3", value: "Sputum" },
-    { id: "5", value: "Serum" },
-    { id: "7", value: "Plasma" },
-  ];
-
-  const wireSampleTypes = (types = SAMPLE_TYPES) => {
-    utilsMock.getFromOpenElisServer.mockImplementation((endPoint, callback) => {
-      if (endPoint === "/rest/user-sample-types") {
-        callback(types);
-      }
-    });
-  };
-
+/**
+ * The patient's message boxes on Modify Order (OGC-1506 FR-F1). The per-sample
+ * Result Reporting block lost an untick, let each sample overwrite the others
+ * and was never saved by Modify Order; one row per test kept or added replaces
+ * it.
+ */
+describe("AddOrder — the patient's message boxes on Modify Order (OGC-1506 FR-F1)", () => {
   beforeEach(() => {
     utilsMock.getFromOpenElisServer.mockReset();
     utilsMock.postToOpenElisServerJsonResponse.mockReset();
-    wireSampleTypes();
-    wireAggregationResponse(labelRequestFixture());
   });
 
-  const heading = (text) =>
-    screen
-      .getAllByRole("heading", { level: 4 })
-      .find((node) => node.textContent.replace(/\s+/g, " ").trim() === text);
-
-  test("names each sample by the specimen type selected on it", () => {
-    renderAddOrder();
-
-    expect(heading("Sample 1: Sputum")).toBeInTheDocument();
-    expect(heading("Sample 2: Serum")).toBeInTheDocument();
+  const modifiedOrder = (overrides = {}) => ({
+    ...baseOrderFormValues(),
+    patientId: "1261",
+    existingTests: [
+      { testId: "5", testName: "Amylase", canceled: false },
+      { testId: "7", testName: "Glucose", canceled: true },
+    ],
+    possibleTests: [{ testId: "6", testName: "Urea", add: true }],
+    patientMessageChoices: [{ testId: "5", sms: true, email: false }],
+    patientHasContact: true,
+    ...overrides,
   });
 
-  test("supports any number of samples", () => {
+  const newSample = () => [
+    {
+      index: 1,
+      sampleTypeId: "3",
+      tests: [{ id: "9", name: "CBC" }],
+      panels: [],
+      referralItems: [],
+      sampleXML: {},
+    },
+  ];
+
+  test("lists each test kept, added or on a new sample, with the stored ticks", () => {
     renderAddOrder({
-      samples: [
-        ...samplesFixture(),
-        {
-          index: 3,
-          sampleTypeId: "7",
-          tests: [{ id: "3", name: "LFT" }],
-          panels: [],
-          referralItems: [],
-          sampleXML: {},
-        },
-      ],
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder(),
+      samples: newSample(),
     });
 
-    expect(heading("Sample 1: Sputum")).toBeInTheDocument();
-    expect(heading("Sample 2: Serum")).toBeInTheDocument();
-    expect(heading("Sample 3: Plasma")).toBeInTheDocument();
+    const block = screen.getByTestId("patient-messages-section");
+    expect(within(block).getByText("Amylase")).toBeInTheDocument();
+    expect(within(block).getByText("Urea")).toBeInTheDocument();
+    expect(within(block).getByText("CBC")).toBeInTheDocument();
+    expect(within(block).queryByText("Glucose")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Patient SMS, Amylase")).toBeChecked();
+    expect(screen.getByLabelText("Patient email, Amylase")).not.toBeChecked();
   });
 
-  test("follows the picker when the selected specimen changes", () => {
-    const { rerender } = renderAddOrder();
-    expect(heading("Sample 1: Sputum")).toBeInTheDocument();
-
-    const reselected = samplesFixture();
-    reselected[0].sampleTypeId = "7";
-    rerender(
-      <IntlProvider locale="en" messages={messages}>
-        <AddOrder
-          orderFormValues={baseOrderFormValues()}
-          setOrderFormValues={vi.fn()}
-          samples={reselected}
-          error={() => null}
-          isModifyOrder={false}
-          changed={{}}
-          setChanged={vi.fn()}
-          stagedAttachments={[]}
-          setStagedAttachments={vi.fn()}
-        />
-      </IntlProvider>,
-    );
-
-    expect(heading("Sample 1: Plasma")).toBeInTheDocument();
-    expect(heading("Sample 1: Sputum")).toBeUndefined();
-  });
-
-  test("keeps the plain numbering when no specimen is selected yet", () => {
-    renderAddOrder({
-      samples: [
-        {
-          index: 1,
-          sampleTypeId: "",
-          tests: [{ id: "1", name: "CBC" }],
-          panels: [],
-          referralItems: [],
-          sampleXML: {},
-        },
-      ],
+  test("an untick reaches the form, so the save records it", () => {
+    const { setOrderFormValues } = renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder(),
+      samples: newSample(),
     });
 
-    expect(heading("Sample 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Patient SMS, Amylase"));
+
+    const updater = setOrderFormValues.mock.calls
+      .map((c) => c[0])
+      .reverse()
+      .find((arg) => typeof arg === "function");
+    expect(updater(modifiedOrder()).patientMessageChoices).toEqual([
+      { testId: "5", sms: false, email: false, includeResult: false },
+    ]);
   });
 
-  test("does not invent a name for a specimen the list does not carry", () => {
+  test("warns when a box is ticked for a patient with no phone number or email", () => {
     renderAddOrder({
-      samples: [
-        {
-          index: 1,
-          sampleTypeId: "999",
-          tests: [{ id: "1", name: "CBC" }],
-          panels: [],
-          referralItems: [],
-          sampleXML: {},
-        },
-      ],
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder({ patientHasContact: false }),
+      samples: newSample(),
     });
 
-    expect(heading("Sample 1")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("patient-messages-no-contact"),
+    ).toBeInTheDocument();
+  });
+
+  test("shows no boxes on an order without a patient", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder({ patientId: "" }),
+      samples: newSample(),
+    });
+
+    expect(
+      screen.queryByTestId("patient-messages-section"),
+    ).not.toBeInTheDocument();
+  });
+
+  test("lists the tests of an order entered but not yet collected", () => {
+    renderAddOrder({
+      isModifyOrder: true,
+      orderFormValues: modifiedOrder({
+        existingTests: [],
+        possibleTests: [],
+        testsAwaitingCollection: [{ id: "5", value: "Amylase" }],
+      }),
+      samples: [],
+    });
+
+    const block = screen.getByTestId("patient-messages-section");
+    expect(within(block).getByText("Amylase")).toBeInTheDocument();
+    expect(screen.getByLabelText("Patient SMS, Amylase")).toBeChecked();
   });
 });
 

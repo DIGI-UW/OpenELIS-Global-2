@@ -34,7 +34,7 @@
         locale="en" value="River Water" />
 
     <!-- method -->
-    <method id="9001" name="spectroscopy"
+    <method id="9001" name="spectroscopy" code="SPECTROSCOPY"
         description="spectroscopy method" name_localization_id="9001"
         reporting_description="" is_active="Y" active_begin="2012-11-01"
         lastUpdated="2023-10-01 12:00:00" />
