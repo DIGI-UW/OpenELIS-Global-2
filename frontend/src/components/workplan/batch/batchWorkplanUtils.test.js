@@ -90,6 +90,25 @@ describe("printed list rows (OGC-1807)", () => {
     expect(rows[204].analysisId).toBe("3004");
   });
 
+  it("stops reading pages once the list is no longer wanted", async () => {
+    let wanted = true;
+    const asked = [];
+    const fetchPage = async (params) => {
+      asked.push(params.getAll("analysisId").length || params.get("page"));
+      wanted = false;
+      return { items: [row(String(asked.length), "A")], total: 300 };
+    };
+
+    expect(await loadPrintRows("", [], fetchPage, () => wanted)).toBeNull();
+    expect(asked).toEqual(["1"]);
+
+    wanted = true;
+    asked.length = 0;
+    const chosen = Array.from({ length: 150 }, (_, i) => String(i + 1));
+    expect(await loadPrintRows("", chosen, fetchPage, () => wanted)).toBeNull();
+    expect(asked).toEqual([100]);
+  });
+
   it("lists a test once when the pool moves between pages", async () => {
     const fetchPage = async (params) =>
       params.get("page") === "1"

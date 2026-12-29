@@ -203,15 +203,23 @@ const byLabNumber = (left, right) => {
  * are any, read in groups of {@link PRINT_PAGE_SIZE} and put in lab number
  * order, else every page of the filtered list in the list's own order. A test
  * that is no longer pending drops out. Resolves to null when any page fails,
- * so a partial list is never printed.
+ * so a partial list is never printed, and when the list stops being wanted
+ * before its last page, so a page left behind reads no further.
  *
  * @param fetchPage resolves the parsed answer of one pending tests page query
+ * @param stillWanted asked before each page; false stops the reading
  */
-export const loadPrintRows = async (query, chosenIds, fetchPage) => {
+export const loadPrintRows = async (
+  query,
+  chosenIds,
+  fetchPage,
+  stillWanted = () => true,
+) => {
   const valid = (page) => page && Array.isArray(page.items);
   if (chosenIds && chosenIds.length > 0) {
     const rows = [];
     for (let at = 0; at < chosenIds.length; at += PRINT_PAGE_SIZE) {
+      if (!stillWanted()) return null;
       const params = new URLSearchParams();
       chosenIds
         .slice(at, at + PRINT_PAGE_SIZE)
@@ -228,6 +236,7 @@ export const loadPrintRows = async (query, chosenIds, fetchPage) => {
   const seen = new Set();
   let pages = 1;
   for (let number = 1; number <= pages; number++) {
+    if (!stillWanted()) return null;
     const params = new URLSearchParams(query);
     params.set("page", String(number));
     params.set("pageSize", String(PRINT_PAGE_SIZE));

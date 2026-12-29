@@ -60,6 +60,7 @@ function PrintList({ query, chosenKey }) {
       query,
       chosenKey ? chosenKey.split(",") : [],
       fetchPendingPage,
+      () => current,
     ).then((loaded) => {
       if (current) setRows(loaded);
     });
