@@ -117,15 +117,13 @@ public class TestCalculatedUtil {
         }
         Map<String, ResultSet> runs = new LinkedHashMap<>();
         Map<String, Calculation> calculationOfRun = new HashMap<>();
-        for (ResultSet resultSet : resultSetList) {
-            if (resultSet.result == null || resultSet.result.getTestResult() == null) {
-                continue;
-            }
-            Sample order = orderOf(resultSet);
-            for (Calculation calculation : calculations) {
-                if (!runsFor(ruleResultScope, calculation, resultSet.result)) {
+        for (Calculation calculation : inputsFirst(calculations, resultSetList)) {
+            for (ResultSet resultSet : resultSetList) {
+                if (resultSet.result == null || resultSet.result.getTestResult() == null
+                        || !runsFor(ruleResultScope, calculation, resultSet.result)) {
                     continue;
                 }
+                Sample order = orderOf(resultSet);
                 String run = calculation.getId() + ":" + (order == null ? "" : order.getId());
                 if (!runs.containsKey(run)) {
                     runs.put(run, resultSet);
@@ -139,6 +137,65 @@ public class TestCalculatedUtil {
                     resultSetList, saved, sysUserId));
         }
         return analyses;
+    }
+
+    /**
+     * The calculations this save runs, in the order they must run: a rule that
+     * reads the test another rule writes runs after that rule, so it reads the
+     * value written in this save rather than the one from before. Rules were run in
+     * the order they were read, which changes as they are edited, so a rule could
+     * read its input's old value. Otherwise rules run by id; rules that read each
+     * other are refused when saved, and any left are taken by id.
+     */
+    private List<Calculation> inputsFirst(List<Calculation> calculations, List<ResultSet> resultSetList) {
+        List<Calculation> remaining = new ArrayList<>();
+        for (Calculation calculation : calculations) {
+            if (resultSetList.stream()
+                    .anyMatch(resultSet -> resultSet.result != null && resultSet.result.getTestResult() != null
+                            && runsFor(ruleResultScope, calculation, resultSet.result))) {
+                remaining.add(calculation);
+            }
+        }
+        remaining.sort(Comparator.comparingLong(calculation -> numericId(String.valueOf(calculation.getId()))));
+        Map<Calculation, String> writes = new HashMap<>();
+        for (Calculation calculation : remaining) {
+            if (calculation.getTestId() != null) {
+                String test = calculation.getTestId().toString();
+                writes.put(calculation,
+                        StringUtils.isNotBlank(calculation.getComponentId()) ? calculation.getComponentId()
+                                : StringUtils.defaultString(ruleResultScope.primaryComponentId(test)));
+            }
+        }
+        List<Calculation> ordered = new ArrayList<>();
+        while (!remaining.isEmpty()) {
+            Calculation next = remaining.stream()
+                    .filter(candidate -> remaining.stream()
+                            .noneMatch(other -> other != candidate && readsResultOf(candidate, other, writes)))
+                    .findFirst().orElse(remaining.get(0));
+            ordered.add(next);
+            remaining.remove(next);
+        }
+        return ordered;
+    }
+
+    /**
+     * Whether a parameter of the reader reads the test the writer writes: the same
+     * test, and the same component when both name one.
+     */
+    private static boolean readsResultOf(Calculation reader, Calculation writer, Map<Calculation, String> writes) {
+        if (writer.getTestId() == null) {
+            return false;
+        }
+        String test = writer.getTestId().toString();
+        String component = writes.get(writer);
+        for (Operation operation : reader.getOperations()) {
+            if (Operation.OperationType.TEST_RESULT.equals(operation.getType()) && test.equals(operation.getValue())
+                    && (StringUtils.isBlank(operation.getComponentId()) || StringUtils.isBlank(component)
+                            || component.equals(operation.getComponentId()))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -168,6 +225,12 @@ public class TestCalculatedUtil {
      * so a value written to the same place in this run is not cleared after it.
      *
      * <p>
+     * A value written on a test that has since been cancelled or rejected, or on a
+     * rejected tube, is left as it is: clearing it used to put that test back on
+     * the worklist. A cleared value keeps the result its added test was added
+     * under, rather than taking the other tube's.
+     *
+     * <p>
      * A value whose inputs and their results are unchanged and that this save did
      * not touch is left alone, so saving one tube does not rewrite the others.
      */
@@ -176,17 +239,22 @@ public class TestCalculatedUtil {
         List<ResultCalculation> rows = resultcalculationService
                 .getResultCalculationByPatientAndCalculation(run.patient, calculation).stream()
                 .filter(row -> sameOrder(row, run.result)).collect(Collectors.toList());
-        List<Result> live = liveResults(orderOf(run), run.result, resultSetList, rows);
-        List<Instance> instances = instances(calculation, live, run.result, saved);
+        Sample order = orderOf(run);
+        List<Analysis> orderAnalyses = order == null || order.getId() == null ? List.of()
+                : analysisService.getAnalysesBySampleId(order.getId());
+        List<Result> live = liveResults(order, orderAnalyses, run.result, resultSetList, rows);
+        List<Instance> instances = instances(calculation, live, orderAnalyses, run.result, saved);
         Map<Instance, ResultCalculation> matched = match(instances, rows);
         List<Analysis> analyses = new ArrayList<>();
         for (ResultCalculation orphan : rows) {
             Result written = storedResult(orphan);
-            if (written == null || StringUtils.isBlank(written.getValue())) {
+            if (written == null || StringUtils.isBlank(written.getValue())
+                    || written.getAnalysis() != null && !isLive(written.getAnalysis())) {
                 continue;
             }
             bind(orphan, new HashMap<>());
-            Analysis analysis = evaluate(orphan, calculation, expression, run, tubeOf(written), sysUserId);
+            Analysis analysis = evaluate(orphan, calculation, expression,
+                    instanceResultSet(run, addedUnder(written, run.result)), tubeOf(written), sysUserId);
             if (analysis != null) {
                 analyses.add(analysis);
             }
@@ -219,20 +287,14 @@ public class TestCalculatedUtil {
      * results a stored row already reads are added when the order's tubes do not
      * reach them, as for an analysis that hangs off no tube.
      */
-    private List<Result> liveResults(Sample order, Result trigger, List<ResultSet> resultSetList,
-            List<ResultCalculation> rows) {
-        IStatusService statusService = SpringContext.getBean(IStatusService.class);
-        Set<String> excluded = new HashSet<>(List.of(statusService.getStatusID(AnalysisStatus.Canceled),
-                statusService.getStatusID(AnalysisStatus.SampleRejected),
-                statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab)));
+    private List<Result> liveResults(Sample order, List<Analysis> orderAnalyses, Result trigger,
+            List<ResultSet> resultSetList, List<ResultCalculation> rows) {
         Map<String, Result> live = new LinkedHashMap<>();
-        if (order != null && order.getId() != null) {
-            for (Analysis analysis : analysisService.getAnalysesBySampleIdExcludedByStatusId(order.getId(), excluded)) {
-                if (isLive(analysis, excluded)) {
-                    for (Result result : resultService.getResultsByAnalysis(analysis)) {
-                        if (isUsableOperandValue(result.getValue())) {
-                            live.putIfAbsent(result.getId(), result);
-                        }
+        for (Analysis analysis : orderAnalyses) {
+            if (isLive(analysis)) {
+                for (Result result : resultService.getResultsByAnalysis(analysis)) {
+                    if (isUsableOperandValue(result.getValue())) {
+                        live.putIfAbsent(result.getId(), result);
                     }
                 }
             }
@@ -253,7 +315,7 @@ public class TestCalculatedUtil {
         for (Result result : reached) {
             if (result != null && result.getId() != null && !live.containsKey(result.getId())
                     && (orderId == null || sampleIdOf(result) == null || orderId.equals(sampleIdOf(result)))
-                    && result.getAnalysis() != null && isLive(result.getAnalysis(), excluded)
+                    && result.getAnalysis() != null && isLive(result.getAnalysis())
                     && isUsableOperandValue(result.getValue())) {
                 live.put(result.getId(), result);
             }
@@ -261,24 +323,46 @@ public class TestCalculatedUtil {
         return new ArrayList<>(live.values());
     }
 
-    private static boolean isLive(Analysis analysis, Set<String> excluded) {
-        return !excluded.contains(analysis.getStatusId())
+    /**
+     * Whether a calculation may read the analysis's results or write into it: it is
+     * not cancelled or rejected, and its tube is not rejected.
+     */
+    private static boolean isLive(Analysis analysis) {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        return !new HashSet<>(List.of(statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected),
+                statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab))).contains(analysis.getStatusId())
                 && (analysis.getSampleItem() == null || !analysis.getSampleItem().isRejected());
     }
 
     /**
-     * The values the calculation has on the order. A parameter read on one tube is
-     * shared by every value; parameters read on several tubes of one sample type
-     * give one value per such tube, each reading that tube's copy, and a tube
-     * without a copy leaves that parameter unread for its value.
+     * The result a value being cleared keeps as its trigger: the one its added test
+     * was added under, so clearing it does not hand the test to another tube's
+     * result. A test the order carried has no such result, and keeps the run's.
+     */
+    private static Result addedUnder(Result written, Result fallback) {
+        Analysis analysis = written.getAnalysis();
+        Result parent = analysis == null || analysis.getParentAnalysis() == null ? null : analysis.getParentResult();
+        return parent != null && parent.getAnalysis() != null ? parent : fallback;
+    }
+
+    /**
+     * The values the calculation has on the order. A parameter whose test is on one
+     * tube is shared by every value; parameters whose test is on several tubes of
+     * one sample type give one value per tube holding a result for them, each
+     * reading that tube's copy. A tube whose own copy is pending, cancelled or
+     * rejected leaves that parameter unread for its value rather than borrowing
+     * another tube's, which mixed two tubes' inputs into one value.
      *
      * <p>
      * Two cases have no tube to tell the values apart, and give none: parameters on
      * several tubes of two different types, and per-tube values whose resulting
      * test belongs on another type, which would all land on one place.
      */
-    private List<Instance> instances(Calculation calculation, List<Result> live, Result runTrigger, Set<String> saved) {
+    private List<Instance> instances(Calculation calculation, List<Result> live, List<Analysis> orderAnalyses,
+            Result runTrigger, Set<String> saved) {
         Map<Integer, Map<String, Result>> byTube = new LinkedHashMap<>();
+        Map<Integer, Set<String>> carriers = new HashMap<>();
         for (Operation operation : calculation.getOperations()) {
             if (!Operation.OperationType.TEST_RESULT.equals(operation.getType())) {
                 continue;
@@ -290,8 +374,15 @@ public class TestCalculatedUtil {
                 }
             }
             byTube.put(operation.getId(), tubes);
+            Set<String> carrying = new HashSet<>(tubes.keySet());
+            for (Analysis analysis : orderAnalyses) {
+                if (carries(operation, analysis)) {
+                    carrying.add(tubeKey(analysis.getSampleItem()));
+                }
+            }
+            carriers.put(operation.getId(), carrying);
         }
-        List<Integer> perTube = byTube.entrySet().stream().filter(entry -> entry.getValue().size() > 1)
+        List<Integer> perTube = carriers.entrySet().stream().filter(entry -> entry.getValue().size() > 1)
                 .map(Map.Entry::getKey).collect(Collectors.toList());
         if (perTube.isEmpty()) {
             Map<Integer, Integer> bindings = new HashMap<>();
@@ -300,8 +391,8 @@ public class TestCalculatedUtil {
                 bindings.put(operation, Integer.valueOf(result.getId()));
                 bound.add(result);
             }));
-            return List.of(
-                    new Instance(bindings, singleHome(calculation, bound), triggerOf(bound, saved, runTrigger, null)));
+            return List.of(new Instance(bindings, singleHome(calculation, bound, orderAnalyses),
+                    triggerOf(bound, saved, runTrigger, null)));
         }
         Map<String, SampleItem> tubes = new LinkedHashMap<>();
         Set<String> types = new HashSet<>();
@@ -321,6 +412,21 @@ public class TestCalculatedUtil {
                 .comparingLong((Map.Entry<String, SampleItem> tube) -> tube.getValue() == null ? 0L
                         : numericId(tube.getValue().getSortOrder()))
                 .thenComparingLong(tube -> numericId(tube.getKey())));
+        if (inTubeOrder.isEmpty()
+                || inTubeOrder.size() == 1 && !placeable(inTubeOrder.get(0).getValue(), calculation)) {
+            String only = inTubeOrder.isEmpty() ? null : inTubeOrder.get(0).getKey();
+            Map<Integer, Integer> bindings = new HashMap<>();
+            List<Result> bound = new ArrayList<>();
+            byTube.forEach((operation, onTubes) -> {
+                Result result = !perTube.contains(operation) ? onTubes.values().stream().findFirst().orElse(null)
+                        : only == null ? null : onTubes.get(only);
+                if (result != null) {
+                    bindings.put(operation, Integer.valueOf(result.getId()));
+                    bound.add(result);
+                }
+            });
+            return List.of(new Instance(bindings, null, triggerOf(bound, saved, runTrigger, null)));
+        }
         for (Map.Entry<String, SampleItem> tube : inTubeOrder) {
             if (!placeable(tube.getValue(), calculation)) {
                 return List.of();
@@ -352,12 +458,27 @@ public class TestCalculatedUtil {
     }
 
     /**
-     * The tube a single value belongs on: the tube of the parameter it writes into
-     * when it writes a test it reads, otherwise the one tube of the resulting
-     * test's type its parameters were read on. Null when there is no single such
-     * tube, and the value goes where it always has.
+     * Whether the analysis is of the test the parameter reads, on the specimen it
+     * reads, whatever its status.
      */
-    private SampleItem singleHome(Calculation calculation, List<Result> bound) {
+    private boolean carries(Operation operation, Analysis analysis) {
+        return analysis.getTest() != null && operation.getValue() != null
+                && operation.getValue().equals(analysis.getTest().getId())
+                && ruleResultScope.matchesSampleType(analysis, operation.getScopedSampleTypeId());
+    }
+
+    /**
+     * The tube a single value belongs on, null when there is no single such tube
+     * and the value goes where it always has:
+     * <ol>
+     * <li>the tube of the parameter it writes into, when it writes a test it reads;
+     * <li>the tube of the resulting test's type where the order already carries the
+     * resulting test, so that test is filled rather than a second one added on the
+     * input's tube; the input's own when several tubes carry it;
+     * <li>the one tube of the resulting test's type its parameters were read on.
+     * </ol>
+     */
+    private SampleItem singleHome(Calculation calculation, List<Result> bound, List<Analysis> orderAnalyses) {
         String resultingTest = calculation.getTestId() == null ? null : calculation.getTestId().toString();
         Map<String, SampleItem> ofResultingTest = new LinkedHashMap<>();
         Map<String, SampleItem> ofResultingType = new LinkedHashMap<>();
@@ -374,8 +495,27 @@ public class TestCalculatedUtil {
                 ofResultingType.put(tube.getId(), tube);
             }
         }
-        Map<String, SampleItem> candidates = ofResultingTest.isEmpty() ? ofResultingType : ofResultingTest;
-        return candidates.size() == 1 ? candidates.values().iterator().next() : null;
+        if (!ofResultingTest.isEmpty()) {
+            return only(ofResultingTest);
+        }
+        Map<String, SampleItem> ordered = new LinkedHashMap<>();
+        for (Analysis analysis : orderAnalyses) {
+            if (resultingTest != null && analysis.getTest() != null && resultingTest.equals(analysis.getTest().getId())
+                    && isLive(analysis) && placeable(analysis.getSampleItem(), calculation)) {
+                ordered.put(analysis.getSampleItem().getId(), analysis.getSampleItem());
+            }
+        }
+        if (ordered.isEmpty()) {
+            return only(ofResultingType);
+        }
+        if (ordered.size() > 1) {
+            ordered.keySet().retainAll(ofResultingType.keySet());
+        }
+        return only(ordered);
+    }
+
+    private static SampleItem only(Map<String, SampleItem> tubes) {
+        return tubes.size() == 1 ? tubes.values().iterator().next() : null;
     }
 
     /**
@@ -556,7 +696,10 @@ public class TestCalculatedUtil {
     }
 
     private static String tubeKey(Result result) {
-        SampleItem tube = tubeOf(result);
+        return tubeKey(tubeOf(result));
+    }
+
+    private static String tubeKey(SampleItem tube) {
         return tube == null || tube.getId() == null ? "" : tube.getId();
     }
 
@@ -703,6 +846,11 @@ public class TestCalculatedUtil {
      * A calculation that has not written this order's result yet never replaces a
      * value already recorded there with an empty one: that value was entered by
      * hand, and a rule that cannot produce a value has nothing to put in its place.
+     *
+     * <p>
+     * Nor does it write again into a test it wrote that has since been cancelled or
+     * rejected, or that sits on a rejected tube: rewriting it put the test back on
+     * the worklist the lab had taken it off.
      */
     private Analysis createCalculatedResult(ResultCalculation resultCalculation, ResultSet resultSet,
             Calculation calculation, String value, SampleItem home, String systemUserId) {
@@ -711,6 +859,10 @@ public class TestCalculatedUtil {
                 : ruleResultScope.resultTypeForComponent(test.getId(), calculation.getComponentId(),
                         testService.getResultType(test));
         Analysis analysis = null;
+        Result stored = storedResult(resultCalculation);
+        if (stored != null && stored.getAnalysis() != null && !isLive(stored.getAnalysis())) {
+            return null;
+        }
         if (test != null) {
             if (hasUnboundOperand(resultCalculation) && resultCalculation.getResult() == null) {
                 if (Boolean.valueOf(value)) {
@@ -729,7 +881,7 @@ public class TestCalculatedUtil {
                 return null;
             }
             TestResult testResult = getTestResultForCalculation(calculation);
-            Result result = storedResult(resultCalculation);
+            Result result = stored;
             if (result == null) {
                 result = new Result();
             }

@@ -1019,6 +1019,200 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
                 "SELECT count(*)::int FROM clinlims.result WHERE analysis_id = ?", Integer.class, glucoseAnalysis));
     }
 
+    /**
+     * OGC-1822 review: a tube that carries a test reads its own copy. While that
+     * copy is pending, or after it is rejected, the tube has no value, rather than
+     * one made with the other tube's copy.
+     */
+    @Test
+    public void aTubeWithItsOwnInputPendingDoesNotBorrowTheOtherTubes() {
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondOperand = operandOn(secondPcr, componentA, "20");
+        long secondGlucose = enteredOn(insertAnalysis(GLUCOSE_TEST, notStarted, secondItem), "100");
+
+        runCalculations(operandResult, secondOperand, secondGlucose);
+        assertEquals("tube 1 waits for its own Glucose", List.of(), componentBValues(pcrAnalysis));
+        assertEquals(List.of("120"), componentBValues(secondPcr));
+
+        long firstGlucose = enteredOn(glucoseAnalysis, "1");
+        runCalculations(firstGlucose);
+        assertEquals(List.of("13"), componentBValues(pcrAnalysis));
+
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE id = ?", firstGlucose);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.TechnicalRejected), glucoseAnalysis);
+        runCalculations(firstGlucose);
+        assertEquals("a rejected Glucose clears tube 1's value", List.of(""), componentBValues(pcrAnalysis));
+        assertEquals(List.of("120"), componentBValues(secondPcr));
+    }
+
+    /** The same when each tube has only one of the two inputs so far. */
+    @Test
+    public void tubesEachMissingAnInputGiveNoValueFromTheOtherTube() {
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondGlucose = enteredOn(insertAnalysis(GLUCOSE_TEST, notStarted, secondItem), "100");
+
+        runCalculations(operandResult, secondGlucose);
+
+        assertEquals(List.of(), componentBValues(pcrAnalysis));
+        assertEquals(List.of(), componentBValues(secondPcr));
+    }
+
+    /**
+     * OGC-1822 review: a calculated test the lab cancelled is left as it is when
+     * another tube's input changes; it does not come back to the worklist under the
+     * other tube's result.
+     */
+    @Test
+    public void aCancelledTubesCalculatedTestStaysCancelled() {
+        calculation(THIRD_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondOperand = operandOn(secondPcr, componentA, "20");
+        runCalculations(operandResult, secondOperand);
+        assertEquals(List.of(itemId + "=24", secondItem + "=40"), byTube(THIRD_TEST));
+        long secondThird = analysisOf(THIRD_TEST, secondItem);
+        String canceled = statusService.getStatusID(AnalysisStatus.Canceled);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id IN (?, ?)", canceled, secondPcr,
+                secondThird);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations(operandResult);
+
+        assertEquals(List.of(itemId + "=30", secondItem + "=40"), byTube(THIRD_TEST));
+        assertEquals("still cancelled", canceled, statusOf(secondThird));
+        assertEquals("its own tube's test stays its parent", Long.valueOf(secondPcr), parentOf(secondThird));
+    }
+
+    /**
+     * A value cleared because its tube's input was cancelled keeps that tube's
+     * result as the parent of its added test, rather than the other tube's.
+     */
+    @Test
+    public void aClearedValueKeepsItsOwnTubesParent() {
+        calculation(THIRD_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondOperand = operandOn(secondPcr, componentA, "20");
+        runCalculations(operandResult, secondOperand);
+        long secondThird = analysisOf(THIRD_TEST, secondItem);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), secondPcr);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations(operandResult);
+
+        assertEquals(List.of(itemId + "=30", secondItem + "="), byTube(THIRD_TEST));
+        assertEquals(Long.valueOf(secondPcr), parentOf(secondThird));
+    }
+
+    /** The same for a calculated test on a rejected tube. */
+    @Test
+    public void aRejectedTubesCalculatedTestIsLeftAlone() {
+        calculation(THIRD_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+        runCalculations(operandResult, secondOperand);
+        long secondThird = analysisOf(THIRD_TEST, secondItem);
+        String before = statusOf(secondThird);
+        jdbc.update("UPDATE clinlims.sample_item SET rejected = true WHERE id = ?", secondItem);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations(operandResult);
+
+        assertEquals(List.of(itemId + "=30", secondItem + "=40"), byTube(THIRD_TEST));
+        assertEquals(before, statusOf(secondThird));
+    }
+
+    /**
+     * Nor does correcting its own tube's input bring a cancelled calculated test
+     * back.
+     */
+    @Test
+    public void aCancelledCalculatedTestIsNotRevivedByItsOwnInput() {
+        calculation(THIRD_TEST, null, "*", "2");
+        runCalculations();
+        long third = analysisOf(THIRD_TEST, itemId);
+        String canceled = statusService.getStatusID(AnalysisStatus.Canceled);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?", canceled, third);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(canceled, statusOf(third));
+        assertEquals(List.of(itemId + "=24"), byTube(THIRD_TEST));
+    }
+
+    /**
+     * OGC-1822 review: rules ran in whatever order they were read, so a rule
+     * reading another rule's result could run first and read the value from before
+     * the correction. It now runs after the rule that writes its input.
+     */
+    @Test
+    public void aRuleReadingAnotherRulesResultRunsAfterIt() {
+        pcrPlusGlucoseInto(THIRD_TEST);
+        calculation(GLUCOSE_TEST, null, "*", "2");
+
+        runCalculations();
+        assertEquals(List.of(itemId + "=24"), glucoseByTube());
+        assertEquals("12 + 24", List.of(itemId + "=36"), byTube(THIRD_TEST));
+
+        jdbc.update("UPDATE clinlims.result SET value = '11' WHERE id = ?", operandResult);
+        runCalculations();
+        assertEquals(List.of(itemId + "=22"), glucoseByTube());
+        assertEquals("11 + 22", List.of(itemId + "=33"), byTube(THIRD_TEST));
+    }
+
+    /**
+     * OGC-1822 review: a single value fills the resulting test the order carries on
+     * another tube of the type, rather than adding a second one on the input's
+     * tube.
+     */
+    @Test
+    public void aSingleValueFillsTheResultingTestOrderedOnAnotherTube() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("DELETE FROM clinlims.result WHERE id = ?", operandResult);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", pcrAnalysis);
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+
+        runCalculations(secondOperand);
+
+        assertEquals(List.of(itemId + "=40"), glucoseByTube());
+    }
+
+    private long analysisOf(long test, long item) {
+        return jdbc.queryForObject("SELECT id FROM clinlims.analysis WHERE test_id = ? AND sampitem_id = ?", Long.class,
+                test, item);
+    }
+
+    private String statusOf(long analysisId) {
+        return jdbc.queryForObject("SELECT status_id::text FROM clinlims.analysis WHERE id = ?", String.class,
+                analysisId);
+    }
+
+    private Long parentOf(long analysisId) {
+        return jdbc.queryForObject("SELECT parent_analysis_id FROM clinlims.analysis WHERE id = ?", Long.class,
+                analysisId);
+    }
+
+    /** The component B values recorded on the analysis, "" for a cleared one. */
+    private List<String> componentBValues(long analysisId) {
+        return jdbc.query(
+                "SELECT r.value FROM clinlims.result r JOIN clinlims.test_result tr ON tr.id = r.test_result_id"
+                        + " WHERE r.analysis_id = ? AND tr.component_id = ?",
+                (row, n) -> plain(row.getString(1)), analysisId, componentB);
+    }
+
+    private static String plain(String value) {
+        return value == null || value.isBlank() ? ""
+                : new java.math.BigDecimal(value).stripTrailingZeros().toPlainString();
+    }
+
     /** A second tube of the order's specimen type. */
     private long tube(int sortOrder) {
         return tube(sortOrder, SPECIMEN);
@@ -1063,9 +1257,7 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
                 "SELECT a.sampitem_id, r.value FROM clinlims.result r JOIN clinlims.analysis a ON a.id = r.analysis_id"
                         + " JOIN clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?"
                         + " ORDER BY i.sort_order",
-                (row, n) -> row.getLong(1) + "="
-                        + new java.math.BigDecimal(row.getString(2)).stripTrailingZeros().toPlainString(),
-                test, sampleId);
+                (row, n) -> row.getLong(1) + "=" + plain(row.getString(2)), test, sampleId);
     }
 
     /** PCR component A plus Glucose, written to PCR component B. */
