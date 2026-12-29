@@ -593,6 +593,33 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(Integer.valueOf(2), storedVersion());
     }
 
+    @Test
+    public void aBatchPrintOfACultureOnlyOrderNumbersItsPartialReportByTheCultureRelease() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        assertFalse(batchPrint(), batchPrint().contains("Version"));
+
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Escherichia coli") && partial.contains("Version 1 · Issued"));
+    }
+
+    private MicroCase cultureOnlyAwaitingRelease() {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id IN (9301, 9305)",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        return culture;
+    }
+
+    private String batchPrint() throws Exception {
+        return PdfText.of(reportQueueService.printPatientReports(List.of(String.valueOf(SAMPLE)), ADMIN))
+                .replaceAll("\\s+", " ");
+    }
+
     private Integer storedVersion() {
         return jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
                 Integer.class, Long.valueOf(SAMPLE));
