@@ -56,3 +56,47 @@ export function pctDelta(current, prior, higherBetter) {
     higherBetter,
   );
 }
+
+/** Matches TATReportRestController.MAX_DATE_RANGE_DAYS (leap-year inclusive). */
+export const MAX_DATE_RANGE_DAYS = 366;
+
+const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MS_PER_DAY = 86_400_000;
+
+function parseIsoDateUtc(value) {
+  if (typeof value !== "string") return null;
+  const match = ISO_DATE_RE.exec(value);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, day);
+  const check = new Date(utc);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return utc;
+}
+
+/**
+ * Validate a TAT report date range before opening CSV export.
+ * Returns an i18n message key on error, or null when valid.
+ */
+export function validateTatDateRange(fromDate, toDate) {
+  const from = parseIsoDateUtc(fromDate);
+  const to = parseIsoDateUtc(toDate);
+  if (from === null || to === null) {
+    return "reports.tat.error.invalidDateRange";
+  }
+  if (from > to) {
+    return "reports.tat.error.fromAfterTo";
+  }
+  if ((to - from) / MS_PER_DAY > MAX_DATE_RANGE_DAYS) {
+    return "reports.tat.error.dateRangeExceeded";
+  }
+  return null;
+}
