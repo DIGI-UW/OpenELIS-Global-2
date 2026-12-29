@@ -58,7 +58,8 @@ import {
  *     pathologist, and what is written then survives a reload,
  *   - the diagnosis search answers from the server by code and by name,
  *   - release waits for both descriptions, and a signed-out case is read-only,
- *   - a referral reaches the Immunohistochemistry dashboard once,
+ *   - a referral reaches the Immunohistochemistry dashboard once, and its
+ *     order stays one entry, counted once, on Order Programs,
  *   - findings returned to the queue are locked, and kept for the next review,
  *   - a user without the Pathologist role reads and never writes, and
  *   - Review and Findings fit at three desktop widths and pass axe.
@@ -293,6 +294,36 @@ async function ihcDashboardRows(page: Page, accessionNumber: string) {
     .getByRole("searchbox", { name: "Search by Lab Number or Family Name" })
     .fill(accessionNumber);
   return page.getByRole("row").filter({ hasText: accessionNumber });
+}
+
+/**
+ * Order Programs searched by one lab number: its rows, and the Total Entries
+ * tile beside them.
+ */
+async function orderProgramEntries(page: Page, accessionNumber: string) {
+  await page.goto("/genericProgram", { waitUntil: "domcontentloaded" });
+  await expect(
+    page.getByRole("heading", {
+      name: text("banner.menu.results.order.programmes"),
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: NAV_TIMEOUT });
+  const listed = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rest/programSamplesList") &&
+      response.url().includes(encodeURIComponent(accessionNumber)),
+  );
+  await page
+    .getByRole("searchbox", { name: text("sampleManagement.search.label") })
+    .fill(accessionNumber);
+  await listed;
+  return {
+    rows: page.getByRole("row").filter({ hasText: accessionNumber }),
+    total: page
+      .locator(".dashboard-div")
+      .filter({ hasText: text("notebook.label.total") })
+      .locator(".tile-value"),
+  };
 }
 
 /**
@@ -575,7 +606,7 @@ test.describe.serial("Pathology findings and conclusion", () => {
     await expect(page.locator("#release")).toBeEnabled();
   });
 
-  test("a referral with one marker shows as referred after the save, reaches Immunohistochemistry once, and a second save orders nothing more", async ({
+  test("a referral with one marker shows as referred after the save, reaches Immunohistochemistry once, stays one Order Programs entry, and a second save orders nothing more", async ({
     page,
   }) => {
     const seeded = await seedQueuedCase(page);
@@ -613,6 +644,10 @@ test.describe.serial("Pathology findings and conclusion", () => {
     await expect(page.locator("#referToImmunoHistoChemistry")).toBeChecked();
     await expect(page.locator("#referToImmunoHistoChemistry")).toBeDisabled();
 
+    const entries = await orderProgramEntries(page, seeded.accessionNumber);
+    await expect(entries.rows).toHaveCount(1, { timeout: LONG_TIMEOUT });
+    await expect(entries.total).toHaveText("1");
+
     const rows = await ihcDashboardRows(page, seeded.accessionNumber);
     await expect(rows).toHaveCount(1, { timeout: LONG_TIMEOUT });
     await rows
@@ -640,6 +675,12 @@ test.describe.serial("Pathology findings and conclusion", () => {
     await saveDraft(page, caseId);
     const after = await ihcDashboardRows(page, seeded.accessionNumber);
     await expect(after).toHaveCount(1, { timeout: LONG_TIMEOUT });
+    const entriesAfter = await orderProgramEntries(
+      page,
+      seeded.accessionNumber,
+    );
+    await expect(entriesAfter.rows).toHaveCount(1, { timeout: LONG_TIMEOUT });
+    await expect(entriesAfter.total).toHaveText("1");
   });
 
   test("returned to the queue the findings are locked behind the hint, and begun again they are still there", async ({

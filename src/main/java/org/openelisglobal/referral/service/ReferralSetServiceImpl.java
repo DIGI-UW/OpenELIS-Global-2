@@ -21,7 +21,6 @@ import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
-import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.notification.service.NotificationContext;
 import org.openelisglobal.notification.service.NotificationTriggerDispatcher;
@@ -31,7 +30,6 @@ import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
 import org.openelisglobal.referral.dao.ReferralStatusHistoryDAO;
 import org.openelisglobal.referral.fhir.service.FhirReferralService;
-import org.openelisglobal.referral.fhir.service.TestNotFullyConfiguredException;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
 import org.openelisglobal.referral.valueholder.ReferralSet;
@@ -166,15 +164,7 @@ public class ReferralSetServiceImpl implements ReferralSetService {
                 // LogEvent.logError(e);
                 // }
             } else {
-                try {
-                    fhirReferralService.referAnalysisesToOrganization(referralSet.getReferral());
-                } catch (TestNotFullyConfiguredException e) {
-                    LogEvent.logError(this.getClass().getSimpleName(), "updateRefreralSets",
-                            "unable to automatically refer a test that does not have a loinc code set");
-                } catch (FhirLocalPersistingException e) {
-                    LogEvent.logError(this.getClass().getSimpleName(), "updateRefreralSets",
-                            "had a problem saving the referral locally in fhir");
-                }
+                fhirReferralService.sendReferral(referralSet.getReferral());
             }
         }
     }
