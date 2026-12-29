@@ -1115,3 +1115,42 @@ it("Edit inoculated time shows a refused positive time inside the dialog", async
     ),
   ).toBeInTheDocument();
 });
+
+it("reports a received isolate that did not grow as non-viable on receipt", async () => {
+  const received = [{ ...sources[0], label: "TUBE-1", receivedIsolate: true }];
+  const service = {
+    ...api([
+      { ...row, outcome: "NO_GROWTH" },
+      { ...row, id: "r2", parentId: "r1", outcome: "NO_GROWTH" },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: received }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseCultureWorkspace
+        detail={{
+          ...detail,
+          accessionNumber: "DEV01",
+          requesterOrganization: "Ward 3",
+          referringSite: "Lae Provincial Lab",
+        }}
+        service={service}
+        onSelect={vi.fn()}
+        onChooseTests={vi.fn()}
+      />
+    </IntlProvider>,
+  );
+
+  const links = await screen.findAllByRole("link", {
+    name: "Report non-viable isolate",
+  });
+  expect(links).toHaveLength(1);
+  const link = new URL(links[0].getAttribute("href"), "http://lab");
+  expect(link.searchParams.get("labNumber")).toBe("DEV01");
+  expect(link.searchParams.get("category")).toBe("nce.category.sample");
+  expect(link.searchParams.get("description")).toBe(
+    "TUBE-1 from Lae Provincial Lab did not grow when plated on receipt (PLATE-1).",
+  );
+});

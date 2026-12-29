@@ -6,6 +6,7 @@ import {
   positivityDuration,
   extendedEnd,
 } from "./MicrobiologyTime";
+import { nceLink } from "./nceLink";
 import ContainerLabelButton from "./ContainerLabelButton";
 import React, { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
@@ -21,6 +22,7 @@ import {
   Column,
   InlineLoading,
   InlineNotification,
+  Link,
   Modal,
   Select,
   SelectItem,
@@ -1071,6 +1073,35 @@ export default function CaseCultureWorkspace({
             {t("receivedNotChecked", { label: source.label })}
           </p>
         ))}
+      {options?.sources
+        .filter((source) => source.receivedIsolate)
+        .flatMap((source) =>
+          rows
+            .filter(
+              (row) =>
+                !row.parentId &&
+                row.outcome === "NO_GROWTH" &&
+                row.sourceSampleItemId === source.sampleItemId,
+            )
+            .map((row) => (
+              <p key={`non-viable-${row.id}`}>
+                <Link
+                  href={nceLink({
+                    labNumber: detail.accessionNumber,
+                    category: "nce.category.sample",
+                    title: t("nonViable.title", { label: source.label }),
+                    description: t("nonViable.description", {
+                      label: source.label,
+                      lab: detail.referringSite || t("nonViable.unknownLab"),
+                      plate: row.containerIdentifier,
+                    }),
+                  })}
+                >
+                  {t("nonViable.report")}
+                </Link>
+              </p>
+            )),
+        )}
       {options && rows.length === 0 && <p>{t("empty")}</p>}
       <Accordion>{tree()}</Accordion>
       {action && detail.canWrite && (

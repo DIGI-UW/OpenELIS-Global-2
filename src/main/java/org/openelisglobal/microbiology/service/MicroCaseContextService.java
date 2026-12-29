@@ -72,6 +72,8 @@ public class MicroCaseContextService {
         form.culturePurpose = c.getCulturePurpose();
         form.purposeOptions = MicroCulturePurpose.options(environmental);
         form.orderCaseCount = cases.getByOrder(c.getSampleId()).size();
+        var referringSite = samples.getOrganizationRequester(order, tableIds.REFERRING_ORG_TYPE_ID);
+        form.referringSite = referringSite == null ? null : referringSite.getOrganizationName();
         if (!environmental) {
             var detail = clinicalDetails.getByCaseId(c.getId());
             var fields = new org.openelisglobal.microbiology.form.MicroCaseOrderDetailForm();
@@ -110,6 +112,11 @@ public class MicroCaseContextService {
     }
 
     public record Requester(String name, String organization, String phone) {
+    }
+
+    public String referringSiteId(String sampleId) {
+        var site = samples.getOrganizationRequester(samples.get(sampleId), tableIds.REFERRING_ORG_TYPE_ID);
+        return site == null ? null : site.getId();
     }
 
     public List<String> requestingLocationIds(String sampleId) {

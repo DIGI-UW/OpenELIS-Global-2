@@ -155,5 +155,6 @@
   <include relativeToChangelogFile="true" file="083-microbiology-breakpoint-who-authority.xml"/>
   <include relativeToChangelogFile="true" file="087-microbiology-interpretation-rule-version.xml"/>
   <include relativeToChangelogFile="true" file="088-microbiology-ast-tb-techniques.xml"/>
+  <include relativeToChangelogFile="true" file="089-microbiology-referring-lab-results.xml"/>
   <include relativeToChangelogFile="true" file="091-microbiology-reporting-rule-location.xml"/>
 </databaseChangeLog>
