@@ -198,7 +198,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                         "could not queue the notices of analysis " + analysisId);
                 LogEvent.logError(e);
                 if (!owed.prepared()) {
-                    owed.owe(patientResultChannels(id));
+                    owed.owe(resultChannelsAfterAFailure(id));
                 }
             }
             sendOwedInstructions(id, owed);
@@ -241,6 +241,40 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                         "could not queue the ready notice of sample " + sampleId);
                 LogEvent.logError(e);
             }
+        }
+    }
+
+    /**
+     * The channels a release that failed before its result message left to the
+     * rules; none when they cannot be read either, a read that rolls its own
+     * transaction back included, so the release still goes on to its other tests
+     * and its ready notices.
+     */
+    private Set<NotificationChannel> resultChannelsAfterAFailure(String analysisId) {
+        try {
+            return patientResultChannels(analysisId);
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "notifyReleased",
+                    "could not read the result channels of analysis " + analysisId
+                            + "; its alert rules' instructions are not sent on them");
+            LogEvent.logError(e);
+            return Set.of();
+        }
+    }
+
+    /**
+     * The alert rules' instructions for the patient, or empty when they cannot be
+     * read: the read runs in its own transaction, so its failure undoes nothing the
+     * release already did.
+     */
+    private Optional<List<PatientInstruction>> patientInstructionsOf(String analysisId) {
+        try {
+            return alertEvaluationService.patientInstructions(analysisId);
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "sendPatientResult",
+                    "could not read the patient instructions of analysis " + analysisId);
+            LogEvent.logError(e);
+            return Optional.empty();
         }
     }
 
@@ -396,7 +430,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         String analysisId = released.analysis().getId();
         Set<OrderPatientMessageEvent.Channel> sentBefore = orderPatientMessageService.resultChannelsSent(sample.getId())
                 .getOrDefault(analysisId, Set.of());
-        Optional<List<PatientInstruction>> instructions = alertEvaluationService.patientInstructions(analysisId);
+        Optional<List<PatientInstruction>> instructions = patientInstructionsOf(analysisId);
         for (NotificationMethod method : NotificationMethod.values()) {
             NotificationChannel channel = channelOf(method);
             if (!channels.contains(channel)) {

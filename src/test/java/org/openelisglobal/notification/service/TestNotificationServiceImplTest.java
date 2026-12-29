@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -39,6 +40,7 @@ import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate;
 import org.openelisglobal.notification.valueholder.NotificationPayloadTemplate.NotificationPayloadType;
 import org.openelisglobal.notification.valueholder.TestNotificationConfig.PatientMessages;
 import org.openelisglobal.orderentry.service.OrderPatientMessageService;
+import org.openelisglobal.orderentry.valueholder.OrderPatientMessageEvent;
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
@@ -1251,6 +1253,75 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         List<Map<String, Object>> rows = everyPatientMessage();
         assertEquals("one message, not two: " + rows, 1, rows.size());
         assertEquals(RESULT_WITH_INSTRUCTION, onlyRow(rows, "NOTICE", "EMAIL").get("rendered_message"));
+    }
+
+    /**
+     * A stand-in answer that fails the way a database error does inside a service:
+     * it rolls back the transaction it joined, then throws.
+     */
+    private org.mockito.stubbing.Answer<Object> failsRollingBackItsTransaction(String why) {
+        return call -> new TransactionTemplate(transactionManager).execute(status -> {
+            throw new IllegalStateException(why);
+        });
+    }
+
+    /**
+     * Review of #5944: when a release fails before its result message and the
+     * channels then cannot be read either, the release still sends its other tests'
+     * results and the order's ready notice.
+     */
+    @Test
+    public void aReleaseWhoseChannelsCannotBeReadAfterAFailureStillSendsTheRest() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        patientBoxesWithResult(CREATININE, false, true);
+        validateUrea();
+        OrderPatientMessageService standIn = Mockito.mock(OrderPatientMessageService.class,
+                AdditionalAnswers.delegatesTo(orderPatientMessageService));
+        Mockito.doThrow(new IllegalStateException("the order could not be read"))
+                .doAnswer(failsRollingBackItsTransaction("the order could not be read again"))
+                .doAnswer(AdditionalAnswers.delegatesTo(orderPatientMessageService)).when(standIn)
+                .followsBoxes(Mockito.anyString());
+        ReflectionTestUtils.setField(service, "orderPatientMessageService", standIn);
+
+        release(GLUCOSE, CREATININE);
+
+        assertEquals("the test that failed sent nothing, the other its result, and the order is ready",
+                Set.of(TestNotificationServiceImpl.RESULT_MESSAGE_EVENT,
+                        TestNotificationServiceImpl.READY_NOTICE_EVENT),
+                patientRows().stream().map(row -> (String) row.get("event_code")).collect(Collectors.toSet()));
+        assertEquals(2, patientRows().size());
+    }
+
+    /**
+     * Review of #5944: a read of the instructions that rolls back its own
+     * transaction does not take the release's record of the sent result with it, so
+     * the patient, who has every result, gets no ready notice, and the rule still
+     * sends its instruction on its own.
+     */
+    @Test
+    public void aFailedReadOfTheInstructionsKeepsTheRecordOfTheSentResult() {
+        resultAndInstructionOnEmail();
+        patientBoxesWithResult(CREATININE, false, true);
+        validateUrea();
+        TestAlertEvaluationService standIn = Mockito.mock(TestAlertEvaluationService.class,
+                AdditionalAnswers.delegatesTo(alertEvaluationService));
+        Mockito.doAnswer(call -> alertEvaluationService.patientInstructions("not an analysis id")).when(standIn)
+                .patientInstructions(GLUCOSE);
+        ReflectionTestUtils.setField(service, "alertEvaluationService", standIn);
+
+        release(GLUCOSE, CREATININE, "9302");
+
+        assertEquals("every result went out, so no ready notice",
+                List.of(TestNotificationServiceImpl.RESULT_MESSAGE_EVENT,
+                        TestNotificationServiceImpl.RESULT_MESSAGE_EVENT),
+                patientRows().stream().map(row -> (String) row.get("event_code")).toList());
+        assertTrue(orderPatientMessageService.resultChannelsSent(String.valueOf(SAMPLE)).get(GLUCOSE)
+                .contains(OrderPatientMessageEvent.Channel.EMAIL));
+        Map<String, Object> alone = onlyRow(everyPatientMessage(), "ALERT", "EMAIL");
+        assertEquals(RULE, alone.get("rule_name"));
+        assertTrue(String.valueOf(alone.get("rendered_message")).contains(INSTRUCTION));
     }
 
     /**

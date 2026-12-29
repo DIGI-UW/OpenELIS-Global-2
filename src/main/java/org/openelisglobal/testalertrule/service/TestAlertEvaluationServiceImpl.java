@@ -382,10 +382,13 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     /**
      * A read that fails is logged and answers empty: the result then goes out
-     * without the instructions, and the rules send them on their own.
+     * without the instructions, and the rules send them on their own. It runs in
+     * its own transaction, so a failed read cannot roll back the release that asked
+     * (the record that the result was sent included); when the failure rolls that
+     * transaction back, its commit throws to the caller.
      */
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
     public Optional<List<PatientInstruction>> patientInstructions(String analysisId) {
         try {
             List<PatientInstruction> instructions = new ArrayList<>();

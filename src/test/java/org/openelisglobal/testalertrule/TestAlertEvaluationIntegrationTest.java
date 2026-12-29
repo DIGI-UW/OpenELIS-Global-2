@@ -43,6 +43,7 @@ import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveTest {
@@ -645,25 +646,30 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
 
     /**
      * Review of #5944: a read that fails answers empty, not none, so the release
-     * knows to leave the instructions to the rules. It is read inside the release's
-     * own transaction, which the failure may doom; it does not throw there.
+     * knows to leave the instructions to the rules; and it runs in its own
+     * transaction, so the release that asked is not rolled back with it and can
+     * still record the result it sent.
      */
     @Test
-    public void patientInstructions_answersEmptyWhenTheRulesCannotBeRead() {
+    public void patientInstructions_aFailedReadAnswersEmptyAndLeavesTheCallersTransactionAlone() {
         jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
         updateRule(rule -> {
             rule.setNotifyPatient(true);
             rule.setPatientInstruction(INSTRUCTION);
         });
 
-        Optional<List<PatientInstruction>> read = new TransactionTemplate(transactionManager).execute(status -> {
-            Optional<List<PatientInstruction>> answer = alertEvaluationService
-                    .patientInstructions("not an analysis id");
-            status.setRollbackOnly();
-            return answer;
+        Boolean callerRolledBack = new TransactionTemplate(transactionManager).execute(status -> {
+            Optional<List<PatientInstruction>> answer;
+            try {
+                answer = alertEvaluationService.patientInstructions("not an analysis id");
+            } catch (UnexpectedRollbackException readRolledBack) {
+                answer = Optional.empty();
+            }
+            assertEquals(Optional.empty(), answer);
+            return status.isRollbackOnly();
         });
 
-        assertEquals(Optional.empty(), read);
+        assertFalse("the failed read leaves the caller's transaction to commit", callerRolledBack);
     }
 
     /**

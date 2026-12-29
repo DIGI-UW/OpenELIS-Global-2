@@ -37,8 +37,9 @@ public interface TestAlertEvaluationService {
      * release that sends the patient the result on one of those channels puts the
      * instruction in that message, and the rule sends the patient nothing there. An
      * id that names no analysis has none. Empty when the rules cannot be read: the
-     * failure is logged, never thrown, so the caller's transaction can still send
-     * the result.
+     * failure is logged. The read runs in its own transaction, so it never rolls
+     * back the caller's; a failure that rolls back the read's own transaction
+     * throws when that transaction ends, and the caller treats it as empty.
      */
     Optional<List<PatientInstruction>> patientInstructions(String analysisId);
 
