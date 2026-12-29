@@ -303,9 +303,9 @@ public class TestReflexUtil {
 
     /**
      * Whether the row's rule has more than one condition (OGC-1821). Each condition
-     * writes its own row for the same added test, so with several conditions one
-     * order can meet more than one, say Serum and Plasma both above the limit, and
-     * the rule adds its test once rather than once per condition met.
+     * writes its own row for the same added test, so with several conditions two of
+     * them can send the test to one specimen, say Serum and Plasma both above the
+     * limit with the test reported on Serum; the specimen gets it once.
      */
     private boolean hasSeveralConditions(TestReflex reflex) {
         ReflexRule rule = ruleOf(reflex);
@@ -328,11 +328,7 @@ public class TestReflexUtil {
      * result saved earlier.
      */
     private Set<String> conditionsMetOnOrder(Sample sample) {
-        IStatusService statusService = SpringContext.getBean(IStatusService.class);
-        Set<String> notCounted = Stream
-                .of(AnalysisStatus.Canceled, AnalysisStatus.SampleRejected, AnalysisStatus.TechnicalRejected,
-                        AnalysisStatus.BiologistRejected, AnalysisStatus.RejectedByReferenceLab)
-                .map(statusService::getStatusID).collect(Collectors.toSet());
+        Set<String> notCounted = cancelledOrRejected();
         Set<String> metConditions = new HashSet<>();
         for (Result result : resultService.getResultsForSample(sample)) {
             if (result.getTestResult() == null || GenericValidator.isBlankOrNull(result.getValue())
@@ -346,6 +342,30 @@ public class TestReflexUtil {
             }
         }
         return metConditions;
+    }
+
+    private static Set<String> cancelledOrRejected() {
+        IStatusService statusService = SpringContext.getBean(IStatusService.class);
+        return Stream
+                .of(AnalysisStatus.Canceled, AnalysisStatus.SampleRejected, AnalysisStatus.TechnicalRejected,
+                        AnalysisStatus.BiologistRejected, AnalysisStatus.RejectedByReferenceLab)
+                .map(statusService::getStatusID).collect(Collectors.toSet());
+    }
+
+    /**
+     * Whether the specimen the generated test goes on already holds that test, not
+     * counting one cancelled or rejected (OGC-1821), so a cancelled test can be
+     * ordered again.
+     */
+    private boolean testOnItsSpecimen(Analysis newAnalysis) {
+        if (newAnalysis == null || newAnalysis.getSampleItem() == null || newAnalysis.getSampleItem().getId() == null) {
+            return false;
+        }
+        Set<String> notCounted = cancelledOrRejected();
+        String testId = newAnalysis.getTest().getId();
+        return analysisService.getAnalysesBySampleItem(newAnalysis.getSampleItem()).stream()
+                .anyMatch(analysis -> analysis.getTest() != null && testId.equals(analysis.getTest().getId())
+                        && !notCounted.contains(analysis.getStatusId()));
     }
 
     /** Whether the result meets the condition of this one reflex. */
@@ -468,12 +488,12 @@ public class TestReflexUtil {
             if (siblingsSatisfied) {
                 // Each condition of an ALL rule has its own row for the same
                 // added test, so the test may already be on the order.
-                boolean failOnDuplicateTest = needsAllConditions || hasSeveralConditions(reflexForResult)
+                boolean failOnDuplicateTest = needsAllConditions
                         || doAllAnalysisHaveReflex(parentAnalysisList, reflexBean);
 
                 Optional<Analysis> newAnalysis = addReflexTest(reflexForResult, reflexBean.getResult(),
                         patientIdOf(reflexBean), reflexBean.getSample(), true, true, null, failOnDuplicateTest,
-                        sysUserId);
+                        hasSeveralConditions(reflexForResult), sysUserId);
                 if (newAnalysis.isPresent()) {
                     reflexAnalysises.add(newAnalysis.get());
                 }
@@ -618,6 +638,13 @@ public class TestReflexUtil {
     private Optional<Analysis> addReflexTest(TestReflex reflex, Result result, String patientId, Sample sample,
             boolean addTest, boolean handleAction, String actionSelectionId, boolean failOnDuplicateTest,
             String sysUserId) {
+        return addReflexTest(reflex, result, patientId, sample, addTest, handleAction, actionSelectionId,
+                failOnDuplicateTest, false, sysUserId);
+    }
+
+    private Optional<Analysis> addReflexTest(TestReflex reflex, Result result, String patientId, Sample sample,
+            boolean addTest, boolean handleAction, String actionSelectionId, boolean failOnDuplicateTest,
+            boolean failOnTestOnItsSpecimen, String sysUserId) {
 
         // A deactivated rule generates nothing. Asked of the service at
         // execution rather than inferred from the row existing: deactivating is
@@ -672,6 +699,9 @@ public class TestReflexUtil {
              * then this fails. This also precludes updates
              */
             if (failOnDuplicateTest && testDoneForSample(newAnalysis)) {
+                return Optional.empty();
+            }
+            if (failOnTestOnItsSpecimen && testOnItsSpecimen(newAnalysis)) {
                 return Optional.empty();
             }
 

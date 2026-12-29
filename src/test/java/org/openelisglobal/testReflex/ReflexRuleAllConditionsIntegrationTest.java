@@ -231,6 +231,50 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         assertEquals(1, addedTests(order));
     }
 
+    /**
+     * OGC-1821: each tube's reflexed test goes on that tube. The generated test
+     * went on the order's first tube of the type, so two Serum tubes put both tests
+     * on tube 1, and once a rule with several conditions added its test once per
+     * order, tube 2 got nothing.
+     */
+    @Test
+    public void twoTubesOfOneTypeEachGetTheTestOnTheirOwnTube() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        long single = newOrder(2);
+        List<Long> singleTubes = tubes(single);
+        save(resultOnTube(singleTubes.get(0), FIRST, "150"), resultOnTube(singleTubes.get(1), FIRST, "150"));
+        assertEquals("one condition", singleTubes, tubesWithAddedTest(single));
+
+        condition(SECOND, FIRST, "LESS_THAN", "3", SPECIMEN);
+        long several = newOrder(2);
+        List<Long> severalTubes = tubes(several);
+        save(resultOnTube(severalTubes.get(0), FIRST, "150"), resultOnTube(severalTubes.get(1), FIRST, "150"));
+        assertEquals("two conditions", severalTubes, tubesWithAddedTest(several));
+    }
+
+    /**
+     * OGC-1821: a cancelled test on the tube, as a reflex leaves it, does not stop
+     * a rule with several conditions from ordering it again.
+     */
+    @Test
+    public void aCancelledTestIsOrderedAgain() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "10", SPECIMEN);
+        condition(SECOND, SECOND, "GREATER_THAN", "10", SPECIMEN);
+        long order = newOrder();
+        jdbc.update(
+                "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, revision, analysis_type,"
+                        + " started_date, is_reportable, type_of_sample_name, lastupdated) VALUES (?, ?, ?, ?::numeric,"
+                        + " 1, 'ROUTINE', NOW(), 'Y', 'AllRuleIT swab', NOW())",
+                next("analysis_seq"), tubes(order).get(0), ADDED, statusService.getStatusID(AnalysisStatus.Canceled));
+
+        save(result(order, FIRST, "20"));
+
+        assertEquals("the cancelled one and the one ordered again", 2, addedTests(order));
+        assertEquals(tubes(order), tubesWithAddedTest(order));
+    }
+
     /** The rule becomes ANY, with no conditions yet. */
     private void anyOf() {
         clearConditions();
@@ -259,23 +303,48 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     }
 
     private long newOrder() {
+        return newOrder(1);
+    }
+
+    /** An order with this many tubes of SPECIMEN. */
+    private long newOrder(int tubes) {
         long sample = next("sample_seq");
         jdbc.update("INSERT INTO clinlims.sample (id, accession_number, entered_date, received_date, is_confirmation,"
                 + " domain) VALUES (?, ?, NOW(), NOW(), false, 'H')", sample, "ALLRULE" + sample);
-        jdbc.update(
-                "INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id)"
-                        + " VALUES (?, 1, ?::numeric, ?, ?::numeric)",
-                next("sample_item_seq"), statusService.getStatusID(AnalysisStatus.NotStarted), sample, SPECIMEN);
+        for (int tube = 1; tube <= tubes; tube++) {
+            jdbc.update(
+                    "INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id)"
+                            + " VALUES (?, ?, ?::numeric, ?, ?::numeric)",
+                    next("sample_item_seq"), tube, statusService.getStatusID(AnalysisStatus.NotStarted), sample,
+                    SPECIMEN);
+        }
         return sample;
     }
 
+    private List<Long> tubes(long order) {
+        return jdbc.queryForList("SELECT id FROM clinlims.sample_item WHERE samp_id = ? ORDER BY sort_order",
+                Long.class, order);
+    }
+
+    /** The tubes holding ADDED not cancelled, in tube order, once per test. */
+    private List<Long> tubesWithAddedTest(long order) {
+        return jdbc.queryForList(
+                "SELECT si.id FROM clinlims.analysis a JOIN clinlims.sample_item si ON si.id = a.sampitem_id"
+                        + " WHERE si.samp_id = ? AND a.test_id = ? AND a.status_id <> ?::numeric ORDER BY si.sort_order",
+                Long.class, order, ADDED, statusService.getStatusID(AnalysisStatus.Canceled));
+    }
+
     private String result(long order, long test, String value) {
+        return resultOnTube(tubes(order).get(0), test, value);
+    }
+
+    private String resultOnTube(long tube, long test, String value) {
         long analysis = next("analysis_seq");
         jdbc.update(
                 "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, revision, analysis_type,"
-                        + " started_date, is_reportable, lastupdated) SELECT ?, si.id, ?, ?::numeric, 1, 'ROUTINE',"
-                        + " NOW(), 'Y', NOW() FROM clinlims.sample_item si WHERE si.samp_id = ?",
-                analysis, test, statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), order);
+                        + " started_date, is_reportable, lastupdated) VALUES (?, ?, ?, ?::numeric, 1, 'ROUTINE',"
+                        + " NOW(), 'Y', NOW())",
+                analysis, tube, test, statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
         long result = next("result_seq");
         jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, analyte_id,"
                 + " sort_order, lastupdated) SELECT ?, ?, tr.id, 'N', ?, ?, 0, NOW() FROM clinlims.test_result tr"
