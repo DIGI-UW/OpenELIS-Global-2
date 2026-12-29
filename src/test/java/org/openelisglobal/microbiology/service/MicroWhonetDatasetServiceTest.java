@@ -489,7 +489,6 @@ public class MicroWhonetDatasetServiceTest {
 
         assertEquals(1, dataset.getPreview().clinicalPurposeCases);
         assertEquals(1, dataset.getPreview().screeningPurposeCases);
-        assertEquals(0, dataset.getPreview().unspecifiedPurposeCases);
         assertEquals(1, dataset.getPreview().afterCulturePurpose);
         assertEquals(1, dataset.getPreview().exportedRows);
         assertEquals("case-clinical", dataset.getPreview().rows.get(0).caseId);

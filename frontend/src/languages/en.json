@@ -11085,7 +11085,6 @@
   "microbiology.whonet.count.cases": "Finalized cases",
   "microbiology.whonet.count.clinicalPurpose": "Clinical cultures",
   "microbiology.whonet.count.screeningPurpose": "Screening cultures",
-  "microbiology.whonet.count.unspecifiedPurpose": "Unspecified cultures",
   "microbiology.whonet.count.purposeIncluded": "After culture-purpose selection",
   "microbiology.whonet.count.isolates": "Isolates found",
   "microbiology.whonet.count.specimen": "After specimen filter",

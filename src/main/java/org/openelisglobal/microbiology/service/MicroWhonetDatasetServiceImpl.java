@@ -120,7 +120,6 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         int afterPatientOrigin = selection.afterPatientOrigin();
         int clinicalPurposeCases = selection.clinicalPurposeCases();
         int screeningPurposeCases = selection.screeningPurposeCases();
-        int unspecifiedPurposeCases = selection.unspecifiedPurposeCases();
         int afterCulturePurpose = selection.afterCulturePurpose();
         int afterSignificance = selection.afterSignificance();
 
@@ -271,7 +270,6 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
         preview.afterPatientOrigin = afterPatientOrigin;
         preview.clinicalPurposeCases = clinicalPurposeCases;
         preview.screeningPurposeCases = screeningPurposeCases;
-        preview.unspecifiedPurposeCases = unspecifiedPurposeCases;
         preview.afterCulturePurpose = afterCulturePurpose;
         preview.afterSignificance = afterSignificance;
         preview.afterDeduplication = candidates.size();
@@ -348,8 +346,6 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
                 MicroCulturePurpose.DIAGNOSTIC.name());
         int screeningPurposeCases = countCasesWithPurpose(population.cases, population.contextsByCase,
                 MicroCulturePurpose.SCREENING.name());
-        int unspecifiedPurposeCases = (int) population.cases.stream().map(c -> population.contextsByCase.get(c.getId()))
-                .filter(context -> context == null || !hasText(context.culturePurpose)).count();
         candidates = candidates.stream().filter(candidate -> inWhonet(query, uses, candidate.context.culturePurpose,
                 candidate.context.environmental, candidate.microCase.getProgramId())).toList();
         int afterCulturePurpose = candidates.size();
@@ -378,8 +374,8 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
             astData = loadReportableAstData(candidates);
         }
         return new Selection(population, candidates, astData, warnings, candidatesWithoutDedupDate, afterSpecimen,
-                afterOrganism, afterPatientOrigin, clinicalPurposeCases, screeningPurposeCases, unspecifiedPurposeCases,
-                afterCulturePurpose, afterSignificance);
+                afterOrganism, afterPatientOrigin, clinicalPurposeCases, screeningPurposeCases, afterCulturePurpose,
+                afterSignificance);
     }
 
     @Override
@@ -854,7 +850,7 @@ public class MicroWhonetDatasetServiceImpl implements MicroWhonetDatasetService 
     private record Selection(Population population, List<Candidate> candidates, AstData astData,
             Map<String, MicroWhonetWarningForm> warnings, List<Candidate> candidatesWithoutDedupDate, int afterSpecimen,
             int afterOrganism, int afterPatientOrigin, int clinicalPurposeCases, int screeningPurposeCases,
-            int unspecifiedPurposeCases, int afterCulturePurpose, int afterSignificance) {
+            int afterCulturePurpose, int afterSignificance) {
     }
 
     private record AstData(Map<String, List<MicroAstRun>> reportableRunsByIsolate,

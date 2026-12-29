@@ -24,7 +24,6 @@ const preview = {
   afterPatientOrigin: 1,
   clinicalPurposeCases: 1,
   screeningPurposeCases: 1,
-  unspecifiedPurposeCases: 1,
   afterCulturePurpose: 1,
   afterSignificance: 1,
   afterDeduplication: 1,
@@ -171,9 +170,7 @@ describe("WhonetExport", () => {
     expect(
       screen.getByText("Screening cultures").previousSibling,
     ).toHaveTextContent("1");
-    expect(
-      screen.getByText("Unspecified cultures").previousSibling,
-    ).toHaveTextContent("1");
+    expect(screen.queryByText("Unspecified cultures")).not.toBeInTheDocument();
     expect(
       screen.getByText("Preview ready with 2 eligible rows."),
     ).toHaveAttribute("role", "status");

@@ -285,11 +285,6 @@ const WhonetExport = ({ service = defaultService, now }) => {
           "microbiology.whonet.count.screeningPurpose",
         ],
         [
-          "unspecified-purpose",
-          preview.unspecifiedPurposeCases,
-          "microbiology.whonet.count.unspecifiedPurpose",
-        ],
-        [
           "after-purpose",
           preview.afterCulturePurpose,
           "microbiology.whonet.count.purposeIncluded",
