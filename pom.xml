@@ -1175,6 +1175,16 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.2.5</version>
+                <!-- The tests are JUnit 4, so Surefire would choose this provider on
+                    its own, but only when a test runs. Named here, it is fetched with the plugin,
+                    so a build that only compiles can still cache everything the test jobs need. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>org.apache.maven.surefire</groupId>
+                        <artifactId>surefire-junit4</artifactId>
+                        <version>3.2.5</version>
+                    </dependency>
+                </dependencies>
                 <configuration>
                     <skipTests>${skipTests}</skipTests>
                     <!-- The integration suite shares one static PostgreSQL container and
@@ -1213,6 +1223,24 @@
                             <goal>report</goal>
                         </goals>
                         <phase>package</phase>
+                    </execution>
+                    <!-- CI merges the test shards' coverage data: mvn jacoco:merge@merge-shards -->
+                    <execution>
+                        <id>merge-shards</id>
+                        <goals>
+                            <goal>merge</goal>
+                        </goals>
+                        <phase>none</phase>
+                        <configuration>
+                            <fileSets>
+                                <fileSet>
+                                    <directory>${project.basedir}/coverage</directory>
+                                    <includes>
+                                        <include>*/jacoco.exec</include>
+                                    </includes>
+                                </fileSet>
+                            </fileSets>
+                        </configuration>
                     </execution>
 
                     <!-- Make sure we have at least 70% coverage -->

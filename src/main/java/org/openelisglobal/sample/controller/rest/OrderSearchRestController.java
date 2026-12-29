@@ -34,6 +34,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.rest.provider.bean.PatientInfoBean;
@@ -55,6 +56,7 @@ import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.service.PanelService;
@@ -142,11 +144,15 @@ public class OrderSearchRestController extends BaseRestController {
     @Lazy
     @Autowired
     private ContainerTypeService containerTypeService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Lazy
     @Autowired
     private FhirTransformService fhirTransformService;
     @Autowired
     private SampleService sampleService;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -741,6 +747,7 @@ public class OrderSearchRestController extends BaseRestController {
                 Map<String, Object> orderData = new HashMap<>();
                 orderData.put("patientProperties", patientData);
                 orderData.put("patientUpdateStatus", "UPDATE");
+                orderData.put("patientMessageChoices", orderPatientMessageService.choicesFor(sample.getId()));
                 response.put("orderData", orderData);
             }
 
@@ -1463,9 +1470,9 @@ public class OrderSearchRestController extends BaseRestController {
             sampleOrderItems.put("referringSiteId", referringSite.getId());
             sampleOrderItems.put("referringSiteName", referringSite.getOrganizationName());
             sampleOrderItems.put("referringSiteCode", referringSite.getShortName());
-            sampleOrderItems.put("referringSitePhone", referringSite.getPhone());
-            sampleOrderItems.put("referringSiteFax", referringSite.getFax());
-            sampleOrderItems.put("referringSiteEmail", referringSite.getEmail());
+            sampleOrderItems.put("referringSitePhone", requesterService.getSitePhoneForOrder(referringSite));
+            sampleOrderItems.put("referringSiteFax", requesterService.getSiteFaxForOrder(referringSite));
+            sampleOrderItems.put("referringSiteEmail", requesterService.getSiteEmailForOrder(referringSite));
         }
 
         if (department != null) {
@@ -1609,6 +1616,7 @@ public class OrderSearchRestController extends BaseRestController {
         if (provisionalDiagnosis != null) {
             sampleOrderItems.put("provisionalClinicalDiagnosis", provisionalDiagnosis);
         }
+        sampleOrderItems.put("clinicalFindings", clinicalFindingService.getForSample(sampleId));
 
         // Priority (from sample entity if available)
         if (sample.getPriority() != null) {

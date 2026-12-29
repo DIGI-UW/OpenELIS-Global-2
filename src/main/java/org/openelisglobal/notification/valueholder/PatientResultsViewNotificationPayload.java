@@ -14,10 +14,12 @@ public class PatientResultsViewNotificationPayload implements NotificationPayloa
 
     private String patientLastNameInitial;
 
+    private String labName;
+
     private NotificationPayloadTemplate payloadTemplate;
 
     public PatientResultsViewNotificationPayload(String accessPassword, String accessAddress, String testName,
-            String testResult, String patientFirstName, String patientLastNameInitial,
+            String testResult, String patientFirstName, String patientLastNameInitial, String labName,
             NotificationPayloadTemplate payloadTemplate) {
         this.accessPassword = accessPassword;
         this.accessAddress = accessAddress;
@@ -25,6 +27,7 @@ public class PatientResultsViewNotificationPayload implements NotificationPayloa
         this.testResult = testResult;
         this.patientFirstName = patientFirstName;
         this.patientLastNameInitial = patientLastNameInitial;
+        this.labName = labName;
         this.payloadTemplate = payloadTemplate;
     }
 
@@ -50,6 +53,7 @@ public class PatientResultsViewNotificationPayload implements NotificationPayloa
         result = result.replace("[patientFirstName]", patientFirstName == null ? "" : patientFirstName);
         result = result.replace("[patientLastNameInitial]",
                 patientLastNameInitial == null ? "" : patientLastNameInitial);
+        result = result.replace("[labName]", labName == null ? "" : labName);
         return result;
     }
 }

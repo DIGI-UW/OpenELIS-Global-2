@@ -67,11 +67,7 @@ public class LogbookResultsRestControllerTest extends BaseWebContextSensitiveTes
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
     @Autowired
-    private org.openelisglobal.userrole.service.UserRoleService userRoleService;
-    @Autowired
     private org.openelisglobal.samplehuman.service.SampleHumanService sampleHumanService;
-    @Autowired
-    private org.openelisglobal.systemuser.service.SystemUserService systemUserService;
     @Autowired
     private org.openelisglobal.referral.service.ReferralTypeService referralTypeService;
     @Autowired
@@ -79,7 +75,6 @@ public class LogbookResultsRestControllerTest extends BaseWebContextSensitiveTes
     @Autowired
     private PageBuilderService pageBuilderService;
 
-    private org.openelisglobal.notifications.dao.NotificationDAO notificationDAO;
     private LogbookResultsRestController controller;
     private UserService userServiceMock;
     private MockHttpServletRequest mockRequest;
@@ -108,12 +103,10 @@ public class LogbookResultsRestControllerTest extends BaseWebContextSensitiveTes
         ReflectionTestUtils.setField(controller, "patientService", patientService);
         ReflectionTestUtils.setField(controller, "searchService", searchResultsService);
         ReflectionTestUtils.setField(controller, "sampleItemService", sampleItemService);
-        ReflectionTestUtils.setField(controller, "userRoleService", userRoleService);
         ReflectionTestUtils.setField(controller, "sampleHumanService", sampleHumanService);
-        ReflectionTestUtils.setField(controller, "systemUserService", systemUserService);
 
-        notificationDAO = Mockito.mock(org.openelisglobal.notifications.dao.NotificationDAO.class);
-        ReflectionTestUtils.setField(controller, "notificationDAO", notificationDAO);
+        ReflectionTestUtils.setField(controller, "statPriorityNotificationService",
+                Mockito.mock(org.openelisglobal.notifications.service.StatPriorityNotificationService.class));
 
         org.openelisglobal.dataexchange.fhir.service.FhirTransformService fhirTransformService = Mockito
                 .mock(org.openelisglobal.dataexchange.fhir.service.FhirTransformService.class);
