@@ -34,6 +34,7 @@ const COLUMNS = [
   "label.locations.column.contact",
   "label.locations.column.phone",
   "label.locations.column.email",
+  "admin.locations.delivery.ward.emails",
   "label.locations.column.gps",
   "label.locations.column.inUse",
   "label.locations.column.active",
@@ -47,9 +48,20 @@ const emptyWard = () => ({
   contactName: "",
   phone: "",
   email: "",
+  reportEmailText: "",
   gpsLatitude: "",
   gpsLongitude: "",
 });
+
+/**
+ * OGC-1506 FR-B1: the ward's report addresses as typed in its one box,
+ * separated by ";", a comma or a space.
+ */
+const splitAddresses = (text) =>
+  (text || "")
+    .split(/[;,\s]+/)
+    .map((address) => address.trim())
+    .filter(Boolean);
 
 const toRequest = (ward) => ({
   name: ward.name,
@@ -58,6 +70,7 @@ const toRequest = (ward) => ({
   contactName: ward.contactName,
   phone: ward.phone,
   email: ward.email,
+  reportEmails: splitAddresses(ward.reportEmailText),
   gpsLatitude:
     ward.gpsLatitude === "" || ward.gpsLatitude === null
       ? null
@@ -268,7 +281,8 @@ const WardsSection = ({
         <FormattedMessage
           id="help.locations.ward.gps"
           values={{ parent: parent.name }}
-        />
+        />{" "}
+        <FormattedMessage id="admin.locations.delivery.ward.helper" />
       </p>
       <Table
         size="sm"
@@ -352,6 +366,23 @@ const WardsSection = ({
                     />
                   </TableCell>
                 ))}
+                <TableCell>
+                  <TextInput
+                    id={`ward-reportEmails-${ward.id}`}
+                    labelText=""
+                    hideLabel
+                    aria-label={`${intl.formatMessage({ id: "admin.locations.delivery.ward.emails" })}, ${ward.name}`}
+                    placeholder={intl.formatMessage({
+                      id: "admin.locations.delivery.ward.facilityOnly",
+                    })}
+                    value={draft.reportEmailText || ""}
+                    invalid={!!errors.reportEmails}
+                    invalidText={errors.reportEmails}
+                    onChange={(e) =>
+                      setDraft({ ...draft, reportEmailText: e.target.value })
+                    }
+                  />
+                </TableCell>
                 <TableCell>
                   <TextInput
                     id={`ward-lat-${ward.id}`}
@@ -451,6 +482,15 @@ const WardsSection = ({
                 <TableCell>{ward.contactName || "-"}</TableCell>
                 <TableCell>{ward.phone || "-"}</TableCell>
                 <TableCell>{ward.email || "-"}</TableCell>
+                <TableCell data-testid={`locations-ward-report-${ward.id}`}>
+                  {ward.reportEmails && ward.reportEmails.length > 0 ? (
+                    ward.reportEmails.join("; ")
+                  ) : (
+                    <span className="cds--label">
+                      <FormattedMessage id="admin.locations.delivery.ward.facilityOnly" />
+                    </span>
+                  )}
+                </TableCell>
                 <TableCell>{gpsText(ward)}</TableCell>
                 <TableCell>
                   {(ward.inUse ? ward.inUse.total : 0).toLocaleString()}
@@ -497,6 +537,7 @@ const WardsSection = ({
                         setEditing(ward.id);
                         setDraft({
                           ...ward,
+                          reportEmailText: (ward.reportEmails || []).join("; "),
                           gpsLatitude: ward.gpsInherited
                             ? ""
                             : ward.gpsLatitude,
@@ -580,26 +621,38 @@ const WardsSection = ({
                   ))}
                 </Select>
               </TableCell>
-              {["contactName", "phone", "email"].map((field) => (
-                <TableCell key={field}>
-                  <TextInput
-                    id={`new-ward-${field}-${index}`}
-                    labelText=""
-                    hideLabel
-                    placeholder={intl.formatMessage({
-                      id: "label.locations.optional",
-                    })}
-                    value={ward[field]}
-                    onChange={(e) =>
-                      setNewWards(
-                        newWards.map((w, i) =>
-                          i === index ? { ...w, [field]: e.target.value } : w,
-                        ),
-                      )
-                    }
-                  />
-                </TableCell>
-              ))}
+              {["contactName", "phone", "email", "reportEmailText"].map(
+                (field) => (
+                  <TableCell key={field}>
+                    <TextInput
+                      id={`new-ward-${field}-${index}`}
+                      labelText=""
+                      hideLabel
+                      aria-label={
+                        field === "reportEmailText"
+                          ? intl.formatMessage({
+                              id: "admin.locations.delivery.ward.emails",
+                            })
+                          : undefined
+                      }
+                      placeholder={intl.formatMessage({
+                        id:
+                          field === "reportEmailText"
+                            ? "admin.locations.delivery.ward.facilityOnly"
+                            : "label.locations.optional",
+                      })}
+                      value={ward[field]}
+                      onChange={(e) =>
+                        setNewWards(
+                          newWards.map((w, i) =>
+                            i === index ? { ...w, [field]: e.target.value } : w,
+                          ),
+                        )
+                      }
+                    />
+                  </TableCell>
+                ),
+              )}
               <TableCell className="cds--label">
                 {organization.gpsLatitude !== null &&
                 organization.gpsLatitude !== undefined
