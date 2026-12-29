@@ -4,6 +4,12 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -15,6 +21,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
@@ -30,6 +38,7 @@ import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampletyperequest.valueholder.SampleTypeRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -141,5 +150,123 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
         routing.routeOrder(order, actor);
         em.flush();
         return cases.getByOrder(order.getId()).getFirst();
+    }
+
+    private static final String ADMIN_PURPOSES = "/rest/microbiology/admin/reference/culture-purposes";
+
+    private UserSessionData administrator() {
+        var session = new UserSessionData();
+        session.setSytemUserId(Integer.parseInt(fixtures.createScenarioActor()));
+        return session;
+    }
+
+    private String purpose(String code, String name) {
+        return "{\"code\":\"" + code + "\",\"displayName\":\"" + name
+                + "\",\"environmental\":false,\"surveillanceUse\":\"INCLUDE\",\"sortOrder\":60,\"active\":true}";
+    }
+
+    private MicroCulturePurposeOptionForm choice(String code) {
+        return purposes.choices(false, code).stream().filter(c -> c.code().equals(code)).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void anAdministratorAddsRenamesAndDeactivatesACulturePurpose() throws Exception {
+        var session = administrator();
+        String created = mockMvc
+                .perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                        .contentType(MediaType.APPLICATION_JSON).content(purpose("OUTREACH_CLINIC", "Outreach clinic")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.id");
+        assertTrue(purposes.options(false).contains("OUTREACH_CLINIC"));
+
+        mockMvc.perform(put(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("OUTREACH_CLINIC", "Outreach visit")))
+                .andExpect(status().isOk());
+        assertEquals("Outreach visit", choice("OUTREACH_CLINIC").displayName());
+
+        mockMvc.perform(patch(ADMIN_PURPOSES + "/" + id + "/active").param("active", "false")
+                .requestAttr(IActionConstants.USER_SESSION_DATA, session)).andExpect(status().isOk());
+        assertFalse(purposes.options(false).contains("OUTREACH_CLINIC"));
+        mockMvc.perform(
+                get(ADMIN_PURPOSES).param("q", "OUTREACH").requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rows[0].code").value("OUTREACH_CLINIC"))
+                .andExpect(jsonPath("$.rows[0].active").value(false));
+    }
+
+    @Test
+    public void renamingASeededPurposeShowsTheNewNameRatherThanItsTranslatedLabel() throws Exception {
+        var session = administrator();
+        String rows = mockMvc.perform(
+                get(ADMIN_PURPOSES).param("q", "DIAGNOSTIC").requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(rows, "$.rows[0].id");
+
+        mockMvc.perform(put(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("DIAGNOSTIC", "Clinical diagnosis")))
+                .andExpect(status().isOk());
+
+        assertEquals(new MicroCulturePurposeOptionForm("DIAGNOSTIC", "Clinical diagnosis", null), choice("DIAGNOSTIC"));
+    }
+
+    @Test
+    public void aNewPurposeNeedsAnUnusedWellFormedCode() throws Exception {
+        var session = administrator();
+        mockMvc.perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("DIAGNOSTIC", "Another diagnostic")))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("bad code", "Bad")))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void thePurposeNewCasesDefaultToCannotBeMadeUnavailable() throws Exception {
+        var session = administrator();
+        for (String code : new String[] { "DIAGNOSTIC", "ROUTINE_MONITORING" }) {
+            String rows = mockMvc.perform(
+                    get(ADMIN_PURPOSES).param("q", code).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            String id = com.jayway.jsonpath.JsonPath.read(rows, "$.rows[0].id");
+
+            mockMvc.perform(patch(ADMIN_PURPOSES + "/" + id + "/active").param("active", "false")
+                    .requestAttr(IActionConstants.USER_SESSION_DATA, session)).andExpect(status().isBadRequest());
+            mockMvc.perform(put(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(purpose(code, "Default").replace("\"active\":true", "\"active\":false")))
+                    .andExpect(status().isBadRequest());
+        }
+        assertTrue(purposes.options(false).contains("DIAGNOSTIC"));
+        assertTrue(purposes.options(true).contains("ROUTINE_MONITORING"));
+    }
+
+    @Test
+    public void thePurposeListSortsByNameEitherWay() throws Exception {
+        var session = administrator();
+        for (String sort : new String[] { "name", "name-desc" }) {
+            String rows = mockMvc.perform(
+                    get(ADMIN_PURPOSES).param("sort", sort).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            java.util.List<String> names = com.jayway.jsonpath.JsonPath.read(rows, "$.rows[*].displayName");
+            var expected = new java.util.ArrayList<>(names);
+            expected.sort(String.CASE_INSENSITIVE_ORDER);
+            if (sort.equals("name-desc"))
+                java.util.Collections.reverse(expected);
+            assertEquals(expected, names);
+        }
+    }
+
+    @Test
+    public void aPurposeSaysHowManyCasesUseIt() throws Exception {
+        var session = administrator();
+        String created = mockMvc
+                .perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                        .contentType(MediaType.APPLICATION_JSON).content(purpose("OUTREACH_CLINIC", "Outreach clinic")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.id");
+        context.update(clinicalCase().getId(), request("OUTREACH_CLINIC"), fixtures.createScenarioActor());
+        em.flush();
+
+        mockMvc.perform(get(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.referenceCount").value(1));
     }
 }

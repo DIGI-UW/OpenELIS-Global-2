@@ -9,4 +9,6 @@ public interface MicroCulturePurposeEntryDAO extends BaseDAO<MicroCulturePurpose
     List<MicroCulturePurposeEntry> getActive(boolean environmental);
 
     Optional<MicroCulturePurposeEntry> getByCode(String code);
+
+    long countCases(String code);
 }

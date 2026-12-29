@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Component
 public class MicroCulturePurposeConfigurationHandler implements DomainConfigurationHandler {
-    private static final List<String> USES = List.of("INCLUDE", "INCLUDE_TAGGED", "SCREENING", "SURVEY", "EXCLUDE");
+    static final List<String> USES = List.of("INCLUDE", "INCLUDE_TAGGED", "SCREENING", "SURVEY", "EXCLUDE");
 
     private final MicroCulturePurposeEntryDAO purposes;
 
