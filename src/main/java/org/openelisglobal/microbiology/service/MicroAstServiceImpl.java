@@ -58,6 +58,7 @@ import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroReportingRule;
+import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
@@ -105,6 +106,8 @@ public class MicroAstServiceImpl implements MicroAstService {
     private MicroCaseContextService caseContext;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroInterpretationRuleDAO interpretationRuleDAO;
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrganizationService organizationService;
 
     public MicroAstServiceImpl(MicroAstRunDAO runDAO, MicroAstReadingDAO readingDAO, MicroIsolateDAO isolateDAO,
             MicroCaseDAO caseDAO, MicroCaseActivityDAO activityDAO, MicroBreakpointService breakpointService,
@@ -1443,8 +1446,11 @@ public class MicroAstServiceImpl implements MicroAstService {
         Set<String> organismGroups = labGroups(organism);
         String clinicalContext = MicroBreakpointClinicalContext.validate(request.clinicalContext);
         String sampleTypeId = trimToNull(request.sampleTypeId);
-        List<String> locationIds = trimToNull(request.locationId) == null ? List.of()
-                : List.of(request.locationId.trim());
+        List<String> locationIds = java.util.Optional.ofNullable(trimToNull(request.locationId))
+                .map(organizationService::getOrganizationById)
+                .map(location -> location.getOrganization() == null ? List.of(location.getId())
+                        : List.of(location.getId(), location.getOrganization().getId()))
+                .orElse(List.of());
         String defaultPanelId = MicroAstPanelAssignmentService.defaultPanelId(organism);
         MicroReportingRulePreviewResultForm result = new MicroReportingRulePreviewResultForm();
         result.defaultPanelName = defaultPanelId == null ? null
