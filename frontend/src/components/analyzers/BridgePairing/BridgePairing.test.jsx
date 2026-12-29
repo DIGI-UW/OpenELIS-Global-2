@@ -1,4 +1,7 @@
 vi.mock("../../../services/analyzerService", () => ({
+  getRemoteBridges: vi.fn((callback) => callback([])),
+  getRemoteBridgeStatus: vi.fn(),
+  pairRemoteBridge: vi.fn(),
   getBridgePairing: vi.fn(),
   pairBridge: vi.fn(),
 }));
@@ -12,6 +15,9 @@ import { vi } from "vitest";
 import { IntlProvider } from "react-intl";
 import BridgePairing from "./BridgePairing";
 import {
+  getRemoteBridges,
+  getRemoteBridgeStatus,
+  pairRemoteBridge,
   getBridgePairing,
   pairBridge,
 } from "../../../services/analyzerService";
@@ -40,6 +46,49 @@ const renderPairing = () =>
 describe("BridgePairing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("adds a named Bridge without replacing the configured pairing", async () => {
+    getBridgePairing.mockImplementation((callback) => callback(PAIRED));
+    getRemoteBridges.mockImplementationOnce((callback) => callback([]));
+    getRemoteBridgeStatus.mockImplementation((_id, callback) =>
+      callback({ ...PAIRED, pinCheck: "MATCHES" }),
+    );
+    pairRemoteBridge.mockImplementation((body, callback) =>
+      callback({ ...body, id: "2" }),
+    );
+    renderPairing();
+    await userEvent.click(screen.getByRole("button", { name: "Add Bridge" }));
+    const modal = within(await screen.findByRole("dialog"));
+    await userEvent.type(modal.getByLabelText("Bridge name"), "Lab East");
+    await userEvent.type(
+      modal.getByLabelText("Bridge HTTPS address"),
+      "https://east:8442",
+    );
+    await userEvent.type(modal.getByLabelText("Pairing code"), "EXAMPLE");
+    expect(modal.getByRole("button", { name: "Pair" })).toBeDisabled();
+    await userEvent.type(
+      modal.getByLabelText("Bridge certificate fingerprint"),
+      "aa".repeat(32),
+    );
+    await userEvent.click(modal.getByRole("button", { name: "Pair" }));
+    expect(pairRemoteBridge).toHaveBeenCalledWith(
+      {
+        name: "Lab East",
+        url: "https://east:8442",
+        code: "EXAMPLE",
+        fingerprint: "aa".repeat(32),
+      },
+      expect.any(Function),
+    );
+    expect(await screen.findByText("Lab East")).toBeVisible();
+    expect(screen.getByText(PAIRED.bridgeUrl)).toBeVisible();
+    expect(getRemoteBridgeStatus).toHaveBeenCalledWith(
+      "2",
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+    expect(pairBridge).not.toHaveBeenCalled();
   });
 
   it("asks for the code while the Bridge is unpaired, then shows the pairing", async () => {
