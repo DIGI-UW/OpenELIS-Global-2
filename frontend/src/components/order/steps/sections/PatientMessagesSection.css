@@ -1,0 +1,19 @@
+/* OGC-1506: the "Include the result" cell of the order's patient messages. */
+
+.patient-messages-include {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.patient-messages-include .cds--form-item.cds--checkbox-wrapper {
+  flex: 0 0 auto;
+}
+
+.patient-messages-line {
+  margin-top: 0.5rem;
+}
+
+.patient-messages-not-allowed {
+  white-space: nowrap;
+}

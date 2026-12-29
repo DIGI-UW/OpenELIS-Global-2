@@ -6,7 +6,9 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
@@ -26,8 +28,37 @@ public class BridgeHttpClient {
     private HttpClient client;
     private String clientFingerprint;
 
+    private final AnalyzerBridgePairingService.Destination target;
+
+    private final Map<String, BridgeHttpClient> remoteClients = new ConcurrentHashMap<>();
+
+    @org.springframework.beans.factory.annotation.Autowired
     public BridgeHttpClient(AnalyzerBridgePairingService pairing) {
+        this(pairing, null);
+    }
+
+    private BridgeHttpClient(AnalyzerBridgePairingService pairing, AnalyzerBridgePairingService.Destination target) {
+        this.target = target;
         this.pairing = pairing;
+    }
+
+    /**
+     * The client for a named Bridge. One client is kept per Bridge so its
+     * connections are reused; a new address or a new pairing replaces it.
+     */
+    public BridgeHttpClient remote(String id) {
+        AnalyzerBridgePairingService.Destination current = pairing.destination(id);
+        return remoteClients.compute(id,
+                (key, kept) -> kept != null && kept.reaches(current) ? kept : new BridgeHttpClient(pairing, current));
+    }
+
+    private boolean reaches(AnalyzerBridgePairingService.Destination other) {
+        return target.url().equals(other.url())
+                && target.credentials().sslContext() == other.credentials().sslContext();
+    }
+
+    String remoteUrl() {
+        return target.url();
     }
 
     /** Status + body of a bridge call. Callers interpret the body themselves. */
@@ -96,6 +127,12 @@ public class BridgeHttpClient {
     }
 
     private synchronized HttpClient client() throws BridgeNotPairedException {
+        if (target != null) {
+            if (client == null)
+                client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT)
+                        .sslContext(target.credentials().sslContext()).build();
+            return client;
+        }
         Optional<AnalyzerBridgePairingService.PairedBridge> current = pairing.getPairedBridge();
         if (current.isEmpty()) {
             // Without this, the first calls after startup would race the scheduled pairing.
