@@ -255,9 +255,9 @@ printed by `scripts/dev-stack url` and that `scripts/dev-stack up` finished its
 trust setup, then restart the browser. If the warning stays, follow
 [the development guide](docs/dev_setup.md); do not bypass it.
 
-#### Formating the Source code after making changes
+#### Formatting the source code after making changes
 
-1.  After making UI changes to the [frontend](./frontend/) directory , run the
+1.  After making UI changes to the [frontend](./frontend/) directory, run the
     formatter to properly format the Frontend code
 
         cd frontend

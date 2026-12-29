@@ -101,7 +101,7 @@
         zip_code="00000" street_address="1 Lab Lane" state="TS"
         clia_num="CLIA00001" pws_id="PWS001" local_abbrev="THL" code="THL001" />
 
-    <method id="1" name="Standard Method"
+    <method id="1" name="Standard Method" code="STANDARD-METHOD"
         description="Standard method" name_localization_id="1"
         reporting_description="" is_active="Y" active_begin="2012-11-01"
         lastupdated="2023-10-01 12:00:00" />

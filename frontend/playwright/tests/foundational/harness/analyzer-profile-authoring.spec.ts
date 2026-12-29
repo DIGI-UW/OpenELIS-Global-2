@@ -61,9 +61,7 @@ for (const protocol of ["FILE", "ASTM", "HL7"] as const) {
         await choose("Evidence confidence", "LOW");
         await choose("Laboratory discipline", "MOLECULAR");
         await choose("Protocol", protocol);
-        await choose("Receives analyzer results", "true");
         await choose("Sends orders to the analyzer", "false");
-        await choose("Supports a connection test", "true");
 
         if (protocol === "FILE") {
           await demo.caption(
@@ -72,7 +70,6 @@ for (const protocol of ["FILE", "ASTM", "HL7"] as const) {
           await choose("File format", "CSV");
           await choose("Default file format", "CSV");
           await text("Filename pattern", "*.csv");
-          await choose("First row contains column names", "true");
           await text("Column delimiter", ",");
           const extensions = draft.getByRole("group", {
             name: "Supported file extensions",
@@ -113,7 +110,6 @@ for (const protocol of ["FILE", "ASTM", "HL7"] as const) {
             `A ${protocol} profile says how the instrument names itself in messages and how the connection is made.`,
           );
           await text("Manufacturer", "Synthetic manufacturer");
-          await text("Analyzer name in messages", "SYNTHETIC");
           await text("Analyzer identifier pattern", "^SYNTHETIC$");
           await text(
             "Protocol version",
@@ -131,7 +127,6 @@ for (const protocol of ["FILE", "ASTM", "HL7"] as const) {
           );
           await choose("Default connection role", "SERVER");
           await choose("Default transport", "TCP/IP");
-          await choose("Result grouping", "PER_MESSAGE");
         }
         await demo.caption(
           "A connection field is what setup will ask for on each analyzer of this type.",
