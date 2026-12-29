@@ -26,11 +26,11 @@ const MarkLostModal = ({ open, referral, onClose, onSuccess }) => {
       `/rest/reference-lab-results/referrals/${referral.id}/mark-lost`,
       JSON.stringify({ reason: reason.trim() }),
       (status) => {
-        setSubmitting(false);
         if (status === 204 || status === 200) {
-          onSuccess(referral);
           close();
+          onSuccess(referral);
         } else {
+          setSubmitting(false);
           setShowError(true);
         }
       },
