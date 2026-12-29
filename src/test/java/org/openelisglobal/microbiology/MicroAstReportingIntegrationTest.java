@@ -1598,6 +1598,46 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anAlwaysResistantRuleStartsAtVersionOneAndEachChangeAddsAVersionToItsHistory() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        assertEquals(1, rule.getVersion());
+
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        interpretationRules.save(form, writer);
+        em.flush();
+
+        assertEquals(Integer.valueOf(2), interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id))
+                .findFirst().orElseThrow().version);
+        var history = interpretationRules.getHistory(rule.getId());
+        assertEquals(List.of(2, 1), history.stream().map(h -> h.revision).toList());
+        assertNull(history.get(1).before);
+        assertTrue(history.get(0).before.contains("EUCAST expected phenotypes\""));
+        assertTrue(history.get(0).after.contains("EUCAST expected phenotypes 2026"));
+    }
+
+    @Test
+    public void aReadingAnAlwaysResistantRuleForcesRecordsTheRuleVersion() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        em.flush();
+        var run = start(isolate);
+
+        var reading = readings.get(enter(run, "4").get(1).getId()).orElseThrow();
+
+        assertEquals(Integer.valueOf(2), reading.getOverrideRuleVersion());
+        assertTrue(reading.getOverrideReason(), reading.getOverrideReason().endsWith("(v2)"));
+        var event = ast.getOverrideHistoryForRun(run.getId()).stream().filter(e -> reading.getId().equals(e.readingId))
+                .findFirst().orElseThrow();
+        assertEquals(Integer.valueOf(2), event.ruleVersion);
+    }
+
+    @Test
     public void alwaysResistantRuleOverridesAMeasuredSusceptibleReadingAndBlocksReviewUntilChecked() {
         var rule = alwaysResistant(reference.organism().getId(), null);
         var run = start(isolate);
@@ -1638,6 +1678,30 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var reading = readings.get(entered.get(1).getId()).orElseThrow();
         assertNull(reading.getOverrideInterpretation());
         assertNull(reading.getOverrideRuleId());
+        assertNull(reading.getOverrideRuleVersion());
+    }
+
+    @Test
+    public void reapplyingRulesAfterTheOrganismChangedRevertsTheRuleOverrideNamingItsVersion() {
+        var escherichia = fixtures.createOrganism("Escherichia " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var reading = enter(run, "4").get(1);
+        var changed = isolates.get(isolate).orElseThrow();
+        changed.setOrganismId(escherichia.getId());
+        isolates.update(changed);
+        em.flush();
+
+        ast.reapplyRulesForIsolate(isolate, validator);
+        em.flush();
+        em.clear();
+
+        assertNull(readings.get(reading.getId()).orElseThrow().getOverrideRuleVersion());
+        var revert = ast.getOverrideHistoryForRun(run.getId()).stream()
+                .filter(e -> reading.getId().equals(e.readingId) && "REVERT".equals(e.action)).findFirst()
+                .orElseThrow();
+        assertEquals(Integer.valueOf(1), revert.ruleVersion);
     }
 
     @Test
@@ -1898,6 +1962,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
         assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleId());
+        assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleVersion());
         ast.reviewRun(run.getId(), validator);
     }
 
@@ -2003,7 +2068,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var expert = result.rows.stream().filter(r -> drugB.equals(r.antibioticId)).findFirst().orElseThrow();
         assertEquals("SUSCEPTIBLE", expert.measured);
         assertEquals("RESISTANT", expert.interpretation);
-        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R",
+        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R (v1)",
                 expert.expertRule);
         assertEquals(rule.getId(), expert.reportRuleId);
         assertTrue(expert.reported);

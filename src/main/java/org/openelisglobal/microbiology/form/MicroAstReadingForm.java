@@ -27,6 +27,7 @@ public class MicroAstReadingForm {
     public String overrideInterpretation;
     public String overrideReason;
     public String overrideRuleId;
+    public Integer overrideRuleVersion;
     public Timestamp createdAt;
     public String createdBy;
     public Timestamp enteredInErrorAt;

@@ -27,6 +27,7 @@ import {
   getInterpretationRules,
   getReferenceOptions,
   getReportingRuleHistory,
+  getInterpretationRuleHistory,
   getReportingRules,
   getReportingRuleSettings,
   previewReportingRules,
@@ -84,6 +85,8 @@ const historyFields = {
   antibioticId: "antibiotic",
   organismId: "organism",
   organismGroup: "organismGroup",
+  interpretation: "then",
+  source: "source",
   sampleTypeIds: "sampleTypes",
   clinicalContext: "indication",
   reportBehavior: "reportDefault",
@@ -208,10 +211,10 @@ export default function AstRulesPage() {
       ),
     });
 
-  const openHistory = async (rule) => {
+  const openHistory = async (rule, load = getReportingRuleHistory) => {
     setError(false);
     try {
-      const entries = await getReportingRuleHistory(rule.id);
+      const entries = await load(rule.id);
       setHistory({ rule, entries: entries || [] });
     } catch {
       setError(true);
@@ -325,6 +328,7 @@ export default function AstRulesPage() {
   };
   const coded = {
     reportBehavior: (value) => behaviors[value] && t(behaviors[value]),
+    interpretation: (value) => value === "RESISTANT" && t("alwaysR"),
     noteWhen: (value) => noteWhens[value] && t(noteWhens[value]),
     clinicalContext: (value) =>
       indications[value] && indication(indications[value]),
@@ -508,6 +512,7 @@ export default function AstRulesPage() {
               "antibiotic",
               "then",
               "source",
+              "version",
               "status",
               "actions",
             ].map((header) => (
@@ -524,6 +529,7 @@ export default function AstRulesPage() {
                 {rule.interpretation === "RESISTANT" ? t("alwaysR") : ""}
               </TableCell>
               <TableCell>{rule.source || ""}</TableCell>
+              <TableCell>{rule.version}</TableCell>
               <TableCell>
                 {rule.active === false ? t("inactive") : t("active")}
               </TableCell>
@@ -539,6 +545,19 @@ export default function AstRulesPage() {
                   }
                 >
                   {t("edit")}
+                </Button>
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  aria-label={intl.formatMessage(
+                    { id: "microbiology.admin.astRules.historyFor" },
+                    { antibiotic: rule.antibioticName },
+                  )}
+                  onClick={() =>
+                    openHistory(rule, getInterpretationRuleHistory)
+                  }
+                >
+                  {t("history")}
                 </Button>
               </TableCell>
             </TableRow>
@@ -769,6 +788,12 @@ export default function AstRulesPage() {
           <Stack gap={5}>
             {history.entries.map((entry, index) => (
               <div key={entry.revision || index}>
+                <p>
+                  {intl.formatMessage(
+                    { id: "microbiology.admin.astRules.historyVersion" },
+                    { version: entry.revision },
+                  )}
+                </p>
                 <p>{labTimestamp(entry.changedAt)}</p>
                 <p>{entry.changedByName}</p>
                 {changes(entry).map((change) => (

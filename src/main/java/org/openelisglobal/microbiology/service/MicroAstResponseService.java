@@ -179,6 +179,7 @@ public class MicroAstResponseService {
         form.overrideInterpretation = reading.getOverrideInterpretation();
         form.overrideReason = reading.getOverrideReason();
         form.overrideRuleId = reading.getOverrideRuleId();
+        form.overrideRuleVersion = reading.getOverrideRuleVersion();
         form.createdAt = reading.getCreatedAt();
         form.createdBy = reading.getCreatedBy();
         form.overrideHistory = overrideHistory.stream().filter(event -> reading.getId().equals(event.readingId))

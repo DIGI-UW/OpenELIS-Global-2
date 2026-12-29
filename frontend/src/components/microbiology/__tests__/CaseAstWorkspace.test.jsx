@@ -1412,6 +1412,7 @@ it("words an expert rule override from the rule, not from the stored audit reaso
     interpretation: "SUSCEPTIBLE",
     overrideInterpretation: "RESISTANT",
     overrideRuleId: "rule-1",
+    overrideRuleVersion: 2,
     overrideReason: "Expert rule: Klebsiella, Ampicillin always R",
   };
   show(data);
@@ -1420,6 +1421,7 @@ it("words an expert rule override from the rule, not from the stored audit reaso
       "Escherichia coli is always resistant to Ampicillin",
     ),
   ).toBeInTheDocument();
+  expect(screen.getByText("Expert rule (v2)")).toBeInTheDocument();
   expect(
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();

@@ -115,4 +115,15 @@ public class MicroAstOverrideEvent extends BaseObject<String> {
     public void setRuleId(String ruleId) {
         this.ruleId = ruleId;
     }
+
+    @Column(name = "rule_version")
+    private Integer ruleVersion;
+
+    public Integer getRuleVersion() {
+        return ruleVersion;
+    }
+
+    public void setRuleVersion(Integer ruleVersion) {
+        this.ruleVersion = ruleVersion;
+    }
 }
