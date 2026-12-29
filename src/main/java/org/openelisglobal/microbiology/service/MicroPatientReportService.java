@@ -189,6 +189,8 @@ public class MicroPatientReportService {
     }
 
     private String colonyCount(MicroCaseInoculation culture) {
+        if (!"GROWTH".equals(culture.getOutcome()))
+            return null;
         return culture.getReadings().stream().map(MicroCultureReading::getQuantityId).filter(Objects::nonNull)
                 .reduce((earlier, later) -> later).map(id -> dictionaries.getDictionaryById(id).getLocalizedName())
                 .orElse(null);
