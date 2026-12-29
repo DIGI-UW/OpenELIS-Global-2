@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -96,6 +96,10 @@ export default function ContainerTypes() {
   const [categories, setCategories] = useState([]);
   const [sampleTypes, setSampleTypes] = useState([]);
   const [editing, setEditing] = useState(null);
+  const [codeLocked, setCodeLocked] = useState(false);
+  const nameField = useRef(null);
+  const colourField = useRef(null);
+  const [colourPicked, setColourPicked] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [refusal, setRefusal] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -148,8 +152,32 @@ export default function ContainerTypes() {
   const startEdit = (type) => {
     setEditing(type ? type.id : "new");
     setForm(type ? toForm(type) : EMPTY_FORM);
+    setCodeLocked(!!type && type.codeLocked === true);
     setRefusal(null);
   };
+
+  /**
+   * An opened form starts in view with the cursor on its name: the table may be
+   * scrolled to its Edit column, which would leave the form's first fields
+   * under the side navigation (OGC-1797).
+   */
+  useEffect(() => {
+    if (editing === null || !nameField.current) {
+      return;
+    }
+    const scroller = nameField.current.closest(".cds--data-table-content");
+    if (scroller) {
+      scroller.scrollLeft = 0;
+    }
+    nameField.current.focus();
+  }, [editing]);
+
+  useEffect(() => {
+    if (colourPicked && colourField.current) {
+      colourField.current.focus();
+      setColourPicked(false);
+    }
+  }, [colourPicked]);
 
   const closeEdit = () => {
     setEditing(null);
@@ -248,6 +276,7 @@ export default function ContainerTypes() {
         >
           <TextInput
             id="container-type-name"
+            ref={nameField}
             maxLength={120}
             labelText={`${intl.formatMessage({
               id: "admin.containerTypes.field.name",
@@ -264,8 +293,11 @@ export default function ContainerTypes() {
               id: "admin.containerTypes.field.code",
             })} *`}
             helperText={intl.formatMessage({
-              id: "admin.containerTypes.field.codeHelp",
+              id: codeLocked
+                ? "admin.containerTypes.field.codeLockedHelp"
+                : "admin.containerTypes.field.codeHelp",
             })}
+            readOnly={codeLocked}
             value={form.code}
             invalid={!!fieldError("code")}
             invalidText={fieldError("code")}
@@ -363,17 +395,37 @@ export default function ContainerTypes() {
             </Select>
           </div>
           <div className="containerTypeColour">
-            <label className="cds--label" htmlFor="container-type-colour">
+            <label
+              className="cds--label"
+              htmlFor={form.capColourHex ? "container-type-colour" : undefined}
+            >
               <FormattedMessage id="admin.containerTypes.field.capColour" />
             </label>
-            <input
-              id="container-type-colour"
-              type="color"
-              value={form.capColourHex || "#FFFFFF"}
-              onChange={(e) =>
-                setForm({ ...form, capColourHex: e.target.value.toUpperCase() })
-              }
-            />
+            {form.capColourHex ? (
+              <input
+                id="container-type-colour"
+                ref={colourField}
+                type="color"
+                value={form.capColourHex}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    capColourHex: e.target.value.toUpperCase(),
+                  })
+                }
+              />
+            ) : (
+              <Button
+                kind="tertiary"
+                size="sm"
+                onClick={() => {
+                  setForm({ ...form, capColourHex: "#FFFFFF" });
+                  setColourPicked(true);
+                }}
+              >
+                <FormattedMessage id="admin.containerTypes.field.pickCapColour" />
+              </Button>
+            )}
             <TextInput
               id="container-type-colour-name"
               maxLength={40}
@@ -611,13 +663,15 @@ export default function ContainerTypes() {
                             : "—"}
                         </TableCell>
                         <TableCell>
-                          {type.capColourHex ? (
+                          {type.capColourHex || type.capColourName ? (
                             <span className="containerTypeCap">
-                              <span
-                                className="containerTypeSwatch"
-                                style={{ backgroundColor: type.capColourHex }}
-                                aria-hidden="true"
-                              />
+                              {type.capColourHex && (
+                                <span
+                                  className="containerTypeSwatch"
+                                  style={{ backgroundColor: type.capColourHex }}
+                                  aria-hidden="true"
+                                />
+                              )}
                               {type.capColourName || type.capColourHex}
                             </span>
                           ) : (

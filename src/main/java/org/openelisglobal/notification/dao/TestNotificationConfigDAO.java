@@ -12,4 +12,10 @@ public interface TestNotificationConfigDAO extends BaseDAO<TestNotificationConfi
     List<TestNotificationConfig> getTestNotificationConfigsForTestIds(List<String> testIds);
 
     TestNotificationConfig getForConfigOption(Integer configOptionId);
+
+    /**
+     * Holds the test's notification settings until the transaction ends, so two
+     * first saves for one test do not both insert its row.
+     */
+    void lockTest(String testId);
 }
