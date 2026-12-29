@@ -1,5 +1,4 @@
-import React, { useState } from "react";
-import ESignatureButton from "../esignature/ESignatureButton";
+import React, { useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { useIntl } from "react-intl";
 import {
@@ -8,8 +7,9 @@ import {
   InlineLoading,
   InlineNotification,
   Modal,
-  ButtonSet,
 } from "@carbon/react";
+import ESignatureModal from "../esignature/ESignatureModal";
+import { isEsigEnabled } from "../esignature/api";
 import { returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
@@ -38,6 +38,9 @@ export default function CaseReleaseActions({
   const [labsFailed, setLabsFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [esigOn, setEsigOn] = useState(false);
+  const [signing, setSigning] = useState(false);
+  const releaseButton = useRef(null);
   const shown = current || readiness;
   const pendingIncomingIds = shown?.pendingIncomingIds || [];
   const unselected = shown?.astResultsNotSelected || 0;
@@ -165,19 +168,30 @@ export default function CaseReleaseActions({
     if (await release(detail.amendmentOpen ? "amended" : "final", signatureId))
       setOpen(false);
   };
-  const confirmBlocked =
-    busy ||
-    !online ||
-    !summary ||
-    (pendingIncomingIds.length > 0 && !confirmIncoming) ||
-    (unselected > 0 && !confirmUnselected) ||
-    (newerIds.length > 0 && !confirmNewer) ||
-    !astMissing.every((i) => astReasonComplete(astReasons[i.id]));
-  const confirmLabel = intl.formatMessage({
-    id: detail.amendmentOpen
-      ? "microbiology.m6.amendedRelease"
-      : "microbiology.release.final.confirm",
-  });
+
+  const needsConfirm =
+    (readiness?.pendingIncomingIds || []).length > 0 ||
+    (readiness?.astResultsNotSelected || 0) > 0 ||
+    (readiness?.astNewerAttemptReadingIds || []).length > 0 ||
+    (readiness?.astMissingIsolates || []).length > 0;
+
+  const startRelease = async () => {
+    const enabled = await isEsigEnabled().then(
+      (response) => response?.enabled === true,
+      () => false,
+    );
+    setEsigOn(enabled);
+    if (enabled && !needsConfirm) {
+      setCurrent(null);
+      setError(null);
+      setSigning(true);
+    } else openDialog();
+  };
+
+  const closeSigning = () => {
+    setSigning(false);
+    setTimeout(() => releaseButton.current?.focus());
+  };
 
   return (
     <>
@@ -194,9 +208,10 @@ export default function CaseReleaseActions({
         )}
         {detail.canValidate && (
           <Button
+            ref={releaseButton}
             size="sm"
             disabled={busy || !online || blocked}
-            onClick={openDialog}
+            onClick={startRelease}
           >
             {finalLabel}
           </Button>
@@ -214,8 +229,30 @@ export default function CaseReleaseActions({
                 ? "microbiology.release.amended.confirmTitle"
                 : "microbiology.release.final.confirmTitle",
             })}
-            passiveModal
+            primaryButtonText={intl.formatMessage({
+              id: detail.amendmentOpen
+                ? "microbiology.m6.amendedRelease"
+                : "microbiology.release.final.confirm",
+            })}
+            secondaryButtonText={intl.formatMessage({
+              id: "common.cancel",
+            })}
+            primaryButtonDisabled={
+              busy ||
+              !online ||
+              !summary ||
+              (pendingIncomingIds.length > 0 && !confirmIncoming) ||
+              (unselected > 0 && !confirmUnselected) ||
+              (newerIds.length > 0 && !confirmNewer) ||
+              !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
+            }
             onRequestClose={() => setOpen(false)}
+            onSecondarySubmit={() => setOpen(false)}
+            onRequestSubmit={() => {
+              if (!esigOn) return confirmRelease();
+              setOpen(false);
+              setSigning(true);
+            }}
           >
             {summary ? (
               <p>
@@ -295,24 +332,27 @@ export default function CaseReleaseActions({
                 ))}
               </ul>
             )}
-            <ButtonSet>
-              <Button kind="secondary" onClick={() => setOpen(false)}>
-                {intl.formatMessage({ id: "common.cancel" })}
-              </Button>
-              <ESignatureButton
-                meaning="VALIDATED_AND_RELEASED"
-                recordType="REPORT"
-                recordId={Number(detail.sampleItemId)}
-                context={confirmLabel}
-                label={confirmLabel}
-                kind="primary"
-                disabled={confirmBlocked}
-                onSign={(signature) => confirmRelease(signature?.signatureId)}
-              />
-            </ButtonSet>
           </Modal>,
           document.body,
         )}
+      {detail.canValidate && (
+        <ESignatureModal
+          open={signing}
+          onClose={closeSigning}
+          onSuccess={(signature) => {
+            closeSigning();
+            confirmRelease(signature?.signatureId);
+          }}
+          meaning="VALIDATED_AND_RELEASED"
+          recordType="REPORT"
+          recordId={Number(detail.sampleItemId)}
+          context={intl.formatMessage({
+            id: detail.amendmentOpen
+              ? "microbiology.m6.amendedRelease"
+              : "microbiology.m6.finalRelease",
+          })}
+        />
+      )}
     </>
   );
 }

@@ -555,7 +555,7 @@ describe("with e-signatures on", () => {
     fireEvent.keyDown(password, { key: "Escape", code: "Escape" });
 
     await waitFor(() => expect(releaseButton()).toHaveFocus());
-    expect(screen.queryByLabelText("Password")).not.toBeVisible();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     expect(service.releaseReport).not.toHaveBeenCalled();
   });
 });
