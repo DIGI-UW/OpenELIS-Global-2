@@ -65,6 +65,7 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
     private final org.openelisglobal.result.service.ResultEntryAcknowledgementService acknowledgements;
     private final IStatusService statuses;
     private final SystemUserService users;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
     private final OrganizationService organizations;
     private final ResultSelfValidationPolicy selfValidation;
     private final ResultValidationService validation;
@@ -440,6 +441,7 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
             }
         }
         var link = links.getByCaseAndAnalysis(caseId, analysisId);
+        var change = JSON.createObjectNode().put("analysisId", analysisId).put("before", link.getPerformingLabId());
         link.setTestedElsewhere(request.testedElsewhere);
         link.setPerformingLabId(request.testedElsewhere ? request.performingLabId : null);
         link.setPerformingUserId(request.testedElsewhere ? request.performingUserId : null);
@@ -448,7 +450,7 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
         links.update(link);
         a.setSysUserId(actor);
         analyses.update(a);
-        record(caseId, "TESTED_ELSEWHERE", analysisId, actor);
+        record(caseId, "TESTED_ELSEWHERE", change.put("after", link.getPerformingLabId()), actor);
         return getTests(caseId, actor);
     }
 
@@ -602,12 +604,16 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
     }
 
     private void record(String caseId, String type, String analysisId, String actor) {
+        record(caseId, type, JSON.createObjectNode().put("analysisId", analysisId), actor);
+    }
+
+    private void record(String caseId, String type, com.fasterxml.jackson.databind.node.ObjectNode data, String actor) {
         var activity = new MicroCaseActivity();
         activity.setCaseId(caseId);
         activity.setActivityType(type);
         activity.setOccurredAt(MicroCaseServiceImpl.now());
         activity.setPerformedBy(actor);
-        activity.setStructuredData("{\"analysisId\":\"" + analysisId + "\"}");
+        activity.setStructuredData(data.toString());
         activity.setSysUserId(actor);
         activities.insert(activity);
     }

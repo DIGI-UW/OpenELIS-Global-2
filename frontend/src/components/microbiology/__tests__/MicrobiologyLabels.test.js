@@ -13,6 +13,21 @@ describe("formatMicrobiologyEnum", () => {
     expect(formatMicrobiologyEnum("QC_FAILED", intl)).toBe("QC Failed");
     expect(formatMicrobiologyEnum("AST_REVIEWED", intl)).toBe("AST Reviewed");
   });
+  it("labels every AST run status", () => {
+    for (const status of [
+      "PENDING_SETUP",
+      "IN_PROGRESS",
+      "AWAITING_RESULTS",
+      "RESULTS_IN",
+      "QC_FAILED",
+      "REVIEWED",
+      "RERUN_REQUIRED",
+      "INVALIDATED",
+      "CANCELLED",
+    ]) {
+      expect(messages).toHaveProperty([`microbiology.enum.${status}`]);
+    }
+  });
   it("calls a partial report Partial, never Preliminary or Interim", () => {
     for (const value of [
       "PRELIM_RELEASED",

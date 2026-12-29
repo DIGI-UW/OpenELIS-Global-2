@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.domain.Domain;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseRequestDAO;
@@ -274,7 +275,8 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
         created.setCreatedBy(actor);
         created.setSiteId(siteId);
         var orderProgram = programSamples.getProgrammeSampleBySample(Integer.valueOf(order.getId()), null);
-        if (orderProgram != null && orderProgram.getProgram().isShowOnMicroCase()) {
+        if (orderProgram != null && Domain.normalize(orderProgram.getProgram().getDomain())
+                .equals(Domain.normalize(order.getDomain()))) {
             created.setProgramId(orderProgram.getProgram().getId());
         }
         cases.insert(created);
