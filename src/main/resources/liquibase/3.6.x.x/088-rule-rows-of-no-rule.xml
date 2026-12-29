@@ -3,7 +3,7 @@
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
 
-    <changeSet id="083-calculation-operations-of-no-rule" author="mozzy11">
+    <changeSet id="088-calculation-operations-of-no-rule" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="calculation_operation" columnName="calculation_id"/>
         </preConditions>
@@ -14,7 +14,7 @@
         <rollback/>
     </changeSet>
 
-    <changeSet id="083-reflex-conditions-of-no-rule" author="mozzy11">
+    <changeSet id="088-reflex-conditions-of-no-rule" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="reflex_rule_condition" columnName="reflex_rule_id"/>
         </preConditions>
@@ -25,7 +25,7 @@
         <rollback/>
     </changeSet>
 
-    <changeSet id="083-reflex-actions-of-no-rule" author="mozzy11">
+    <changeSet id="088-reflex-actions-of-no-rule" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="reflex_rule_action" columnName="reflex_rule_id"/>
         </preConditions>

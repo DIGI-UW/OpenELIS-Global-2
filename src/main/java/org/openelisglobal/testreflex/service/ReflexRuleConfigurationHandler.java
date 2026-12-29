@@ -1,13 +1,16 @@
 package org.openelisglobal.testreflex.service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.openelisglobal.configuration.service.AbstractCatalogCsvHandler;
 import org.openelisglobal.configuration.service.CatalogReferenceResolver;
 import org.openelisglobal.configuration.service.CsvLoadSummary;
@@ -116,18 +119,16 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
         rule.setActive(active);
         rule.setToggled(active);
 
-        Set<ReflexRuleCondition> conditions = new HashSet<>();
+        List<ReflexRuleCondition> wantedConditions = new ArrayList<>();
         Set<ReflexRuleAction> actions = new HashSet<>();
         Set<String> conditionKeys = new HashSet<>();
         Set<String> actionKeys = new HashSet<>();
         for (CsvRow row : group) {
             String context = fileName + " line " + row.lineNumber() + " (reflex rule " + ruleName + ")";
             if (!row.isBlank("conditionTest")) {
-                ReflexRuleCondition condition = condition(row, context, rule);
-                if (conditionKeys.add(
-                        condition.getTestId() + "|" + condition.getSampleId() + "|" + condition.getComponentId() + "|"
-                                + condition.getRelation() + "|" + condition.getValue() + "|" + condition.getValue2())) {
-                    conditions.add(condition);
+                ReflexRuleCondition condition = condition(row, context);
+                if (conditionKeys.add(conditionKey(condition))) {
+                    wantedConditions.add(condition);
                 }
             }
             if (!row.isBlank("reflexTest")) {
@@ -137,7 +138,7 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
                 }
             }
         }
-        if (conditions.isEmpty()) {
+        if (wantedConditions.isEmpty()) {
             throw new IllegalArgumentException("rule '" + ruleName + "' has no condition");
         }
         if (actions.isEmpty()) {
@@ -153,7 +154,7 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
             rule.getActions().stream().filter(Objects::nonNull).map(ReflexRuleAction::getId).filter(Objects::nonNull)
                     .forEach(replacedActions::add);
         }
-        rule.setConditions(conditions);
+        rule.setConditions(storedConditionsFor(rule, wantedConditions));
         rule.setActions(actions);
         reflexService.saveOrUpdateReflexRule(rule);
         reflexService.deleteRowsOfNoRule(replacedConditions, replacedActions);
@@ -161,16 +162,13 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
         return created ? LoadedRow.created(id) : LoadedRow.updated(id);
     }
 
-    private ReflexRuleCondition condition(CsvRow row, String context, ReflexRule rule) {
+    private ReflexRuleCondition condition(CsvRow row, String context) {
         Test test = resolver.resolveTest(row.get("conditionTest"), row.get("conditionSampleType"), context);
         if (test == null) {
             throw new IllegalArgumentException("test '" + row.get("conditionTest") + "' not found");
         }
         TypeOfSample specimen = specimenFor(test, row.get("conditionSampleType"), row, context);
-        ReflexRuleCondition condition = existingCondition(rule, test.getId(), specimen.getId());
-        if (condition == null) {
-            condition = new ReflexRuleCondition();
-        }
+        ReflexRuleCondition condition = new ReflexRuleCondition();
         condition.setTestId(test.getId());
         condition.setTestName(test.getLocalizedName());
         condition.setSampleId(specimen.getId());
@@ -240,16 +238,64 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
                 "'" + test.getDescription() + "' is not linked to sample type '" + sampleTypeName + "'");
     }
 
-    private static ReflexRuleCondition existingCondition(ReflexRule rule, String testId, String sampleId) {
-        if (rule.getConditions() == null) {
-            return null;
+    /**
+     * The conditions the rule keeps after a load: each wanted condition takes a
+     * stored condition of the rule, so its id and its reflex rows carry over, or
+     * stays new when none is left. A stored condition is taken once at most. The
+     * one that reads exactly like the wanted condition (same test, specimen,
+     * component, relation and values) is taken first; a wanted condition with no
+     * exact match then takes any stored condition left on the same test and
+     * specimen. Matching on test and specimen alone made two conditions on one test
+     * (say "above 11" and "below 3") take the same stored condition, so one of them
+     * was dropped on every reload.
+     */
+    private static Set<ReflexRuleCondition> storedConditionsFor(ReflexRule rule, List<ReflexRuleCondition> wanted) {
+        List<ReflexRuleCondition> stored = rule.getConditions() == null ? new ArrayList<>()
+                : rule.getConditions().stream().filter(Objects::nonNull).collect(Collectors.toList());
+        Set<ReflexRuleCondition> claimed = Collections.newSetFromMap(new IdentityHashMap<>());
+        Map<ReflexRuleCondition, ReflexRuleCondition> taken = new IdentityHashMap<>();
+        for (ReflexRuleCondition condition : wanted) {
+            String key = conditionKey(condition);
+            stored.stream().filter(candidate -> !claimed.contains(candidate))
+                    .filter(candidate -> key.equals(conditionKey(candidate))).findFirst().ifPresent(candidate -> {
+                        claimed.add(candidate);
+                        taken.put(condition, candidate);
+                    });
         }
-        for (ReflexRuleCondition condition : rule.getConditions()) {
-            if (testId.equals(condition.getTestId()) && sampleId.equals(condition.getSampleId())) {
-                return condition;
+        for (ReflexRuleCondition condition : wanted) {
+            if (taken.containsKey(condition)) {
+                continue;
             }
+            stored.stream().filter(candidate -> !claimed.contains(candidate))
+                    .filter(candidate -> Objects.equals(condition.getTestId(), candidate.getTestId())
+                            && Objects.equals(condition.getSampleId(), candidate.getSampleId()))
+                    .findFirst().ifPresent(candidate -> {
+                        claimed.add(candidate);
+                        taken.put(condition, candidate);
+                    });
         }
-        return null;
+        Set<ReflexRuleCondition> conditions = new HashSet<>();
+        for (ReflexRuleCondition condition : wanted) {
+            ReflexRuleCondition kept = taken.get(condition);
+            if (kept == null) {
+                conditions.add(condition);
+                continue;
+            }
+            kept.setTestId(condition.getTestId());
+            kept.setTestName(condition.getTestName());
+            kept.setSampleId(condition.getSampleId());
+            kept.setRelation(condition.getRelation());
+            kept.setValue(condition.getValue());
+            kept.setValue2(condition.getValue2());
+            kept.setComponentId(condition.getComponentId());
+            conditions.add(kept);
+        }
+        return conditions;
+    }
+
+    private static String conditionKey(ReflexRuleCondition condition) {
+        return condition.getTestId() + "|" + condition.getSampleId() + "|" + condition.getComponentId() + "|"
+                + condition.getRelation() + "|" + condition.getValue() + "|" + condition.getValue2();
     }
 
     private static ReflexRuleAction existingAction(ReflexRule rule, String testId, String sampleId) {

@@ -285,6 +285,43 @@ public class CatalogAttributeCsvLoaderIntegrationTest extends BaseWebContextSens
         assertEquals("a condition dropped from the file is deleted, not kept as a row of no rule", 0, leftOfNoRule);
     }
 
+    /**
+     * Two conditions on one test and specimen both survive a reload (OGC-1821). The
+     * loader matched a row to a stored condition by test and specimen alone, so
+     * both rows took the same stored condition and the other one was deleted while
+     * the load reported the rule as updated.
+     */
+    @Test
+    public void reflexRules_twoConditionsOnOneTestBothSurviveAReload() throws Exception {
+        load(componentHandler, "testName,code,label,resultType,isPrimary\n" + GLUCOSE + ",PRIMARY,Glucose,N,Y\n",
+                "components.csv");
+        String rule = PREFIX + "Out of range";
+        String csv = "ruleName,overall,active,conditionTest,conditionSampleType,conditionComponent,relation,value,"
+                + "reflexTest,reflexSampleType\n" + rule + ",ANY,Y," + GLUCOSE + "," + PREFIX
+                + "Serum,PRIMARY,GREATER_THAN,11," + HBA1C + "," + PREFIX + "Serum\n" + rule + ",ANY,Y," + GLUCOSE + ","
+                + PREFIX + "Serum,PRIMARY,LESS_THAN,3,,\n";
+        load(reflexHandler, csv, "reflex.csv");
+        String conditionsOfRule = "SELECT c.id FROM clinlims.reflex_rule_condition c"
+                + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ? ORDER BY c.id";
+        List<Integer> before = jdbc.queryForList(conditionsOfRule, Integer.class, rule);
+        assertEquals(2, before.size());
+        assertEquals(2, reflexSpecimens(rule).size());
+
+        load(reflexHandler, csv, "reflex.csv");
+
+        assertEquals(reasons(reflexHandler),
+                "SUMMARY file=reflex.csv domain=reflex-rules created=0 updated=2 skipped=0",
+                reflexHandler.getLastSummary().toLine());
+        assertEquals("each condition keeps its own stored row", before,
+                jdbc.queryForList(conditionsOfRule, Integer.class, rule));
+        assertEquals(Set.of("GREATER_THAN|11", "LESS_THAN|3"),
+                new HashSet<>(jdbc.queryForList(
+                        "SELECT c.relation || '|' || c.value FROM clinlims.reflex_rule_condition c"
+                                + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ?",
+                        String.class, rule)));
+        assertEquals("both conditions still fire", 2, reflexSpecimens(rule).size());
+    }
+
     /** The specimens the rule's reflex rows fire on, found through its analyte. */
     private List<String> reflexSpecimens(String ruleName) {
         return jdbc.queryForList(
