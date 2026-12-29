@@ -56,12 +56,12 @@ public class MicroReferralDiscrepancyService {
 
     @Transactional(readOnly = true)
     public List<Comparison> compare(String isolateId) {
-        return compare(isolateId, choices.reportedOrLatest(isolateId));
+        return compare(isolateId, choices.reviewedReadings(isolateId));
     }
 
     @Transactional(readOnly = true)
     public Flags flags(MicroIsolate isolate) {
-        var cphl = choices.reportedOrLatest(isolate.getId());
+        var cphl = choices.reviewedReadings(isolate.getId());
         var agents = compare(isolate.getId(), cphl).stream().filter(c -> c.grade() != null).toList();
         var organism = organism(isolate);
         if (organism == null && agents.isEmpty())

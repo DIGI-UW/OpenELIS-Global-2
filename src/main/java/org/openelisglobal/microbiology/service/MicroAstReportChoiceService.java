@@ -137,6 +137,13 @@ public class MicroAstReportChoiceService {
         return readings;
     }
 
+    public Map<String, MicroAstReading> reviewedReadings(String isolateId) {
+        var readings = reportedOrLatest(isolateId);
+        readings.values().removeIf(reading -> runs.get(reading.getAstRunId())
+                .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).isEmpty());
+        return readings;
+    }
+
     @Transactional
     public MicroAstReportChoice select(String isolateId, String antibioticId, String readingId, String reason,
             String actor) {

@@ -1779,6 +1779,9 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     public void aReferredIsolateShowsEachAgentBesideTheReferringLabsResultAndGradesTheDisagreement() {
         var ref = fixtures.createReferenceData(method);
         String id = referredWithMajorDiscrepancy(ref);
+        assertNull(reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst().grade());
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
 
         var isolate = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
 
@@ -1841,6 +1844,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     public void aReferralDiscrepancyIsListedInTheCaseHistory() {
         var ref = fixtures.createReferenceData(method);
         String id = referredWithMajorDiscrepancy(ref);
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
 
         var flags = timeline.getTimeline(c.getId()).stream().filter(a -> "REFERRAL_DISCREPANCY".equals(a.activityType))
                 .toList();
@@ -1858,6 +1862,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         lab.setIsActive("Y");
         organizations.insert(lab);
         String id = referredWithMajorDiscrepancy(fixtures.createReferenceData(method));
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
         var isolate = isolates.get(id).orElseThrow();
         isolate.setReceivedFromOrganizationId(lab.getId());
         isolates.update(isolate);
