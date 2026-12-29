@@ -482,4 +482,31 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         return new CancelTestResponse(analysis.getId(), testName, true,
                 String.format("Test '%s' has been cancelled successfully", testName));
     }
+
+    @Override
+    @Transactional
+    public CancelTestResponse retest(CancelTestForm form, String sysUserId) {
+        Analysis analysis = analysisService.getAnalysisById(form.getAnalysisId());
+        if (analysis == null) {
+            throw new IllegalArgumentException("Analysis not found: " + form.getAnalysisId());
+        }
+        SampleItem sampleItem = analysis.getSampleItem();
+        if (sampleItem == null || !sampleItem.getId().equals(form.getSampleItemId())) {
+            throw new IllegalArgumentException("Analysis does not belong to specified sample item");
+        }
+        BigDecimal recordedVolume = sampleItem.getEffectiveRemainingQuantity();
+        if (recordedVolume != null && recordedVolume.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalStateException(
+                    String.format("Cannot retest on sample item %s: all volume has been dispensed",
+                            sampleItem.getExternalId() != null ? sampleItem.getExternalId() : sampleItem.getId()));
+        }
+        CancelTestResponse canceled = cancelTest(form, sysUserId);
+
+        Analysis repeat = analysisService.buildAnalysis(analysis.getTest(), sampleItem);
+        repeat.setSysUserId(sysUserId);
+        analysisService.insert(repeat);
+
+        return new CancelTestResponse(repeat.getId(), canceled.getTestName(), true,
+                String.format("Test '%s' has been ordered again", canceled.getTestName()));
+    }
 }

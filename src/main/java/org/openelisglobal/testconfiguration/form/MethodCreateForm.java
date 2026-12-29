@@ -1,11 +1,12 @@
 package org.openelisglobal.testconfiguration.form;
 
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.validation.annotations.SafeHtml;
 
 public class MethodCreateForm extends BaseForm {
@@ -32,7 +33,8 @@ public class MethodCreateForm extends BaseForm {
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
     private String methodFrenchName;
 
-    @Size(max = 20)
+    @NotBlank
+    @Pattern(regexp = MethodService.CODE_PATTERN, flags = Pattern.Flag.CASE_INSENSITIVE)
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE)
     private String methodCode;
 

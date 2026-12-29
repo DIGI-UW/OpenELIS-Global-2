@@ -213,9 +213,10 @@ public class SampleOrderService {
             sampleOrder.setReferringSiteCode(requesterService.getReferringSiteCode());
             sampleOrder.setReferringSiteName(requesterService.getReferringSiteName());
             if (requesterService.getOrganization() != null) {
-                sampleOrder.setReferringSitePhone(requesterService.getOrganization().getPhone());
-                sampleOrder.setReferringSiteFax(requesterService.getOrganization().getFax());
-                sampleOrder.setReferringSiteEmail(requesterService.getOrganization().getEmail());
+                Organization site = requesterService.getOrganization();
+                sampleOrder.setReferringSitePhone(requesterService.getSitePhoneForOrder(site));
+                sampleOrder.setReferringSiteFax(requesterService.getSiteFaxForOrder(site));
+                sampleOrder.setReferringSiteEmail(requesterService.getSiteEmailForOrder(site));
             }
 
             // Env/Vector Requestor contact — independent of Provider above
@@ -572,6 +573,7 @@ public class SampleOrderService {
             artifacts.setDeletableSampleOrganizationRequester(orgRequester);
             return;
         }
+        SampleRequester storedState = orgRequester.storedCopy();
 
         Organization org = null;
         if (GenericValidator.isBlankOrNull(sampleOrder.getReferringSiteId())) {
@@ -597,7 +599,7 @@ public class SampleOrderService {
             } else {
                 org = orgService.getOrganizationById(String.valueOf(sampleOrder.getReferringSiteId()));
                 if (org != null) {
-                    orgRequester.setRequesterId(sampleOrder.getReferringSiteId());
+                    orgRequester.moveTo(sampleOrder.getReferringSiteId());
                     updateExistingOrganizationCode(sampleOrder, currentUserId, artifacts, org);
                 }
             }
@@ -605,6 +607,7 @@ public class SampleOrderService {
         if (org != null) {
             orgRequester.setSysUserId(currentUserId);
             artifacts.setSampleOrganizationRequester(orgRequester);
+            artifacts.setStoredSampleOrganizationRequester(storedState);
         }
     }
 
@@ -649,6 +652,7 @@ public class SampleOrderService {
         private SampleRequester deletableSamplePersonRequester;
         private List<ObservationHistory> observations = new ArrayList<>();
         private SampleRequester sampleOrganizationRequester;
+        private SampleRequester storedSampleOrganizationRequester;
         private SampleRequester samplePersonRequester;
         private SampleRequester sampleOrganizationDepartRequester;
 
@@ -690,6 +694,18 @@ public class SampleOrderService {
 
         public void setSampleOrganizationRequester(SampleRequester sampleRequester) {
             sampleOrganizationRequester = sampleRequester;
+        }
+
+        /**
+         * The order's existing site link as it was stored before this save, for its
+         * audit trail; null when the save links a site for the first time.
+         */
+        public SampleRequester getStoredSampleOrganizationRequester() {
+            return storedSampleOrganizationRequester;
+        }
+
+        public void setStoredSampleOrganizationRequester(SampleRequester storedSampleOrganizationRequester) {
+            this.storedSampleOrganizationRequester = storedSampleOrganizationRequester;
         }
 
         public SampleRequester getDeletableSampleOrganizationRequester() {
