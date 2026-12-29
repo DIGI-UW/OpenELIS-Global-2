@@ -69,7 +69,7 @@ public class NCESampleSearchProvider extends BaseQueryProvider {
                 createSampleXML(xml, sample);
             }
         }
-        ajaxServlet.sendData(xml.toString(), result, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), result, request, response);
     }
 
     private String createSampleXML(StringBuilder xml, Sample sample) {

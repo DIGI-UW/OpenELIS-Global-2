@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.util.List;
+import java.util.Map;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.referral.dto.ReferenceLabMetricsDTO;
@@ -150,6 +151,29 @@ public class ReferenceLabResultsRestController extends BaseRestController {
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    /**
+     * Send again a referral listed as not sent (OGC-1802). Answers whether it
+     * reached the FHIR store this time; a referral that is not waiting to be sent
+     * is a conflict.
+     */
+    @PostMapping("/referrals/{referralId}/resend")
+    @PreAuthorize("hasAnyRole('RESULTS', 'VALIDATION', 'ADMIN')")
+    public ResponseEntity<?> resendReferral(@PathVariable String referralId, HttpServletRequest request) {
+        if (!referenceLabResultsService.isReferralVisible(referralId, getSysUserId(request))) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body("Referral not found");
+        }
+        try {
+            return ResponseEntity.ok(Map.of("sent", referenceLabResultsService.resendReferral(referralId)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
         } catch (Exception e) {
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

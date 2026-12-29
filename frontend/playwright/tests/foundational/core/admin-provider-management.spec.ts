@@ -106,7 +106,7 @@ test.describe("Provider management", () => {
       const modal = page
         .getByRole("dialog")
         .filter({ hasText: "Update Provider" });
-      await expect(modal.locator("#lastName")).toHaveValue(lastName);
+      await expect(modal.locator("#updateLastName")).toHaveValue(lastName);
       await chooseCarbonOption(
         modal.getByRole("combobox", { name: "Active" }),
         "Yes",
