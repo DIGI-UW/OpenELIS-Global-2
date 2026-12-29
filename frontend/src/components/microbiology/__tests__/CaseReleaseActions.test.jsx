@@ -368,13 +368,24 @@ it("offers susceptibility testing not indicated as a reason", async () => {
 });
 
 it("offers tested with no reportable result as a reason", async () => {
-  reasonDialog(vi.fn());
+  reasonDialog(vi.fn(), { id: "i1", label: "ISO-1", tested: true });
   const dialog = await screen.findByRole("dialog");
   expect(
     within(dialog).getByRole("option", {
       name: "Tested, no reportable result",
     }),
   ).toHaveValue("NO_REPORTABLE_RESULT");
+});
+
+it("does not offer tested with no reportable result for an isolate never tested", async () => {
+  reasonDialog(vi.fn());
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText(/no susceptibility result for ISO-1/);
+  expect(
+    within(dialog).queryByRole("option", {
+      name: "Tested, no reportable result",
+    }),
+  ).not.toBeInTheDocument();
 });
 
 it("offers the reason recorded at the last release", async () => {

@@ -542,6 +542,16 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                         .toList());
     }
 
+    @Test
+    public void anIsolateNeverTestedCannotBeReleasedAsTestedWithNoReportableResult() {
+        significantReadiness(isolate);
+
+        assertEquals("MICROBIOLOGY_AST_NOT_PERFORMED_INVALID",
+                assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator,
+                        List.of(), List.of(), reason(isolate, "NO_REPORTABLE_RESULT", null, null))).getMessage());
+        assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+    }
+
     private void markEveryAgentNotTestedOnARepeat() {
         var run = start(isolate);
         enter(run, "4");
