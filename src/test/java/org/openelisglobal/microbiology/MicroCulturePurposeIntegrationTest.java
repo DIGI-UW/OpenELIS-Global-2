@@ -211,9 +211,11 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
     @Test
     public void aNewPurposeNeedsAnUnusedWellFormedCode() throws Exception {
         var session = administrator();
-        for (String body : new String[] { purpose("DIAGNOSTIC", "Another diagnostic"), purpose("bad code", "Bad") }) {
-            mockMvc.perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
-                    .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
-        }
+        mockMvc.perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("DIAGNOSTIC", "Another diagnostic")))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                .contentType(MediaType.APPLICATION_JSON).content(purpose("bad code", "Bad")))
+                .andExpect(status().isBadRequest());
     }
 }
