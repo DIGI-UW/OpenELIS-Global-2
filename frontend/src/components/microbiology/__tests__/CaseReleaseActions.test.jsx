@@ -475,6 +475,30 @@ const sign = async () => {
   fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
 };
 
+it("moves focus into the release dialog when it opens", async () => {
+  const readiness = { finalReleaseReady: true, blockers: [] };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={caseShell}
+        service={{
+          getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+          getReportVersions: vi.fn().mockResolvedValue([]),
+          getReadiness: vi.fn().mockResolvedValue(readiness),
+          releaseReport: vi.fn(),
+        }}
+        readiness={readiness}
+      />
+    </IntlProvider>,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releaseButton().focus();
+  fireEvent.click(releaseButton());
+
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement));
+});
+
 describe("with e-signatures on", () => {
   afterEach(() =>
     isEsigEnabled.mockReset().mockResolvedValue({ enabled: false }),
