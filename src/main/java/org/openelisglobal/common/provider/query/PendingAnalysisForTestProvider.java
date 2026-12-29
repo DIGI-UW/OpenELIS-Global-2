@@ -32,7 +32,6 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService;
 import org.openelisglobal.common.servlet.validation.AjaxServlet;
 import org.openelisglobal.spring.util.SpringContext;
-import org.owasp.encoder.Encode;
 
 public class PendingAnalysisForTestProvider extends BaseQueryProvider {
 
@@ -88,7 +87,7 @@ public class PendingAnalysisForTestProvider extends BaseQueryProvider {
                 jString = "Internal error, please contact Admin and file bug report";
             }
         }
-        ajaxServlet.sendData(Encode.forXmlContent(jString), Encode.forXmlContent(jResult), request, response);
+        ajaxServlet.sendData(jString, jResult, request, response);
     }
 
     @SuppressWarnings("unchecked")

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActionableNotification,
   Column,
@@ -9,7 +9,7 @@ import {
 import { useIntl } from "react-intl";
 import { useHistory, useLocation, useParams } from "react-router-dom";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
-import { safeInternalPath } from "../../utils/UrlUtils";
+import { safeInternalPath, withQueryParam } from "../../utils/UrlUtils";
 import {
   getAnalyzerTypeDraft,
   publishAnalyzerTypeDraft,
@@ -52,10 +52,10 @@ const AnalyzerTypeDraftPage = () => {
   const history = useHistory();
   const location = useLocation();
   const { draftId } = useParams();
-  const returnTo = safeInternalPath(
-    new URLSearchParams(location.search).get("returnTo"),
-    "/analyzers/types",
-  );
+  const query = new URLSearchParams(location.search);
+  // A draft lives on the Bridge it was started on.
+  const bridgeId = query.get("bridgeId") || null;
+  const returnTo = safeInternalPath(query.get("returnTo"), "/analyzers/types");
   const [draft, setDraft] = useState(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [editorState, setEditorState] = useState({
@@ -64,18 +64,28 @@ const AnalyzerTypeDraftPage = () => {
   });
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState(null);
+  // A failed publish takes the user to the message rather than leaving focus on
+  // the Publish button, as a failed save does in the editor.
+  const publishErrorRegion = useRef(null);
+  useEffect(() => {
+    if (publishError) publishErrorRegion.current?.focus();
+  }, [publishError]);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    getAnalyzerTypeDraft(draftId, (response) => {
-      if (failed(response) || response.draftId !== draftId) {
-        setLoadFailed(true);
-        return;
-      }
-      setLoadFailed(false);
-      setDraft(response);
-    });
-  }, [draftId, attempt]);
+    getAnalyzerTypeDraft(
+      draftId,
+      (response) => {
+        if (failed(response) || response.draftId !== draftId) {
+          setLoadFailed(true);
+          return;
+        }
+        setLoadFailed(false);
+        setDraft(response);
+      },
+      bridgeId,
+    );
+  }, [draftId, attempt, bridgeId]);
 
   const publish = () => {
     if (!editorState.publishable || publishing) {
@@ -83,24 +93,31 @@ const AnalyzerTypeDraftPage = () => {
     }
     setPublishing(true);
     setPublishError(null);
-    publishAnalyzerTypeDraft(draftId, (response) => {
-      setPublishing(false);
-      if (failed(response)) {
-        setPublishError(
-          response?.error ||
-            intl.formatMessage({
-              id: "analyzerType.notification.action.error.subtitle",
-            }),
+    publishAnalyzerTypeDraft(
+      draftId,
+      (response) => {
+        setPublishing(false);
+        if (failed(response)) {
+          setPublishError(
+            response?.error ||
+              intl.formatMessage({
+                id: "analyzerType.notification.action.error.subtitle",
+              }),
+          );
+          return;
+        }
+        history.push(
+          setupReturn(returnTo, response) || {
+            pathname: "/analyzers/types",
+            search: bridgeId
+              ? `?${new URLSearchParams({ bridgeId }).toString()}`
+              : "",
+            state: { analyzerTypeNotice: PUBLISHED[draft.kind] || "create" },
+          },
         );
-        return;
-      }
-      history.push(
-        setupReturn(returnTo, response) || {
-          pathname: "/analyzers/types",
-          state: { analyzerTypeNotice: PUBLISHED[draft.kind] || "create" },
-        },
-      );
-    });
+      },
+      bridgeId,
+    );
   };
 
   const name = draft?.profile?.profileMeta?.displayName || "";
@@ -137,7 +154,10 @@ const AnalyzerTypeDraftPage = () => {
           breadcrumbs={[
             { label: "home.label", link: "/" },
             { label: "analyzer.page.hierarchy.root", link: "/analyzers" },
-            { label: "analyzerType.page.title", link: "/analyzers/types" },
+            {
+              label: "analyzerType.page.title",
+              link: withQueryParam("/analyzers/types", "bridgeId", bridgeId),
+            },
             { label: title, isCurrentPage: true },
           ]}
           title={title}
@@ -167,6 +187,7 @@ const AnalyzerTypeDraftPage = () => {
         ) : (
           <ProfileDraftEditor
             key={draft.draftId}
+            bridgeId={bridgeId}
             draft={draft}
             onStateChange={setEditorState}
             closeAction={{
@@ -180,16 +201,18 @@ const AnalyzerTypeDraftPage = () => {
             }}
             notice={
               publishError && (
-                <InlineNotification
-                  kind="error"
-                  lowContrast
-                  className="analyzer-type-draft-page__bar-notice"
-                  title={intl.formatMessage({
-                    id: "analyzerType.notification.action.error",
-                  })}
-                  subtitle={publishError}
-                  onCloseButtonClick={() => setPublishError(null)}
-                />
+                <div ref={publishErrorRegion} role="alert" tabIndex={-1}>
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    className="analyzer-type-draft-page__bar-notice"
+                    title={intl.formatMessage({
+                      id: "analyzerType.notification.action.error",
+                    })}
+                    subtitle={publishError}
+                    onCloseButtonClick={() => setPublishError(null)}
+                  />
+                </div>
               )
             }
           />

@@ -1,7 +1,9 @@
 package org.openelisglobal.configuration.service;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Per-thread state of the catalog import that is running: the import run the
@@ -22,6 +24,7 @@ public final class ImportRunContext {
     private static final ThreadLocal<String> RUN_ID = new ThreadLocal<>();
     private static final ThreadLocal<List<PendingReference>> PENDING = ThreadLocal.withInitial(ArrayList::new);
     private static final ThreadLocal<Boolean> PREVIEW = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final ThreadLocal<Set<String>> PREVIEWED_ANSWERS = ThreadLocal.withInitial(HashSet::new);
 
     private ImportRunContext() {
     }
@@ -69,9 +72,30 @@ public final class ImportRunContext {
         return PREVIEW.get();
     }
 
+    /**
+     * Notes an answer a dictionaries file of the running preview adds. Each file of
+     * a preview is rolled back before the next one runs, so an answer-terminology
+     * file of the same upload finds its new answers here, as the apply finds them
+     * in the database (OGC-1686). The import run forgets them when it starts and
+     * when it finishes.
+     */
+    public static void notePreviewedAnswer(String category, String dictEntry) {
+        PREVIEWED_ANSWERS.get().add(answerKey(category, dictEntry));
+    }
+
+    /** Whether a dictionaries file of the running preview adds this answer. */
+    public static boolean isPreviewedAnswer(String category, String dictEntry) {
+        return PREVIEWED_ANSWERS.get().contains(answerKey(category, dictEntry));
+    }
+
+    private static String answerKey(String category, String dictEntry) {
+        return category + "\u0000" + dictEntry;
+    }
+
     public static void clear() {
         RUN_ID.remove();
         PENDING.remove();
         PREVIEW.remove();
+        PREVIEWED_ANSWERS.remove();
     }
 }

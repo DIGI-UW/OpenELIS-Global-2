@@ -153,7 +153,8 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
                     "exists (select i.id from MicroIncomingItem i where i.microCase.id = c.id and i.state in ('WAITING','FAILED','NEEDS_AMENDMENT'))");
             reasons.add(
                     "exists (select proposal.id from MicroCultureProposal proposal where proposal.inoculation.id = r.id and proposal.confirmedAt is null)");
-            reasons.add("c.programId is null");
+            reasons.add("(c.programId is null or exists (select program.id from Program program"
+                    + " where program.id = c.programId and program.showOnMicroCase = false))");
             for (String field : fields) {
                 if ("culturePurpose".equals(field)) {
                     reasons.add("c.culturePurpose is null");

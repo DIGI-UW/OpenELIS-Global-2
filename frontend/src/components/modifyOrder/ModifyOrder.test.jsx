@@ -586,3 +586,76 @@ describe("ModifyOrder: an order taken without a patient (OGC-1239)", () => {
     expect(screen.getByTestId("patient-header")).toHaveTextContent("EQA:EQA");
   });
 });
+
+/**
+ * The patient's message boxes on Modify Order (OGC-1506 FR-F1): the save
+ * sends one choice for every test kept or added, and none for a test being
+ * canceled.
+ */
+describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
+  beforeEach(() => {
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const orderWith = (patientId) => ({
+    accessionNumber: "DEV01260000000002185",
+    patientId,
+    sampleOrderItems: {
+      labNo: "DEV01260000000002185",
+      referringSiteName: "QA_AUTO Referring Clinic",
+      referringSiteId: "42",
+      providerLastName: "Doe",
+      providerFirstName: "Jane",
+    },
+    existingTests: [
+      { testId: "5", testName: "Amylase", canceled: false },
+      { testId: "7", testName: "Glucose", canceled: true },
+    ],
+    possibleTests: [
+      { testId: "6", testName: "Urea", add: true },
+      { testId: "8", testName: "Sodium", add: false },
+    ],
+    patientMessageChoices: [
+      {
+        testId: "5",
+        testName: "Amylase",
+        sms: true,
+        email: false,
+        includeResult: true,
+      },
+      { testId: "7", testName: "Glucose", sms: true, email: true },
+    ],
+  });
+
+  const submitted = async (payload) => {
+    let body;
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, json) => {
+        body = JSON.parse(json);
+      },
+    );
+    const getLoad = mountAndCaptureLoad();
+    act(() => getLoad()(payload));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /next/i }));
+    fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+    return body;
+  };
+
+  test("sends one choice for each test kept or added", async () => {
+    const body = await submitted(orderWith("1261"));
+
+    expect(body.patientMessageChoices).toEqual([
+      { testId: "5", sms: true, email: false, includeResult: true },
+      { testId: "6", sms: false, email: false, includeResult: false },
+    ]);
+  });
+
+  test("sends no choices for an order without a patient", async () => {
+    const body = await submitted(orderWith(""));
+
+    expect(body).toBeDefined();
+    expect(body).not.toHaveProperty("patientMessageChoices");
+  });
+});

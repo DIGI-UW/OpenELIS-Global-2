@@ -116,6 +116,9 @@ test.describe("OGC-1613 removing a resulted test", () => {
     const main = page.getByRole("main");
     const resultedName = resulted.name;
     const keptName = kept.name;
+    const resultedBox = main.locator(
+      `label[for^="test-"][for$="-${resulted.id}"]`,
+    );
 
     await test.step("Result one test", async () => {
       await page.goto(
@@ -139,9 +142,7 @@ test.describe("OGC-1613 removing a resulted test", () => {
         `/order/clinical/enter?labNumber=${encodeURIComponent(accessionNumber)}`,
         { waitUntil: "domcontentloaded" },
       );
-      await expect(
-        main.locator("label").filter({ hasText: resultedName }),
-      ).toBeVisible({ timeout: NAV_TIMEOUT });
+      await expect(resultedBox).toBeVisible({ timeout: NAV_TIMEOUT });
     };
     const dialog = page.getByRole("dialog", {
       name: "Remove a test that has results",
@@ -157,7 +158,7 @@ test.describe("OGC-1613 removing a resulted test", () => {
 
     await test.step("Keeping the test saves nothing and ticks it again", async () => {
       await openEnterOrder();
-      await main.locator("label").filter({ hasText: resultedName }).click();
+      await resultedBox.click();
       await main.getByRole("button", { name: "Save and exit" }).click();
       await expect(dialog).toBeVisible({ timeout: UI_TIMEOUT });
       await expect(
@@ -169,13 +170,13 @@ test.describe("OGC-1613 removing a resulted test", () => {
       ).toBeVisible({ timeout: UI_TIMEOUT });
       await expect(page.getByText("cancelReason:")).toHaveCount(0);
       await expect(
-        main.getByRole("checkbox", { name: resultedName }),
+        main.getByRole("checkbox", { name: resultedName, exact: true }),
       ).toBeChecked();
     });
 
     await test.step("With a reason the test is cancelled", async () => {
       await openEnterOrder();
-      await main.locator("label").filter({ hasText: resultedName }).click();
+      await resultedBox.click();
       await main.getByRole("button", { name: "Save and exit" }).click();
       await expect(dialog).toBeVisible({ timeout: UI_TIMEOUT });
       await dialog
@@ -207,11 +208,13 @@ test.describe("OGC-1613 removing a resulted test", () => {
         `/order/clinical/enter?labNumber=${encodeURIComponent(accessionNumber)}`,
         { waitUntil: "domcontentloaded" },
       );
-      await expect(main.getByRole("checkbox", { name: keptName })).toBeChecked({
+      await expect(
+        main.getByRole("checkbox", { name: keptName, exact: true }),
+      ).toBeChecked({
         timeout: NAV_TIMEOUT,
       });
       await expect(
-        main.getByRole("checkbox", { name: resultedName }),
+        main.getByRole("checkbox", { name: resultedName, exact: true }),
       ).not.toBeChecked();
     });
   });
