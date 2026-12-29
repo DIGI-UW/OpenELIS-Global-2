@@ -32,6 +32,7 @@ import {
   TextInput,
   Tile,
 } from "@carbon/react";
+import { AST_TECHNIQUES } from "./astTechniques";
 
 const validationActions = [
   "review",
@@ -74,13 +75,7 @@ const notTestedReasons = [
   "CONTAMINATED",
   "OTHER",
 ];
-const techniques = [
-  "BROTH_MICRODILUTION",
-  "DISK_DIFFUSION",
-  "ETEST",
-  "VITEK_2",
-  "PHOENIX",
-];
+const techniques = Object.keys(AST_TECHNIQUES);
 export default function CaseAstWorkspace({
   detail,
   service,

@@ -197,6 +197,17 @@ it("starts a run with no technique chosen and keeps Save off until one is", asyn
   fireEvent.change(technique, { target: { value: "DISK_DIFFUSION" } });
   expect(save).toBeEnabled();
 });
+it("offers the MGIT and proportion techniques on Start AST run", async () => {
+  const { modal } = await startDialog("ORGANISM_DEFAULT", undefined, "");
+  const technique = within(modal).getByLabelText(t("technique"), {
+    exact: false,
+  });
+  const tb = ["MGIT", "LJ", "AGAR_PROPORTION"];
+  const offered = [...technique.options].filter((o) => tb.includes(o.value));
+  expect(offered.map((o) => o.textContent)).toEqual(
+    tb.map((value) => t(`technique.${value}`)),
+  );
+});
 it("asks for no panel adjustment reason before a panel is chosen", async () => {
   const data = workspace("IN_PROGRESS");
   data.isolates[0].defaultPanelId = "p1";
