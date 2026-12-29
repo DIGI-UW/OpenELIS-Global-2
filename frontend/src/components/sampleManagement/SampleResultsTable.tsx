@@ -19,6 +19,20 @@ import {
 import { useIntl, FormattedMessage } from "react-intl";
 import { Folder, Document, TrashCan, Chemistry } from "@carbon/icons-react";
 import { postToOpenElisServerFullResponse } from "../utils/Utils";
+import type { SampleItem } from "./types";
+
+interface SampleResultsTableProps {
+  sampleItems?: SampleItem[];
+  onSelectionChange?: (selectedIds: string[]) => void;
+  onTestRemoved?: (
+    sampleItemId: string,
+    analysisId: string,
+    testName?: string,
+  ) => void;
+}
+
+/** All a cell renderer needs of a DataTable row. */
+type RowRef = Pick<SampleItem, "id">;
 
 /**
  * SampleResultsTable - Display search results for sample items in a data table.
@@ -44,11 +58,13 @@ function SampleResultsTable({
   sampleItems = [],
   onSelectionChange,
   onTestRemoved,
-}) {
+}: SampleResultsTableProps) {
   const intl = useIntl();
 
   // Track which tests are being cancelled (loading state)
-  const [cancellingTests, setCancellingTests] = useState({});
+  const [cancellingTests, setCancellingTests] = useState<
+    Record<string, boolean>
+  >({});
 
   /**
    * Table headers configuration.
@@ -138,7 +154,7 @@ function SampleResultsTable({
    * Handle test cancellation/removal.
    */
   const handleCancelTest = useCallback(
-    (sampleItemId, analysisId, testName) => {
+    (sampleItemId: string, analysisId: string, testName?: string) => {
       // Set loading state for this specific test
       setCancellingTests((prev) => ({ ...prev, [analysisId]: true }));
 
@@ -153,7 +169,7 @@ function SampleResultsTable({
         (response) => {
           setCancellingTests((prev) => ({ ...prev, [analysisId]: false }));
 
-          if (response.ok) {
+          if (response?.ok) {
             // Notify parent to refresh data
             if (onTestRemoved) {
               onTestRemoved(sampleItemId, analysisId, testName);
@@ -172,7 +188,7 @@ function SampleResultsTable({
    * Render status tag based on statusId and remaining quantity.
    * Finds the original row data to access all properties.
    */
-  const renderStatusTag = (dataTableRow) => {
+  const renderStatusTag = (dataTableRow: RowRef) => {
     // Find the original row data by ID
     const originalRow = rows.find((r) => r.id === dataTableRow.id);
     if (!originalRow) return null;
@@ -195,7 +211,7 @@ function SampleResultsTable({
   /**
    * Render tests count with icon.
    */
-  const renderTestsCount = (dataTableRow) => {
+  const renderTestsCount = (dataTableRow: RowRef) => {
     const originalRow = rows.find((r) => r.id === dataTableRow.id);
     if (!originalRow) return null;
 
@@ -214,7 +230,7 @@ function SampleResultsTable({
    * Render hierarchy indicator showing parent-child relationships.
    * Finds the original row data to access all properties.
    */
-  const renderHierarchyIndicator = (dataTableRow) => {
+  const renderHierarchyIndicator = (dataTableRow: RowRef) => {
     // Find the original row data by ID
     const originalRow = rows.find((r) => r.id === dataTableRow.id);
     if (!originalRow) return null;
@@ -262,7 +278,7 @@ function SampleResultsTable({
   /**
    * Render expanded row content with test details.
    */
-  const renderExpandedContent = (row) => {
+  const renderExpandedContent = (row: RowRef) => {
     const originalRow = rows.find((r) => r.id === row.id);
     if (!originalRow || originalRow.orderedTests.length === 0) {
       return (
@@ -374,7 +390,7 @@ function SampleResultsTable({
   /**
    * Get tag type based on test status.
    */
-  const getTestStatusType = (status) => {
+  const getTestStatusType = (status?: string) => {
     if (!status) return "gray";
     const statusLower = status.toLowerCase();
     if (
@@ -404,7 +420,7 @@ function SampleResultsTable({
    * Check if a test can be cancelled based on its status.
    * Tests that are already completed or validated cannot be cancelled.
    */
-  const canCancelTest = (status) => {
+  const canCancelTest = (status?: string) => {
     if (!status) return true;
     const statusLower = status.toLowerCase();
     // Cannot cancel tests that are already completed, validated, or cancelled
@@ -449,7 +465,7 @@ function SampleResultsTable({
         selectRow,
       }) => {
         // Notify parent of selection changes
-        const notifySelectionChange = (newSelectedRows) => {
+        const notifySelectionChange = (newSelectedRows: RowRef[]) => {
           if (onSelectionChange) {
             onSelectionChange(newSelectedRows.map((r) => r.id));
           }
@@ -459,10 +475,7 @@ function SampleResultsTable({
           <Table {...getTableProps()}>
             <TableHead>
               <TableRow>
-                <TableExpandHeader
-                  aria-label="expand row"
-                  {...getExpandHeaderProps()}
-                />
+                <TableExpandHeader {...getExpandHeaderProps()} />
                 <TableSelectAll
                   {...getSelectionProps()}
                   onSelect={() => {
@@ -486,11 +499,14 @@ function SampleResultsTable({
                     }
                   }}
                 />
-                {headers.map((header) => (
-                  <TableHeader key={header.key} {...getHeaderProps({ header })}>
-                    {header.header}
-                  </TableHeader>
-                ))}
+                {headers.map((header) => {
+                  const { key, ...headerProps } = getHeaderProps({ header });
+                  return (
+                    <TableHeader key={key} {...headerProps}>
+                      {header.header}
+                    </TableHeader>
+                  );
+                })}
               </TableRow>
             </TableHead>
             <TableBody>

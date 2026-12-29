@@ -3,6 +3,12 @@ import { Search, Loading, Button } from "@carbon/react";
 import { Search as SearchIcon } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../utils/Utils";
+import type { SearchResultsHandler, SearchSamplesResponse } from "./types";
+
+interface SampleSearchProps {
+  onSearchResults: SearchResultsHandler;
+  includeTests?: boolean;
+}
 
 /**
  * SampleSearch - Search component for finding sample items by accession number.
@@ -19,11 +25,14 @@ import { getFromOpenElisServer } from "../utils/Utils";
  *
  * Related: Feature 001-sample-management, User Story 1, Task T033
  */
-function SampleSearch({ onSearchResults, includeTests = false }) {
+function SampleSearch({
+  onSearchResults,
+  includeTests = false,
+}: SampleSearchProps) {
   const intl = useIntl();
   const [searchValue, setSearchValue] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const debounceTimerRef = useRef(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Cleanup debounce timer on unmount
   useEffect(() => {
@@ -38,7 +47,7 @@ function SampleSearch({ onSearchResults, includeTests = false }) {
    * Perform the actual search API call.
    */
   const performSearch = useCallback(
-    (accessionNumber) => {
+    (accessionNumber: string) => {
       if (!accessionNumber || accessionNumber.trim() === "") {
         // Clear results when search is empty
         onSearchResults(null, null);
@@ -52,7 +61,7 @@ function SampleSearch({ onSearchResults, includeTests = false }) {
         accessionNumber.trim(),
       )}&includeTests=${includeTests}`;
 
-      getFromOpenElisServer(endpoint, (response) => {
+      getFromOpenElisServer<SearchSamplesResponse>(endpoint, (response) => {
         setIsLoading(false);
 
         if (response) {
@@ -74,7 +83,7 @@ function SampleSearch({ onSearchResults, includeTests = false }) {
   /**
    * Handle search input change - no longer auto-triggers search.
    */
-  const handleSearchChange = (event) => {
+  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = event.target.value;
     setSearchValue(newValue);
 
@@ -94,7 +103,7 @@ function SampleSearch({ onSearchResults, includeTests = false }) {
   /**
    * Handle key press - trigger search on Enter.
    */
-  const handleKeyDown = (event) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
       handleSearchSubmit();

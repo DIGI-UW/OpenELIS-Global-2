@@ -16,6 +16,13 @@ import SampleResultsTable from "./SampleResultsTable";
 import CreateAliquotModal from "./CreateAliquotModal";
 import AddTestsModal from "./AddTestsModal";
 import config from "../../config.json";
+import type {
+  AddTestsResponse,
+  CreateAliquotResponse,
+  SearchNotification,
+  SearchResultsHandler,
+  SearchSamplesResponse,
+} from "./types";
 
 /**
  * SampleManagement - Main container component for Sample Management feature.
@@ -43,9 +50,12 @@ export default function SampleManagement() {
   ];
 
   // Search results state
-  const [searchResponse, setSearchResponse] = useState(null);
-  const [searchError, setSearchError] = useState(null);
-  const [selectedSampleIds, setSelectedSampleIds] = useState([]);
+  const [searchResponse, setSearchResponse] =
+    useState<SearchSamplesResponse | null>(null);
+  const [searchError, setSearchError] = useState<SearchNotification | null>(
+    null,
+  );
+  const [selectedSampleIds, setSelectedSampleIds] = useState<string[]>([]);
 
   // Modal state for aliquoting
   const [isAliquotModalOpen, setIsAliquotModalOpen] = useState(false);
@@ -64,7 +74,14 @@ export default function SampleManagement() {
   // Compute aliquot-related statistics for bulk operations
   const aliquotStats = useMemo(() => {
     if (!searchResponse?.sampleItems) {
-      return { aliquots: [], parents: [], aliquotCount: 0, parentCount: 0 };
+      return {
+        aliquots: [],
+        parents: [],
+        aliquotCount: 0,
+        parentCount: 0,
+        selectedAliquotCount: 0,
+        selectedParentCount: 0,
+      };
     }
 
     const aliquots = searchResponse.sampleItems.filter(
@@ -117,10 +134,10 @@ export default function SampleManagement() {
   /**
    * Handle search results callback from SampleSearch component.
    *
-   * @param {Object} response - SearchSamplesResponse from backend
-   * @param {Object} error - Error object if search failed
+   * @param response - SearchSamplesResponse from backend
+   * @param error - Error object if search failed
    */
-  const handleSearchResults = (response, error) => {
+  const handleSearchResults: SearchResultsHandler = (response, error) => {
     setSearchResponse(response);
     setSearchError(error);
 
@@ -131,9 +148,9 @@ export default function SampleManagement() {
   /**
    * Handle row selection changes from SampleResultsTable component.
    *
-   * @param {Array<string>} selectedIds - Array of selected sample item IDs
+   * @param selectedIds - Array of selected sample item IDs
    */
-  const handleSelectionChange = (selectedIds) => {
+  const handleSelectionChange = (selectedIds: string[]) => {
     setSelectedSampleIds(selectedIds);
   };
 
@@ -161,7 +178,7 @@ export default function SampleManagement() {
   /**
    * Handle successful aliquot creation.
    */
-  const handleAliquotSuccess = (response) => {
+  const handleAliquotSuccess = (response: CreateAliquotResponse) => {
     // Refresh search results to show the new aliquot(s)
     if (searchResponse && searchResponse.accessionNumber) {
       handleSearchResults(null, null); // Clear current results
@@ -214,7 +231,7 @@ export default function SampleManagement() {
    * Handle successful test addition.
    * Shows detailed per-sample/aliquot breakdown in the success message.
    */
-  const handleAddTestsSuccess = (response) => {
+  const handleAddTestsSuccess = (response: AddTestsResponse) => {
     // Calculate totals
     const totalSkipped = response.results.reduce(
       (sum, r) => sum + (r.skippedTestIds ? r.skippedTestIds.length : 0),
@@ -317,7 +334,11 @@ export default function SampleManagement() {
    * Handle test removal/cancellation from expanded row.
    * Updates local state to remove the test from the sample item.
    */
-  const handleTestRemoved = (sampleItemId, analysisId, testName) => {
+  const handleTestRemoved = (
+    sampleItemId: string,
+    analysisId: string,
+    testName?: string,
+  ) => {
     // Update local state to remove the cancelled test
     if (searchResponse && searchResponse.sampleItems) {
       const updatedSampleItems = searchResponse.sampleItems.map((item) => {
