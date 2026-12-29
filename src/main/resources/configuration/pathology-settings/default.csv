@@ -2,3 +2,4 @@ name,value,domainName,valueType,description,instructionKey,group,encrypted,creat
 pathology.microtomy.scanVerificationRequired,true,resultConfiguration,boolean,Scan verification of slide labels before sectioning,instructions.pathology.scanVerification,0,false,true
 pathology.caseView.priorResultsRows,5,resultConfiguration,text,Rows in the prior anatomic-pathology results panel,instructions.pathology.priorResultsRows,0,false,true
 pathology.criticalResult.codes,,resultConfiguration,text,Starts of the diagnosis codes that raise a critical result,instructions.pathology.criticalCodes,0,false,true
+pathology.secondOpinion.suggestForCodes,,resultConfiguration,text,Diagnosis codes that suggest a second opinion,instructions.pathology.suggestForCodes,0,false,true

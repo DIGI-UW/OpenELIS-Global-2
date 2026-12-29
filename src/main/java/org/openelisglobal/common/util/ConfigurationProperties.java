@@ -360,6 +360,7 @@ public abstract class ConfigurationProperties {
         // all.
         PATHOLOGY_PRIOR_RESULTS_ROWS("pathology.caseView.priorResultsRows", "text"),
         PATHOLOGY_CRITICAL_RESULT_CODES("pathology.criticalResult.codes", "text"),
+        PATHOLOGY_SECOND_OPINION_SUGGEST_CODES("pathology.secondOpinion.suggestForCodes", "text"),
 
         // FR-9.3: how a deployment names and barcodes the cassettes, blocks and
         // slides cut from a case. A missing row means the scheme below.
