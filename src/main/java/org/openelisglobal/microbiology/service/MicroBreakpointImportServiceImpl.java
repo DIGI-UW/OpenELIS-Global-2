@@ -41,7 +41,7 @@ public class MicroBreakpointImportServiceImpl implements MicroBreakpointImportSe
     private static final List<String> REQUIRED_HEADERS = List.of("publisher", "version", "organism_or_group",
             "antibiotic_whonet_code", "method", "specimen_type_id", "breakpoint_type", "susceptible_value",
             "intermediate_lower_value", "intermediate_upper_value", "resistant_value", "units");
-    private static final List<String> AUTHORITIES = List.of("CLSI", "EUCAST");
+    private static final List<String> AUTHORITIES = List.of("CLSI", "EUCAST", "WHO");
     private static final List<String> METHODS = List.of("MIC", "ZONE", "DISK_DIFFUSION", "ETEST");
     private static final List<String> BREAKPOINT_TYPES = List.of("MIC", "ZONE");
 

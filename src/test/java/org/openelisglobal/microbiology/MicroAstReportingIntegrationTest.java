@@ -36,6 +36,10 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private MicroAntibioticDAO antibiotics;
     @Autowired
+    private MicroBreakpointImportService breakpointImport;
+    @Autowired
+    private MicroBreakpointStandardDAO standards;
+    @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
     private MicroCaseTimelineService timeline;
@@ -2360,6 +2364,44 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.clear();
         assertEquals(reference.panel().getName() + " v" + reference.panel().getVersionNumber(),
                 astResponses.toRunForm(runs.get(run.getId()).orElseThrow()).panelLabel);
+    }
+
+    @Test
+    public void aWhoCriticalConcentrationLoadedAsConfigurationReadsAtTheConcentrationTested() {
+        var run = ast.startRun(isolate, null, criticalConcentrationOfFive("WHO"), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), writer);
+
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("5"), writer)
+                        .getInterpretation());
+        assertEquals("RESISTANT",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                        .getInterpretation());
+    }
+
+    @Test
+    public void theSameCutOffLoadedAsClsiIsStillReadAtTheNextDilution() {
+        var run = ast.startRun(isolate, null, criticalConcentrationOfFive("CLSI"), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), writer);
+
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                        .getInterpretation());
+    }
+
+    private String criticalConcentrationOfFive(String publisher) {
+        String version = "2024-" + UUID.randomUUID().toString().substring(0, 8);
+        breakpointImport.applyConfiguration("publisher,version,organism_or_group,antibiotic_whonet_code,method,"
+                + "specimen_type_id,breakpoint_type,susceptible_value,intermediate_lower_value,"
+                + "intermediate_upper_value,resistant_value,units,resistant_inclusive\n" + publisher + "," + version
+                + "," + reference.organism().getDisplayName() + ","
+                + antibiotics.get(reference.antibiotic().getId()).orElseThrow().getWhonetCode()
+                + ",MIC,,MIC,5,,,5,mg/L,false\n", writer);
+        var standard = standards.findByAuthorityAndVersion(publisher, version).orElseThrow();
+        standard.setIsActive("Y");
+        standard.setLifecycleStatus("ACTIVE");
+        standards.update(standard);
+        return standard.getId();
     }
 
     private void cancel(MicroAstRun run) {
