@@ -871,6 +871,7 @@ export default function CaseIsolateWorkspace({
                           level: isolate.organismDiscrepancy,
                         }),
                       })}
+                      aria-label={t("nce.link", { label: isolate.label })}
                     >
                       {t("reportNce")}
                     </Link>
@@ -918,6 +919,10 @@ export default function CaseIsolateWorkspace({
                                         cphl: interpretation(row.cphl),
                                         grade: row.grade,
                                       }),
+                                    })}
+                                    aria-label={t("nce.agentLink", {
+                                      label: isolate.label,
+                                      agent: row.agent,
                                     })}
                                   >
                                     {t("reportNce")}
