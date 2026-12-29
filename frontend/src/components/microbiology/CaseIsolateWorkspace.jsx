@@ -824,10 +824,9 @@ export default function CaseIsolateWorkspace({
                     hideCloseButton
                   />
                 )}
-                {isolate.mismatch && (
+                {isolate.mismatch && isolate.organismDiscrepancy && (
                   <p>
-                    {isolate.organismDiscrepancy &&
-                      `${t(`discrepancy.${isolate.organismDiscrepancy}`)} `}
+                    {`${t(`discrepancy.${isolate.organismDiscrepancy}`)} `}
                     <Link
                       href={nceLink({
                         labNumber: detail.accessionNumber,
