@@ -38,6 +38,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     private static final long TRIGGER = 96512L;
     private static final long ADDED = 96513L;
     private static final long NOT_ON_SWAB = 96514L;
+    private static final long BLOOD = 96515L;
     private static final String LEGACY_ANALYTE = "SaveAgainIT legacy";
     private static final String CHANGESET = "liquibase/3.5.x.x/163-reflex-rows-of-removed-conditions.xml";
 
@@ -50,13 +51,19 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         jdbcTemplate.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
                 + " sort_order, name_localization_id, lastupdated) VALUES (?, 'SaveAgainIT swab', 'H', 'SAI', true,"
                 + " 9651, ?, NOW())", SPECIMEN, specimenName);
+        long bloodName = localization("SaveAgainIT blood");
+        jdbcTemplate.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                + " sort_order, name_localization_id, lastupdated) VALUES (?, 'SaveAgainIT blood', 'H', 'SAB', true,"
+                + " 9652, ?, NOW())", BLOOD, bloodName);
         for (long test : new long[] { TRIGGER, ADDED }) {
             long name = localization("SaveAgainIT" + test);
             jdbcTemplate.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
                     + " name_localization_id, reporting_name_localization_id) VALUES (?, ?, ?, 'Y', ?, NOW(), ?, ?)",
                     test, "SaveAgainIT" + test, "save again it " + test, UUID.randomUUID().toString(), name, name);
-            jdbcTemplate.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
-                    + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)", SPECIMEN, test);
+            for (long specimen : new long[] { SPECIMEN, BLOOD }) {
+                jdbcTemplate.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
+                        + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)", specimen, test);
+            }
             jdbcTemplate.update(
                     "INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, sort_order, is_active,"
                             + " lastupdated) VALUES (nextval('clinlims.test_result_seq'), ?, 'N', 1, true, NOW())",
@@ -86,7 +93,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         jdbcTemplate.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?)", TRIGGER, ADDED);
         jdbcTemplate.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?)", TRIGGER, ADDED);
         jdbcTemplate.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", TRIGGER, ADDED, NOT_ON_SWAB);
-        jdbcTemplate.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);
+        jdbcTemplate.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", SPECIMEN, BLOOD);
         jdbcTemplate.update("DELETE FROM clinlims.localization_value WHERE localization_id IN"
                 + " (SELECT id FROM clinlims.localization WHERE description = 'SaveAgainIT')");
         jdbcTemplate.update("DELETE FROM clinlims.localization WHERE description = 'SaveAgainIT'");
@@ -280,6 +287,40 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
                 .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedAction"));
 
         assertEquals(0, rulesNamed());
+    }
+
+    /**
+     * One value on two sample types of a test is two reflex rows, since a result
+     * fires only the rows of its own sample type: the rule saves, and saves again,
+     * with a row for each (seen in the tenth review; refused on develop as a
+     * duplicate).
+     */
+    @Test
+    public void theSameValueOnTwoSampleTypesSavesWithARowForEach() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ArrayNode conditions = (ArrayNode) rule.get("conditions");
+        conditions.add(((ObjectNode) conditions.get(0)).deepCopy().put("sampleId", String.valueOf(BLOOD)));
+
+        save(rule.toString()).andExpect(status().isOk());
+        assertEquals(List.of(String.valueOf(SPECIMEN), String.valueOf(BLOOD)), reflexSampleTypes("sample_type_id"));
+
+        save(read(storedId()).toString()).andExpect(status().isOk());
+        assertEquals(List.of(String.valueOf(SPECIMEN), String.valueOf(BLOOD)), reflexSampleTypes("sample_type_id"));
+    }
+
+    /**
+     * One test added on two sample types is two reflex rows: the rule saves with a
+     * row for each (refused on develop as a duplicate).
+     */
+    @Test
+    public void oneTestAddedOnTwoSampleTypesSavesWithARowForEach() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ArrayNode actions = (ArrayNode) rule.get("actions");
+        actions.add(((ObjectNode) actions.get(0)).deepCopy().put("sampleId", String.valueOf(BLOOD)));
+
+        save(rule.toString()).andExpect(status().isOk());
+
+        assertEquals(List.of(String.valueOf(SPECIMEN), String.valueOf(BLOOD)), reflexSampleTypes("add_sample_type_id"));
     }
 
     @Test
@@ -562,6 +603,12 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
                 "SELECT non_dictionary_value FROM clinlims.test_reflex WHERE test_id = ?"
                         + " AND add_test_id = ? ORDER BY CAST(non_dictionary_value AS numeric)",
                 String.class, TRIGGER, ADDED);
+    }
+
+    /** The given sample type column of the rule's reflex rows, as text, sorted. */
+    private List<String> reflexSampleTypes(String column) {
+        return jdbcTemplate.queryForList("SELECT CAST(" + column + " AS varchar) FROM clinlims.test_reflex"
+                + " WHERE test_id = ? AND add_test_id = ? ORDER BY 1", String.class, TRIGGER, ADDED);
     }
 
     private ResultActions save(String rule) throws Exception {

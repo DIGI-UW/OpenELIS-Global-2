@@ -278,10 +278,12 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     }
 
     /**
-     * Refuses two conditions that check one test, component and relation for the
-     * same value (OGC-1821): they write the same reflex row, and the second was
-     * refused as a duplicate with a server error. Numbers compare as numbers, so 5
-     * and 5.0 are the same value.
+     * Refuses two conditions that check one test, component, sample type and
+     * relation for the same value (OGC-1821): they write the same reflex row, and
+     * the second was refused as a duplicate with a server error. Numbers compare as
+     * numbers, so 5 and 5.0 are the same value. The same value on two sample types
+     * of one test is two reflex rows, since a result fires only the rows of its own
+     * sample type.
      */
     private static void requireDistinctConditions(Collection<ReflexRuleCondition> conditions) {
         Set<List<String>> seen = new HashSet<>();
@@ -290,7 +292,8 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
                     ? sameNumber(condition.getValue2())
                     : "";
             List<String> key = List.of(condition.getTestId().trim(),
-                    Objects.toString(blankToNull(condition.getComponentId()), ""), condition.getRelation().name(),
+                    Objects.toString(blankToNull(condition.getComponentId()), ""),
+                    Objects.toString(blankToNull(condition.getSampleId()), "").trim(), condition.getRelation().name(),
                     sameNumber(condition.getValue()), value2);
             if (!seen.add(key)) {
                 throw new ReflexRuleViolation(REPEATED_CONDITION, Map.of());
@@ -299,14 +302,16 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     }
 
     /**
-     * Refuses two actions that add one test (OGC-1821): each condition writes the
-     * same reflex row for both, and the second was refused as a duplicate with a
-     * server error.
+     * Refuses two actions that add one test on one sample type (OGC-1821): each
+     * condition writes the same reflex row for both, and the second was refused as
+     * a duplicate with a server error. One test added on two sample types is two
+     * reflex rows.
      */
     private static void requireDistinctActions(Collection<ReflexRuleAction> actions) {
         Set<String> added = new HashSet<>();
         for (ReflexRuleAction action : actions) {
-            if (!added.add(action.getReflexTestId().trim())) {
+            if (!added.add(action.getReflexTestId().trim() + "|"
+                    + Objects.toString(blankToNull(action.getSampleId()), "").trim())) {
                 throw new ReflexRuleViolation(REPEATED_ACTION, Map.of());
             }
         }

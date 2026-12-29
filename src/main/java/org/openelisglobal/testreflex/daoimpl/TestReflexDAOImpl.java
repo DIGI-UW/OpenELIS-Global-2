@@ -287,6 +287,16 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
             if (testReflex.getNonDictionaryValue() != null) {
                 sql = sql + " and t.nonDictionaryValue = :nonDictionaryValue";
             }
+            String componentId = StringUtil.isNullorNill(testReflex.getComponentId()) ? null
+                    : testReflex.getComponentId();
+            String sampleTypeId = StringUtil.isNullorNill(testReflex.getSampleTypeId()) ? null
+                    : testReflex.getSampleTypeId();
+            String addedSampleTypeId = StringUtil.isNullorNill(testReflex.getAddedSampleTypeId()) ? null
+                    : testReflex.getAddedSampleTypeId();
+            sql = sql + (componentId == null ? " and t.componentId is null" : " and t.componentId = :componentId");
+            sql = sql + (sampleTypeId == null ? " and t.sampleTypeId is null" : " and t.sampleTypeId = :sampleTypeId");
+            sql = sql + (addedSampleTypeId == null ? " and t.addedSampleTypeId is null"
+                    : " and t.addedSampleTypeId = :addedSampleTypeId");
 
             Query<TestReflex> query = entityManager.unwrap(Session.class).createQuery(sql, TestReflex.class);
             query.setParameter("localizedTestNameId", testReflex.getTest().getLocalizedTestName().getId());
@@ -308,6 +318,15 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
 
             if (testReflex.getNonDictionaryValue() != null) {
                 query.setParameter("nonDictionaryValue", testReflex.getNonDictionaryValue());
+            }
+            if (componentId != null) {
+                query.setParameter("componentId", componentId);
+            }
+            if (sampleTypeId != null) {
+                query.setParameter("sampleTypeId", sampleTypeId);
+            }
+            if (addedSampleTypeId != null) {
+                query.setParameter("addedSampleTypeId", addedSampleTypeId);
             }
             query.setParameter("testId", testReflexId);
 
