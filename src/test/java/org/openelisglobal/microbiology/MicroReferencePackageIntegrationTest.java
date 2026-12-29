@@ -472,6 +472,33 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void exportDoesNotTurnAWardRuleIntoARuleForEveryLocation() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.13", "WARDEXPORT");
+        load(fixture);
+        var organism = organisms.findByReference("AMR", fixture.organism).orElseThrow();
+        var antibioticId = antibiotics.findByWhonetCodeIgnoreCase(fixture.antibiotic).orElseThrow().getId();
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName("Ward 3 " + java.util.UUID.randomUUID());
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        ward.setSysUserId("1");
+        organizationService.insert(ward);
+        var form = new org.openelisglobal.microbiology.form.MicroReportingRuleForm();
+        form.antibioticId = antibioticId;
+        form.organismId = organism.getId();
+        form.reportBehavior = "DONT_REPORT";
+        form.locationIds = java.util.List.of(ward.getId());
+        reportingRules.save(form, "1");
+
+        writeReportingRules(reportingRules.exportCsv());
+        assertFalse(reloadReportingRules(true).hasErrors());
+
+        var loaded = rulesFor(antibioticId);
+        assertEquals(1, loaded.size());
+        assertEquals(java.util.List.of(ward.getId()), loaded.get(0).locationIds);
+    }
+
+    @Test
     public void isolateLevelNoteRowsAreSkippedNotFatal() throws Exception {
         var fixture = new ReferencePackageFixture("2099.13", "ISOLATE");
         load(fixture);
