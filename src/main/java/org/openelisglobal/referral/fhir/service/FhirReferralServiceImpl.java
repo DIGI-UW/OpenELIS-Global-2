@@ -17,6 +17,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.Annotation;
@@ -65,7 +66,6 @@ import org.openelisglobal.dataexchange.orderresult.OrderResponseWorker.Event;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.dictionaryterminology.service.DictionaryTerminologyMappingService;
-import org.openelisglobal.dictionaryterminology.valueholder.DictionaryTerminologyMapping;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
 import org.openelisglobal.note.valueholder.Note;
@@ -95,10 +95,8 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
-import org.openelisglobal.terminology.TerminologySystems;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testresult.service.TestResultService;
-import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -877,28 +875,29 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     }
 
     private String matchingAnswerId(CodeableConcept returned, Analysis analysis) {
-        for (TestResult testResult : testResultService
-                .getAllActiveTestResultsPerTest(analysisService.getTest(analysis))) {
-            Dictionary answer = dictionaryService.get(testResult.getValue());
-            List<DictionaryTerminologyMapping> mappings = answerTerminologyService
-                    .getActiveByDictionaryId(answer.getId());
-            if (returned.getCoding().stream().anyMatch(coding -> isCodedAs(coding, answer, mappings))) {
-                return answer.getId();
-            }
+        List<Dictionary> answers = testResultService.getAllActiveTestResultsPerTest(analysisService.getTest(analysis))
+                .stream().map(testResult -> dictionaryService.get(testResult.getValue())).toList();
+        List<Dictionary> matches = answers.stream()
+                .filter(answer -> returned.getCoding().stream().anyMatch(
+                        coding -> coding.hasCode() && coding.getCode().equalsIgnoreCase(answer.getDictEntry())))
+                .toList();
+        if (matches.isEmpty()) {
+            matches = answers.stream().filter(answer -> isCodedAs(returned, answer)).toList();
         }
-        return null;
+        return matches.size() == 1 ? matches.get(0).getId() : null;
     }
 
-    private static boolean isCodedAs(Coding coding, Dictionary answer, List<DictionaryTerminologyMapping> mappings) {
-        String code = coding.getCode();
-        if (code == null) {
-            return false;
-        }
-        return code.equalsIgnoreCase(answer.getDictEntry())
-                || TerminologySystems.LOINC.equals(coding.getSystem())
-                        && code.equals(StringUtils.trim(answer.getLoincCode()))
-                || mappings.stream().anyMatch(mapping -> code.equals(mapping.getCode())
-                        && Objects.equals(TerminologySystems.systemOf(mapping.getSource()), coding.getSystem()));
+    private boolean isCodedAs(CodeableConcept returned, Dictionary answer) {
+        List<org.openelisglobal.terminology.Coding> codes = Stream.concat(
+                Stream.of(org.openelisglobal.terminology.Coding.loinc(answer.getLoincCode())),
+                answerTerminologyService.getActiveByDictionaryId(answer.getId()).stream().filter(
+                        mapping -> mapping.getRelationship() == null || "SAME_AS".equals(mapping.getRelationship()))
+                        .map(mapping -> new org.openelisglobal.terminology.Coding(mapping.getSource(),
+                                mapping.getCode())))
+                .toList();
+        return returned.getCoding().stream()
+                .map(coding -> new org.openelisglobal.terminology.Coding(coding.getSystem(), coding.getCode()))
+                .anyMatch(coding -> codes.stream().anyMatch(coding::sameAs));
     }
 
     private static String describe(org.hl7.fhir.r4.model.Type value) {
