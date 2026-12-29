@@ -351,9 +351,9 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         }
         case "performing-lab" -> {
             var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
-            audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("before",
-                    new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber()), "after", lab),
-                    actor);
+            var before = new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber());
+            if (!before.equals(lab))
+                audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("before", before, "after", lab), actor);
             row.setPerformingLabId(lab.performingLabId());
             row.setReferenceLabNumber(lab.referenceLabNumber());
         }

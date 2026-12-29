@@ -1258,6 +1258,23 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void savingTheSameLaboratoryAgainRecordsNoChange() {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-1";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var same = new MicroCultureRequestForm();
+        same.performingLabId = lab.getId();
+        same.referenceLabNumber = "QM-1";
+        service.act(microCase.getId(), row.id, "performing-lab", same, actor);
+        em.flush();
+
+        assertTrue(activities.getByCaseId(microCase.getId()).stream()
+                .noneMatch(a -> "PERFORMING_LAB_CHANGED".equals(a.getActivityType())));
+    }
+
+    @Test
     public void aReferenceLabNumberNeedsTheLaboratoryThatIssuedIt() {
         var r = request();
         r.referenceLabNumber = "QM-2041";
