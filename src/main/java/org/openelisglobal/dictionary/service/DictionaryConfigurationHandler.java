@@ -10,6 +10,7 @@ import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.CsvParsingUtil;
 import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.ImportRunContext;
 import org.openelisglobal.configuration.service.LoadedRow;
 import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
@@ -93,14 +94,30 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
     }
 
     /**
+     * Rows load one at a time, so Catalog Import can preview a dictionaries file,
+     * and a lab can load a list such as its clinical findings from the Admin page
+     * (OGC-1686).
+     */
+    @Override
+    public boolean supportsDryRun() {
+        return true;
+    }
+
+    @Override
+    public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
+        processConfiguration(inputStream, fileName, false);
+    }
+
+    /**
      * Loads each row in its own transaction, so a row the service or the database
      * refuses (an entry repeating another's name or local abbreviation in its
      * category, an over-long value) is skipped with its reason and the other rows
      * of the file are kept. The file closes with a SUMMARY line of the rows
-     * created, updated and skipped (OGC-1751).
+     * created, updated and skipped (OGC-1751). A dry run evaluates the same rows
+     * and keeps none of them.
      */
     @Override
-    public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
+    public void processConfiguration(InputStream inputStream, String fileName, boolean dryRun) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
         String headerLine = reader.readLine();
@@ -126,7 +143,7 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
         String line;
         int lineNumber = 1; // Start at 1 since we already read the header
 
-        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager, dryRun)) {
             while ((line = reader.readLine()) != null) {
                 lineNumber++;
                 // Skip empty lines and comments (lines starting with #)
@@ -144,6 +161,9 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
                     result = LoadedRow.skipped(CsvLoadSummary.reason(e));
                 }
                 summary.record(result, getClass().getSimpleName(), lineNumber);
+                if (dryRun && ImportRunContext.isPreview() && result.outcome() == CsvLoadSummary.Outcome.CREATED) {
+                    notePreviewed(result.value());
+                }
             }
         }
 
@@ -155,6 +175,16 @@ public class DictionaryConfigurationHandler implements DomainConfigurationHandle
 
         summary.log(getClass().getSimpleName());
         lastSummary = summary;
+    }
+
+    /**
+     * Notes an entry a Catalog Import preview adds, under the name and category it
+     * would be stored with, so an answer-terminology file of the same upload finds
+     * it as the apply does (OGC-1686). An entry the file updates keeps its stored
+     * name, under which the answer-terminology file finds it already.
+     */
+    private static void notePreviewed(Dictionary entry) {
+        ImportRunContext.notePreviewedAnswer(entry.getDictionaryCategory().getCategoryName(), entry.getDictEntry());
     }
 
     /**

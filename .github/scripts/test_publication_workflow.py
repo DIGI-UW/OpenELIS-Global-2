@@ -259,10 +259,10 @@ process.stdout.write(JSON.stringify(posted));
         compares = json.dumps({"low1": "ahead", "stale": "diverged"})
         cases = [
             ("documentation-only pull request",
-             {"gate": "success", "mode": "skipped", "kind": "docs", "description": '"Documentation-only change; E2E suites skipped"',
+             {"gate": "success", "mode": "skipped", "kind": "outside", "description": '"No changed file reaches the E2E stack; E2E suites skipped"',
               "top": "false", "stack": "", "members": "[]"},
-             [("topsha", main, "success", "Documentation-only change; E2E suites skipped"),
-              ("topsha", build, "success", "Documentation-only change; E2E suites skipped")]),
+             [("topsha", main, "success", "No changed file reaches the E2E stack; E2E suites skipped"),
+              ("topsha", build, "success", "No changed file reaches the E2E stack; E2E suites skipped")]),
             ("pull request below the top of a stack",
              {"gate": "success", "mode": "skipped", "kind": "stack", "description": json.dumps(waiting),
               "top": "false", "stack": "", "members": "[]"},

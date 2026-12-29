@@ -394,6 +394,7 @@ public class AnalyzerResultsController extends BaseController {
         boolean readOnlyRow = result.isReadOnly() && (!GenericValidator.isBlankOrNull(result.getImportIssueReason())
                 || result.getIsControl() || analyzerResultsService.isCopyOfAStagedReading(result));
         resultItem.setReadOnly((held && !awaitingReview) || readOnlyRow || result.getTestId() == null);
+        resultItem.setDifferentReading(readOnlyRow && analyzerResultsService.differsFromEarlierReadings(result));
         resultItem.setResult(
                 held && !awaitingReview ? result.getRawResultValue() : getResultForItem(result, readOnlyRow));
         resultItem.setReportingDecimalPlaces(acceptService.reportingDecimalPlacesFor(result));
@@ -426,6 +427,7 @@ public class AnalyzerResultsController extends BaseController {
         resultItem.setInstrumentFlags(result.getInstrumentFlags());
         resultItem.setInstrumentSampleFlags(result.getInstrumentSampleFlags());
         resultItem.setAssayName(result.getAssayName());
+        resultItem.setInstrumentReading(result.isInstrumentReading());
         resultItem.setAssayVersion(result.getAssayVersion());
         resultItem.setInstrumentOperator(result.getInstrumentOperator());
 
@@ -457,14 +459,19 @@ public class AnalyzerResultsController extends BaseController {
     }
 
     /**
-     * A grouping is saved by one tick, so it is pre-ticked only when every result
-     * it would save has exactly one analysis waiting for it. One result that needs
-     * a decision leaves the whole grouping for the reviewer to tick.
+     * A sample warning applies to the whole accession, even when only a read-only
+     * copy carries it, and two different values for one test are the reviewer's to
+     * choose between. Leave the decisions to the reviewer so saving another sample
+     * cannot accept this one by default.
      */
     private void preTickMatchedGroup(List<AnalyzerResultItem> group) {
+        if (group.stream().anyMatch(item -> item.getIsControl() || item.isDifferentReading()
+                || !GenericValidator.isBlankOrNull(item.getInstrumentSampleFlags()))) {
+            return;
+        }
         List<AnalyzerResultItem> saved = group.stream().filter(item -> !item.isReadOnly()).toList();
-        boolean matched = !saved.isEmpty() && group.stream().noneMatch(AnalyzerResultItem::getIsControl)
-                && saved.stream().allMatch(item -> item.getPlacement() != null
+        boolean matched = !saved.isEmpty() && saved.stream()
+                .allMatch(item -> item.getPlacement() != null
                         && item.getPlacement().state() == AnalyzerResultPlacement.State.RESOLVED
                         && patientAgrees(item.getPlacement())
                         && GenericValidator.isBlankOrNull(item.getImportIssueReason()) && !item.isUserChoiceReflex());
