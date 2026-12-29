@@ -2,6 +2,7 @@ package org.openelisglobal.qc.service;
 
 import static org.junit.Assert.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -12,13 +13,19 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
 import org.openelisglobal.analyzerresults.valueholder.SampleGrouping;
+import org.openelisglobal.audittrail.valueholder.History;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusSet;
+import org.openelisglobal.history.service.HistoryService;
+import org.openelisglobal.referencetables.service.ReferenceTablesService;
 import org.openelisglobal.result.action.util.ResultSet;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.QcEvaluation;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultvalidation.exception.QcAcknowledgmentRequiredException;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +62,15 @@ public class QcEvaluationE2ETest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private org.openelisglobal.resultvalidation.service.ResultValidationService resultValidationService;
+
+    @Autowired
+    private HistoryService historyService;
+
+    @Autowired
+    private ReferenceTablesService referenceTablesService;
+
+    @Autowired
+    private IStatusService statusService;
 
     private Sample sample;
 
@@ -352,6 +368,73 @@ public class QcEvaluationE2ETest extends BaseWebContextSensitiveTest {
         assertEquals("the duplicate ahead of its parent is held to the parent", QcEvaluation.FAIL,
                 resultService.get(duplicateResult.getId()).getQcEvaluation());
         assertNull("the parent is no QC item", resultService.get(parentResult.getId()).getQcEvaluation());
+    }
+
+    /**
+     * A duplicate re-judged by its parent's correction keeps the change in its own
+     * audit history, attributed to the user who saved the parent.
+     */
+    @Test
+    public void reJudgingADuplicateRecordsTheChangeInItsHistory() {
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+        Result duplicateResult = buildResult("11.5", analysisService.get("3"));
+        ResultsUpdateDataSet first = new ResultsUpdateDataSet("1");
+        first.getNewResults().add(toResultSet(parentResult));
+        first.getNewResults().add(toResultSet(duplicateResult));
+        logbookPersistService.persistDataSet(first, new ArrayList<>(), "1");
+        String resultTable = referenceTablesService.getReferenceTableByName("RESULT").getId();
+        List<String> rowsBefore = historyService.getHistoryByRefIdAndRefTableId(duplicateResult.getId(), resultTable)
+                .stream().map(History::getId).toList();
+
+        Result savedParent = resultService.get(parentResult.getId());
+        savedParent.setValue("15.0");
+        savedParent.setSysUserId("1");
+        ResultsUpdateDataSet correction = new ResultsUpdateDataSet("1");
+        correction.getModifiedResults().add(toResultSet(savedParent));
+        logbookPersistService.persistDataSet(correction, new ArrayList<>(), "1");
+
+        List<History> rows = historyService.getHistoryByRefIdAndRefTableId(duplicateResult.getId(), resultTable);
+        List<History> added = rows.stream().filter(row -> !rowsBefore.contains(row.getId())).toList();
+        assertEquals("one history row for the re-judgement", 1, added.size());
+        History rejudged = added.get(0);
+        assertEquals("U", rejudged.getActivity());
+        String changes = new String(rejudged.getChanges(), StandardCharsets.UTF_8);
+        assertTrue(changes, changes.contains("<qcEvaluation>PASS</qcEvaluation>"));
+        assertEquals("1", rejudged.getSysUserId());
+    }
+
+    /**
+     * A release that also changes the parent's value judges its duplicate before
+     * the acknowledgment gate: a duplicate the change fails stops the release until
+     * it is acknowledged, and nothing of the release is saved.
+     */
+    @Test
+    public void aReleaseThatFailsTheDuplicateWaitsForItsAcknowledgment() {
+        Result parentResult = buildResult("10.5", analysisService.get("1"));
+        Result duplicateResult = buildResult("11.5", analysisService.get("3"));
+        ResultsUpdateDataSet first = new ResultsUpdateDataSet("1");
+        first.getNewResults().add(toResultSet(parentResult));
+        first.getNewResults().add(toResultSet(duplicateResult));
+        logbookPersistService.persistDataSet(first, new ArrayList<>(), "1");
+        assertEquals(QcEvaluation.PASS, resultService.get(duplicateResult.getId()).getQcEvaluation());
+
+        Result validated = resultService.get(parentResult.getId());
+        validated.setValue("15.0");
+        validated.setSysUserId("1");
+        Analysis released = analysisService.get("1");
+        released.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+        released.setSysUserId("1");
+        try {
+            resultValidationService.persistdata(new ArrayList<>(), new ArrayList<>(List.of(released)),
+                    new ArrayList<>(List.of(validated)), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), null,
+                    new ArrayList<>(), "1");
+            fail("the duplicate the release fails has no acknowledgment");
+        } catch (QcAcknowledgmentRequiredException expected) {
+            assertTrue(expected.getMessage(), expected.getMessage().contains("[3]"));
+        }
+
+        assertEquals("the release saved nothing", "10.5", resultService.get(parentResult.getId()).getValue());
+        assertEquals(QcEvaluation.PASS, resultService.get(duplicateResult.getId()).getQcEvaluation());
     }
 
     // ── helpers ──

@@ -102,6 +102,8 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
     @Autowired
+    private org.openelisglobal.referencetables.service.ReferenceTablesService referenceTablesService;
+    @Autowired
     private javax.sql.DataSource dataSource;
     @PersistenceContext
     private EntityManager entityManager;
@@ -1201,6 +1203,51 @@ public class RunQcServiceIntegrationTest extends BaseWebContextSensitiveTest {
                 runQcService.testVerdicts(run.getId()).get(TEST));
         assertEquals("LAB", line(run.getId(), TEST).items().stream().filter(item -> item.orderNumber() == null)
                 .findFirst().orElseThrow().scope());
+    }
+
+    /**
+     * FR-C13: a field item names who entered its value, as Validation's "Entered
+     * by" does: the bench signature, else the user whose audit row last wrote the
+     * value. A later row that only re-judged it does not replace that user.
+     */
+    @Test
+    public void fieldItemsNameWhoEnteredTheirValue() {
+        limits(TEST, "0.5", "10");
+        SampleItem parent = fixtures.createSampleWithSampleItem("RQN");
+        SampleItem blank = sampleItemOf(parent, "2");
+        SampleItem duplicate = sampleItemOf(parent, "3");
+        fieldProfile(blank, "BLANK", null);
+        fieldProfile(duplicate, "DUPLICATE", parent);
+        resultIn(run, fixtures.createAnalysis(parent, testService.get(TEST)).getId(), "100");
+        String blankResult = resultIn(run, fixtures.createAnalysis(blank, testService.get(TEST)).getId(), "0.9");
+        String duplicateResult = resultIn(run, fixtures.createAnalysis(duplicate, testService.get(TEST)).getId(),
+                "130");
+        jdbc.update("INSERT INTO clinlims.result_signature (id, result_id, system_user_id, is_supervisor,"
+                + " non_user_name, lastupdated) VALUES (nextval('clinlims.result_signature_seq'), ?::numeric, 1,"
+                + " false, 'Field Tech', NOW())", blankResult);
+        String rejudger = "97794";
+        jdbc.update("INSERT INTO clinlims.system_user (id, external_id, login_name, last_name, first_name, initials,"
+                + " is_active, is_employee, lastupdated) VALUES (?::numeric, ?, 'rqn-rejudger', 'Rejudger', 'Run',"
+                + " 'RR', 'Y', 'Y', NOW())", rejudger, rejudger);
+        String resultTable = referenceTablesService.getReferenceTableByName("RESULT").getId();
+        resultHistory(duplicateResult, resultTable, "1", "I", null, "2026-01-01 08:00:00");
+        resultHistory(duplicateResult, resultTable, rejudger, "U", "<qcEvaluation>N_A</qcEvaluation>\n",
+                "2026-01-01 09:00:00");
+
+        List<RunQcBlock.ItemLine> items = line(run.getId(), TEST).items();
+        assertEquals("the bench signature", "Field Tech",
+                items.stream().filter(item -> "BLANK".equals(item.kind())).findFirst().orElseThrow().operator());
+        assertEquals("the user who wrote the value, not the one who re-judged it",
+                systemUserService.getUserById("1").getNameForDisplay().trim(),
+                items.stream().filter(item -> "DUPLICATE".equals(item.kind())).findFirst().orElseThrow().operator());
+    }
+
+    private void resultHistory(String resultId, String tableId, String userId, String activity, String changes,
+            String at) {
+        jdbc.update("INSERT INTO clinlims.history (id, sys_user_id, reference_id, reference_table, timestamp,"
+                + " activity, changes) VALUES (nextval('clinlims.history_seq'), ?::numeric, ?::numeric, ?::numeric,"
+                + " CAST(? AS timestamp), ?, ?)", userId, resultId, tableId, at, activity,
+                changes == null ? null : changes.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private SampleItem sampleItemOf(SampleItem sibling, String sortOrder) {

@@ -54,6 +54,7 @@ import org.openelisglobal.resultrun.valueholder.ResultRunState;
 import org.openelisglobal.resultrun.valueholder.ResultRunTestDisposition;
 import org.openelisglobal.resultrun.valueholder.RunQcItemKind;
 import org.openelisglobal.resultrun.valueholder.RunTestAction;
+import org.openelisglobal.resultvalidation.util.ValidationSignals;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.service.TestService;
@@ -137,6 +138,15 @@ public class RunQcServiceImpl implements RunQcService {
     @Lazy
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.result.service.ResultSignatureService resultSignatureService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.history.service.HistoryService historyService;
+    @Lazy
+    @Autowired
+    private org.openelisglobal.referencetables.service.ReferenceTablesService referenceTablesService;
     @Lazy
     @Autowired
     private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
@@ -739,17 +749,32 @@ public class RunQcServiceImpl implements RunQcService {
             }
             QcItemRules.Outcome outcome = qcEvaluationService.outcomeOf(result)
                     .orElse(new QcItemRules.Outcome(QcItemRules.Evaluation.NOT_EVALUATED, null));
-            SystemUser user = StringUtils.isBlank(result.getSysUserId()) ? null
-                    : systemUserService.getUserById(result.getSysUserId());
             lines.computeIfAbsent(analysis.getTest().getId(), testId -> new java.util.ArrayList<>())
                     .add(new RunQcBlock.ItemLine(Long.valueOf(result.getId()), kind.name(), observedOf(result), null,
-                            outcome.evaluation().name(), outcome.detail(),
-                            user == null ? null : StringUtils.trim(user.getNameForDisplay()),
+                            outcome.evaluation().name(), outcome.detail(), enteredByOf(result),
                             result.getLastupdated() == null ? null : result.getLastupdated().toInstant().toString(),
                             RunQcBlock.ItemLine.FIELD, analysis.getSampleItem().getSample() == null ? null
                                     : analysis.getSampleItem().getSample().getAccessionNumber()));
         }
         return lines;
+    }
+
+    /**
+     * Who entered a field item's value, as Validation's "Entered by" reads it: the
+     * bench signature, else the user whose audit row last wrote the value.
+     */
+    private String enteredByOf(Result result) {
+        String signed = ValidationSignals.enteredBy(resultSignatureService.getResultSignaturesByResult(result));
+        if (StringUtils.isNotBlank(signed)) {
+            return signed;
+        }
+        org.openelisglobal.referencetables.valueholder.ReferenceTables resultTable = referenceTablesService
+                .getReferenceTableByName("RESULT");
+        String userId = resultTable == null ? null
+                : ValidationSignals.lastValueWriterId(
+                        historyService.getHistoryByRefIdAndRefTableId(result.getId(), resultTable.getId()));
+        SystemUser user = userId == null ? null : systemUserService.getUserById(userId);
+        return user == null ? null : StringUtils.trim(user.getNameForDisplay());
     }
 
     /** A field item FR-C13 shows: a blank or a duplicate, not a field control. */

@@ -110,15 +110,19 @@ public class QcEvaluationServiceImpl implements QcEvaluationService {
         }
     }
 
+    /**
+     * Judges a duplicate again and, when its evaluation changed, saves it against
+     * the state read before, so the change is in its audit history.
+     */
     private void reevaluate(Result result, String actor) {
-        QcEvaluation before = result.getQcEvaluation();
-        String detailBefore = result.getQcEvaluationDetail();
+        Result stored = resultService.getStoredCopy(result.getId());
         evaluateQc(result);
-        if (result.getQcEvaluation() != before || !Objects.equals(result.getQcEvaluationDetail(), detailBefore)) {
+        if (result.getQcEvaluation() != stored.getQcEvaluation()
+                || !Objects.equals(result.getQcEvaluationDetail(), stored.getQcEvaluationDetail())) {
             if (actor != null) {
                 result.setSysUserId(actor);
             }
-            resultService.update(result);
+            resultService.updateAgainst(result, stored);
         }
     }
 

@@ -86,6 +86,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
         ResultSaveService.removeDeletedResultsInTransaction(deletableList, sysUserId);
 
+        for (Result resultUpdate : resultUpdateList) {
+            if (resultUpdate.getId() != null) {
+                resultService.update(resultUpdate);
+            } else {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "validating a result that doesn't exist yet. Creating result.");
+                String id = resultService.insert(resultUpdate);
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "Result with id: " + id + " created while validating");
+            }
+        }
+        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
+
         // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
         // batch (same sample) has failed QC samples without an acknowledgment row.
         enforceQcAcknowledgment(analysisUpdateList);
@@ -107,21 +120,8 @@ public class ResultValidationServiceImpl implements ResultValidationService {
             }
         }
 
-        for (Result resultUpdate : resultUpdateList) {
-            if (resultUpdate.getId() != null) {
-                resultService.update(resultUpdate);
-            } else {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "validating a result that doesn't exist yet. Creating result.");
-                String id = resultService.insert(resultUpdate);
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "Result with id: " + id + " created while validating");
-            }
-        }
-
         runQcService.parentResultsSaved(resultUpdateList.stream().map(Result::getAnalysis)
                 .filter(java.util.Objects::nonNull).map(Analysis::getId).toList(), sysUserId);
-        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
 
         checkIfSamplesFinished(resultItemList, sampleUpdateList);
 
