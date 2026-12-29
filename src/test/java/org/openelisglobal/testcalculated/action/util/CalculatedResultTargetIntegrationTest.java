@@ -1185,6 +1185,142 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         assertEquals(List.of(itemId + "=40"), glucoseByTube());
     }
 
+    /**
+     * OGC-1822 review round 2: with the resulting test ordered on tube 1 and its
+     * input on tube 2, cancelling that test and correcting the input added a new
+     * one on tube 2. The value the lab cancelled stays cancelled.
+     */
+    @Test
+    public void aCancelledResultTestOnAnotherTubeIsNotAddedAgain() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("DELETE FROM clinlims.result WHERE id = ?", operandResult);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", pcrAnalysis);
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+        runCalculations(secondOperand);
+        assertEquals(List.of(itemId + "=40"), glucoseByTube());
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+
+        jdbc.update("UPDATE clinlims.result SET value = '25' WHERE id = ?", secondOperand);
+        runCalculations(secondOperand);
+
+        assertEquals("no Glucose is added", List.of(itemId + "=40"), glucoseByTube());
+    }
+
+    /**
+     * A calculated test the lab cancelled and then ordered again on the same tube
+     * is filled when its input changes; the cancelled one keeps its value.
+     */
+    @Test
+    public void aCalculatedTestOrderedAgainIsFilled() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        runCalculations();
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?",
+                statusService.getStatusID(AnalysisStatus.Canceled), glucoseAnalysis);
+        long again = insertAnalysis(GLUCOSE_TEST, notStarted);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals("the cancelled one keeps its value", "24", plain(valueOn(glucoseAnalysis)));
+        assertEquals("the one ordered again is filled", "30", plain(valueOn(again)));
+    }
+
+    /**
+     * A calculated test rejected with "Reject result" is a rejected test too: its
+     * input's correction does not write into it.
+     */
+    @Test
+    public void aRejectedCalculatedTestIsNotWrittenAgain() {
+        calculation(THIRD_TEST, null, "*", "2");
+        runCalculations();
+        long third = analysisOf(THIRD_TEST, itemId);
+        String rejected = statusService.getStatusID(AnalysisStatus.TechnicalRejected);
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = ?", rejected, third);
+        jdbc.update("UPDATE clinlims.result SET value = '' WHERE analysis_id = ?", third);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(List.of(itemId + "="), byTube(THIRD_TEST));
+        assertEquals(rejected, statusOf(third));
+    }
+
+    /**
+     * OGC-1822 review round 2: a value another rule rewrote in the same save counts
+     * as changed, so a rule reading it on the other tube recalculates. One save
+     * changed tube 1's input and the shared input; tube 2's Glucose moved, but the
+     * rule reading it kept its old value.
+     */
+    @Test
+    public void aValueRewrittenByAnotherRuleInTheSameSaveIsReadAgain() {
+        sum(GLUCOSE_TEST, null, THIRD_TEST);
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, secondItem);
+        long secondOperand = operandOn(secondPcr, componentA, "2");
+        insertAnalysis(GLUCOSE_TEST, notStarted, secondItem);
+        jdbc.update("UPDATE clinlims.result SET value = '1' WHERE id = ?", operandResult);
+        long shared = resultOn(insertAnalysis(THIRD_TEST, notStarted), THIRD_TEST, "10");
+        runCalculations(operandResult, secondOperand, shared);
+        assertEquals(List.of(itemId + "=11", secondItem + "=12"), glucoseByTube());
+        assertEquals(List.of("12"), componentBValues(pcrAnalysis));
+        assertEquals(List.of("14"), componentBValues(secondPcr));
+
+        jdbc.update("UPDATE clinlims.result SET value = '3' WHERE id = ?", operandResult);
+        jdbc.update("UPDATE clinlims.result SET value = '20' WHERE id = ?", shared);
+        runCalculations(operandResult, shared);
+
+        assertEquals(List.of(itemId + "=23", secondItem + "=22"), glucoseByTube());
+        assertEquals("3 + 23", List.of("26"), componentBValues(pcrAnalysis));
+        assertEquals("2 + 22", List.of("24"), componentBValues(secondPcr));
+    }
+
+    /**
+     * PCR component A plus another test on the specimen, written to a test's
+     * primary.
+     */
+    private void sum(long resultingTest, String destinationComponent, long secondTest) {
+        Calculation calculation = new Calculation();
+        calculation.setName("CalcTarget sum of " + secondTest + " " + System.nanoTime());
+        calculation.setSampleId(Integer.valueOf(specimen));
+        calculation.setTestId((int) resultingTest);
+        calculation.setComponentId(destinationComponent);
+        calculation.setActive(true);
+        calculation.setToggled(true);
+        List<Operation> operations = new ArrayList<>();
+        Operation pcr = new Operation();
+        pcr.setOrder(0);
+        pcr.setType(Operation.OperationType.TEST_RESULT);
+        pcr.setValue(String.valueOf(PCR_TEST));
+        pcr.setSampleId(Integer.valueOf(specimen));
+        pcr.setComponentId(componentA);
+        operations.add(pcr);
+        Operation plus = new Operation();
+        plus.setOrder(1);
+        plus.setType(Operation.OperationType.MATH_FUNCTION);
+        plus.setValue("+");
+        operations.add(plus);
+        Operation other = new Operation();
+        other.setOrder(2);
+        other.setType(Operation.OperationType.TEST_RESULT);
+        other.setValue(String.valueOf(secondTest));
+        other.setSampleId(Integer.valueOf(specimen));
+        operations.add(other);
+        calculation.setOperations(operations);
+        calculations.add(calculationService.save(calculation).getId());
+    }
+
+    private long resultOn(long analysis, long test, String value) {
+        long id = next("result_seq");
+        jdbc.update(
+                "INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, lastupdated)"
+                        + " VALUES (?, ?, (SELECT id FROM clinlims.test_result WHERE test_id = ?), 'N', ?, NOW())",
+                id, analysis, test, value);
+        return id;
+    }
+
     private long analysisOf(long test, long item) {
         return jdbc.queryForObject("SELECT id FROM clinlims.analysis WHERE test_id = ? AND sampitem_id = ?", Long.class,
                 test, item);

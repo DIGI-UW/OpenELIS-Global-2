@@ -257,6 +257,7 @@ public class TestCalculatedUtil {
                     instanceResultSet(run, addedUnder(written, run.result)), tubeOf(written), sysUserId);
             if (analysis != null) {
                 analyses.add(analysis);
+                rewritten(orphan, saved);
             }
         }
         for (Instance instance : instances) {
@@ -275,9 +276,21 @@ public class TestCalculatedUtil {
                     instance.home, sysUserId);
             if (analysis != null) {
                 analyses.add(analysis);
+                rewritten(row, saved);
             }
         }
         return analyses;
+    }
+
+    /**
+     * Counts a value this save wrote as changed, as if the user had saved it, so a
+     * rule reading it recalculates in the same save; otherwise a rule reading it on
+     * a tube whose own inputs were not saved kept its old value.
+     */
+    private static void rewritten(ResultCalculation row, Set<String> saved) {
+        if (row.getResult() != null && row.getResult().getId() != null) {
+            saved.add(row.getResult().getId());
+        }
     }
 
     /**
@@ -325,13 +338,15 @@ public class TestCalculatedUtil {
 
     /**
      * Whether a calculation may read the analysis's results or write into it: it is
-     * not cancelled or rejected, and its tube is not rejected.
+     * not cancelled or rejected (a result rejected on the Results page included),
+     * and its tube is not rejected.
      */
     private static boolean isLive(Analysis analysis) {
         IStatusService statusService = SpringContext.getBean(IStatusService.class);
         return !new HashSet<>(List.of(statusService.getStatusID(AnalysisStatus.Canceled),
                 statusService.getStatusID(AnalysisStatus.SampleRejected),
-                statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab))).contains(analysis.getStatusId())
+                statusService.getStatusID(AnalysisStatus.RejectedByReferenceLab),
+                statusService.getStatusID(AnalysisStatus.TechnicalRejected))).contains(analysis.getStatusId())
                 && (analysis.getSampleItem() == null || !analysis.getSampleItem().isRejected());
     }
 
@@ -543,8 +558,11 @@ public class TestCalculatedUtil {
 
     /**
      * Pairs each value with the stored row that wrote it on its tube, or that read
-     * that tube before writing anything; then the rest with a row not yet written,
-     * a single value with no tube of its own taking the order's one row as before.
+     * that tube before writing anything; then with the row that read the same
+     * results and wrote a test since cancelled or rejected, so the value the lab
+     * cancelled is not added again on another tube while a repeat, which reads new
+     * results, still gets its own; then the rest with a row not yet written, a
+     * single value with no tube of its own taking the order's one row as before.
      * The rows left in {@code rows} afterwards match no value.
      */
     private Map<Instance, ResultCalculation> match(List<Instance> instances, List<ResultCalculation> rows) {
@@ -557,6 +575,18 @@ public class TestCalculatedUtil {
                     .orElseGet(() -> rows.stream()
                             .filter(candidate -> candidate.getResult() == null && readsOn(candidate, instance.home))
                             .findFirst().orElse(null));
+            if (row != null) {
+                matched.put(instance, row);
+                rows.remove(row);
+            }
+        }
+        for (Instance instance : instances) {
+            if (matched.containsKey(instance) || instance.bindings.isEmpty()) {
+                continue;
+            }
+            ResultCalculation row = rows.stream()
+                    .filter(candidate -> !writesLive(candidate) && boundTo(candidate).equals(instance.bindings))
+                    .findFirst().orElse(null);
             if (row != null) {
                 matched.put(instance, row);
                 rows.remove(row);
@@ -579,6 +609,14 @@ public class TestCalculatedUtil {
             }
         }
         return matched;
+    }
+
+    /**
+     * Whether the row has written nothing yet, or wrote a test that is still live.
+     */
+    private boolean writesLive(ResultCalculation row) {
+        Result written = storedResult(row);
+        return written == null || written.getAnalysis() == null || isLive(written.getAnalysis());
     }
 
     private boolean writtenOn(ResultCalculation row, SampleItem tube) {
@@ -639,9 +677,24 @@ public class TestCalculatedUtil {
      * Computes one value from the parameters its row reads and writes it, unless a
      * parameter is unread or unusable, the rule cannot be evaluated, or someone
      * entered a value where it would go.
+     *
+     * <p>
+     * A row whose test has since been cancelled or rejected, or sits on a rejected
+     * tube, does not write again: rewriting it put the test back on the worklist
+     * the lab had taken it off. When the lab ordered the test again where the value
+     * goes, the row moves to that test and fills it.
      */
     private Analysis evaluate(ResultCalculation resultCalculation, Calculation calculation,
             CalculationExpression expression, ResultSet resultSet, SampleItem home, String sysUserId) {
+        if (!writesLive(resultCalculation)) {
+            Analysis cancelled = storedResult(resultCalculation).getAnalysis();
+            Analysis orderedAgain = orderedDestination(resultSet.result, calculation, home);
+            if (orderedAgain == null || orderedAgain.getId() == null || !isLive(orderedAgain)
+                    || orderedAgain.getId().equals(cancelled.getId())) {
+                return null;
+            }
+            resultCalculation.setResult(null);
+        }
         boolean isMissingParams = hasUnboundOperand(resultCalculation);
         for (Map.Entry<Integer, Integer> entry : resultCalculation.getOperandResultMap().entrySet()) {
             if (isMissingParams || entry.getValue() == null) {
@@ -846,11 +899,6 @@ public class TestCalculatedUtil {
      * A calculation that has not written this order's result yet never replaces a
      * value already recorded there with an empty one: that value was entered by
      * hand, and a rule that cannot produce a value has nothing to put in its place.
-     *
-     * <p>
-     * Nor does it write again into a test it wrote that has since been cancelled or
-     * rejected, or that sits on a rejected tube: rewriting it put the test back on
-     * the worklist the lab had taken it off.
      */
     private Analysis createCalculatedResult(ResultCalculation resultCalculation, ResultSet resultSet,
             Calculation calculation, String value, SampleItem home, String systemUserId) {
@@ -859,10 +907,6 @@ public class TestCalculatedUtil {
                 : ruleResultScope.resultTypeForComponent(test.getId(), calculation.getComponentId(),
                         testService.getResultType(test));
         Analysis analysis = null;
-        Result stored = storedResult(resultCalculation);
-        if (stored != null && stored.getAnalysis() != null && !isLive(stored.getAnalysis())) {
-            return null;
-        }
         if (test != null) {
             if (hasUnboundOperand(resultCalculation) && resultCalculation.getResult() == null) {
                 if (Boolean.valueOf(value)) {
@@ -881,7 +925,7 @@ public class TestCalculatedUtil {
                 return null;
             }
             TestResult testResult = getTestResultForCalculation(calculation);
-            Result result = stored;
+            Result result = storedResult(resultCalculation);
             if (result == null) {
                 result = new Result();
             }
