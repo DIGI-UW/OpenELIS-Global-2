@@ -187,6 +187,33 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertTrue(new PrintedReportHarness().render(source.getSample(), outsider).isEmpty());
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aPreliminaryReportNamesWhoReleasedItAndWhen() {
+        var source = em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId());
+        var link = new MicroCaseAnalysis();
+        link.setCaseId(c.getId());
+        link.setAnalysisId(fixtures.createAnalysis(source, fixtures.createCatalogTest()).getId());
+        link.setPlacement("INITIAL");
+        link.setCaseRole(MicroCaseRole.CULTURE);
+        em.persist(link);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var released = versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), writer), writer);
+        em.flush();
+        var harness = new PrintedReportHarness();
+        harness.render(source.getSample(), actor(c.getLabUnitId(), Constants.ROLE_REPORTS));
+        var orders = (Map<String, org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder>) org.springframework.test.util.ReflectionTestUtils
+                .getField(harness, "reportOrders");
+        assertEquals(1, orders.size());
+        assertEquals(
+                List.of(users.getUserById(writer).getNameForDisplay() + ", "
+                        + org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit
+                                .reportTime(released.getReleasedAt())),
+                orders.values().iterator().next().getValidators());
+    }
+
     private static class PrintedReportHarness
             extends org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit {
         List<org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData> render(

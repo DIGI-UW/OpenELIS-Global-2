@@ -100,6 +100,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
     private static final class OrderWork {
         private final List<Analysis> analyses = new ArrayList<>();
         private final Set<String> claimableTestIds = new HashSet<>();
+        private final List<org.openelisglobal.microbiology.form.MicroPatientReportForm.Version> preliminaryReleases = new ArrayList<>();
         private LocalDate releaseDay;
         private boolean pending;
     }
@@ -175,6 +176,11 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                             describeAnalysis(data, analysis, work);
                             reportItems.add(data);
                             currentSampleReportItems.add(data);
+                            if ("PRELIMINARY".equals(microReport.releaseType)) {
+                                microbiologyReports().versions(microReport.caseId).stream()
+                                        .filter(v -> v.number() == microReport.reportVersion).findFirst()
+                                        .ifPresent(work.preliminaryReleases::add);
+                            }
                         }
                         continue;
                     }
@@ -372,6 +378,12 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             String validator = validatorName(analysis);
             if (validator != null) {
                 latestByValidator.merge(validator, released, (a, b) -> a.after(b) ? a : b);
+            }
+        }
+        for (var release : work.preliminaryReleases) {
+            String releaser = userName(release.by());
+            if (releaser != null) {
+                latestByValidator.merge(releaser, release.at(), (a, b) -> a.after(b) ? a : b);
             }
         }
         List<Map.Entry<String, Timestamp>> validators = new ArrayList<>(latestByValidator.entrySet());
