@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -185,6 +186,7 @@ public class PanelConfigurationHandler implements DomainConfigurationHandler {
             rowTransaction.close();
         }
 
+        typeOfSampleService.clearCache();
         DisplayListService.getInstance().refreshLists();
         summary.log(getClass().getSimpleName());
         lastSummary = summary;
@@ -456,6 +458,14 @@ public class PanelConfigurationHandler implements DomainConfigurationHandler {
         return members;
     }
 
+    /**
+     * Adds the listed tests the panel lacks, and puts every listed test at its
+     * place in the {@code tests} column, so a reloaded file that reorders a panel
+     * moves its members as it moves the panel's own sort order (OGC-1794: the
+     * Compliance Report lists a panel's tests by that place). A test listed twice
+     * keeps its first place; a member the file does not list, or one the panel
+     * holds more than once, keeps its place.
+     */
     private void reconcilePanelItems(Panel panel, Map<String, List<Test>> members) {
         List<PanelItem> existing = panelItemService.getPanelItemsForPanel(panel.getId());
 
@@ -467,11 +477,17 @@ public class PanelConfigurationHandler implements DomainConfigurationHandler {
             }
         }
 
+        Set<String> placed = new HashSet<>();
         int position = 0;
         for (List<Test> tests : members.values()) {
             position++;
             for (Test test : tests) {
-                if (existingByTestId.containsKey(test.getId())) {
+                if (!placed.add(test.getId())) {
+                    continue;
+                }
+                PanelItem member = existingByTestId.get(test.getId());
+                if (member != null) {
+                    moveTo(panel, member, position);
                     continue;
                 }
                 PanelItem item = new PanelItem();
@@ -483,9 +499,28 @@ public class PanelConfigurationHandler implements DomainConfigurationHandler {
                 item.setSortOrder(String.valueOf(position));
                 item.setSysUserId("1");
                 panelItemService.insert(item);
-                existingByTestId.put(test.getId(), item);
             }
         }
+    }
+
+    /**
+     * Puts a member at its place in the file. A member the panel holds more than
+     * once is left where it is, before it is touched: the panel item service
+     * refuses its update as a duplicate, which would skip the whole row.
+     */
+    private void moveTo(Panel panel, PanelItem member, int position) {
+        String place = String.valueOf(position);
+        if (member.getSortOrder() != null && place.equals(member.getSortOrder().trim())) {
+            return;
+        }
+        if (panelItemService.duplicatePanelItemExists(member)) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "moveTo", "Panel '" + panel.getPanelName() + "' holds '"
+                    + member.getTest().getDescription() + "' more than once; its place is left as it is.");
+            return;
+        }
+        member.setSortOrder(place);
+        member.setSysUserId("1");
+        panelItemService.update(member);
     }
 
     /**
