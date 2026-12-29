@@ -421,6 +421,49 @@ describe("BatchWorkplan", () => {
       );
     });
 
+    it("presets the order dates and the sort from the address", async () => {
+      renderWithIntl(
+        "/Workplan?fromDate=2026-12-01&toDate=2026-12-29&sort=testName&direction=DESC",
+      );
+      await screen.findByText("DEV-001");
+
+      expect(pendingPageCalls()[0]).toBe(
+        "/rest/batch-workplans/pending-tests/page?page=1&pageSize=20&fromDate=2026-12-01&toDate=2026-12-29&sort=testName&direction=DESC",
+      );
+      expect(screen.getByLabelText("Order date from")).toHaveValue(
+        "12/01/2026",
+      );
+      expect(screen.getByLabelText("Order date to")).toHaveValue("12/29/2026");
+    });
+
+    it("drops a date, sort or priority the list does not know", async () => {
+      renderWithIntl(
+        "/Workplan?fromDate=2026-13-45&toDate=29/12/2026&sort=bogus&direction=DESC&priority=FOO",
+      );
+      await screen.findByText("DEV-001");
+
+      expect(pendingPageCalls()[0]).toBe(
+        "/rest/batch-workplans/pending-tests/page?page=1&pageSize=20",
+      );
+    });
+
+    it("says the pending tests could not be loaded when the request fails", async () => {
+      const pageOf = getFromOpenElisServer.getMockImplementation();
+      getFromOpenElisServer.mockImplementation((url, callback) =>
+        url.includes("pending-tests/page")
+          ? callback(undefined)
+          : pageOf(url, callback),
+      );
+      renderWithIntl();
+
+      expect(
+        await screen.findByText(messages["workplan.batch.pending.loadError"]),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(messages["workplan.batch.pending.empty"]),
+      ).not.toBeInTheDocument();
+    });
+
     it("asks for the whole pool when the address presets nothing", async () => {
       renderWithIntl("/Workplan");
       await screen.findByText("DEV-001");

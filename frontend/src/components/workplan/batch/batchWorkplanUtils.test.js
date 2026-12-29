@@ -1,5 +1,7 @@
 import {
   isCurrentMinute,
+  isoDatePreset,
+  isoTextToDisplayDate,
   loadPrintRows,
   printListQuery,
   toLocalDateTime,
@@ -26,6 +28,26 @@ describe("bench QC time", () => {
     expect(isCurrentMinute("11/25/2026", "07:26", "en-US", now)).toBe(true);
     expect(isCurrentMinute("11/25/2026", "07:25", "en-US", now)).toBe(false);
     expect(isCurrentMinute("11/24/2026", "07:26", "en-US", now)).toBe(false);
+  });
+});
+
+describe("order date presets from the page address (OGC-1807)", () => {
+  it("keeps a real yyyy-MM-dd date", () => {
+    expect(isoDatePreset("2026-12-01")).toBe("2026-12-01");
+  });
+
+  it("drops what is not a real yyyy-MM-dd date", () => {
+    expect(isoDatePreset("2026-13-45")).toBe("");
+    expect(isoDatePreset("2026-02-30")).toBe("");
+    expect(isoDatePreset("29/12/2026")).toBe("");
+    expect(isoDatePreset("")).toBe("");
+    expect(isoDatePreset(undefined)).toBe("");
+  });
+
+  it("shows a preset date in the site's format", () => {
+    expect(isoTextToDisplayDate("2026-12-01", "en-US")).toBe("12/01/2026");
+    expect(isoTextToDisplayDate("2026-12-01", "fr-FR")).toBe("01/12/2026");
+    expect(isoTextToDisplayDate("", "fr-FR")).toBe("");
   });
 });
 

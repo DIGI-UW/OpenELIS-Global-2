@@ -68,6 +68,16 @@ describe("BatchWorkplanPrint follows the Workplan print settings (OGC-1807)", ()
     ).toBeInTheDocument();
   });
 
+  it("says what the nonconforming marker means, as the printed list does", async () => {
+    renderPrint({});
+
+    const legend = await screen.findByTestId("workplan-print-legend");
+    expect(legend).toHaveTextContent(messages["result.nonconforming.item"]);
+    expect(
+      screen.queryByTestId("workplan-print-total"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the subject number, next visit and a Result column when on", async () => {
     renderPrint({
       SUBJECT_ON_WORKPLAN: "true",

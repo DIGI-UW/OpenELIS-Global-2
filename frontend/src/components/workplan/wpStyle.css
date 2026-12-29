@@ -256,6 +256,38 @@ tr.oddRowHead {
   .workplan-print__removed {
     display: none;
   }
+
+  /* A portrait A4 sheet leaves about 718px; Carbon's scrolling table wrapper
+     would clip the columns past it, so the printout drops the page padding,
+     tightens the cells and lets names and tests wrap at their spaces. */
+  .batch-workplan-print {
+    padding: 0;
+  }
+
+  .batch-workplan-print .cds--data-table-content {
+    overflow: visible;
+  }
+
+  .batch-workplan-print .cds--data-table th,
+  .batch-workplan-print .cds--data-table td {
+    block-size: auto;
+    font-size: 0.6875rem;
+    line-height: 0.875rem;
+    padding: 0.25rem;
+    white-space: normal;
+  }
+
+  .batch-workplan-print .cds--data-table td.workplan-print__nowrap {
+    white-space: nowrap;
+  }
+
+  .batch-workplan-print .workplan-print__marker {
+    inline-size: 1.25rem;
+  }
+
+  .batch-workplan-print .batch-workplan-print__blank {
+    min-inline-size: 6rem;
+  }
 }
 
 .batch-workplan__notification-link {

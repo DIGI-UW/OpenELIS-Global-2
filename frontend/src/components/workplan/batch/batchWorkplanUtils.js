@@ -91,6 +91,23 @@ export const displayDateToIso = (text, dateLocale) => {
 export const isoToDisplayDate = (date, dateLocale) =>
   date ? format(date, displayPattern(dateLocale)) : "";
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A yyyy-MM-dd date from a page address, or "" when it is not a real date. */
+export const isoDatePreset = (value) => {
+  if (!ISO_DATE.test(value || "")) {
+    return "";
+  }
+  const parsed = parse(value, "yyyy-MM-dd", labNow());
+  return isValid(parsed) && format(parsed, "yyyy-MM-dd") === value ? value : "";
+};
+
+/** A yyyy-MM-dd date in the site's display format, or "" when there is none. */
+export const isoTextToDisplayDate = (value, dateLocale) =>
+  value
+    ? isoToDisplayDate(parse(value, "yyyy-MM-dd", labNow()), dateLocale)
+    : "";
+
 /**
  * The LocalDateTime the bench QC capture expects ("yyyy-MM-ddTHH:mm:00"), from
  * a display date and an HH:mm time, or null when either is incomplete.

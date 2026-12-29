@@ -17,6 +17,9 @@ export const NONCONFORMING_ICON = `${config.serverBaseUrl}/images/nonconforming.
 
 const isOn = (value) => String(value).toLowerCase() === "true";
 
+/** A lab number's hyphens would let it wrap; a printout keeps it whole. */
+const NO_WRAP = "workplan-print__nowrap";
+
 /**
  * The three Workplan print settings (OGC-1807 FR-A6): the subject number in
  * place of the patient's name, the next visit date, and a blank Result column
@@ -125,7 +128,7 @@ export default function WorkplanPrintTable({
                   <img src={NONCONFORMING_ICON} alt={nonconformingLabel} />
                 )}
               </TableCell>
-              <TableCell>
+              <TableCell className={NO_WRAP}>
                 {convertAlphaNumLabNumForDisplay(row.accessionNumber)}
               </TableCell>
               <TableCell>
@@ -151,8 +154,8 @@ export default function WorkplanPrintTable({
 }
 
 /**
- * The count of tests going on the paper and what the nonconforming marker
- * means, as the legacy workplan showed above its table.
+ * What the nonconforming marker means, and the count of tests going on the
+ * paper when one is given, as the legacy workplan showed above its table.
  */
 export function WorkplanPrintLegend({ total }) {
   const intl = useIntl();
@@ -161,9 +164,11 @@ export function WorkplanPrintLegend({ total }) {
   });
   return (
     <p className="workplan-print__legend" data-testid="workplan-print-legend">
-      <span data-testid="workplan-print-total">
-        <FormattedMessage id="label.total.tests" /> = {total}
-      </span>
+      {total !== undefined && (
+        <span data-testid="workplan-print-total">
+          <FormattedMessage id="label.total.tests" /> = {total}
+        </span>
+      )}
       <span>
         <img src={NONCONFORMING_ICON} alt="" /> = {nonconformingLabel}
       </span>

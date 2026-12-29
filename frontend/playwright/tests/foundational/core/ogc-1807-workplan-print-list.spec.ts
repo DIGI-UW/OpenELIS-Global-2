@@ -27,7 +27,11 @@ async function pendingRow(page: Page, accession: string) {
   expect(response.status()).toBe(200);
   const body = await response.json();
   expect(body.total, `pending rows for ${accession}`).toBe(1);
-  return body.items[0] as { analysisId: string; testSectionId: string };
+  return body.items[0] as {
+    analysisId: string;
+    testSectionId: string;
+    orderDateForDisplay: string;
+  };
 }
 
 async function openWorkplan(page: Page, address: string) {
@@ -181,6 +185,54 @@ test.describe("OGC-1807 workplan print list", () => {
       await expect(page).toHaveURL(
         new RegExp(`/Workplan\\?search=${hematology}`),
       );
+    });
+
+    await test.step("UI: Back returns to the same list, order date and sort included", async () => {
+      await openWorkplan(page, "/Workplan");
+      await searchFor(page, hematology);
+      const fromField = page.getByRole("main").getByLabel("Order date from");
+      const dated = page.waitForResponse(
+        (response) =>
+          response.url().includes("/pending-tests/page") &&
+          response.url().includes("fromDate="),
+      );
+      await fromField.fill(hematologyRow.orderDateForDisplay);
+      await dated;
+      const sorted = page.waitForResponse(
+        (response) =>
+          response.url().includes("/pending-tests/page") &&
+          response.url().includes("sort=testName"),
+      );
+      await page
+        .getByRole("main")
+        .getByRole("columnheader", { name: "Test" })
+        .getByRole("button")
+        .click();
+      await sorted;
+
+      await page
+        .getByRole("main")
+        .getByRole("button", { name: "Print list (1)" })
+        .click();
+      await expect(page).toHaveURL(/\/Workplan\/print\?.*fromDate=.*sort=/);
+      await expect(
+        page.getByTestId(`workplan-print-row-${hematologyRow.analysisId}`),
+      ).toBeVisible({ timeout: LONG_TIMEOUT });
+
+      const reloaded = page.waitForResponse(
+        (response) =>
+          response.url().includes("/pending-tests/page") &&
+          response.url().includes("fromDate=") &&
+          response.url().includes("sort=testName&direction=ASC"),
+      );
+      await page.getByRole("button", { name: "Back to Workplan" }).click();
+      await reloaded;
+      await expect(
+        page.getByRole("main").getByLabel("Order date from"),
+      ).toHaveValue(hematologyRow.orderDateForDisplay);
+      await expect(
+        page.getByRole("main").getByLabel(`Select ${hematology}`),
+      ).toBeAttached({ timeout: LONG_TIMEOUT });
     });
   });
 });

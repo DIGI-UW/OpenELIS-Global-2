@@ -3,6 +3,7 @@ import {
   Button,
   Checkbox,
   FilterableMultiSelect,
+  InlineNotification,
   Pagination,
   Select,
   SelectItem,
@@ -28,6 +29,8 @@ import {
   BATCH_ENDPOINT,
   MAX_BATCH_NAME_LENGTH,
   displayDateToIso,
+  isoDatePreset,
+  isoTextToDisplayDate,
   priorityTagType,
 } from "./batchWorkplanUtils";
 
@@ -53,28 +56,52 @@ const EMPTY_PAGE = {
   priorities: [],
 };
 
+const NO_SORT = { key: null, direction: "NONE" };
+
 const nextSort = (current, key) => {
   if (current.key !== key) return { key, direction: "ASC" };
   if (current.direction === "ASC") return { key, direction: "DESC" };
-  return { key: null, direction: "NONE" };
+  return NO_SORT;
 };
+
+/** A sort preset from the page address (OGC-1807), when the list knows it. */
+const presetSort = (key, direction) =>
+  COLUMNS.some((column) => column.key === key) &&
+  (direction === "ASC" || direction === "DESC")
+    ? { key, direction }
+    : NO_SORT;
 
 /** Carbon repeats the current selection when a filter's options refresh. */
 const sameSelection = (next, current) =>
   next.length === current.length &&
   next.every((item, index) => item.id === current[index].id);
 
-const NUMERIC_ID = /^\d+$/;
-const PRIORITY = /^[A-Z_]+$/;
+/** The order priorities the server knows (OrderPriority). */
+const PRIORITIES = ["ROUTINE", "ASAP", "STAT", "TIMED", "FUTURE_STAT"];
+
+const isNumericId = (value) => /^\d+$/.test(value);
+const isPriority = (value) => PRIORITIES.includes(value);
 
 /**
  * A filter preset from the page address (OGC-1807), kept by id until the
- * filter's options arrive with its name.
+ * filter's options arrive with its name. A value the filter cannot hold is
+ * dropped; an id no pending test has stays, and the list shows none.
  */
-const presetItems = (values, pattern) =>
-  Array.from(
-    new Set((values || []).filter((value) => pattern.test(value))),
-  ).map((id) => ({ id, name: id, preset: true }));
+const presetItems = (values, accepts) =>
+  Array.from(new Set((values || []).filter(accepts))).map((id) => ({
+    id,
+    name: id,
+    preset: true,
+  }));
+
+/**
+ * The date pickers keep what they were mounted with, so a preset date remounts
+ * its picker once the site's date format is known.
+ */
+const datePickerKey = (name, typed, dateLocale) =>
+  typed === null
+    ? `${name}-preset-${dateLocale || ""}`
+    : `${name}-${typed === "" ? "empty" : "set"}`;
 
 /** A preset item shows as its option once the options name it. */
 const withOptionNames = (selected, options) => {
@@ -116,29 +143,34 @@ export default function PendingTestsPanel({
     (presets.search || "").trim(),
   );
   const [testFilter, setTestFilter] = useState(() =>
-    presetItems(presets.testId, NUMERIC_ID),
+    presetItems(presets.testId, isNumericId),
   );
   const [panelFilter, setPanelFilter] = useState(() =>
-    presetItems(presets.panelId, NUMERIC_ID),
+    presetItems(presets.panelId, isNumericId),
   );
   const [unitFilter, setUnitFilter] = useState(() =>
-    presetItems(presets.testSectionId, NUMERIC_ID),
+    presetItems(presets.testSectionId, isNumericId),
   );
   const [priorityFilter, setPriorityFilter] = useState(() =>
-    presetItems(presets.priority, PRIORITY).map((item) => ({
+    presetItems(presets.priority, isPriority).map((item) => ({
       id: item.id,
       name: intl.formatMessage({ id: `sample.priority.${item.id}` }),
     })),
   );
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [sort, setSort] = useState({ key: null, direction: "NONE" });
+  const [fromPreset] = useState(() => isoDatePreset(presets.fromDate));
+  const [toPreset] = useState(() => isoDatePreset(presets.toDate));
+  const [fromDate, setFromDate] = useState(null);
+  const [toDate, setToDate] = useState(null);
+  const [sort, setSort] = useState(() =>
+    presetSort(presets.sort, presets.direction),
+  );
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [batchName, setBatchName] = useState("");
   const [targetBatchId, setTargetBatchId] = useState("");
   const [pageData, setPageData] = useState(EMPTY_PAGE);
   const [fetching, setFetching] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const latestRequest = useRef(0);
 
   useEffect(() => {
@@ -151,8 +183,12 @@ export default function PendingTestsPanel({
     return () => clearTimeout(timer);
   }, [search, searchTerm]);
 
-  const fromIso = displayDateToIso(fromDate, dateLocale);
-  const toIso = displayDateToIso(toDate, dateLocale);
+  const fromText = fromDate ?? isoTextToDisplayDate(fromPreset, dateLocale);
+  const toText = toDate ?? isoTextToDisplayDate(toPreset, dateLocale);
+  const fromIso =
+    fromDate === null ? fromPreset : displayDateToIso(fromDate, dateLocale);
+  const toIso =
+    toDate === null ? toPreset : displayDateToIso(toDate, dateLocale);
 
   const listQuery = useMemo(() => {
     const params = new URLSearchParams();
@@ -196,11 +232,9 @@ export default function PendingTestsPanel({
           // An answer to a query the user has since changed is dropped.
           if (request !== latestRequest.current) return;
           setFetching(false);
-          setPageData(
-            res && Array.isArray(res.items)
-              ? { ...EMPTY_PAGE, ...res }
-              : EMPTY_PAGE,
-          );
+          const answered = Boolean(res && Array.isArray(res.items));
+          setLoadFailed(!answered);
+          setPageData(answered ? { ...EMPTY_PAGE, ...res } : EMPTY_PAGE);
         },
       );
     }, 0);
@@ -360,9 +394,9 @@ export default function PendingTestsPanel({
         )}
         <CustomDatePicker
           id="batch-filter-from"
-          key={`from-${fromDate === "" ? "empty" : "set"}`}
+          key={datePickerKey("from", fromDate, dateLocale)}
           labelText={intl.formatMessage({ id: "workplan.batch.filter.from" })}
-          value={fromDate}
+          value={fromText}
           onChange={(value) => {
             setFromDate(value);
             setPage(1);
@@ -370,9 +404,9 @@ export default function PendingTestsPanel({
         />
         <CustomDatePicker
           id="batch-filter-to"
-          key={`to-${toDate === "" ? "empty" : "set"}`}
+          key={datePickerKey("to", toDate, dateLocale)}
           labelText={intl.formatMessage({ id: "workplan.batch.filter.to" })}
-          value={toDate}
+          value={toText}
           onChange={(value) => {
             setToDate(value);
             setPage(1);
@@ -488,6 +522,14 @@ export default function PendingTestsPanel({
         </div>
       )}
 
+      {loadFailed && !fetching && (
+        <InlineNotification
+          kind="error"
+          lowContrast
+          hideCloseButton
+          title={intl.formatMessage({ id: "workplan.batch.pending.loadError" })}
+        />
+      )}
       <Table size="sm" useZebraStyles>
         <TableHead>
           <TableRow>
@@ -563,7 +605,7 @@ export default function PendingTestsPanel({
               </TableCell>
             </TableRow>
           ))}
-          {paged.length === 0 && !fetching && (
+          {paged.length === 0 && !fetching && !loadFailed && (
             <TableRow>
               <TableCell colSpan={COLUMNS.length + 2}>
                 <FormattedMessage id="workplan.batch.pending.empty" />

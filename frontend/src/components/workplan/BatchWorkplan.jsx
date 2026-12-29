@@ -44,9 +44,10 @@ import "./wpStyle.css";
 /**
  * The batch workplan (OGC-427): Pending Tests to group work into batches, and
  * Batches to set each one up with a reagent lot, check its QC and release it
- * for printing. The address may preset Pending Tests' search and its testId,
- * panelId, testSectionId and priority filters (OGC-1807), as a printed list's
- * way back and the retired workplan pages' addresses do.
+ * for printing. The address may preset Pending Tests' search, its testId,
+ * panelId, testSectionId and priority filters, its order dates (fromDate,
+ * toDate) and its sort (sort, direction) (OGC-1807), as a printed list's way
+ * back and the retired workplan pages' addresses do.
  */
 export default function BatchWorkplan() {
   const intl = useIntl();
@@ -59,6 +60,10 @@ export default function BatchWorkplan() {
       testSectionId: query.getAll("testSectionId"),
       priority: query.getAll("priority"),
       search: query.get("search") || "",
+      fromDate: query.get("fromDate") || "",
+      toDate: query.get("toDate") || "",
+      sort: query.get("sort") || "",
+      direction: query.get("direction") || "",
     };
   });
   const { userSessionDetails } = useContext(UserSessionDetailsContext) || {};

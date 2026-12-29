@@ -15,7 +15,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { useParams } from "react-router-dom";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import { BATCH_ENDPOINT, formatDateTime } from "./batchWorkplanUtils";
-import WorkplanPrintTable from "./WorkplanPrintTable";
+import WorkplanPrintTable, { WorkplanPrintLegend } from "./WorkplanPrintTable";
 import "../wpStyle.css";
 
 /**
@@ -172,6 +172,7 @@ export default function BatchWorkplanPrint() {
           values={{ count: batch.itemCount }}
         />
       </h3>
+      <WorkplanPrintLegend />
       <WorkplanPrintTable rows={batch.items || []} />
     </div>
   );
