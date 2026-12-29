@@ -50,13 +50,13 @@ public class ContainerTypeServiceImpl implements ContainerTypeService {
                 .filter(type -> StringUtils.isBlank(category) || category.equalsIgnoreCase(type.getCategory()))
                 .filter(type -> needle.isEmpty() || matches(type, needle))
                 .sorted(Comparator.comparing(ContainerType::getName, String.CASE_INSENSITIVE_ORDER))
-                .map(type -> toView(type, containerTypeDAO.countSamplesUsing(type.getName()))).toList();
+                .map(type -> toView(type, containerTypeDAO.countSamplesUsing(type))).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ContainerTypeView> get(Long id) {
-        return find(id).map(type -> toView(type, containerTypeDAO.countSamplesUsing(type.getName())));
+        return find(id).map(type -> toView(type, containerTypeDAO.countSamplesUsing(type)));
     }
 
     @Override
@@ -67,6 +67,9 @@ public class ContainerTypeServiceImpl implements ContainerTypeService {
         String code = StringUtils.trimToEmpty(form.code()).toUpperCase(Locale.ROOT);
         if (StringUtils.isBlank(form.name())) {
             throw new ContainerTypeRefusedException("name", "nameRequired");
+        }
+        if (type.getId() != null && !code.equals(type.getCode()) && codeLocked(type)) {
+            throw new ContainerTypeRefusedException("code", "codeLocked");
         }
         if (!CODE.matcher(code).matches()) {
             throw new ContainerTypeRefusedException("code", "codeInvalid");
@@ -133,14 +136,14 @@ public class ContainerTypeServiceImpl implements ContainerTypeService {
         } else {
             containerTypeDAO.update(type);
         }
-        return toView(type, containerTypeDAO.countSamplesUsing(type.getName()));
+        return toView(type, containerTypeDAO.countSamplesUsing(type));
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ContainerTypeUsage> usage(Long id) {
         return find(id).map(type -> new ContainerTypeUsage(testContainerService.testNamesUsing(type.getId()),
-                containerTypeDAO.countSamplesUsing(type.getName())));
+                containerTypeDAO.countSamplesUsing(type)));
     }
 
     @Override
@@ -157,8 +160,18 @@ public class ContainerTypeServiceImpl implements ContainerTypeService {
             type.setEdited(true);
             type.setSysUserId(sysUserId);
             containerTypeDAO.update(type);
-            return toView(type, containerTypeDAO.countSamplesUsing(type.getName()));
+            return toView(type, containerTypeDAO.countSamplesUsing(type));
         });
+    }
+
+    /**
+     * A container linked to an entry of the Sample Container list keeps its code:
+     * the code is the link to the entry, whose words the environmental lane
+     * records, and the import would add an entry that no code links as a second
+     * container.
+     */
+    private boolean codeLocked(ContainerType type) {
+        return containerTypeDAO.isSampleContainerEntryCode(type.getCode());
     }
 
     private Optional<ContainerType> find(Long id) {
@@ -183,7 +196,7 @@ public class ContainerTypeServiceImpl implements ContainerTypeService {
                 type.getAdditive(), type.getMaterial(), type.getNominalVolume(), type.getVolumeUnit(),
                 type.getCapColourHex(), type.getCapColourName(), type.getStandardCode(), type.isActive(), domains,
                 sampleTypes, samplesUsing,
-                type.getId() == null ? 0 : expectedContainerDAO.testIdsUsing(type.getId()).size());
+                type.getId() == null ? 0 : expectedContainerDAO.testIdsUsing(type.getId()).size(), codeLocked(type));
     }
 
     /** A value longer than its column is refused on its field, never stored. */

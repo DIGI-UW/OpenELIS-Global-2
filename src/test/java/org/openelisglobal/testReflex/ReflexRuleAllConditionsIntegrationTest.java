@@ -1,0 +1,284 @@
+package org.openelisglobal.testReflex;
+
+import static org.junit.Assert.assertEquals;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.UUID;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.testreflex.action.util.TestReflexBean;
+import org.openelisglobal.testreflex.action.util.TestReflexUtil;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * A reflex rule set to ALL adds its test when every condition holds on the same
+ * order. Results of other orders saved together with it do not count, and the
+ * order's own results count whether they were saved now or earlier.
+ */
+public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensitiveTest {
+
+    private static final long FIRST = 96411L;
+    private static final long SECOND = 96412L;
+    private static final long ADDED = 96413L;
+    private static final long SPECIMEN = 96414L;
+    private static final long ANALYTE = 96415L;
+    private static final int RULE = 96416;
+
+    @Autowired
+    private ResultService resultService;
+    @Autowired
+    private SampleService sampleService;
+    @Autowired
+    private IStatusService statusService;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private javax.sql.DataSource dataSource;
+
+    private JdbcTemplate jdbc;
+    private String userId;
+
+    @Before
+    @Override
+    public void setUp() throws Exception {
+        super.setUp();
+        jdbc = new JdbcTemplate(dataSource);
+        cleanup();
+        userId = jdbc.queryForObject("SELECT min(id)::text FROM clinlims.system_user", String.class);
+        ensureAnalysisStatuses();
+        seedCatalogue();
+        seedRule();
+    }
+
+    @After
+    public void tearDown() {
+        cleanup();
+    }
+
+    @Test
+    public void conditionsMetByTwoDifferentOrdersDoNotAddTheTest() {
+        long firstOrder = newOrder();
+        long secondOrder = newOrder();
+        save(result(firstOrder, FIRST, "20"), result(firstOrder, SECOND, "35"), result(secondOrder, FIRST, "35"),
+                result(secondOrder, SECOND, "20"));
+
+        assertEquals("only the first condition holds on this order", 0, addedTests(firstOrder));
+        assertEquals("only the second condition holds on this order", 0, addedTests(secondOrder));
+    }
+
+    @Test
+    public void conditionsMetByOneOrderSavedTogetherAddTheTestOnce() {
+        long order = newOrder();
+        save(result(order, FIRST, "20"), result(order, SECOND, "20"));
+
+        assertEquals(1, addedTests(order));
+    }
+
+    @Test
+    public void conditionsMetByOneOrderSavedOneAfterTheOtherAddTheTestOnce() {
+        long order = newOrder();
+        save(result(order, FIRST, "20"));
+        assertEquals("the second condition is not known yet", 0, addedTests(order));
+
+        save(result(order, SECOND, "20"));
+        assertEquals(1, addedTests(order));
+    }
+
+    @Test
+    public void oneConditionOutOfTwoDoesNotAddTheTest() {
+        long order = newOrder();
+        save(result(order, FIRST, "20"), result(order, SECOND, "35"));
+
+        assertEquals(0, addedTests(order));
+    }
+
+    @Test
+    public void twoConditionsOnTheSameTestMustBothHold() {
+        clearConditions();
+        condition(FIRST, FIRST, "GREATER_THAN", "10");
+        condition(SECOND, FIRST, "LESS_THAN", "20");
+
+        long below = newOrder();
+        save(result(below, FIRST, "5"));
+        assertEquals("5 is below 20 but not above 10", 0, addedTests(below));
+
+        long between = newOrder();
+        save(result(between, FIRST, "15"));
+        assertEquals(1, addedTests(between));
+    }
+
+    @Test
+    public void anEarlierResultThatIsNotANumberMeetsNoConditionAndDoesNotStopTheSave() {
+        long order = newOrder();
+        result(order, FIRST, "<5");
+        save(result(order, SECOND, "20"));
+
+        assertEquals(0, addedTests(order));
+    }
+
+    @Test
+    public void aRejectedResultDoesNotMeetACondition() {
+        for (AnalysisStatus rejected : new AnalysisStatus[] { AnalysisStatus.TechnicalRejected,
+                AnalysisStatus.BiologistRejected, AnalysisStatus.SampleRejected, AnalysisStatus.Canceled }) {
+            long order = newOrder();
+            String first = result(order, FIRST, "20");
+            jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = (SELECT analysis_id FROM"
+                    + " clinlims.result WHERE id = ?::numeric)", statusService.getStatusID(rejected), first);
+            save(result(order, SECOND, "20"));
+
+            assertEquals(rejected.name(), 0, addedTests(order));
+        }
+    }
+
+    private void save(String... resultIds) {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            List<TestReflexBean> beans = new ArrayList<>();
+            for (String id : resultIds) {
+                TestReflexBean bean = new TestReflexBean();
+                bean.setResult(resultService.get(id));
+                bean.setSample(bean.getResult().getAnalysis().getSampleItem().getSample());
+                bean.setTriggersToSelectedReflexesMap(new HashMap<>());
+                beans.add(bean);
+            }
+            new TestReflexUtil().addNewTestsToDBForReflexTests(beans, userId);
+        });
+    }
+
+    private int addedTests(long order) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analysis a JOIN clinlims.sample_item si"
+                        + " ON si.id = a.sampitem_id WHERE si.samp_id = ? AND a.test_id = ?",
+                Integer.class, order, ADDED);
+    }
+
+    private long newOrder() {
+        long sample = next("sample_seq");
+        jdbc.update("INSERT INTO clinlims.sample (id, accession_number, entered_date, received_date, is_confirmation,"
+                + " domain) VALUES (?, ?, NOW(), NOW(), false, 'H')", sample, "ALLRULE" + sample);
+        jdbc.update(
+                "INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id)"
+                        + " VALUES (?, 1, ?::numeric, ?, ?::numeric)",
+                next("sample_item_seq"), statusService.getStatusID(AnalysisStatus.NotStarted), sample, SPECIMEN);
+        return sample;
+    }
+
+    private String result(long order, long test, String value) {
+        long analysis = next("analysis_seq");
+        jdbc.update(
+                "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, revision, analysis_type,"
+                        + " started_date, is_reportable, lastupdated) SELECT ?, si.id, ?, ?::numeric, 1, 'ROUTINE',"
+                        + " NOW(), 'Y', NOW() FROM clinlims.sample_item si WHERE si.samp_id = ?",
+                analysis, test, statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), order);
+        long result = next("result_seq");
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, analyte_id,"
+                + " sort_order, lastupdated) SELECT ?, ?, tr.id, 'N', ?, ?, 0, NOW() FROM clinlims.test_result tr"
+                + " WHERE tr.test_id = ?", result, analysis, value, ANALYTE, test);
+        return String.valueOf(result);
+    }
+
+    private void seedCatalogue() {
+        long specimenName = localization("AllRuleIT swab");
+        jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                + " sort_order, name_localization_id, lastupdated) VALUES (?, 'AllRuleIT swab', 'H', 'ARI', true,"
+                + " 9641, ?, NOW())", SPECIMEN, specimenName);
+        for (long test : new long[] { FIRST, SECOND, ADDED }) {
+            long name = localization("AllRuleIT" + test);
+            jdbc.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
+                    + " name_localization_id, reporting_name_localization_id) VALUES (?, ?, ?, 'Y', ?, NOW(), ?, ?)",
+                    test, "AllRuleIT" + test, "all rule it " + test, UUID.randomUUID().toString(), name, name);
+            jdbc.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
+                    + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)", SPECIMEN, test);
+            jdbc.update("INSERT INTO clinlims.test_result (id, test_id, tst_rslt_type, sort_order, is_active,"
+                    + " lastupdated) VALUES (?, ?, 'N', 1, true, NOW())", next("test_result_seq"), test);
+        }
+    }
+
+    /** ALL of: FIRST below 25, SECOND below 25. Then add ADDED. */
+    private void seedRule() {
+        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, 'AllRuleIT', 'Y',"
+                + " NOW())", ANALYTE);
+        jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
+                + " VALUES (?, 'AllRuleIT', 'ALL', true, true, ?)", RULE, (int) ANALYTE);
+        condition(FIRST, FIRST, "LESS_THAN", "25");
+        condition(SECOND, SECOND, "LESS_THAN", "25");
+    }
+
+    /** The condition, its test analyte and its reflex row share one id. */
+    private void condition(long id, long test, String relation, String value) {
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", id, test, ANALYTE);
+        jdbc.update(
+                "INSERT INTO clinlims.reflex_rule_condition (id, sample_id, test_name, test_id, relation, value,"
+                        + " reflex_rule_id, test_analyte_id) VALUES (?, ?, 'AllRuleIT', ?, ?, ?, ?, ?)",
+                (int) id, String.valueOf(SPECIMEN), String.valueOf(test), relation, value, RULE, (int) id);
+        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
+                + " SELECT ?, ?, tr.id, ?, ?, ?, ?, ?, ?, NOW() FROM clinlims.test_result tr WHERE tr.test_id = ?", id,
+                test, ADDED, relation, value, SPECIMEN, SPECIMEN, id, test);
+    }
+
+    private void clearConditions() {
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?)", FIRST, SECOND);
+        jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", RULE);
+        jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", FIRST, SECOND);
+    }
+
+    private long localization(String value) {
+        long id = next("localization_seq");
+        jdbc.update("INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, 'AllRuleIT', NOW())",
+                id);
+        jdbc.update("INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated)"
+                + " VALUES (nextval('clinlims.localization_value_seq'), ?, 'en', ?, NOW())", id, value);
+        return id;
+    }
+
+    private void ensureAnalysisStatuses() {
+        for (String name : Arrays.asList("Not Tested", "Test Canceled", "Technical Acceptance", "Technical Rejected",
+                "Biologist Rejection", "Sample Rejected", "Finalized")) {
+            jdbc.update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, name, is_active,"
+                    + " lastupdated) SELECT (SELECT COALESCE(MAX(id), 0) + 1 FROM clinlims.status_of_sample), ?, '1',"
+                    + " 'ANALYSIS', ?, 'Y', NOW() WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample WHERE"
+                    + " status_type = 'ANALYSIS' AND name = ?)", name, name, name);
+        }
+        statusService.refreshCache();
+    }
+
+    private long next(String sequence) {
+        return jdbc.queryForObject("SELECT nextval('clinlims." + sequence + "')", Long.class);
+    }
+
+    private void cleanup() {
+        String samples = "(SELECT id FROM clinlims.sample WHERE accession_number LIKE 'ALLRULE%')";
+        String analyses = "(SELECT a.id FROM clinlims.analysis a JOIN clinlims.sample_item si ON si.id = a.sampitem_id"
+                + " WHERE si.samp_id IN " + samples + ")";
+        jdbc.update("DELETE FROM clinlims.note WHERE reference_id IN " + analyses);
+        jdbc.update("UPDATE clinlims.analysis SET parent_analysis_id = NULL, parent_result_id = NULL WHERE id IN "
+                + analyses);
+        jdbc.update("DELETE FROM clinlims.result WHERE analysis_id IN " + analyses);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id IN " + analyses);
+        jdbc.update("DELETE FROM clinlims.sample_item WHERE samp_id IN " + samples);
+        jdbc.update("DELETE FROM clinlims.sample WHERE id IN " + samples);
+        clearConditions();
+        jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id = ?", RULE);
+        jdbc.update("DELETE FROM clinlims.analyte WHERE id = ?", ANALYTE);
+        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
+        jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
+        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", FIRST, SECOND, ADDED);
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);
+        jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
+                + " clinlims.localization WHERE description = 'AllRuleIT')");
+        jdbc.update("DELETE FROM clinlims.localization WHERE description = 'AllRuleIT'");
+    }
+}

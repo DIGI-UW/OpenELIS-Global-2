@@ -136,10 +136,24 @@ public class AnalyzerBridgeContractConsumerTest {
     public void shippedProfilesLabelTheirConnectionFieldsWithMessagesOe2Has() throws IOException {
         JsonNode messages = JSON.readTree(Path.of("frontend", "src", "languages", "en.json").toFile());
         Path profiles = Path.of("tools", "openelis-analyzer-bridge", "src", "main", "resources", "analyzer-profiles");
+        // A profile may name a standard field by its key alone; the Bridge fills in the
+        // rest from this contract file.
+        JsonNode standardFields = JSON.readTree(CONTRACT_ROOT.resolve("standard-connection-fields.json").toFile());
         Set<String> missing = new java.util.TreeSet<>();
         try (var files = Files.list(profiles)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".json")).toList()) {
-                for (JsonNode field : JSON.readTree(file.toFile()).path("connectionFields")) {
+            List<Path> shipped = files.filter(path -> path.toString().endsWith(".json")).toList();
+            assertFalse("no shipped profiles in " + profiles, shipped.isEmpty());
+            for (Path file : shipped) {
+                JsonNode stated = JSON.readTree(file.toFile()).path("connectionFields");
+                assertFalse(file.getFileName() + " states no connection fields", stated.isEmpty());
+                for (JsonNode entry : stated) {
+                    String fieldKey = entry.path("key").asText();
+                    JsonNode field = entry.size() > 1 ? entry
+                            : StreamSupport.stream(standardFields.spliterator(), false)
+                                    .filter(standard -> fieldKey.equals(standard.path("key").asText())).findFirst()
+                                    .orElseThrow(() -> new AssertionError(
+                                            file.getFileName() + " names no standard field: " + fieldKey));
+                    assertTrue(file.getFileName() + " " + fieldKey + " has no label", field.hasNonNull("labelKey"));
                     List<JsonNode> labelled = new java.util.ArrayList<>(List.of(field));
                     field.path("choices").forEach(labelled::add);
                     for (JsonNode node : labelled) {
