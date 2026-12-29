@@ -372,6 +372,33 @@ it("keeps Open amendment disabled while the browser is offline", async () => {
     onLine.mockRestore();
   }
 });
+it("still updates the case when only the history reload fails after an action", async () => {
+  const user = userEvent.setup();
+  const service = baseService();
+  const onCaseUpdated = vi.fn().mockResolvedValue();
+  service.openCaseAmendment.mockResolvedValue({
+    id: "amendment-1",
+    sequenceNumber: 1,
+    status: "OPEN",
+    reason: "Seen",
+  });
+  service.getCaseAmendments
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error("request failed"));
+  renderPanel({ service, onCaseUpdated });
+
+  await user.type(await screen.findByLabelText("Amendment reason"), "Seen");
+  await user.click(screen.getByRole("button", { name: "Open amendment" }));
+
+  await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
+  expect(
+    screen.getByText(messages["microbiology.case.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.amendment.actionError"]),
+  ).not.toBeInTheDocument();
+});
+
 it("says the amendment history could not be loaded instead of an action failure", async () => {
   const service = baseService();
   service.getCaseAmendments.mockRejectedValue(new Error("offline"));
