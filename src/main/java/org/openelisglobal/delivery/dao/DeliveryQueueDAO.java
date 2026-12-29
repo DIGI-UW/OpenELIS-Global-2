@@ -5,6 +5,7 @@ import java.util.List;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationLog;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel.ChannelStatus;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 
 /**
  * The outbox side of the notification log: claiming due channel rows for one
@@ -49,6 +50,20 @@ public interface DeliveryQueueDAO {
 
     /** Recomputes the parent's overall status from its channel rows. */
     void refreshOverallStatus(Long logId);
+
+    /**
+     * Holds the caller's transaction on one reference (a lab number) until it ends,
+     * so two saves that finish together cannot both queue a message meant to go
+     * once.
+     */
+    void lockReference(String referenceAccession);
+
+    /**
+     * Whether a message with this product and event was already written for this
+     * reference, to this kind of recipient, on this channel, whatever became of it.
+     */
+    boolean exists(NotificationLog.Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel);
 
     /** Rows matching the Sent Messages filters, newest first, one page. */
     List<NotificationLog> search(DeliveryQueueSearch search, int page, int pageSize);

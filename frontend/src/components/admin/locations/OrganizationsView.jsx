@@ -935,7 +935,7 @@ const OrganizationsView = ({ view, lists }) => {
               <TableSelectAll
                 id={`locations-select-all-${view}`}
                 name={`locations-select-all-${view}`}
-                ariaLabel={intl.formatMessage({
+                aria-label={intl.formatMessage({
                   id: "label.locations.selectAll",
                 })}
                 checked={allSelected}
@@ -1007,7 +1007,7 @@ const OrganizationsView = ({ view, lists }) => {
                     <TableSelectRow
                       id={`locations-select-${row.id}`}
                       name={`locations-select-${row.id}`}
-                      ariaLabel={`${intl.formatMessage({ id: "label.locations.select" })} ${row.name}`}
+                      aria-label={`${intl.formatMessage({ id: "label.locations.select" })} ${row.name}`}
                       checked={selected.includes(row.id)}
                       onSelect={() =>
                         setSelected(

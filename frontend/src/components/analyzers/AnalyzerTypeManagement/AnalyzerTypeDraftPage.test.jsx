@@ -178,6 +178,7 @@ describe("AnalyzerTypeDraftPage", () => {
     expect(publishAnalyzerTypeDraft).toHaveBeenCalledWith(
       "draft-duplicate",
       expect.any(Function),
+      null,
     );
     expect(await screen.findByTestId("destination")).toHaveTextContent(
       "/analyzers/types duplicate",
@@ -206,6 +207,22 @@ describe("AnalyzerTypeDraftPage", () => {
     expect(await screen.findByTestId("destination")).toHaveTextContent(
       "/analyzers?setup=instrument&name=GX+bench&labUnits=7&profile=site.genexpert-copy&revision=1",
     );
+  });
+
+  it("moves focus to the error when publishing fails", async () => {
+    publishAnalyzerTypeDraft.mockImplementation((_draftId, callback) =>
+      callback({ error: "Bridge refused to publish" }),
+    );
+    renderDraft("draft-duplicate");
+
+    const bar = await screen.findByTestId("analyzer-type-draft-actions");
+    const publish = within(bar).getByRole("button", { name: "Publish type" });
+    await waitFor(() => expect(publish).toBeEnabled());
+    await userEvent.click(publish);
+
+    const message = await within(bar).findByText("Bridge refused to publish");
+    expect(message.closest('[role="alert"]')).toHaveFocus();
+    expect(screen.getByTestId("analyzer-type-draft-actions")).toBeVisible();
   });
 
   it("keeps Publish shut while control recognition has unsaved changes", async () => {
@@ -254,6 +271,7 @@ describe("AnalyzerTypeDraftPage", () => {
     expect(publishAnalyzerTypeDraft).toHaveBeenCalledWith(
       "draft-update",
       expect.any(Function),
+      null,
     );
     expect(await screen.findByTestId("destination")).toHaveTextContent(
       "/analyzers/types update",
@@ -271,6 +289,53 @@ describe("AnalyzerTypeDraftPage", () => {
       "/analyzers/types?view=inUse",
     );
     expect(publishAnalyzerTypeDraft).not.toHaveBeenCalled();
+  });
+
+  it("edits and publishes a lab Bridge's draft on that Bridge, then returns to its list", async () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          `/analyzers/types/drafts/draft-duplicate?bridgeId=2&returnTo=${encodeURIComponent("/analyzers/types?bridgeId=2")}`,
+        ]}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <Route path="/analyzers/types/drafts/:draftId">
+            <AnalyzerTypeDraftPage />
+          </Route>
+          <Route path="/analyzers/types" exact>
+            <Destination />
+          </Route>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const bar = await screen.findByTestId("analyzer-type-draft-actions");
+    expect(
+      screen.getByRole("link", { name: "Analyzer Types" }),
+    ).toHaveAttribute("href", "/analyzers/types?bridgeId=2");
+    const publish = within(bar).getByRole("button", { name: "Publish type" });
+    await waitFor(() => expect(publish).toBeEnabled());
+    expect(getAnalyzerTypeDraft).toHaveBeenCalledWith(
+      "draft-duplicate",
+      expect.any(Function),
+      "2",
+    );
+    expect(getAnalyzerTypeControlRecognition).toHaveBeenCalledWith(
+      "draft-duplicate",
+      expect.any(Function),
+      "2",
+    );
+
+    await userEvent.click(publish);
+
+    expect(publishAnalyzerTypeDraft).toHaveBeenCalledWith(
+      "draft-duplicate",
+      expect.any(Function),
+      "2",
+    );
+    expect(await screen.findByTestId("destination")).toHaveTextContent(
+      "/analyzers/types?bridgeId=2 duplicate",
+    );
   });
 
   it("says when the draft could not be loaded and tries again", async () => {

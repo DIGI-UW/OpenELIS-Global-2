@@ -4,11 +4,12 @@ import { useIntl } from "react-intl";
 import { getAnalyzerDeliveryIssues } from "../../../services/analyzerService";
 
 /** Only unresolved network identities; already interpreted deliveries keep their binding. */
-export const unassignedSources = (rows, protocol) => {
+export const unassignedSources = (rows, protocol, bridgeId) => {
   const sources = new Map();
   rows
     .filter(
       (row) =>
+        (row.bridgeId ?? null) === (bridgeId ?? null) &&
         row.state === "DMQ" &&
         !row.connectionId &&
         row.sender &&
@@ -25,7 +26,12 @@ export const unassignedSources = (rows, protocol) => {
   return [...sources.values()];
 };
 
-export default function AnalyzerReceivedSources({ protocol, busy, onAdopt }) {
+export default function AnalyzerReceivedSources({
+  protocol,
+  bridgeId,
+  busy,
+  onAdopt,
+}) {
   const intl = useIntl();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -36,13 +42,19 @@ export default function AnalyzerReceivedSources({ protocol, busy, onAdopt }) {
       getAnalyzerDeliveryIssues((response) => {
         if (signal?.aborted) return;
         const valid =
-          response?.status === "success" && Array.isArray(response.data?.rows);
+          response?.status === "success" &&
+          Array.isArray(response.data?.rows) &&
+          !response.data.unavailableBridgeIds?.includes(bridgeId || "default");
         setFailed(!valid);
-        setRows(valid ? unassignedSources(response.data.rows, protocol) : []);
+        setRows(
+          valid
+            ? unassignedSources(response.data.rows, protocol, bridgeId)
+            : [],
+        );
         setLoading(false);
       }, signal);
     },
-    [protocol],
+    [protocol, bridgeId],
   );
   useEffect(() => {
     const controller = new AbortController();

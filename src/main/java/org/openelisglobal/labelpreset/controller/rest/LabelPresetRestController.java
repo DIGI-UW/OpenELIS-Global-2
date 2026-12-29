@@ -1,6 +1,5 @@
 package org.openelisglobal.labelpreset.controller.rest;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -9,6 +8,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+
+import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.labelpreset.dto.Code128Fit;
 import org.openelisglobal.labelpreset.form.LabelPresetForm;
 import org.openelisglobal.labelpreset.service.LabelPresetService;
@@ -37,7 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/labelPresets")
 @PreAuthorize("hasRole('ADMIN')")
-public class LabelPresetRestController {
+public class LabelPresetRestController extends BaseRestController {
 
     @Autowired
     private LabelPresetService labelPresetService;
@@ -70,13 +71,16 @@ public class LabelPresetRestController {
     // ── POST /api/labelPresets ────────────────────────────────────────────────
 
     @PostMapping
-    public ResponseEntity<Object> createPreset(HttpServletRequest request, @RequestBody @Valid LabelPresetForm form,
-            BindingResult result) {
+    public ResponseEntity<Object> createPreset(@RequestBody @Valid LabelPresetForm form, BindingResult result) {
         if (result.hasErrors()) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(buildErrorBody(result));
         }
         try {
-            LabelPreset created = labelPresetService.create(form, getSysUserId(request));
+            String sysUserId = getSysUserId();
+            if (sysUserId == null) {
+                return unauthenticated();
+            }
+            LabelPreset created = labelPresetService.create(form, sysUserId);
             return ResponseEntity.status(HttpStatus.CREATED).body(created);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(singleError("name", e.getMessage()));
@@ -119,13 +123,17 @@ public class LabelPresetRestController {
     // ── PUT /api/labelPresets/{id} ────────────────────────────────────────────
 
     @PutMapping("/{id}")
-    public ResponseEntity<Object> updatePreset(HttpServletRequest request, @PathVariable Integer id,
-            @RequestBody @Valid LabelPresetForm form, BindingResult result) {
+    public ResponseEntity<Object> updatePreset(@PathVariable Integer id, @RequestBody @Valid LabelPresetForm form,
+            BindingResult result) {
         if (result.hasErrors()) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(buildErrorBody(result));
         }
         try {
-            LabelPreset updated = labelPresetService.update(id, form, getSysUserId(request));
+            String sysUserId = getSysUserId();
+            if (sysUserId == null) {
+                return unauthenticated();
+            }
+            LabelPreset updated = labelPresetService.update(id, form, sysUserId);
             return ResponseEntity.ok(updated);
         } catch (IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(singleError("isActive", e.getMessage()));
@@ -141,13 +149,17 @@ public class LabelPresetRestController {
     // ── PATCH /api/labelPresets/{id}/activate ─────────────────────────────────
 
     @PatchMapping("/{id}/activate")
-    public ResponseEntity<Object> activatePreset(HttpServletRequest request, @PathVariable Integer id,
-            @RequestBody @Valid ActivateRequest body, BindingResult result) {
+    public ResponseEntity<Object> activatePreset(@PathVariable Integer id, @RequestBody @Valid ActivateRequest body,
+            BindingResult result) {
         if (result.hasErrors()) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(buildErrorBody(result));
         }
         try {
-            LabelPreset updated = labelPresetService.toggleActive(id, body.getIsActive(), getSysUserId(request));
+            String sysUserId = getSysUserId();
+            if (sysUserId == null) {
+                return unauthenticated();
+            }
+            LabelPreset updated = labelPresetService.toggleActive(id, body.getIsActive(), sysUserId);
             return ResponseEntity.ok(updated);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
@@ -160,13 +172,17 @@ public class LabelPresetRestController {
     // ── POST /api/labelPresets/{id}/duplicate ─────────────────────────────────
 
     @PostMapping("/{id}/duplicate")
-    public ResponseEntity<Object> duplicatePreset(HttpServletRequest request, @PathVariable Integer id,
-            @RequestBody @Valid DuplicateRequest body, BindingResult result) {
+    public ResponseEntity<Object> duplicatePreset(@PathVariable Integer id, @RequestBody @Valid DuplicateRequest body,
+            BindingResult result) {
         if (result.hasErrors()) {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(buildErrorBody(result));
         }
         try {
-            LabelPreset copy = labelPresetService.duplicate(id, body.getName(), getSysUserId(request));
+            String sysUserId = getSysUserId();
+            if (sysUserId == null) {
+                return unauthenticated();
+            }
+            LabelPreset copy = labelPresetService.duplicate(id, body.getName(), sysUserId);
             return ResponseEntity.status(HttpStatus.CREATED).body(copy);
         } catch (IllegalArgumentException e) {
             String msg = e.getMessage();
@@ -178,16 +194,6 @@ public class LabelPresetRestController {
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
-
-    private String getSysUserId(HttpServletRequest request) {
-        Object sessionData = request.getSession()
-                .getAttribute(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA);
-        if (sessionData instanceof org.openelisglobal.login.valueholder.UserSessionData) {
-            return String
-                    .valueOf(((org.openelisglobal.login.valueholder.UserSessionData) sessionData).getSystemUserId());
-        }
-        return "1";
-    }
 
     private Map<String, Object> buildErrorBody(BindingResult result) {
         Map<String, Object> body = new HashMap<>();
@@ -212,6 +218,12 @@ public class LabelPresetRestController {
         body.put("fieldErrors", List.of(fe));
         body.put("globalErrors", List.of());
         return body;
+    }
+
+    private ResponseEntity<Object> unauthenticated() {
+        Map<String, Object> error = new HashMap<>();
+        error.put("message", "Authentication required");
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
     }
 
     // ── Nested request beans ──────────────────────────────────────────────────
