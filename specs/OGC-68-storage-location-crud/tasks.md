@@ -17,7 +17,7 @@
 ```mermaid
 graph LR
     M1[M1: Backend<br/>Entity/Service/API<br/>20 tasks] --> DONE[Feature Complete]
-    M2[M2: Frontend [P]<br/>CRUD Modals/i18n<br/>22 tasks] --> DONE
+    M2["M2: Frontend [P]<br/>CRUD Modals/i18n<br/>22 tasks"] --> DONE
 
     style M1 fill:#e1f5fe
     style M2 fill:#f3e5f5
