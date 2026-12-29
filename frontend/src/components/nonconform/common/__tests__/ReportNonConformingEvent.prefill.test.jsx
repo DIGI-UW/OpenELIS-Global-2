@@ -93,6 +93,18 @@ describe("ReportNonConformingEvent pre-fill", () => {
     expect(screen.getByDisplayValue("Referral discrepancy")).toBeVisible();
   });
 
+  it("leaves the category unchosen without a link, even for a category with no display key", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(
+        url === "/rest/nce/categories"
+          ? [{ id: "9", name: "Site category", displayKey: null, types: [] }]
+          : [],
+      ),
+    );
+    await renderAt("/ReportNonConformingEvent");
+    expect(screen.getByLabelText(/Category/)).toHaveValue("");
+  });
+
   it("opens empty without a link", async () => {
     await renderAt("/ReportNonConformingEvent");
     expect(getFromOpenElisServer).not.toHaveBeenCalledWith(

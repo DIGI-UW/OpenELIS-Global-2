@@ -158,7 +158,7 @@ export const ReportNonConformingEvent = () => {
 
   useEffect(() => {
     const key = new URLSearchParams(location.search).get("category");
-    const category = categories.find((cat) => cat.displayKey === key);
+    const category = key && categories.find((cat) => cat.displayKey === key);
     if (category) {
       setnceForm((prev) => ({ ...prev, categoryId: category.id }));
     }
