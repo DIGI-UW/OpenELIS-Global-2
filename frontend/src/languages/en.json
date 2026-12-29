@@ -14111,6 +14111,7 @@
   "microbiology.m6.performedAt": "Performed at {lab}",
   "microbiology.m6.performedAtNumber": "Performed at {lab}, lab number {number}",
   "microbiology.performingLab.number": "Reference laboratory number",
+  "microbiology.performingLab.notListed": "Laboratory not in the active list",
   "microbiology.m6.sendWithResult": "Send with Result",
   "microbiology.m6.version": "Report version",
   "microbiology.m6.preview": "Current preview",

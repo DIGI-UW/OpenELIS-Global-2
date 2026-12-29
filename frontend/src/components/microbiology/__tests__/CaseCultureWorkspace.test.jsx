@@ -1265,3 +1265,25 @@ it.each([
     await dialog.findByText(messages[`microbiology.m6.error.${code}`]),
   ).toBeInTheDocument();
 });
+it("a subculture of a culture done at a laboratory no longer in the active list shows that a laboratory is still chosen", async () => {
+  const service = api([
+    { ...row, performingLabId: "9", referenceLabNumber: "OLD-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("option", { name: "QMRL" });
+  expect(
+    dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+  ).toHaveValue("9");
+  expect(
+    dialog.getByRole("option", {
+      name: messages["microbiology.performingLab.notListed"],
+    }).selected,
+  ).toBe(true);
+});
