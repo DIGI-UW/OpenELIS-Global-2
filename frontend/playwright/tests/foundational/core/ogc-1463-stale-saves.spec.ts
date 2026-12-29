@@ -305,6 +305,7 @@ test.describe("A page loaded before another admin's change cannot undo it (OGC-1
       });
       expect((await stored())?.enabled).toBe(false);
       await refresh(page);
+      await page.locator("#alerts-show-inactive_label").click();
       await expect(toggle).toHaveAttribute("aria-checked", "false", {
         timeout: UI_TIMEOUT,
       });
@@ -319,8 +320,9 @@ test.describe("A page loaded before another admin's change cannot undo it (OGC-1
       ).toBe(200);
       expect((await stored())?.enabled).toBe(false);
     } finally {
-      await page.request.delete(`${TC}/${testId}/alerts/${ruleId}`, {
+      await page.request.put(`${TC}/${testId}/alerts/${ruleId}`, {
         headers,
+        data: { ...rule, enabled: false },
       });
       await retire(page, headers, testId);
     }

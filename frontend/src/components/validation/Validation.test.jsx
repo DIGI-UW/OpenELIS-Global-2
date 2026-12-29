@@ -1181,3 +1181,20 @@ describe("Validation — a phrase code waiting in a row's note (OGC-1684)", () =
     );
   });
 });
+
+describe("Validation — priority results waiting for validation (OGC-1506 FR-E10)", () => {
+  it("tags the row the server marks as a priority alert, in the order the server sent, and no other row", () => {
+    renderValidation([
+      row(0, { accessionNumber: "ACC9", priorityAlert: true }),
+      row(1),
+    ]);
+
+    const tags = screen.getAllByTestId("priority-alert-tag");
+    expect(tags).toHaveLength(1);
+    expect(tags[0]).toHaveTextContent("Priority alert");
+    const labNos = screen.getAllByTestId("LabNo");
+    expect(labNos[0]).toHaveTextContent("ACC9");
+    expect(labNos[0].closest('[role="row"]')).toContainElement(tags[0]);
+    expect(labNos[1].closest('[role="row"]')).not.toContainElement(tags[0]);
+  });
+});

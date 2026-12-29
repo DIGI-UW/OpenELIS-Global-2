@@ -25,7 +25,6 @@ import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.spring.util.SpringContext;
-import org.owasp.encoder.Encode;
 
 public class AccessionNumberValidationProvider extends BaseValidationProvider {
 
@@ -48,7 +47,7 @@ public class AccessionNumberValidationProvider extends BaseValidationProvider {
         String formField = request.getParameter("field");
         String form = request.getParameter("form");
         String result = validate(targetId, form);
-        ajaxServlet.sendData(Encode.forXmlContent(formField), result, request, response);
+        ajaxServlet.sendData(formField, result, request, response);
     }
 
     // modified for efficiency bugzilla 1367
