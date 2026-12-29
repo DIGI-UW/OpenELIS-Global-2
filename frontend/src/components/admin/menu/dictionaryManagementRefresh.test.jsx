@@ -265,4 +265,33 @@ describe("Dictionary menu deactivate gate", () => {
     fireEvent.click(deactivateButton());
     expect(postToOpenElisServer).toHaveBeenCalledOnce();
   });
+
+  it("keeps Modify disabled when a selected row disappears from search results", async () => {
+    renderScreen();
+    await screen.findByText("Entry A");
+
+    selectRowOf("Entry A");
+    expect(document.querySelector('[data-cy="modifyButton"]')).toBeEnabled();
+
+    let resolveSearch;
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/SearchDictionaryMenu")) {
+        resolveSearch = () => callback({ menuList: [] });
+        return;
+      }
+      if (url.startsWith("/rest/DictionaryMenu")) return callback(menuList);
+      return callback([]);
+    });
+
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Entry" },
+    });
+    await waitFor(() => expect(resolveSearch).toBeDefined());
+    resolveSearch();
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-cy="modifyButton"]')).toBeDisabled(),
+    );
+    expect(deactivateButton()).toBeDisabled();
+  });
 });

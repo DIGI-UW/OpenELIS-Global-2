@@ -149,11 +149,11 @@ function DictionaryManagement() {
   };
 
   useEffect(() => {
-    if (selectedRowIds.length === 1) {
-      setModifyButton(false);
-    } else {
-      setModifyButton(true);
-    }
+    const rowsOnScreen = isSearching ? searchedMenuList : dictionaryMenuList;
+    const singleSelectedOnScreen =
+      selectedRowIds.length === 1 &&
+      rowsOnScreen.some((row) => row.id === selectedRowIds[0]);
+    setModifyButton(!singleSelectedOnScreen);
     setDeactivateButton(activeSelectedIds().length === 0);
   }, [selectedRowIds, dictionaryMenuList, searchedMenuList, isSearching]);
 
