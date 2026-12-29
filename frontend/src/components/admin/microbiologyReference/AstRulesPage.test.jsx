@@ -195,6 +195,26 @@ it("limits a new rule to a chosen ward", async () => {
   );
 });
 
+it("closes an open list on Escape and keeps the rule dialog and its entry", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await within(dialog).findByRole("option", { name: "Ward 3" });
+  await user.keyboard("{Escape}");
+  expect(
+    within(dialog).queryByRole("option", { name: "Ward 3" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Antibiotic")).toHaveValue("amk");
+});
+
 it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
   getReportingRules.mockResolvedValue([
     { ...rule, locationIds: ["w9"], locationNames: ["Closed ward"] },
