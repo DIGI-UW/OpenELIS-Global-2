@@ -571,6 +571,52 @@ describe("with e-signatures on", () => {
     );
   });
 
+  it("asks to confirm a newer attempt another session validated after the page loaded", async () => {
+    isEsigEnabled.mockResolvedValue({ enabled: true });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReleaseActions
+          detail={caseShell}
+          service={{
+            getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+            getReportVersions: vi.fn().mockResolvedValue([]),
+            getReadiness: vi.fn().mockResolvedValue(readyWithNewer(["r2"])),
+            releaseReport: vi.fn().mockResolvedValue({}),
+          }}
+          readiness={{ finalReleaseReady: true, blockers: [] }}
+        />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(releaseButton());
+
+    expect(await screen.findByLabelText(newerAttempt)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("names what blocks a signed release the server refused", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+    service.releaseReport.mockRejectedValue(
+      Object.assign(new Error("request failed"), {
+        response: {
+          status: 409,
+          error: "MICROBIOLOGY_RELEASE_BLOCKED",
+          message: "Final release is blocked",
+          blockers: ["CULTURE_OUTCOME_REQUIRED"],
+        },
+      }),
+    );
+
+    fireEvent.click(releaseButton());
+    await sign();
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.blocker.CULTURE_OUTCOME_REQUIRED"],
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("Escape closes only the sign dialog and returns focus to Release", async () => {
     const service = renderSigned({ finalReleaseReady: true, blockers: [] });
 
