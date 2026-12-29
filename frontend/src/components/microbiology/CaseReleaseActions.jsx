@@ -169,11 +169,11 @@ export default function CaseReleaseActions({
       setOpen(false);
   };
 
-  const needsConfirm =
-    (readiness?.pendingIncomingIds || []).length > 0 ||
-    (readiness?.astResultsNotSelected || 0) > 0 ||
-    (readiness?.astNewerAttemptReadingIds || []).length > 0 ||
-    (readiness?.astMissingIsolates || []).length > 0;
+  const needsConfirm = (fresh) =>
+    (fresh.pendingIncomingIds || []).length > 0 ||
+    (fresh.astResultsNotSelected || 0) > 0 ||
+    (fresh.astNewerAttemptReadingIds || []).length > 0 ||
+    (fresh.astMissingIsolates || []).length > 0;
 
   const startRelease = async () => {
     const enabled = await isEsigEnabled().then(
@@ -181,12 +181,23 @@ export default function CaseReleaseActions({
       () => false,
     );
     setEsigOn(enabled);
-    if (enabled && !needsConfirm) {
-      setCurrent(null);
+    const fresh = enabled
+      ? await service.getReadiness(detail.id).catch(() => null)
+      : null;
+    if (fresh && !needsConfirm(fresh)) {
+      setCurrent(fresh);
       setError(null);
       setSigning(true);
     } else openDialog();
   };
+
+  const blockerList = (error?.response?.blockers || []).length > 0 && (
+    <ul>
+      {error.response.blockers.map((blocker) => (
+        <li key={blocker}>{blockerLabel(blocker)}</li>
+      ))}
+    </ul>
+  );
 
   const closeSigning = () => {
     setSigning(false);
@@ -218,7 +229,14 @@ export default function CaseReleaseActions({
         )}
       </div>
       {error && !open && (
-        <InlineNotification kind="error" title={failureTitle} hideCloseButton />
+        <>
+          <InlineNotification
+            kind="error"
+            title={failureTitle}
+            hideCloseButton
+          />
+          {blockerList}
+        </>
       )}
       {open &&
         ReactDOM.createPortal(
@@ -326,13 +344,7 @@ export default function CaseReleaseActions({
                 hideCloseButton
               />
             )}
-            {(error?.response?.blockers || []).length > 0 && (
-              <ul>
-                {error.response.blockers.map((blocker) => (
-                  <li key={blocker}>{blockerLabel(blocker)}</li>
-                ))}
-              </ul>
-            )}
+            {blockerList}
           </Modal>,
           document.body,
         )}
