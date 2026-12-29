@@ -814,14 +814,18 @@ describe("case bar", () => {
     await waitFor(() => expect(partial).toBeEnabled());
     const loaded = await service.getCase.mock.results[0].value;
     service.getCase.mockResolvedValue({ ...loaded });
-    service.getReadiness.mockReturnValue(new Promise(() => {}));
+    service.releaseReport.mockImplementation(async () => {
+      service.getReadiness.mockReturnValue(new Promise(() => {}));
+      return {};
+    });
     fireEvent.click(partial);
-    fireEvent.click(
-      await within(
-        await screen.findByRole("dialog", { name: "Release partial report?" }),
-      ).findByRole("button", { name: "Release partial" }),
-    );
-    await waitFor(() => expect(service.getReadiness).toHaveBeenCalledTimes(2));
+    const confirm = await within(
+      await screen.findByRole("dialog", { name: "Release partial report?" }),
+    ).findByRole("button", { name: "Release partial" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(service.releaseReport).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(service.getReadiness).toHaveBeenCalledTimes(3));
     expect(
       within(bar).getByRole("button", { name: "Release partial report" }),
     ).toBeEnabled();
