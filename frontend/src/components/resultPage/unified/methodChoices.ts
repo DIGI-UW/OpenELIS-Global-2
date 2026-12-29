@@ -26,8 +26,11 @@ const EMPTY_CHOICES: TestMethodChoices = {
 
 /**
  * OGC-1614 — the methods a result of this test may record: the test's linked
- * active methods, A to Z, or every active method when none is linked, as the
- * server answers for the test, plus the test's defaultMethodId (if any).
+ * active methods and the manual method, A to Z, or every active method when none
+ * is linked, as the server answers for the test, plus the test's
+ * defaultMethodId (if any). Loaded once per test while the Results page is
+ * open; a failed request is not kept, so the row offers every method and the
+ * next expand asks again.
  */
 export const useTestMethodChoices = (
   testId: string | undefined,

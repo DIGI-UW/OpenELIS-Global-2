@@ -32,6 +32,7 @@
         <class>org.openelisglobal.testreflex.action.bean.ReflexRule</class>
         <class>org.openelisglobal.testreflex.valueholder.TestReflex</class>
         <class>org.openelisglobal.testmethod.valueholder.TestMethod</class>
+        <class>org.openelisglobal.testmethod.valueholder.TestMethodRange</class>
         <class>org.openelisglobal.testresultcomponent.valueholder.TestResultComponent</class>
         <class>org.openelisglobal.testresultinterpretation.valueholder.TestResultInterpretation</class>
         <class>org.openelisglobal.testactivation.valueholder.TestActivationAcknowledgment</class>

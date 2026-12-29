@@ -149,6 +149,8 @@
   <include relativeToChangelogFile="true" file="079-order-patient-messages.xml"/>
   <!-- OGC-1506 FR-F3: the patient's agreement to receive a test's result by message -->
   <include relativeToChangelogFile="true" file="080-order-patient-message-include-result.xml"/>
+  <!-- #3481: method source, method codes, and per-method reporting ranges -->
+  <include relativeToChangelogFile="true" file="081-method-source-and-ranges.xml"/>
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
   <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
