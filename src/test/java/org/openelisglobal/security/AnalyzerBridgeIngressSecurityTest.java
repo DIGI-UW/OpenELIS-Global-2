@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.Test;
 import org.openelisglobal.analyzer.service.AnalyzerBridgePairingService;
 import org.openelisglobal.analyzer.service.BridgeTls;
@@ -93,31 +92,9 @@ public class AnalyzerBridgeIngressSecurityTest extends SecuritySliceMockMvcTest 
 
         @Bean
         AnalyzerBridgePairingService pairing() {
-            return new AnalyzerBridgePairingService() {
-                @Override
-                public Status getStatus() {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public Status pair(String code, String fingerprint, String sysUserId) {
-                    throw new UnsupportedOperationException();
-                }
-
-                @Override
-                public Optional<PairedBridge> getPairedBridge() {
-                    return Optional.empty();
-                }
-
-                @Override
-                public boolean isPairedBridge(X509Certificate certificate) {
-                    return PAIRED.equals(certificate);
-                }
-
-                @Override
-                public void pairWithConfiguredCode() {
-                }
-            };
+            AnalyzerBridgePairingService service = org.mockito.Mockito.mock(AnalyzerBridgePairingService.class);
+            org.mockito.Mockito.when(service.isPairedBridge(PAIRED)).thenReturn(true);
+            return service;
         }
 
         @Bean

@@ -17,6 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.common.util.UserContextHolder;
 import org.openelisglobal.qc.builder.QCResultBuilder;
 import org.openelisglobal.qc.builder.QCStatisticsBuilder;
 import org.openelisglobal.qc.dao.QCResultDAO;
@@ -40,6 +41,9 @@ public class QCStatisticsServiceTest {
     @Mock
     private QCResultDAO resultDAO;
 
+    @Mock
+    private UserContextHolder userContextHolder;
+
     @InjectMocks
     private QCStatisticsServiceImpl statisticsService;
 
@@ -62,7 +66,8 @@ public class QCStatisticsServiceTest {
         List<QCResult> initialResults = createTestResults("95.0", "100.0", "105.0", "98.0", "102.0", "99.0", "101.0",
                 "97.0", "103.0", "100.0", "96.0", "104.0", "98.0", "102.0", "100.0", "99.0", "101.0", "97.0", "103.0",
                 "100.0");
-        when(resultDAO.findByControlLot(testControlLotId)).thenReturn(initialResults);
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(initialResults);
+        when(userContextHolder.requireSysUserId()).thenReturn("1");
         when(statisticsDAO.insert(any(QCStatistics.class))).thenReturn("test-stats-1");
         when(statisticsDAO.get("test-stats-1")).thenReturn(Optional.of(testStatistics));
 
@@ -72,15 +77,54 @@ public class QCStatisticsServiceTest {
         // Assert — capture the object actually passed to insert() to verify computed
         // values
         ArgumentCaptor<QCStatistics> captor = ArgumentCaptor.forClass(QCStatistics.class);
+        verify(resultDAO, times(1)).findByControlLotIdOrderByRunDateTime(testControlLotId);
         verify(statisticsDAO, times(1)).insert(captor.capture());
         QCStatistics computed = captor.getValue();
 
+        assertNotNull("Generated ID should be set before insert", computed.getId());
+        assertEquals("System user ID should be resolved before insert", Integer.valueOf(1), computed.getSystemUserId());
         assertEquals("Mean should be 100.0", new BigDecimal("100.0"),
                 computed.getMean().setScale(1, RoundingMode.HALF_UP));
         assertTrue("Standard deviation should be positive",
                 computed.getStandardDeviation().compareTo(BigDecimal.ZERO) > 0);
         assertEquals("Should use all 20 values", Integer.valueOf(20), computed.getNumValues());
         assertEquals("Calculation method should be INITIAL_RUNS", "INITIAL_RUNS", computed.getCalculationMethod());
+    }
+
+    /**
+     * When more than requiredRuns results exist, INITIAL_RUNS must compute from the
+     * earliest N runs in ascending chronological order rather than the most recent
+     * runs.
+     */
+    @Test
+    public void testCalculateInitialRunsStatistics_WithExtraResults_ShouldUseEarliestRuns() {
+        // Arrange — 20 earliest runs at 100.0 followed by 5 later runs at 200.0
+        List<QCResult> orderedResults = new java.util.ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            orderedResults.add(QCResultBuilder.create().withControlLotId(testControlLotId).withResultValue("100.0")
+                    .withRunDateTime(new Timestamp(1_700_000_000_000L + i * 60_000L)).build());
+        }
+        for (int i = 20; i < 25; i++) {
+            orderedResults.add(QCResultBuilder.create().withControlLotId(testControlLotId).withResultValue("200.0")
+                    .withRunDateTime(new Timestamp(1_700_000_000_000L + i * 60_000L)).build());
+        }
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(orderedResults);
+        when(userContextHolder.requireSysUserId()).thenReturn("7");
+        when(statisticsDAO.insert(any(QCStatistics.class))).thenReturn("test-stats-early");
+        when(statisticsDAO.get("test-stats-early")).thenReturn(Optional.of(testStatistics));
+
+        // Act
+        statisticsService.calculateInitialRunsStatistics(testControlLotId, 20);
+
+        // Assert
+        ArgumentCaptor<QCStatistics> captor = ArgumentCaptor.forClass(QCStatistics.class);
+        verify(statisticsDAO, times(1)).insert(captor.capture());
+        QCStatistics computed = captor.getValue();
+        assertEquals("Mean should come only from the earliest 20 runs", 0,
+                new BigDecimal("100.00000").compareTo(computed.getMean()));
+        assertEquals("System user ID should come from UserContextHolder", Integer.valueOf(7),
+                computed.getSystemUserId());
+        assertNotNull("ID should be populated", computed.getId());
     }
 
     /**
@@ -93,6 +137,7 @@ public class QCStatisticsServiceTest {
         List<QCResult> recentResults = createTestResults("98.0", "100.0", "102.0", "99.0", "101.0", "100.0", "97.0",
                 "103.0", "100.0", "99.0");
         when(resultDAO.findByControlLot(testControlLotId)).thenReturn(recentResults);
+        when(userContextHolder.requireSysUserId()).thenReturn("1");
         when(statisticsDAO.insert(any(QCStatistics.class))).thenReturn("test-stats-2");
         QCStatistics rollingStats = QCStatisticsBuilder.create().withId("test-stats-2")
                 .withControlLotId(testControlLotId).withCalculationMethod("ROLLING").withNumValues(10).build();
@@ -107,6 +152,8 @@ public class QCStatisticsServiceTest {
         verify(statisticsDAO, times(1)).insert(captor.capture());
         QCStatistics computed = captor.getValue();
 
+        assertNotNull("Generated ID should be set before insert", computed.getId());
+        assertEquals("System user ID should be resolved before insert", Integer.valueOf(1), computed.getSystemUserId());
         assertEquals("Mean should be 99.9", new BigDecimal("99.9"),
                 computed.getMean().setScale(1, RoundingMode.HALF_UP));
         assertTrue("Standard deviation should be positive",
@@ -162,10 +209,18 @@ public class QCStatisticsServiceTest {
     public void testCalculateInitialRunsStatistics_InsufficientData_ShouldThrowException() {
         // Arrange
         List<QCResult> insufficientResults = createTestResults("100.0", "101.0", "99.0");
-        when(resultDAO.findByControlLot(testControlLotId)).thenReturn(insufficientResults);
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(insufficientResults);
 
         // Act
         statisticsService.calculateInitialRunsStatistics(testControlLotId, 20); // Should throw
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void testCalculateInitialRunsStatistics_LessThanTwoRuns_ShouldThrowException() {
+        List<QCResult> results = createTestResults("100.0", "101.0");
+        when(resultDAO.findByControlLotIdOrderByRunDateTime(testControlLotId)).thenReturn(results);
+
+        statisticsService.calculateInitialRunsStatistics(testControlLotId, 1);
     }
 
     /**

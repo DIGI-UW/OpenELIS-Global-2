@@ -21,6 +21,7 @@ import {
 } from "@carbon/react";
 import { useHistory } from "react-router-dom";
 import { useIntl } from "react-intl";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import {
   ACKNOWLEDGE_FAILED_KEY,
   acknowledgeViolation,
@@ -37,6 +38,7 @@ const severityRank = (violation) =>
 
 const ActiveViolationsBanner = ({ refreshSignal, onAcknowledged }) => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const history = useHistory();
 
   const [violations, setViolations] = useState([]);
@@ -122,7 +124,7 @@ const ActiveViolationsBanner = ({ refreshSignal, onAcknowledged }) => {
                 {violation.testName || "-"}
               </StructuredListCell>
               <StructuredListCell>
-                {formatTimestamp(violation.violationDateTime)}
+                {formatTimestamp(violation.violationDateTime, pattern)}
               </StructuredListCell>
               <StructuredListCell>
                 <Button
