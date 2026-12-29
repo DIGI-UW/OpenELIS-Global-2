@@ -8,17 +8,40 @@ import {
   Select,
   SelectItem,
 } from "@carbon/react";
-import { getFromOpenElisServer } from "../../../utils/Utils";
+import {
+  getFromOpenElisServer,
+  getFromOpenElisServerV2,
+} from "../../../utils/Utils";
 import CustomDatePicker from "../../../common/CustomDatePicker";
 import { ConfigurationContext } from "../../../layout/Layout";
 import { formatIsoDateForBackend } from "../../dateUtils";
 import SearchableSelect from "../../../common/SearchableSelect";
+import ReferenceSearch from "../../../common/ReferenceSearch";
+
+/** One page of the clinical findings list matching the text (OGC-1686). */
+export const searchClinicalFindings = ({ text, page, pageSize, seenOnly }) =>
+  getFromOpenElisServerV2(
+    `/rest/clinical-findings/search?${new URLSearchParams({
+      text,
+      page: String(page),
+      pageSize: String(pageSize),
+      seenOnly: String(Boolean(seenOnly)),
+    }).toString()}`,
+  );
+
+const asFinding = ({ dictionaryId, code, system, display }) => ({
+  dictionaryId: dictionaryId || "",
+  code: code || "",
+  system: system || "",
+  display,
+});
 
 /**
  * ClinicalInfoSection - Clinical diagnosis and payment status
  *
  * Implements:
  * - ORD-6: Provisional diagnosis (free text field)
+ * - OGC-1686: Clinical findings, coded, picked from the lab's list
  * - Payment status dropdown
  * - Order date, next-visit date and test location, all of which SampleOrderItem
  *   has always carried but the new lanes never bound to an input.
@@ -149,6 +172,25 @@ const ClinicalInfoSection = ({ orderData, setOrderData, isReadOnly }) => {
               defaultMessage:
                 "Working diagnosis — guides test selection. Not recorded as a confirmed diagnosis.",
             })}
+            disabled={isReadOnly}
+          />
+        </Column>
+
+        <Column lg={8} md={4} sm={4}>
+          <ReferenceSearch
+            id="clinicalFindings"
+            labelText={intl.formatMessage({ id: "order.clinicalFindings" })}
+            helperText={intl.formatMessage({
+              id: "order.clinicalFindings.helper",
+            })}
+            dialogHeading={intl.formatMessage({
+              id: "order.clinicalFindings.search",
+            })}
+            selected={orderData?.sampleOrderItems?.clinicalFindings || []}
+            onChange={(findings) =>
+              updateOrderField("clinicalFindings", findings.map(asFinding))
+            }
+            search={searchClinicalFindings}
             disabled={isReadOnly}
           />
         </Column>

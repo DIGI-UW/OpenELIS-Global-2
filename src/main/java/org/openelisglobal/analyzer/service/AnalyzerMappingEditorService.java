@@ -24,7 +24,7 @@ public interface AnalyzerMappingEditorService {
      * The defaults a new analyzer on this profile revision would get against the
      * catalog as it is now. Read-only; nothing is saved.
      */
-    AnalyzerMappingView getDefaults(String profileId, int profileRevision);
+    AnalyzerMappingView getDefaults(String profileId, int profileRevision, String bridgeId);
 
     /**
      * The analyzer's mapping as it would read on another revision of its profile

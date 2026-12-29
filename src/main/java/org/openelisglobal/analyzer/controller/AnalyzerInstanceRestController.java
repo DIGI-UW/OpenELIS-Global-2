@@ -175,6 +175,7 @@ public class AnalyzerInstanceRestController extends BaseRestController {
         response.put("profileId", state.profileId());
         response.put("profileRevision", state.profileRevision());
         response.put("profileFingerprint", state.profileFingerprint());
+        response.put("bridgeId", state.bridgeId());
         response.put("bridgeConnectionId", state.bridgeConnectionId());
         response.put("status", state.status().name());
         response.put("heldResultCount", state.heldResultCount());
