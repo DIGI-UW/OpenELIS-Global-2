@@ -178,7 +178,7 @@ public class MicroReferralDiscrepancyService {
     }
 
     private static String[] words(String organism) {
-        var words = organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+");
+        var words = organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+|(?<=\\.)(?=[^\\s,])");
         return Arrays.copyOf(words, Math.min(2, words.length));
     }
 
