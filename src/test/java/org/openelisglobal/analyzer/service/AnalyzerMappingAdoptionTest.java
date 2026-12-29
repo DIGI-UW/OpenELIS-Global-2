@@ -39,6 +39,44 @@ public class AnalyzerMappingAdoptionTest {
     }
 
     @Test
+    public void addingAnotherTestKeepsAnAnswerOverrideOnAnUnchangedDefaultTest() throws Exception {
+        var original = test("RAW-A", "94500-6", "POS", "NEG");
+        var from = profile(original);
+        var to = profile(2, original, test("RAW-B", "94309-2", "POS", "NEG"));
+        var current = withAnswerOverride();
+        var defaults = draft(bound("RAW-A", "t1", null), bound("RAW-B", "t2", null));
+
+        var existing = row(plan(from, to, current, defaults), "RAW-A");
+
+        assertEquals("local-answer", existing.proposed().results().get(0).testResultId());
+        assertEquals(AnalyzerMappingOrigin.OVERRIDE, existing.proposed().results().get(0).origin());
+        assertEquals(Bucket.UNCHANGED, existing.bucket());
+        assertFalse(existing.alsoDefault());
+    }
+
+    @Test
+    public void anAnswerOverrideDoesNotFollowADifferentTestTarget() throws Exception {
+        var original = test("RAW-A", "94500-6", "POS", "NEG");
+        var defaults = bound("RAW-A", "t2", null);
+
+        var changed = row(plan(profile(original), profile(2, original), withAnswerOverride(), defaults), "RAW-A");
+
+        assertEquals(Bucket.CHANGED, changed.bucket());
+        assertEquals("t2-pos", changed.proposed().results().get(0).testResultId());
+    }
+
+    @Test
+    public void anAnswerOverrideDoesNotHideAChangedDefinition() throws Exception {
+        var from = profile(test("RAW-A", "94500-6", "POS", "NEG"));
+        var to = profile(2, test("RAW-A", "94309-2", "POS", "NEG"));
+
+        var changed = row(plan(from, to, withAnswerOverride(), bound("RAW-A", "t1", null)), "RAW-A");
+
+        assertEquals(Bucket.CHANGED, changed.bucket());
+        assertEquals("t1-pos", changed.proposed().results().get(0).testResultId());
+    }
+
+    @Test
     public void aDefaultRowWhoseNewDefaultDiffersIsChangedAndProposesTheNewDefault() throws Exception {
         var from = profile(test("RAW-A", "94500-6", "POS", "NEG"));
         var to = profile(test("RAW-A", "94309-2", "POS", "NEG"));
@@ -144,6 +182,13 @@ public class AnalyzerMappingAdoptionTest {
         assertEquals("t7", row.proposed().test().testId());
     }
 
+    private static AnalyzerMappingDraft withAnswerOverride() {
+        var first = bound("RAW-A", "t1", AnalyzerMappingOrigin.DEFAULT);
+        var edited = new AnalyzerMappingResultDraft("RAW-A", "POS", AnalyzerMappingState.BOUND, "local-answer", null,
+                AnalyzerMappingOrigin.OVERRIDE);
+        return new AnalyzerMappingDraft(first.tests(), List.of(edited, first.results().get(1)));
+    }
+
     private static List<Row> plan(BridgeAnalyzerProfile from, BridgeAnalyzerProfile to, AnalyzerMappingDraft current,
             AnalyzerMappingDraft defaults) {
         return AnalyzerMappingAdoption.plan(from, to, current, defaults, Set.of(), Set.of());
@@ -186,9 +231,14 @@ public class AnalyzerMappingAdoptionTest {
     }
 
     private static BridgeAnalyzerProfile profile(String... tests) throws Exception {
+        return profile(1, tests);
+    }
+
+    private static BridgeAnalyzerProfile profile(int revision, String... tests) throws Exception {
         return BridgeAnalyzerProfile.from(new ObjectMapper().readTree("{\"profileMeta\":{\"id\":\"fixture.adoption\","
-                + "\"displayName\":\"Adoption\"},\"catalog\":{\"revision\":1,\"revisionFingerprint\":\"sha256:"
-                + "a".repeat(64) + "\",\"source\":\"SHIPPED\",\"status\":\"ACTIVE\"},\"protocol\":{\"name\":\"ASTM\"},"
+                + "\"displayName\":\"Adoption\"},\"catalog\":{\"revision\":" + revision
+                + ",\"revisionFingerprint\":\"sha256:" + String.format("%064x", revision)
+                + "\",\"source\":\"SHIPPED\",\"status\":\"ACTIVE\"},\"protocol\":{\"name\":\"ASTM\"},"
                 + "\"default_test_mappings\":[" + String.join(",", tests) + "]}"));
     }
 }

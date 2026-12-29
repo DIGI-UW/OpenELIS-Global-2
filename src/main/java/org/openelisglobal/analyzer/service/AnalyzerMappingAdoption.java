@@ -76,7 +76,12 @@ public final class AnalyzerMappingAdoption {
             } else if (newDefault != null && sameDecision(decision, newDefault)) {
                 rows.add(new Row(key, Bucket.UNCHANGED, decision, newDefault, decision, isOverride(decision), null));
             } else if (!isOverride(decision) && after.containsKey(key)) {
-                rows.add(new Row(key, Bucket.CHANGED, decision, newDefault, newDefault, false, null));
+                Decision proposal = Objects.equals(before.get(key), after.get(key))
+                        ? keepAnswerOverrides(decision, newDefault)
+                        : newDefault;
+                boolean unchanged = proposal != null && sameDecision(decision, proposal);
+                rows.add(new Row(key, unchanged ? Bucket.UNCHANGED : Bucket.CHANGED, decision, newDefault,
+                        unchanged ? decision : proposal, false, null));
             } else if (isOverride(decision) && !Objects.equals(before.get(key), after.get(key))) {
                 rows.add(new Row(key, Bucket.CHANGED, decision, newDefault, decision, false, null));
             } else {
@@ -84,6 +89,25 @@ public final class AnalyzerMappingAdoption {
             }
         }
         return rows;
+    }
+
+    // The editor tracks answer origins independently of the test. An answer belongs
+    // to its original target and must not follow a remapped test or component.
+    private static Decision keepAnswerOverrides(Decision current, Decision defaults) {
+        if (defaults == null || !current.test().sameTarget(defaults.test())) {
+            return defaults;
+        }
+        Map<String, AnalyzerMappingResultDraft> overrides = new LinkedHashMap<>();
+        for (var answer : current.results()) {
+            if (answer.origin() == AnalyzerMappingOrigin.OVERRIDE) {
+                overrides.put(answer.rawValue(), answer);
+            }
+        }
+        if (overrides.isEmpty()) {
+            return defaults;
+        }
+        return new Decision(defaults.test(),
+                defaults.results().stream().map(answer -> overrides.getOrDefault(answer.rawValue(), answer)).toList());
     }
 
     private static boolean isOverride(Decision decision) {
