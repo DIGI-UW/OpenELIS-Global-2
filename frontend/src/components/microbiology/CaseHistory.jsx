@@ -12,9 +12,12 @@ import {
   TableCell,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
-import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
+import {
+  culturePurposeLabel,
+  formatMicrobiologyEnum,
+} from "./MicrobiologyLabels";
 
-export default function CaseHistory({ activities, open = false }) {
+export default function CaseHistory({ activities, purposes, open = false }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
@@ -48,10 +51,10 @@ export default function CaseHistory({ activities, open = false }) {
           const purpose = activity.activityType === "CULTURE_PURPOSE_CHANGED";
           return t("microbiology.case.history.change", {
             before: purpose
-              ? t(`microbiology.case.purpose.${data.before}`)
+              ? culturePurposeLabel(intl, data.before, purposes)
               : (data.before ?? t("not.available")),
             after: purpose
-              ? t(`microbiology.case.purpose.${data.after}`)
+              ? culturePurposeLabel(intl, data.after, purposes)
               : (data.after ?? t("not.available")),
           });
         }

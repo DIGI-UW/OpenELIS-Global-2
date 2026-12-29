@@ -27,7 +27,7 @@ public class MicroCaseContextServiceTest {
     private final TestSectionService units = mock(TestSectionService.class);
     private final MicroCaseContextService service = new MicroCaseContextService(cases, authorization, activities,
             samples, sites, mock(org.openelisglobal.common.services.TableIdService.class), units,
-            mock(org.openelisglobal.program.service.ProgramService.class));
+            mock(org.openelisglobal.program.service.ProgramService.class), SeededCulturePurposeDAO.service());
     private MicroCase first;
     private MicroCase second;
     private Sample order;
@@ -105,7 +105,7 @@ public class MicroCaseContextServiceTest {
         assertNull(form.gender);
         assertEquals("Ward surface", form.siteName);
         assertEquals("WARD", form.siteCode);
-        assertFalse(form.purposeOptions.contains("DIAGNOSTIC"));
+        assertFalse(form.purposes.stream().anyMatch(p -> "DIAGNOSTIC".equals(p.code())));
         var request = new MicroCaseContextRequestForm();
         request.culturePurpose = "DIAGNOSTIC";
         assertThrows(IllegalArgumentException.class, () -> service.update("a", request, "actor"));

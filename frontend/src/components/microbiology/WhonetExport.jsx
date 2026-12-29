@@ -664,6 +664,19 @@ const WhonetExport = ({ service = defaultService, now }) => {
                 }
               />
               <Checkbox
+                id="whonet-exclude-tagged"
+                aria-label={intl.formatMessage({
+                  id: "microbiology.whonet.culturePurpose.excludeTagged",
+                })}
+                labelText={intl.formatMessage({
+                  id: "microbiology.whonet.culturePurpose.excludeTagged",
+                })}
+                checked={Boolean(state.excludeTaggedPurposes)}
+                onChange={(_, { checked }) =>
+                  updateConfiguration({ excludeTaggedPurposes: checked })
+                }
+              />
+              <Checkbox
                 id="whonet-include-environmental"
                 aria-label={intl.formatMessage({
                   id: "microbiology.whonet.includeEnvironmental",

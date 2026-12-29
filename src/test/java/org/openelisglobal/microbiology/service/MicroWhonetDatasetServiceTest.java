@@ -87,6 +87,8 @@ public class MicroWhonetDatasetServiceTest {
         service = new MicroWhonetDatasetServiceImpl(caseDAO, caseOrderDetailDAO, isolateDAO, astRunDAO, astReadingDAO,
                 organismDAO, patientOriginDAO, antibioticDAO, worklistContextDAO, orderedAgentDAO);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "surveillance", surveillance);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "purposes",
+                SeededCulturePurposeDAO.service());
         org.springframework.test.util.ReflectionTestUtils.setField(service, "programs",
                 org.mockito.Mockito.mock(org.openelisglobal.program.service.ProgramService.class));
         when(surveillance.contexts(any())).thenAnswer(invocation -> ((List<String>) invocation.getArgument(0)).stream()
@@ -121,6 +123,7 @@ public class MicroWhonetDatasetServiceTest {
         assertEquals(0, service.compile(query("FIRST_ISOLATE_7_DAY")).getPreview().exportedRows);
         var query = query("FIRST_ISOLATE_7_DAY");
         query.includeEnvironmentalIsolates = true;
+        query.excludeTaggedPurposes = true;
         assertEquals(0, service.compile(query).getPreview().exportedRows);
         var origin = patientOrigin("ENVIRONMENTAL", "Environmental");
         origin.setWhonetCode("ENV");
@@ -128,6 +131,7 @@ public class MicroWhonetDatasetServiceTest {
         var dataset = service.compile(query);
         assertEquals(2, dataset.getPreview().exportedRows);
         assertTrue(dataset.getPopulationSelection().isIncludeEnvironmentalIsolates());
+        assertTrue(dataset.getPopulationSelection().isExcludeTaggedPurposes());
         for (var row : dataset.getRows()) {
             assertFalse(row.getRow().contains("Ada"));
             assertFalse(row.getRow().contains("NAT-001"));
@@ -485,7 +489,7 @@ public class MicroWhonetDatasetServiceTest {
 
         assertEquals(1, dataset.getPreview().clinicalPurposeCases);
         assertEquals(1, dataset.getPreview().screeningPurposeCases);
-        assertEquals(1, dataset.getPreview().unspecifiedPurposeCases);
+        assertEquals(0, dataset.getPreview().unspecifiedPurposeCases);
         assertEquals(1, dataset.getPreview().afterCulturePurpose);
         assertEquals(1, dataset.getPreview().exportedRows);
         assertEquals("case-clinical", dataset.getPreview().rows.get(0).caseId);
