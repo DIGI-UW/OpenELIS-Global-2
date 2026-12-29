@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.openelisglobal.configuration.service.AbstractCatalogCsvHandler;
 import org.openelisglobal.configuration.service.CatalogReferenceResolver;
@@ -142,9 +143,20 @@ public class ReflexRuleConfigurationHandler extends AbstractCatalogCsvHandler {
         if (actions.isEmpty()) {
             throw new IllegalArgumentException("rule '" + ruleName + "' has no reflex test");
         }
+        List<Integer> replacedConditions = new ArrayList<>();
+        List<Integer> replacedActions = new ArrayList<>();
+        if (!created && rule.getConditions() != null) {
+            rule.getConditions().stream().filter(Objects::nonNull).map(ReflexRuleCondition::getId)
+                    .filter(Objects::nonNull).forEach(replacedConditions::add);
+        }
+        if (!created && rule.getActions() != null) {
+            rule.getActions().stream().filter(Objects::nonNull).map(ReflexRuleAction::getId).filter(Objects::nonNull)
+                    .forEach(replacedActions::add);
+        }
         rule.setConditions(conditions);
         rule.setActions(actions);
         reflexService.saveOrUpdateReflexRule(rule);
+        reflexService.deleteRowsOfNoRule(replacedConditions, replacedActions);
         String id = rule.getId() == null ? ruleName : String.valueOf(rule.getId());
         return created ? LoadedRow.created(id) : LoadedRow.updated(id);
     }

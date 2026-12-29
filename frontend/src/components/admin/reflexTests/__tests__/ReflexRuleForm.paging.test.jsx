@@ -167,22 +167,21 @@ vi.mock("../../../common/CustomNotification", () => ({
  */
 vi.mock("../../../common/AutoComplete", async () => {
   const { useState } = await import("react");
-  return {
-    default: ({ id, suggestions, value, required }) => {
-      const [firstValue] = useState(value);
-      return (
-        <input
-          data-testid="autocomplete-mock"
-          id={id}
-          data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
-          data-first-value={firstValue ?? ""}
-          data-value={value ?? ""}
-          data-required={required ? "true" : "false"}
-          readOnly
-        />
-      );
-    },
+  const AutoCompleteMock = ({ id, suggestions, value, required }) => {
+    const [firstValue] = useState(value);
+    return (
+      <input
+        data-testid="autocomplete-mock"
+        id={id}
+        data-suggestions={(suggestions || []).map((s) => s.value).join(",")}
+        data-first-value={firstValue ?? ""}
+        data-value={value ?? ""}
+        data-required={required ? "true" : "false"}
+        readOnly
+      />
+    );
   };
+  return { default: AutoCompleteMock };
 });
 
 import ReflexRule from "../ReflexRuleForm";
@@ -714,6 +713,44 @@ describe("Reflex rules come a page at a time (OGC-1821)", () => {
       { id: 92, testAnalyteId: 602, testId: GLUCOSE },
     ]);
     expect(resent.actions[0]).toMatchObject({ id: 71, testReflexId: 81 });
+  });
+
+  test("keeps each stored condition's own id when an edit makes it read like the next one", async () => {
+    savesAnswerWithId(1);
+    const first = rules()[0];
+    const conditions = () => [
+      { ...first.conditions[0], id: 91, testAnalyteId: 601, value: "5" },
+      { ...first.conditions[0], id: 92, testAnalyteId: 602, value: "7" },
+    ];
+    server.rules = () => [{ ...first, conditions: conditions() }];
+    server.stored = () => ({
+      ...first,
+      active: true,
+      lastupdated: 3000,
+      conditions: conditions(),
+    });
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue(name(1));
+    fireEvent.change(container.querySelector('[id="0_0_value"]'), {
+      target: { name: "value", value: "7" },
+    });
+    await user.click(screen.getAllByRole("switch")[0]);
+
+    await act(async () => {
+      fireEvent.submit(screen.getByDisplayValue(name(1)).closest("form"));
+    });
+
+    expect(
+      sentRules()[0].conditions.map(({ id, testAnalyteId, value }) => ({
+        id,
+        testAnalyteId,
+        value,
+      })),
+    ).toEqual([
+      { id: 91, testAnalyteId: 601, value: "7" },
+      { id: 92, testAnalyteId: 602, value: "7" },
+    ]);
   });
 
   test("keeps a condition's own tests when the condition above it is removed", async () => {

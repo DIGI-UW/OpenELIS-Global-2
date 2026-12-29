@@ -1,5 +1,6 @@
 package org.openelisglobal.testcalculated.service;
 
+import java.util.Collection;
 import org.openelisglobal.common.service.BaseObjectService;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 
@@ -18,4 +19,12 @@ public interface TestCalculationService extends BaseObjectService<Calculation, I
      * @throws CalculationRuleViolation naming what is in the way
      */
     void validateRule(Calculation calculation, boolean willBeActive);
+
+    /**
+     * Deletes those of the given operations that no rule holds once pending changes
+     * are written (OGC-1821): a rule's operations taken off it were kept as rows of
+     * no rule that nothing reads. A caller that hands a rule a new list of
+     * operations passes the ids of the list it replaced.
+     */
+    void deleteOperationsOfNoRule(Collection<Integer> operationIds);
 }

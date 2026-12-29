@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -168,6 +169,117 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
                 .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
 
         assertEquals(1, rulesNamed());
+    }
+
+    /**
+     * A copy naming one stored condition or action twice is refused with the reason
+     * and leaves the stored rule as it was; it failed with a server error.
+     */
+    @Test
+    public void aCopyNamingOneConditionOrActionTwiceIsRefusedWithTheReason() throws Exception {
+        saveWithTwoConditions();
+        ObjectNode conditionsRepeated = (ObjectNode) read(storedId());
+        ArrayNode conditions = (ArrayNode) conditionsRepeated.get("conditions");
+        ((ObjectNode) conditions.get(1)).put("id", conditions.get(0).get("id").asInt());
+        ObjectNode actionsRepeated = (ObjectNode) read(storedId());
+        ArrayNode actions = (ArrayNode) actionsRepeated.get("actions");
+        actions.add(((ObjectNode) actions.get(0)).deepCopy().put("internalNote", "copy"));
+
+        save(conditionsRepeated.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedRow"));
+        save(actionsRepeated.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedRow"));
+
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+        assertEquals(1,
+                (int) jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM clinlims.reflex_rule_action WHERE reflex_rule_id = ?", Integer.class,
+                        storedId()));
+    }
+
+    /**
+     * A condition and an action removed from a rule are deleted; they were kept as
+     * rows of no rule that nothing reads.
+     */
+    @Test
+    public void aConditionAndAnActionRemovedFromARuleAreDeleted() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ArrayNode conditions = (ArrayNode) rule.get("conditions");
+        conditions.add(((ObjectNode) conditions.get(0)).deepCopy().put("value", "800000"));
+        ArrayNode actions = (ArrayNode) rule.get("actions");
+        actions.add(((ObjectNode) actions.get(0)).deepCopy().put("reflexTestId", String.valueOf(TRIGGER))
+                .put("internalNote", "second"));
+        save(rule.toString()).andExpect(status().isOk());
+
+        ObjectNode stored = (ObjectNode) read(storedId());
+        ArrayNode keptConditions = json.createArrayNode();
+        List<Integer> removed = new ArrayList<>();
+        stored.get("conditions").forEach(condition -> {
+            if (condition.get("value").asText().startsWith("5")) {
+                removed.add(condition.get("id").asInt());
+            } else {
+                keptConditions.add(condition);
+            }
+        });
+        ArrayNode keptActions = json.createArrayNode();
+        stored.get("actions").forEach(action -> {
+            if ("second".equals(action.get("internalNote").asText())) {
+                removed.add(action.get("id").asInt());
+            } else {
+                keptActions.add(action);
+            }
+        });
+        assertEquals(2, removed.size());
+        stored.set("conditions", keptConditions);
+        stored.set("actions", keptActions);
+
+        save(stored.toString()).andExpect(status().isOk());
+
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.reflex_rule_condition WHERE id = ?", Integer.class, removed.get(0)));
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.reflex_rule_action WHERE id = ?", Integer.class, removed.get(1)));
+        assertEquals(List.of("800000.0"), reflexValues());
+    }
+
+    /**
+     * Two conditions checking one test for the same value write the same reflex
+     * row; the rule is refused with the reason instead of a server error, whether
+     * made so or edited so, and 5 and 5.0 are the same value.
+     */
+    @Test
+    public void twoConditionsCheckingTheSameValueAreRefusedWithTheReason() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ArrayNode conditions = (ArrayNode) rule.get("conditions");
+        conditions.add(((ObjectNode) conditions.get(0)).deepCopy().put("value", "5.0"));
+
+        save(rule.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedCondition"));
+        assertEquals(0, rulesNamed());
+
+        saveWithTwoConditions();
+        ObjectNode edited = (ObjectNode) read(storedId());
+        edited.get("conditions").forEach(condition -> ((ObjectNode) condition).put("value", "5"));
+
+        save(edited.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedCondition"));
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+    }
+
+    /**
+     * Two actions adding one test write the same reflex row for each condition; the
+     * rule is refused with the reason instead of a server error.
+     */
+    @Test
+    public void twoActionsAddingTheSameTestAreRefusedWithTheReason() throws Exception {
+        ObjectNode rule = (ObjectNode) json.readTree(newRule());
+        ArrayNode actions = (ArrayNode) rule.get("actions");
+        actions.add(((ObjectNode) actions.get(0)).deepCopy().put("internalNote", "second"));
+
+        save(rule.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.repeatedAction"));
+
+        assertEquals(0, rulesNamed());
     }
 
     @Test

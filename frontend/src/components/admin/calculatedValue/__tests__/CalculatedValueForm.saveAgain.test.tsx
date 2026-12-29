@@ -53,6 +53,7 @@ const rules = () => [
 ];
 
 const server = vi.hoisted(() => ({
+  rules: null as null | (() => unknown[]),
   stored: null as null | ((id: string) => unknown),
   failStored: false,
   holdStored: false,
@@ -77,9 +78,13 @@ vi.mock("../../../utils/Utils", async () => ({
       }
       return answer();
     }
-    if (url === "/rest/test-calculations") return callback(rules());
+    if (url === "/rest/test-calculations")
+      return callback(server.rules ? server.rules() : rules());
     if (url === "/rest/math-functions")
-      return callback([{ id: "+", value: "Plus" }]);
+      return callback([
+        { id: "+", value: "Plus" },
+        { id: "-", value: "Minus" },
+      ]);
     if (url === "/rest/displayList/SAMPLE_TYPE_ACTIVE")
       return callback([{ id: "1", value: "Blood" }]);
     if (url.startsWith("/rest/test-display-beans-map"))
@@ -96,7 +101,7 @@ const notices = vi.hoisted(() => ({ add: vi.fn() }));
 vi.mock("../../../layout/Layout", () => ({
   NotificationContext: React.createContext({
     notificationVisible: false,
-    setNotificationVisible: () => {},
+    setNotificationVisible: vi.fn(),
     addNotification: notices.add,
   }),
 }));
@@ -169,11 +174,12 @@ const save = async (container: HTMLElement, index: number) => {
 };
 
 const changedSinceRead = (name: string) =>
-  messages["calculation.error.changedSinceRead"].replace("{name}", name);
+  messages["reflex.error.changedSinceRead"].replace("{name}", name);
 
 describe("A calculation saves and switches again without a reload (OGC-1821)", () => {
   afterEach(() => {
     cleanup();
+    server.rules = null;
     server.stored = null;
     server.failStored = false;
     server.holdStored = false;
@@ -291,6 +297,51 @@ describe("A calculation saves and switches again without a reload (OGC-1821)", (
     ]);
   });
 
+  test("keeps each stored operation's own id when an edit makes it read like a later one", async () => {
+    savesAnswerWithId(1);
+    const storedOperations = [
+      { id: 10, order: 0, type: "INTEGER", value: "1", sampleId: null },
+      { id: 11, order: 1, type: "MATH_FUNCTION", value: "+", sampleId: null },
+      { id: 12, order: 2, type: "INTEGER", value: "5", sampleId: null },
+      { id: 13, order: 3, type: "MATH_FUNCTION", value: "-", sampleId: null },
+      { id: 14, order: 4, type: "INTEGER", value: "2", sampleId: null },
+    ];
+    const copies = () =>
+      storedOperations.map((operation) => ({ ...operation }));
+    server.rules = () => [{ ...rules()[0], operations: copies() }];
+    server.stored = () => ({
+      ...rules()[0],
+      active: true,
+      lastupdated: 3000,
+      operations: copies(),
+    });
+    const user = userEvent.setup();
+    const { container } = renderForm();
+    await screen.findByDisplayValue("Rule one");
+    await user.click(
+      screen.getByRole("button", {
+        name: messages["rulebuilder.label.ruleDetails"],
+      }),
+    );
+    await user.selectOptions(
+      container.querySelector('[id="0_1_mathfunction"]') as HTMLSelectElement,
+      "-",
+    );
+    await user.click(screen.getAllByRole("switch")[0]);
+
+    await save(container, 0);
+
+    expect(
+      sentSaves()[0].operations.map(({ id, value }) => ({ id, value })),
+    ).toEqual([
+      { id: 10, value: "1" },
+      { id: 11, value: "-" },
+      { id: 12, value: "5" },
+      { id: 13, value: "-" },
+      { id: 14, value: "2" },
+    ]);
+  });
+
   test("holds Submit and the switches until a saved rule's stored copy is in", async () => {
     savesAnswerWithId(1);
     server.stored = () => ({ ...rules()[0], lastupdated: 2000 });
@@ -313,7 +364,7 @@ describe("A calculation saves and switches again without a reload (OGC-1821)", (
       (_url, _body, callback) =>
         callback(
           response(409, {
-            messageKey: "calculation.error.changedSinceRead",
+            messageKey: "reflex.error.changedSinceRead",
             messageArgs: { name: "Rule one" },
           }) as unknown as Response,
         ),
@@ -337,7 +388,7 @@ describe("A calculation saves and switches again without a reload (OGC-1821)", (
       (_url, _body, callback) =>
         callback(
           response(409, {
-            messageKey: "calculation.error.changedSinceRead",
+            messageKey: "reflex.error.changedSinceRead",
             messageArgs: { name: "Rule one" },
           }) as unknown as Response,
         ),

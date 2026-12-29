@@ -264,6 +264,11 @@ public class CatalogAttributeCsvLoaderIntegrationTest extends BaseWebContextSens
         List<String> both = reflexSpecimens(rule);
         assertEquals(2, both.size());
         assertEquals(Set.of(sampleTypeId(PREFIX + "Serum"), sampleTypeId(PREFIX + "Plasma")), new HashSet<>(both));
+        List<Integer> conditionsBefore = jdbc.queryForList(
+                "SELECT c.id FROM clinlims.reflex_rule_condition c"
+                        + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ?",
+                Integer.class, rule);
+        assertEquals(2, conditionsBefore.size());
 
         load(reflexHandler, header + serum, "reflex.csv");
 
@@ -271,6 +276,13 @@ public class CatalogAttributeCsvLoaderIntegrationTest extends BaseWebContextSens
                 "SUMMARY file=reflex.csv domain=reflex-rules created=0 updated=1 skipped=0",
                 reflexHandler.getLastSummary().toLine());
         assertEquals(List.of(sampleTypeId(PREFIX + "Serum")), reflexSpecimens(rule));
+        int leftOfNoRule = 0;
+        for (Integer condition : conditionsBefore) {
+            leftOfNoRule += jdbc.queryForObject(
+                    "SELECT count(*) FROM clinlims.reflex_rule_condition WHERE id = ? AND reflex_rule_id IS NULL",
+                    Integer.class, condition);
+        }
+        assertEquals("a condition dropped from the file is deleted, not kept as a row of no rule", 0, leftOfNoRule);
     }
 
     /** The specimens the rule's reflex rows fire on, found through its analyte. */

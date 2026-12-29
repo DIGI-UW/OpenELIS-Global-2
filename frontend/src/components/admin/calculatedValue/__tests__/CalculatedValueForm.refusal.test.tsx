@@ -138,7 +138,7 @@ describe("OGC-1587: a refused rule says why", () => {
   test("a save with a test its sample type does not offer names the test (OGC-1821)", async () => {
     answer.status = 400;
     answer.body = {
-      messageKey: "calculation.error.testNotOnSampleType",
+      messageKey: "reflex.error.testNotOnSampleType",
       messageArgs: { test: "Glucose" },
     };
     renderForm();

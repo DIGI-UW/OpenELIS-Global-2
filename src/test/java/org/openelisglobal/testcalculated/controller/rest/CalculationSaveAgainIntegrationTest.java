@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.UUID;
 import org.junit.After;
@@ -100,7 +101,7 @@ public class CalculationSaveAgainIntegrationTest extends BaseWebContextSensitive
         readBefore.put("note", "stale save");
 
         save(readBefore.toString()).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.messageKey").value("calculation.error.changedSinceRead"))
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"))
                 .andExpect(jsonPath("$.messageArgs.name").value(NAME));
 
         assertEquals(1, rulesNamed());
@@ -115,7 +116,7 @@ public class CalculationSaveAgainIntegrationTest extends BaseWebContextSensitive
         mockMvc.perform(post("/rest/deactivate-test-calculation/" + storedId())).andExpect(status().isOk());
 
         save(readBefore).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.messageKey").value("calculation.error.changedSinceRead"));
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
 
         assertEquals(Boolean.FALSE, active());
     }
@@ -127,9 +128,51 @@ public class CalculationSaveAgainIntegrationTest extends BaseWebContextSensitive
         copy.remove("lastupdated");
 
         save(copy.toString()).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.messageKey").value("calculation.error.changedSinceRead"));
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"));
 
         assertEquals(1, rulesNamed());
+    }
+
+    /**
+     * A copy naming one stored operation twice, as the page sent after an edit made
+     * an operation read like a later one, is refused with the reason and leaves the
+     * stored operations as they were; it failed with a server error.
+     */
+    @Test
+    public void aCopyNamingOneOperationTwiceIsRefusedWithTheReason() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        ObjectNode copy = (ObjectNode) read(storedId());
+        ArrayNode operations = (ArrayNode) copy.get("operations");
+        ((ObjectNode) operations.get(2)).put("id", operations.get(1).get("id").asInt());
+
+        save(copy.toString()).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("calculation.error.repeatedOperation"));
+
+        assertEquals(3, operationsOfRule());
+        assertEquals("2", jdbcTemplate.queryForObject(
+                "SELECT value FROM clinlims.calculation_operation WHERE calculation_id = ? AND operation_order = 2",
+                String.class, storedId()));
+    }
+
+    /**
+     * Operations removed from a rule are deleted; they were kept as rows of no rule
+     * that nothing reads.
+     */
+    @Test
+    public void operationsRemovedFromARuleAreDeleted() throws Exception {
+        save(newRule()).andExpect(status().isOk());
+        ObjectNode copy = (ObjectNode) read(storedId());
+        ArrayNode operations = (ArrayNode) copy.get("operations");
+        int times = operations.get(1).get("id").asInt();
+        int two = operations.get(2).get("id").asInt();
+        operations.remove(2);
+        operations.remove(1);
+
+        save(copy.toString()).andExpect(status().isOk());
+
+        assertEquals(1, operationsOfRule());
+        assertEquals(Integer.valueOf(0), jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.calculation_operation WHERE id IN (?, ?)", Integer.class, times, two));
     }
 
     @Test
@@ -139,7 +182,7 @@ public class CalculationSaveAgainIntegrationTest extends BaseWebContextSensitive
         save(readBefore.toString()).andExpect(status().isOk());
 
         switchRule("deactivate", readBefore.get("lastupdated").asLong()).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.messageKey").value("calculation.error.changedSinceRead"))
+                .andExpect(jsonPath("$.messageKey").value("reflex.error.changedSinceRead"))
                 .andExpect(jsonPath("$.messageArgs.name").value(NAME));
 
         assertEquals(Boolean.TRUE, active());

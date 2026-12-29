@@ -51,7 +51,7 @@ public class CalculatedValueRestController {
     static final String NOT_FOUND = "calculation.error.notFound";
     static final String DESTINATION_NOT_COMPONENT = "calculation.error.destinationNotComponent";
     static final String DESTINATION_NOT_NUMERIC = "calculation.error.destinationNotNumeric";
-    static final String CHANGED_SINCE_READ = "calculation.error.changedSinceRead";
+    static final String CHANGED_SINCE_READ = "reflex.error.changedSinceRead";
 
     @Autowired
     TypeOfSampleService typeOfSampleService;
@@ -84,7 +84,7 @@ public class CalculatedValueRestController {
      * Saves a rule and answers with its id, so the page can switch and save a rule
      * it made as that rule (OGC-1821). A copy of the rule read before another save
      * or switch of it, or one with an id but no version, is refused with 409 and
-     * {@code calculation.error.changedSinceRead} instead of a bare server error.
+     * {@code reflex.error.changedSinceRead} instead of a bare server error.
      */
     @PostMapping(value = "test-calculation", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -200,8 +200,8 @@ public class CalculatedValueRestController {
     /**
      * Switches a rule off. The page sends the version it read the rule at, as
      * {@code {"lastupdated": ...}}; a rule saved or switched since then is refused
-     * with 409 and {@code calculation.error.changedSinceRead} (OGC-1821). A switch
-     * sent with no version is not checked.
+     * with 409 and {@code reflex.error.changedSinceRead} (OGC-1821). A switch sent
+     * with no version is not checked.
      */
     @PostMapping(value = "deactivate-test-calculation/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<Map<String, Object>> deactivateReflexRule(@PathVariable Integer id,

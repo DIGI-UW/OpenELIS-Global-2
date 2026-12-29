@@ -1,6 +1,7 @@
 package org.openelisglobal.testreflex.service;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.service.BaseObjectService;
@@ -48,6 +49,14 @@ public interface TestReflexService extends BaseObjectService<TestReflex, String>
      * stops firing.
      */
     void saveOrUpdateReflexRule(ReflexRule reflexRule);
+
+    /**
+     * Deletes those of the given conditions and actions that no rule holds once
+     * pending changes are written (OGC-1821): rows taken off a rule were kept as
+     * rows of no rule that nothing reads. A caller that hands a rule new sets of
+     * conditions and actions passes the ids of the sets it replaced.
+     */
+    void deleteRowsOfNoRule(Collection<Integer> conditionIds, Collection<Integer> actionIds);
 
     List<ReflexRule> getAllReflexRules();
 

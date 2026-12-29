@@ -151,5 +151,7 @@
   <include relativeToChangelogFile="true" file="080-order-patient-message-include-result.xml"/>
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
+  <!-- OGC-1821: delete the calculation and reflex rule rows removed rules left behind -->
+  <include relativeToChangelogFile="true" file="083-rule-rows-of-no-rule.xml"/>
   <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
 </databaseChangeLog>

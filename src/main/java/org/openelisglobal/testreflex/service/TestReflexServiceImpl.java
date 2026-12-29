@@ -4,11 +4,14 @@ import jakarta.persistence.OptimisticLockException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleStateException;
@@ -202,6 +205,9 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
     public static final String ACTION_INCOMPLETE = "reflex.error.actionIncomplete";
     public static final String TEST_NOT_ON_SAMPLE_TYPE = "reflex.error.testNotOnSampleType";
     public static final String CHANGED_SINCE_READ = "reflex.error.changedSinceRead";
+    public static final String REPEATED_ROW = "reflex.error.repeatedRow";
+    public static final String REPEATED_CONDITION = "reflex.error.repeatedCondition";
+    public static final String REPEATED_ACTION = "reflex.error.repeatedAction";
 
     /**
      * Refuses a rule the results pages cannot run. Each condition and action names
@@ -264,6 +270,69 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
                 throw new ReflexRuleViolation(ACTION_INCOMPLETE, Map.of("missing", "test"));
             }
             requireTestOnSampleType(action.getReflexTestId(), action.getSampleId());
+        }
+        requireEachRowOnce(reflexRule.getConditions(), ReflexRuleCondition::getId);
+        requireEachRowOnce(reflexRule.getActions(), ReflexRuleAction::getId);
+        requireDistinctConditions(reflexRule.getConditions());
+        requireDistinctActions(reflexRule.getActions());
+    }
+
+    /**
+     * Refuses two conditions that check one test, component and relation for the
+     * same value (OGC-1821): they write the same reflex row, and the second was
+     * refused as a duplicate with a server error. Numbers compare as numbers, so 5
+     * and 5.0 are the same value.
+     */
+    private static void requireDistinctConditions(Collection<ReflexRuleCondition> conditions) {
+        Set<List<String>> seen = new HashSet<>();
+        for (ReflexRuleCondition condition : conditions) {
+            String value2 = condition.getRelation() == NumericRelationOptions.BETWEEN
+                    ? sameNumber(condition.getValue2())
+                    : "";
+            List<String> key = List.of(condition.getTestId().trim(),
+                    Objects.toString(blankToNull(condition.getComponentId()), ""), condition.getRelation().name(),
+                    sameNumber(condition.getValue()), value2);
+            if (!seen.add(key)) {
+                throw new ReflexRuleViolation(REPEATED_CONDITION, Map.of());
+            }
+        }
+    }
+
+    /**
+     * Refuses two actions that add one test (OGC-1821): each condition writes the
+     * same reflex row for both, and the second was refused as a duplicate with a
+     * server error.
+     */
+    private static void requireDistinctActions(Collection<ReflexRuleAction> actions) {
+        Set<String> added = new HashSet<>();
+        for (ReflexRuleAction action : actions) {
+            if (!added.add(action.getReflexTestId().trim())) {
+                throw new ReflexRuleViolation(REPEATED_ACTION, Map.of());
+            }
+        }
+    }
+
+    private static String sameNumber(String value) {
+        String trimmed = value == null ? "" : value.trim();
+        try {
+            return Double.toString(Double.parseDouble(trimmed));
+        } catch (NumberFormatException e) {
+            return trimmed;
+        }
+    }
+
+    /**
+     * Refuses a rule that lists one stored condition or action twice (OGC-1821):
+     * two copies of one row cannot both be written, and the save failed with a
+     * server error.
+     */
+    private static <T> void requireEachRowOnce(Collection<T> rows, Function<T, Integer> idOf) {
+        Set<Integer> seen = new HashSet<>();
+        for (T row : rows) {
+            Integer id = idOf.apply(row);
+            if (id != null && !seen.add(id)) {
+                throw new ReflexRuleViolation(REPEATED_ROW, Map.of());
+            }
         }
     }
 
@@ -340,8 +409,30 @@ public class TestReflexServiceImpl extends AuditableBaseObjectServiceImpl<TestRe
             throw changedSinceRead(reflexRule.getRuleName());
         }
         clearRuleTestReflexes(stored);
+        List<Integer> heldConditions = idsOf(stored.getConditions(), ReflexRuleCondition::getId);
+        List<Integer> heldActions = idsOf(stored.getActions(), ReflexRuleAction::getId);
         processReflexRule(reflexRule);
         reflexRuleDAO.update(reflexRule);
+        reflexRuleDAO.deleteRowsOfNoRule(heldConditions, heldActions);
+    }
+
+    @Override
+    @Transactional
+    public void deleteRowsOfNoRule(Collection<Integer> conditionIds, Collection<Integer> actionIds) {
+        reflexRuleDAO.deleteRowsOfNoRule(conditionIds, actionIds);
+    }
+
+    /**
+     * The ids of a stored rule's rows, taken before an update: the update's rows
+     * that no rule holds afterwards are deleted (OGC-1821), as they were kept as
+     * rows of no rule that nothing reads.
+     */
+    private static <T> List<Integer> idsOf(Collection<T> rows, Function<T, Integer> idOf) {
+        List<Integer> ids = new ArrayList<>();
+        if (rows != null) {
+            rows.stream().filter(Objects::nonNull).map(idOf).filter(Objects::nonNull).forEach(ids::add);
+        }
+        return ids;
     }
 
     /**

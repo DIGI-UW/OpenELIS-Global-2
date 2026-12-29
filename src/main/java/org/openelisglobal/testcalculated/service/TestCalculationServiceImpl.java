@@ -1,6 +1,7 @@
 package org.openelisglobal.testcalculated.service;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -36,7 +37,8 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
     public static final String CYCLE = "calculation.error.cycle";
     public static final String FINAL_RESULT_REQUIRED = "calculation.error.finalResultRequired";
     public static final String FINAL_SAMPLE_TYPE_REQUIRED = "calculation.error.finalSampleTypeRequired";
-    public static final String TEST_NOT_ON_SAMPLE_TYPE = "calculation.error.testNotOnSampleType";
+    public static final String TEST_NOT_ON_SAMPLE_TYPE = "reflex.error.testNotOnSampleType";
+    public static final String REPEATED_OPERATION = "calculation.error.repeatedOperation";
 
     @Autowired
     TestCalculationDAO testCalculationDAOdao;
@@ -59,9 +61,29 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
         return testCalculationDAOdao;
     }
 
+    /**
+     * Updates a rule and deletes the operations the update took off it (OGC-1821):
+     * they were kept as rows of no rule that nothing reads.
+     */
+    @Override
+    @Transactional
+    public Calculation update(Calculation calculation) {
+        List<Integer> held = testCalculationDAOdao.getOperationIds(calculation.getId());
+        Calculation updated = super.update(calculation);
+        testCalculationDAOdao.deleteOperationsOfNoRule(held);
+        return updated;
+    }
+
+    @Override
+    @Transactional
+    public void deleteOperationsOfNoRule(Collection<Integer> operationIds) {
+        testCalculationDAOdao.deleteOperationsOfNoRule(operationIds);
+    }
+
     @Override
     @Transactional(readOnly = true)
     public void validateRule(Calculation calculation, boolean willBeActive) {
+        requireEachOperationOnce(calculation);
         try {
             CalculationExpression.compile(calculation.getOperations(), this::readsCodedResult);
         } catch (IllegalArgumentException e) {
@@ -187,6 +209,22 @@ public class TestCalculationServiceImpl extends AuditableBaseObjectServiceImpl<C
         }
         return primaries.computeIfAbsent(testId,
                 id -> StringUtils.defaultString(ruleResultScope.primaryComponentId(id)));
+    }
+
+    /**
+     * Refuses a rule that lists one stored operation twice (OGC-1821): two copies
+     * of one row cannot both be written, and the save failed with a server error.
+     */
+    private static void requireEachOperationOnce(Calculation calculation) {
+        if (calculation.getOperations() == null) {
+            return;
+        }
+        Set<Integer> seen = new HashSet<>();
+        for (Operation operation : calculation.getOperations()) {
+            if (operation != null && operation.getId() != null && !seen.add(operation.getId())) {
+                throw new CalculationRuleViolation(REPEATED_OPERATION, Map.of());
+            }
+        }
     }
 
     /**

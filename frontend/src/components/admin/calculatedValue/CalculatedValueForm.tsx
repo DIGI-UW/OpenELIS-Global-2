@@ -23,11 +23,11 @@ import {
 } from "@carbon/react";
 import AutoComplete from "../../common/AutoComplete";
 import {
-  keepRowKey,
   placeOf,
   rowKey,
   withoutRow,
   withRowAt,
+  withStoredIds,
 } from "../../utils/rowKey";
 import { Add, Subtract, Save } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
@@ -112,7 +112,10 @@ interface TestComponent {
 
 const RULE_PAGE_SIZES = [10, 20, 50];
 
-const sameText = (a, b) => String(a ?? "") === String(b ?? "");
+/** One calculation's operand tests, kept per operation place. */
+type OperandTests = SampleTestListInterface["TEST_RESULT"][number];
+
+const noop = (): void => undefined;
 
 const bodyOf = async (response) => {
   try {
@@ -120,30 +123,6 @@ const bodyOf = async (response) => {
   } catch {
     return null;
   }
-};
-
-/**
- * Gives each operation on the page the id of its stored copy, paired by what
- * it says rather than by place. One the stored rule lacks keeps the id it had.
- */
-const withStoredOperationIds = (operations, storedOperations) => {
-  const unpaired = [...(storedOperations || [])];
-  return (operations || []).map((operation) => {
-    const at = unpaired.findIndex(
-      (stored) =>
-        ["type", "value", "sampleId"].every((field) =>
-          sameText(operation[field], stored[field]),
-        ) &&
-        (!operation.componentId ||
-          !stored.componentId ||
-          sameText(operation.componentId, stored.componentId)),
-    );
-    if (at < 0) {
-      return operation;
-    }
-    const [stored] = unpaired.splice(at, 1);
-    return keepRowKey(operation, { ...operation, id: stored.id });
-  });
 };
 
 /**
@@ -157,7 +136,12 @@ const withStoredCopy = (calculation, stored) => ({
   id: stored.id,
   lastupdated: stored.lastupdated,
   active: stored.active,
-  operations: withStoredOperationIds(calculation.operations, stored.operations),
+  operations: withStoredIds(
+    calculation.operations,
+    stored.operations,
+    ["type", "value", "sampleId"],
+    ["id"],
+  ),
 });
 
 const CalculatedValue: React.FC<CalculatedValueProps> = () => {
@@ -422,7 +406,10 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
    * Moves one calculation's operand tests, kept per operation place, as its
    * operations move, so each operation keeps the tests of its own sample type.
    */
-  const shiftOperandTests = (index: number, shift: (tests: any) => any) => {
+  const shiftOperandTests = (
+    index: number,
+    shift: (tests: OperandTests | undefined) => OperandTests,
+  ) => {
     setSampleTestList((current) => ({
       ...current,
       TEST_RESULT: {
@@ -656,11 +643,11 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   const operandLabel = (
     index: number,
     operationIndex: number,
-    operation: any,
+    operation: OperationModel,
   ) => {
     const test = (
       sampleTestList["TEST_RESULT"][index]?.[operationIndex] || []
-    ).find((t: any) => String(t.id) === String(operation.value));
+    ).find((t: TestResponse) => String(t.id) === String(operation.value));
     return test
       ? "'" +
           test.value +
@@ -670,9 +657,12 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
   };
 
   /** The quoted name of the final result's test for the preview, or nothing. */
-  const finalResultLabel = (index: number, calculation: any) => {
+  const finalResultLabel = (
+    index: number,
+    calculation: CalculatedValueFormModel,
+  ) => {
     const test = (sampleTestList["FINAL_RESULT"][index] || []).find(
-      (t: any) => String(t.id) === String(calculation.testId),
+      (t: TestResponse) => String(t.id) === String(calculation.testId),
     );
     return test ? "'" + test.value + "'" : "";
   };
@@ -755,7 +745,7 @@ const CalculatedValue: React.FC<CalculatedValueProps> = () => {
    * the version it was loaded with, so its next save failed as stale and
    * Submit was turned off after a save to hide it.
    */
-  const takeStoredCopy = (index: number, id, done = () => {}) => {
+  const takeStoredCopy = (index: number, id, done = noop) => {
     if (id == null) {
       done();
       return;

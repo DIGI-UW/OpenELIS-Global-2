@@ -20,7 +20,7 @@ import {
 } from "@carbon/react";
 import { Add, Subtract } from "@carbon/react/icons";
 import AutoComplete from "../../common/AutoComplete";
-import { keepRowKey, placeOf, rowKey, withoutRow } from "../../utils/rowKey";
+import { placeOf, rowKey, withoutRow, withStoredIds } from "../../utils/rowKey";
 import RuleBuilderFormValues from "../../formModel/innitialValues/RuleBuilderFormValues";
 import {
   getFromOpenElisServer,
@@ -50,35 +50,6 @@ const mergeKeepingCurrent = (current, incoming) => {
     merged[index] = { ...incoming[index], ...(current[index] || {}) };
   });
   return merged;
-};
-
-const sameText = (a, b) => String(a ?? "") === String(b ?? "");
-
-/**
- * Gives each condition or action on the page the ids of its stored copy,
- * paired by what it says rather than by place: the server returns them in its
- * own order. One the stored rule lacks keeps the ids it had.
- */
-const withStoredIds = (items, storedItems, fields, ids) => {
-  const unpaired = [...(storedItems || [])];
-  return (items || []).map((item) => {
-    const at = unpaired.findIndex(
-      (stored) =>
-        fields.every((field) => sameText(item[field], stored[field])) &&
-        (!item.componentId ||
-          !stored.componentId ||
-          sameText(item.componentId, stored.componentId)),
-    );
-    if (at < 0) {
-      return item;
-    }
-    const [stored] = unpaired.splice(at, 1);
-    const paired = keepRowKey(item, { ...item });
-    ids.forEach((id) => {
-      paired[id] = stored[id];
-    });
-    return paired;
-  });
 };
 
 const PAGE_OWNED = ["ruleName", "overall", "toggled", "conditions", "actions"];

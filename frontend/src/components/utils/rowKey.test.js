@@ -1,4 +1,11 @@
-import { keepRowKey, placeOf, rowKey, withoutRow, withRowAt } from "./rowKey";
+import {
+  keepRowKey,
+  placeOf,
+  rowKey,
+  withoutRow,
+  withRowAt,
+  withStoredIds,
+} from "./rowKey";
 
 describe("row bookkeeping (OGC-1821)", () => {
   test("a row keeps its key, and another row gets its own", () => {
@@ -48,5 +55,58 @@ describe("row bookkeeping (OGC-1821)", () => {
     expect(withRowAt({ 0: "a", 1: "b" }, 0)).toEqual({ 1: "a", 2: "b" });
     expect(withRowAt({ 0: "a", 1: "b" }, 2)).toEqual({ 0: "a", 1: "b" });
     expect(withRowAt(undefined, 0)).toBeUndefined();
+  });
+
+  test("a stored row keeps its own id when an edit makes it read like a later one", () => {
+    const rows = [
+      { id: 11, value: "-" },
+      { id: 13, value: "-" },
+    ];
+    const stored = [
+      { id: 11, value: "+", extra: "a" },
+      { id: 13, value: "-", extra: "b" },
+    ];
+
+    const paired = withStoredIds(rows, stored, ["value"], ["id", "extra"]);
+
+    expect(paired).toEqual([
+      { id: 11, value: "-", extra: "a" },
+      { id: 13, value: "-", extra: "b" },
+    ]);
+    expect(rowKey(paired[0])).toBe(rowKey(rows[0]));
+  });
+
+  test("a row the page added takes the ids of the unclaimed stored row that says the same", () => {
+    const rows = [
+      { id: null, value: "2" },
+      { id: 10, value: "2" },
+      { id: null, value: "3" },
+    ];
+    const stored = [
+      { id: 10, value: "2" },
+      { id: 21, value: "3" },
+      { id: 20, value: "2" },
+    ];
+
+    const paired = withStoredIds(rows, stored, ["value"], ["id"]);
+
+    expect(paired.map((row) => row.id)).toEqual([20, 10, 21]);
+  });
+
+  test("a row with no stored copy keeps the ids it had", () => {
+    const rows = [
+      { id: null, value: "9" },
+      { id: 5, value: "1" },
+    ];
+
+    const paired = withStoredIds(
+      rows,
+      [{ id: 6, value: "8" }],
+      ["value"],
+      ["id"],
+    );
+
+    expect(paired).toEqual(rows);
+    expect(withStoredIds(undefined, [], ["value"], ["id"])).toEqual([]);
   });
 });
