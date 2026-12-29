@@ -55,7 +55,7 @@ import { Add } from "@carbon/icons-react";
 import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvider";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 
-const ACCEPTED_FILE_TYPES = [".pdf", ".png", ".jpg", ".txt"];
+const ACCEPTED_FILE_TYPES = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
 
 const NoteBookEntryForm = () => {
   let breadcrumbs = [

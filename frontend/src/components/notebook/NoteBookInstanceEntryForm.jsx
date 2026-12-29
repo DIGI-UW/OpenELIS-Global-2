@@ -73,7 +73,7 @@ import GenericSampleOrderEdit from "../genericSample/GenericSampleOrderEdit";
 import GenericSampleOrderImport from "../genericSample/GenericSampleOrderImport";
 import { xmlAttribute } from "../utils/xmlAttribute";
 
-const ACCEPTED_FILE_TYPES = [".pdf", ".png", ".jpg", ".txt"];
+const ACCEPTED_FILE_TYPES = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
 
 const NoteBookInstanceEntryForm = () => {
   const sampleTypeNames = useSampleTypeNames();

@@ -161,6 +161,20 @@ describe.each([
     expect(addNotification).not.toHaveBeenCalled();
   });
 
+  it("accepts a photo with either JPEG extension", async () => {
+    await openAttachments(Form);
+
+    drop(
+      new File(["x"], "camera.jpg", { type: "image/jpeg" }),
+      new File(["x"], "scanner.JPEG", { type: "image/jpeg" }),
+    );
+
+    await waitFor(() =>
+      expect(attached()).toEqual(["saved.txt", "camera.jpg", "scanner.JPEG"]),
+    );
+    expect(addNotification).not.toHaveBeenCalled();
+  });
+
   it("names the allowed types when a dropped file is not one of them", async () => {
     await openAttachments(Form);
 
@@ -174,7 +188,7 @@ describe.each([
     );
     expect(addNotification).toHaveBeenCalledTimes(1);
     expect(addNotification.mock.calls[0][0].message).toBe(
-      "Allowed file types: .pdf, .png, .jpg, .txt",
+      "Allowed file types: .pdf, .png, .jpg, .jpeg, .txt",
     );
   });
 
