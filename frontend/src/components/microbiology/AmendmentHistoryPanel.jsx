@@ -95,12 +95,9 @@ const AmendmentHistoryPanel = ({
           throw response;
         }
         setReason("");
-        return loadHistory().then(() => {
-          if (onCaseUpdated) {
-            return onCaseUpdated();
-          }
-          return undefined;
-        });
+        return loadHistory()
+          .catch(() => setError(HISTORY_LOAD_FAILED))
+          .then(() => onCaseUpdated?.());
       })
       .then(() => {
         setAnnouncement(intl.formatMessage({ id: successMessageId }));
