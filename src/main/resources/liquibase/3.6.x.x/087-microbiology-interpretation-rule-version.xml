@@ -4,7 +4,7 @@
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
 
   <changeSet id="087-microbiology-interpretation-rule-version" author="openelis">
-    <comment>OGC-873: an always-resistant rule carries a version with an unchangeable history, and the readings and override events it forces record the version that applied.</comment>
+    <comment>OGC-873: version history for always-resistant rules</comment>
     <addColumn schemaName="clinlims" tableName="micro_interpretation_rule">
       <column name="version" type="integer" defaultValueNumeric="1">
         <constraints nullable="false"/>
