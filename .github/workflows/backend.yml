@@ -53,7 +53,12 @@ jobs:
     permissions:
       contents: read
 
+  # These jobs test the two analyzer submodule commits against each other, so
+  # they run only when one of those commits, or a workflow that runs them,
+  # changes.
   analyzer-components:
+    needs: changes
+    if: needs.changes.outputs.analyzer == 'true'
     uses: ./.github/workflows/analyzer-components.yml
     permissions:
       contents: read
@@ -78,8 +83,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    # GitHub lists at most 3000 files for a pull request. A filter that reads
+    # that list cannot see past it, so a pull request that large runs everything.
     outputs:
-      backend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || steps.filter.outputs.backend || 'true' }}
+      backend: ${{ steps.stack.outputs.deferred == 'true' && 'false' || github.event.pull_request.changed_files >= 3000 && 'true' || steps.filter.outputs.backend || 'true' }}
+      analyzer: ${{ github.event.pull_request.changed_files >= 3000 && 'true' || steps.analyzer.outputs.analyzer || 'true' }}
       full: ${{ steps.plan.outputs.full }}
       full_scope: ${{ steps.plan.outputs.full_scope }}
       isolated: ${{ steps.plan.outputs.isolated }}
@@ -146,6 +154,20 @@ jobs:
               - '.github/workflows/backend.yml'
               - '.github/scripts/backend_test_*.py'
               - '.github/scripts/publish-checkpoints*.cjs'
+      # A submodule shows up as one changed path, its commit. Pull requests and
+      # pushes are both filtered; any other event runs the jobs.
+      - name: Detect analyzer component changes
+        id: analyzer
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            analyzer:
+              - 'tools/openelis-analyzer-bridge'
+              - 'tools/analyzer-mock-server'
+              - '.gitmodules'
+              - '.github/workflows/analyzer-components.yml'
+              - '.github/workflows/backend.yml'
       - name: Plan the backend tests
         id: plan
         env:
@@ -174,6 +196,46 @@ jobs:
             echo "shards_required=$required"
             echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
+
+  # The main project is compiled once here. The test, coverage and package
+  # jobs take the result from this job's artifact and compile nothing. The
+  # single full run below stays independent: it builds from a clean tree.
+  backend-build:
+    name: Compile
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout OpenELIS-Global2
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Set up Maven and build local dependencies
+        uses: ./.github/actions/backend-maven-setup
+
+      # This job saves the Maven cache the later jobs restore, so it also loads
+      # the two plugins they run (Surefire with its JUnit 4 provider, and the
+      # WAR plugin). A help goal loads a plugin and does nothing else.
+      - name: Compile the main project and its tests
+        run: mvn -B test-compile surefire:help war:help -Dspotless.check.skip=true
+
+      - name: Pack the compiled backend
+        run: |
+          tar --zstd -cf "$RUNNER_TEMP/backend-compiled.tar.zst" \
+            -C "$GITHUB_WORKSPACE" target \
+            -C "$HOME/.m2/repository" org/itech org/openelisglobal
+
+      - name: Upload the compiled backend
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-compiled
+          path: ${{ runner.temp }}/backend-compiled.tar.zst
+          compression-level: 0
+          # A rerun of failed jobs does not run this job again, so the
+          # archive has to outlive the run, as the E2E hand-off files do.
+          retention-days: 7
+          if-no-files-found: error
 
   backend-verify:
     name: Build + Test
@@ -233,8 +295,8 @@ jobs:
   # The @IsolatedDatabase classes each start their own PostgreSQL and share no
   # state, so they run several JVMs at a time, apart from the shared database.
   backend-isolated:
-    name: Build + Test (isolated databases)
-    needs: changes
+    name: Test (isolated databases)
+    needs: [changes, backend-build]
     if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.isolated == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -243,14 +305,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Maven and build local dependencies
+      - name: Set up Maven and restore the compiled backend
         uses: ./.github/actions/backend-maven-setup
+        with:
+          compiled: restore
 
+      # The plugin goals run the tests on the restored classes. The lifecycle
+      # `test` phase would compile them again.
       - name: Run the isolated-database classes
         run: |
           python3 .github/scripts/backend_test_shards.py includes --shard isolated --output "$RUNNER_TEMP/includes.txt"
           forks=$(python3 .github/scripts/backend_test_shards.py forks)
-          mvn -B test -Dspotless.check.skip=true -Dsurefire.includesFile="$RUNNER_TEMP/includes.txt" -DforkCount="$forks"
+          mvn -B jacoco:prepare-agent surefire:test -Dsurefire.includesFile="$RUNNER_TEMP/includes.txt" -DforkCount="$forks"
 
       - name: Upload test reports
         if: always()
@@ -274,7 +340,7 @@ jobs:
   # single full run as the verdict.
   backend-shard:
     name: Backend shard ${{ matrix.shard }}
-    needs: changes
+    needs: [changes, backend-build]
     if: needs.changes.outputs.backend == 'true' && needs.changes.outputs.shards == 'true'
     runs-on: ubuntu-latest
     continue-on-error: ${{ needs.changes.outputs.shards_required != 'true' }}
@@ -288,13 +354,15 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Maven and build local dependencies
+      - name: Set up Maven and restore the compiled backend
         uses: ./.github/actions/backend-maven-setup
+        with:
+          compiled: restore
 
       - name: Run shard ${{ matrix.shard }}
         run: |
           python3 .github/scripts/backend_test_shards.py includes --shard "${{ matrix.shard }}" --output "$RUNNER_TEMP/includes.txt"
-          mvn -B test -Dspotless.check.skip=true -Dsurefire.includesFile="$RUNNER_TEMP/includes.txt"
+          mvn -B jacoco:prepare-agent surefire:test -Dsurefire.includesFile="$RUNNER_TEMP/includes.txt"
 
       - name: Upload test reports
         if: always()
@@ -364,8 +432,10 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Maven and build local dependencies
+      - name: Set up Maven and restore the compiled backend
         uses: ./.github/actions/backend-maven-setup
+        with:
+          compiled: restore
 
       - name: Download coverage data
         uses: actions/download-artifact@v8
@@ -373,12 +443,10 @@ jobs:
           pattern: backend-jacoco-*
           path: coverage
 
+      # Both goals belong to the JaCoCo plugin the test jobs already ran, so
+      # this job downloads nothing from Maven Central.
       - name: Merge the coverage data and build the report
-        run: |
-          mvn -B compile -Dspotless.check.skip=true
-          mvn -B dependency:get -Dartifact=org.jacoco:org.jacoco.cli:0.8.12:jar:nodeps -Dtransitive=false
-          java -jar ~/.m2/repository/org/jacoco/org.jacoco.cli/0.8.12/org.jacoco.cli-0.8.12-nodeps.jar merge coverage/*/jacoco.exec --destfile target/jacoco.exec
-          mvn -B jacoco:report
+        run: mvn -B jacoco:merge@merge-shards jacoco:report
 
       - name: Generate JaCoCo Badge
         uses: cicirello/jacoco-badge-generator@v2
@@ -399,7 +467,7 @@ jobs:
   # The WAR, the dependency scan and the SBOM, without waiting for the tests.
   backend-package:
     name: Package + Scan
-    needs: changes
+    needs: [changes, backend-build]
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -408,11 +476,14 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Set up Maven and build local dependencies
+      - name: Set up Maven and restore the compiled backend
         uses: ./.github/actions/backend-maven-setup
+        with:
+          compiled: restore
 
+      # The package phase's own goal, run on the restored classes.
       - name: Package the WAR
-        run: mvn -B clean package -Dspotless.check.skip=true -DskipTests -Dmaven.test.skip=true
+        run: mvn -B war:war
 
       - name: Scan repository dependencies for vulnerabilities
         uses: aquasecurity/trivy-action@v0.36.0
@@ -454,6 +525,7 @@ jobs:
         formatting,
         deployment-contract,
         analyzer-components,
+        backend-build,
         backend-verify,
         backend-isolated,
         backend-shard,
@@ -468,7 +540,9 @@ jobs:
           FORMATTING_RESULT: ${{ needs.formatting.result }}
           CONTRACT_RESULT: ${{ needs.deployment-contract.result }}
           ANALYZER_RESULT: ${{ needs.analyzer-components.result }}
+          ANALYZER_REQUIRED: ${{ needs.changes.outputs.analyzer }}
           BACKEND_REQUIRED: ${{ needs.changes.outputs.backend }}
+          BUILD_RESULT: ${{ needs.backend-build.result }}
           FULL_REQUIRED: ${{ needs.changes.outputs.full }}
           ISOLATED_REQUIRED: ${{ needs.changes.outputs.isolated }}
           SHARDS_REQUIRED: ${{ needs.changes.outputs.shards_required }}
@@ -482,8 +556,12 @@ jobs:
             echo "Change detection failed: $CHANGES_RESULT. Read the Detect Changes log; the test planner names any test class that starts its own container without @IsolatedDatabase."
             exit 1
           fi
-          if [[ "$FORMATTING_RESULT" != "success" || "$CONTRACT_RESULT" != "success" || "$ANALYZER_RESULT" != "success" ]]; then
-            echo "Required validation failed: formatting=$FORMATTING_RESULT, deployment-contract=$CONTRACT_RESULT, analyzer-components=$ANALYZER_RESULT"
+          if [[ "$FORMATTING_RESULT" != "success" || "$CONTRACT_RESULT" != "success" ]]; then
+            echo "Required validation failed: formatting=$FORMATTING_RESULT, deployment-contract=$CONTRACT_RESULT"
+            exit 1
+          fi
+          if [[ "$ANALYZER_REQUIRED" == "true" && "$ANALYZER_RESULT" != "success" ]]; then
+            echo "Analyzer components failed: $ANALYZER_RESULT"
             exit 1
           fi
           if [[ "$BACKEND_REQUIRED" != "true" ]]; then
@@ -491,6 +569,7 @@ jobs:
             exit 0
           fi
           failed=()
+          [[ "$BUILD_RESULT" == "success" ]] || failed+=("compile=$BUILD_RESULT")
           [[ "$PACKAGE_RESULT" == "success" ]] || failed+=("package=$PACKAGE_RESULT")
           [[ "$FULL_REQUIRED" != "true" || "$BACKEND_RESULT" == "success" ]] || failed+=("single full run=$BACKEND_RESULT")
           [[ "$ISOLATED_REQUIRED" != "true" || "$ISOLATED_RESULT" == "success" ]] || failed+=("isolated databases=$ISOLATED_RESULT")

@@ -26,8 +26,9 @@ The dictionary is `analyzer-harness-*.csv` files in the
   SARS-CoV-2 PCR (94500-6), Xpert MTB/RIF (85362-2) and Rifampin Resistance, as
   in the generic dictionary; Influenza A, Influenza B and RSV PCR (CDC LIVD
   codes 85477-8, 85478-6, 85479-4 for the Xpert Xpress CoV-2/Flu/RSV plus); an
-  Internal Control DNA test (89578-3, QuantStudio). The Molecular Biology
-  section and the Plasma and Serum sample types come from the base catalog; the
+  Internal Control DNA test (89578-3, QuantStudio); Ebola PCR (86518-8) and
+  Marburg PCR (86574-1) for the RADIONE RP033 kit. The Molecular Biology section
+  and the Plasma and Serum sample types come from the base catalog; the
   dictionary adds Nasopharyngeal Swab and Sputum.
 - A result component for every record a test reports (analyte calls, Ct and
   EndPt, internal controls, the HIV-1 call and log), and their answers.

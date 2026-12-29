@@ -4,6 +4,8 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -108,6 +110,11 @@ public class ReferenceLabResultsServiceImpl implements ReferenceLabResultsServic
     }
 
     @Override
+    public boolean resendReferral(String referralId) {
+        return fhirReferralService.resendReferral(referralId);
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<ReferenceLabReferralDTO> getDashboardReferrals(DashboardView view) {
         return getDashboardReferrals(view, null);
@@ -117,13 +124,13 @@ public class ReferenceLabResultsServiceImpl implements ReferenceLabResultsServic
     @Transactional(readOnly = true)
     public List<ReferenceLabReferralDTO> getDashboardReferrals(DashboardView view, String sysUserId) {
         List<Referral> referrals = referralDAO.getReferralsByStatus(statusesFor(view)).stream()
-                .filter(r -> belongsInBucket(r, view)).filter(r -> visibleTo(sysUserId, r)).toList();
+                .filter(r -> belongsInBucket(r, view)).filter(r -> visibleTo(sysUserId, r))
+                .sorted(Comparator.comparing(Referral::getSentDate, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
         List<ReferenceLabReferralDTO> dtos = new ArrayList<>(referrals.size());
         for (Referral referral : referrals) {
             dtos.add(toDto(referral, view));
         }
-        dtos.sort(Comparator.comparing(ReferenceLabReferralDTO::getSentDate,
-                Comparator.nullsLast(Comparator.reverseOrder())));
         return dtos;
     }
 
@@ -238,6 +245,8 @@ public class ReferenceLabResultsServiceImpl implements ReferenceLabResultsServic
         dto.setBoxReceivedDate(toIso(latestChangedAt(referral.getId(), ReferralStatus.RECEIVED)));
         dto.setFhirTaskUuid(referral.getFhirUuid() == null ? null : referral.getFhirUuid().toString());
         dto.setManuallyEntered(Boolean.TRUE.equals(referral.getManuallyEntered()));
+        dto.setNotSent(
+                referral.getStatus() == ReferralStatus.REQUESTED && Boolean.TRUE.equals(referral.getFhirSendPending()));
 
         Analysis analysis = referral.getAnalysis();
         if (analysis != null) {
@@ -557,7 +566,18 @@ public class ReferenceLabResultsServiceImpl implements ReferenceLabResultsServic
         return Duration.between(start.toInstant(), end.toInstant()).toDays();
     }
 
+    /**
+     * An instant as ISO-8601, except a value at midnight server time, which is a
+     * date typed without a time of day (a referral date at Results Entry) and is
+     * sent as that calendar date, so a browser in another time zone neither moves
+     * it to another day nor shows an invented time.
+     */
     private String toIso(Timestamp ts) {
-        return ts == null ? null : ts.toInstant().toString();
+        if (ts == null) {
+            return null;
+        }
+        LocalDateTime local = ts.toLocalDateTime();
+        return LocalTime.MIDNIGHT.equals(local.toLocalTime()) ? local.toLocalDate().toString()
+                : ts.toInstant().toString();
     }
 }
