@@ -12,7 +12,7 @@ public interface PatientIdDocumentService extends BaseObjectService<PatientIdDoc
 
     List<PatientIdDocument> getDocumentsByPatientId(String patientId) throws LIMSRuntimeException;
 
-    void softDeleteDocument(Integer documentId, String sysUserId) throws LIMSRuntimeException;
+    boolean softDeleteDocument(Integer documentId, String sysUserId) throws LIMSRuntimeException;
 
     PatientIdDocument updateDocumentCategory(Integer documentId, String documentCategory, String description,
             String sysUserId) throws LIMSRuntimeException;

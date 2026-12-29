@@ -257,7 +257,9 @@ public class PatientManagementRestController extends BaseRestController {
         if (sysUserId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authentication required"));
         }
-        idDocumentService.softDeleteDocument(documentId, sysUserId);
+        if (!idDocumentService.softDeleteDocument(documentId, sysUserId)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("status", "not_found"));
+        }
         return ResponseEntity.ok(Map.of("status", "success"));
     }
 

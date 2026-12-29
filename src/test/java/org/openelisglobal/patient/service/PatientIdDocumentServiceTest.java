@@ -188,7 +188,8 @@ public class PatientIdDocumentServiceTest extends BaseWebContextSensitiveTest {
         PatientIdDocument doc = saveDocument("301", TINY_PNG_BASE64, "VOTER_CARD", "Voter ID", "1");
         Integer docId = doc.getId();
 
-        patientIdDocumentService.softDeleteDocument(docId, "2");
+        boolean deleted = patientIdDocumentService.softDeleteDocument(docId, "2");
+        Assert.assertTrue("Deleting an existing document should return true", deleted);
 
         Optional<PatientIdDocument> fetched = patientIdDocumentService.getMatch("id", docId);
         Assert.assertTrue("Soft-deleted document should still exist in the database", fetched.isPresent());
@@ -196,6 +197,13 @@ public class PatientIdDocumentServiceTest extends BaseWebContextSensitiveTest {
 
         List<PatientIdDocument> activeDocs = patientIdDocumentService.getDocumentsByPatientId("301");
         Assert.assertEquals("Active docs list should exclude soft-deleted documents", 0, activeDocs.size());
+    }
+
+    @Test
+    public void softDeleteDocument_shouldReturnFalseWhenDocumentIdDoesNotExist() {
+        boolean deleted = patientIdDocumentService.softDeleteDocument(999999, "1");
+
+        Assert.assertFalse("Non-existent document ID should return false", deleted);
     }
 
     @Test
