@@ -643,6 +643,24 @@ it("keeps the isolate Save disabled and says why while the browser is offline", 
     onLine.mockRestore();
   }
 });
+it("an isolate identified at a reference laboratory names that laboratory on its card", async () => {
+  const service = api([
+    {
+      ...isolate,
+      organismId: "o1",
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [{ id: "7", value: "QMRL" }],
+  });
+  show(service);
+  expect(
+    await screen.findByText(messages["order.tests.testedElsewhere.lab"]),
+  ).toBeVisible();
+  expect(screen.getByText("QMRL · QM-1")).toBeVisible();
+});
 it("an isolate from a culture done at a reference laboratory is identified at that laboratory by default", async () => {
   const service = api([
     {
