@@ -45,7 +45,7 @@ public class RequestersForOrganizationProvider extends BaseQueryProvider {
 
         createXMLOfRequesters(orgId, xml);
 
-        ajaxServlet.sendData(xml.toString(), VALID, request, response);
+        ajaxServlet.sendXmlData(xml.toString(), VALID, request, response);
     }
 
     private void createXMLOfRequesters(String orgId, StringBuilder xml) {

@@ -448,7 +448,7 @@ public class AnalyzerMappingServiceTest {
                           "profileMeta":{"id":"site.mock-hematology","displayName":"Mock Hematology"},
                           "protocol":{"name":"ASTM","version":"LIS2-A2"},
                           "communication":{"mode":"ANALYZER_INITIATED","supports_lis_initiated":false},
-                          "configDefaults":{"connectionRole":"SERVER","aggregationMode":"PER_MESSAGE"},
+                          "configDefaults":{"connectionRole":"SERVER"},
                           "catalog":{
                             "revision":3,
                             "revisionFingerprint":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
