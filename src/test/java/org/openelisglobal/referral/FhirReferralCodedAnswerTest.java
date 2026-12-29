@@ -38,6 +38,9 @@ public class FhirReferralCodedAnswerTest extends BaseWebContextSensitiveTest {
     private static final String ANALYSIS_FHIR_UUID = "5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9800";
     private static final String DETECTED = "9901";
     private static final String NOT_DETECTED = "9902";
+    private static final String TRACE = "9903";
+    private static final String TRACE_ANALYSIS_ID = "9801";
+    private static final String TRACE_ANALYSIS_FHIR_UUID = "5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9801";
     private static final String LOINC = "http://loinc.org";
 
     @Autowired
@@ -114,24 +117,55 @@ public class FhirReferralCodedAnswerTest extends BaseWebContextSensitiveTest {
         assertEquals(List.of(), resultService.getResultsByAnalysis(analysis));
     }
 
+    @Test
+    public void aLoincTwoAnswersShareDoesNotHideTheAnswerTheLocalCodingNames() throws Exception {
+        accept(TRACE_ANALYSIS_FHIR_UUID, answer("MTB detected, trace", new Coding(LOINC, "LA11882-0", "Detected"),
+                new Coding("http://openelis-global.org/dictionary", "MTB DETECTED, TRACE", null)));
+
+        assertStored(TRACE_ANALYSIS_ID, TRACE);
+    }
+
+    @Test
+    public void aLoincTwoAnswersShareIsRefusedWhenNothingElseTellsThemApart() {
+        assertThrows(UnmatchedAnswerException.class,
+                () -> accept(TRACE_ANALYSIS_FHIR_UUID, answer(null, new Coding(LOINC, "LA11882-0", "Detected"))));
+
+        assertEquals(List.of(), resultService.getResultsByAnalysis(analysisService.get(TRACE_ANALYSIS_ID)));
+    }
+
+    @Test
+    public void aBroaderMappingDoesNotClaimTheAnswer() throws Exception {
+        accept(TRACE_ANALYSIS_FHIR_UUID, answer(null, new Coding("http://snomed.info/sct", "trace-detected", null)));
+
+        assertStored(TRACE_ANALYSIS_ID, TRACE);
+    }
+
     private static CodeableConcept answer(String text, Coding... codings) {
         return new CodeableConcept().setText(text).setCoding(List.of(codings));
     }
 
     private void accept(CodeableConcept value) throws Exception {
+        accept(ANALYSIS_FHIR_UUID, value);
+    }
+
+    private void accept(String analysisFhirUuid, CodeableConcept value) throws Exception {
         Constructor<ReferralResultsImportObjects> constructor = ReferralResultsImportObjects.class
                 .getDeclaredConstructor(FhirApiWorkFlowServiceImpl.class);
         constructor.setAccessible(true);
         ReferralResultsImportObjects returned = constructor.newInstance(new FhirApiWorkFlowServiceImpl());
         returned.originalReferralObjects.serviceRequests = List
-                .of((ServiceRequest) new ServiceRequest().setId(ANALYSIS_FHIR_UUID));
+                .of((ServiceRequest) new ServiceRequest().setId(analysisFhirUuid));
         returned.originalReferralObjects.task = new Task();
         returned.observations.add(new Observation().setValue(value));
         fhirReferralService.setReferralResult(returned);
     }
 
     private void assertStored(String dictionaryId) {
-        Analysis analysis = analysisService.get(ANALYSIS_ID);
+        assertStored(ANALYSIS_ID, dictionaryId);
+    }
+
+    private void assertStored(String analysisId, String dictionaryId) {
+        Analysis analysis = analysisService.get(analysisId);
         assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysis.getStatusId());
         List<Result> results = resultService.getResultsByAnalysis(analysis);
         assertEquals(1, results.size());
