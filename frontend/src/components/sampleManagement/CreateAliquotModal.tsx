@@ -12,6 +12,14 @@ import {
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { postToOpenElisServerFullResponse } from "../utils/Utils";
+import type { CreateAliquotResponse, ErrorResponse, SampleItem } from "./types";
+
+interface CreateAliquotModalProps {
+  open: boolean;
+  onClose: () => void;
+  parentSample: SampleItem;
+  onSuccess: (response: CreateAliquotResponse) => void;
+}
 
 /**
  * CreateAliquotModal - Modal dialog for creating aliquots from parent sample items.
@@ -32,14 +40,19 @@ import { postToOpenElisServerFullResponse } from "../utils/Utils";
  *
  * Related: Feature 001-sample-management, User Story 3
  */
-function CreateAliquotModal({ open, onClose, parentSample, onSuccess }) {
+function CreateAliquotModal({
+  open,
+  onClose,
+  parentSample,
+  onSuccess,
+}: CreateAliquotModalProps) {
   const intl = useIntl();
 
   // Form state
   const [quantityToTransfer, setQuantityToTransfer] = useState("");
   const [numberOfAliquots, setNumberOfAliquots] = useState(1);
   const [notes, setNotes] = useState("");
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   /**
@@ -136,8 +149,12 @@ function CreateAliquotModal({ open, onClose, parentSample, onSuccess }) {
       (response) => {
         setIsSubmitting(false);
 
+        if (!response) {
+          return;
+        }
+
         if (response.ok) {
-          response.json().then((result) => {
+          response.json().then((result: CreateAliquotResponse) => {
             // Reset form and call success callback
             setQuantityToTransfer("");
             setNumberOfAliquots(1);
@@ -149,7 +166,7 @@ function CreateAliquotModal({ open, onClose, parentSample, onSuccess }) {
         } else {
           response
             .json()
-            .then((errorData) => {
+            .then((errorData: ErrorResponse) => {
               setError(
                 errorData.message ||
                   intl.formatMessage({
@@ -274,7 +291,7 @@ function CreateAliquotModal({ open, onClose, parentSample, onSuccess }) {
           })}
           value={numberOfAliquots}
           onChange={(e, { value }) => {
-            setNumberOfAliquots(value);
+            setNumberOfAliquots(Number(value));
             setError(null);
           }}
           disabled={isSubmitting}

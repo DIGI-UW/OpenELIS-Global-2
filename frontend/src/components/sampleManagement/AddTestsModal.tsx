@@ -20,6 +20,37 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
 } from "../utils/Utils";
+import type { AddTestsResponse, ErrorResponse, SampleItem } from "./types";
+
+interface SampleTypeOption {
+  id: string;
+  value: string;
+}
+
+interface PanelOption {
+  id: string;
+  name: string;
+  /** Comma-separated test ids. */
+  testIds?: string;
+}
+
+interface TestOption {
+  id: string;
+  name: string;
+}
+
+interface SampleTypeTests {
+  panels: PanelOption[];
+  tests: TestOption[];
+}
+
+interface AddTestsModalProps {
+  open: boolean;
+  onClose: () => void;
+  selectedSampleIds?: string[];
+  selectedSamples?: SampleItem[];
+  onSuccess?: (response: AddTestsResponse) => void;
+}
 
 /**
  * AddTestsModal - Modal component for adding tests to selected sample items.
@@ -48,21 +79,21 @@ function AddTestsModal({
   selectedSampleIds = [],
   selectedSamples = [],
   onSuccess,
-}) {
+}: AddTestsModalProps) {
   const intl = useIntl();
 
   // State for sample types
-  const [sampleTypes, setSampleTypes] = useState([]);
+  const [sampleTypes, setSampleTypes] = useState<SampleTypeOption[]>([]);
   const [selectedSampleTypeId, setSelectedSampleTypeId] = useState("");
   const [loadingSampleTypes, setLoadingSampleTypes] = useState(false);
 
   // State for tests and panels
-  const [sampleTypeTests, setSampleTypeTests] = useState({
+  const [sampleTypeTests, setSampleTypeTests] = useState<SampleTypeTests>({
     panels: [],
     tests: [],
   });
-  const [selectedTests, setSelectedTests] = useState([]);
-  const [selectedPanels, setSelectedPanels] = useState([]);
+  const [selectedTests, setSelectedTests] = useState<TestOption[]>([]);
+  const [selectedPanels, setSelectedPanels] = useState<PanelOption[]>([]);
   const [loadingTests, setLoadingTests] = useState(false);
 
   // State for search
@@ -70,7 +101,7 @@ function AddTestsModal({
 
   // State for submission
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
 
   /**
    * Compute aliquot count from selected samples for display.
@@ -108,18 +139,21 @@ function AddTestsModal({
         setSelectedSampleTypeId(selectedSamples[0].sampleTypeId);
       }
 
-      getFromOpenElisServer("/rest/user-sample-types", (response) => {
-        setLoadingSampleTypes(false);
-        if (response && Array.isArray(response)) {
-          setSampleTypes(response);
-        } else {
-          setError(
-            intl.formatMessage({
-              id: "sample.management.addTests.error.loadSampleTypes",
-            }),
-          );
-        }
-      });
+      getFromOpenElisServer<SampleTypeOption[]>(
+        "/rest/user-sample-types",
+        (response) => {
+          setLoadingSampleTypes(false);
+          if (response && Array.isArray(response)) {
+            setSampleTypes(response);
+          } else {
+            setError(
+              intl.formatMessage({
+                id: "sample.management.addTests.error.loadSampleTypes",
+              }),
+            );
+          }
+        },
+      );
     }
   }, [open, intl, selectedSamples]);
 
@@ -131,7 +165,7 @@ function AddTestsModal({
       setLoadingTests(true);
       setError(null);
 
-      getFromOpenElisServer(
+      getFromOpenElisServer<Partial<SampleTypeTests>>(
         `/rest/sample-type-tests?sampleType=${selectedSampleTypeId}`,
         (response) => {
           setLoadingTests(false);
@@ -170,21 +204,24 @@ function AddTestsModal({
   /**
    * Handle sample type selection change.
    */
-  const handleSampleTypeChange = useCallback((e) => {
-    const value = e.target.value;
-    setSelectedSampleTypeId(value);
-    // Clear selections when sample type changes
-    setSelectedTests([]);
-    setSelectedPanels([]);
-    setTestSearchTerm("");
-  }, []);
+  const handleSampleTypeChange = useCallback(
+    (e: React.ChangeEvent<HTMLSelectElement>) => {
+      const value = e.target.value;
+      setSelectedSampleTypeId(value);
+      // Clear selections when sample type changes
+      setSelectedTests([]);
+      setSelectedPanels([]);
+      setTestSearchTerm("");
+    },
+    [],
+  );
 
   /**
    * Handle panel checkbox change.
    * When a panel is selected, all its tests are automatically selected.
    */
   const handlePanelCheckbox = useCallback(
-    (e, panel) => {
+    (e: React.ChangeEvent<HTMLInputElement>, panel: PanelOption) => {
       const isChecked = e.target.checked;
 
       // Update selected panels
@@ -228,22 +265,28 @@ function AddTestsModal({
   /**
    * Handle individual test checkbox change.
    */
-  const handleTestCheckbox = useCallback((e, test) => {
-    const isChecked = e.target.checked;
+  const handleTestCheckbox = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>, test: TestOption) => {
+      const isChecked = e.target.checked;
 
-    if (isChecked) {
-      setSelectedTests((prev) => [...prev, { id: test.id, name: test.name }]);
-    } else {
-      setSelectedTests((prev) => prev.filter((t) => t.id !== test.id));
-    }
-  }, []);
+      if (isChecked) {
+        setSelectedTests((prev) => [...prev, { id: test.id, name: test.name }]);
+      } else {
+        setSelectedTests((prev) => prev.filter((t) => t.id !== test.id));
+      }
+    },
+    [],
+  );
 
   /**
    * Handle test search change.
    */
-  const handleTestSearchChange = useCallback((e) => {
-    setTestSearchTerm(e.target.value);
-  }, []);
+  const handleTestSearchChange = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      setTestSearchTerm(e.target.value);
+    },
+    [],
+  );
 
   /**
    * Filter tests based on search term.
@@ -261,7 +304,7 @@ function AddTestsModal({
    * Check if a test is selected.
    */
   const isTestSelected = useCallback(
-    (testId) => {
+    (testId: string) => {
       return selectedTests.some((t) => t.id === testId);
     },
     [selectedTests],
@@ -271,7 +314,7 @@ function AddTestsModal({
    * Check if a panel is selected.
    */
   const isPanelSelected = useCallback(
-    (panelId) => {
+    (panelId: string) => {
       return selectedPanels.some((p) => p.id === panelId);
     },
     [selectedPanels],
@@ -280,7 +323,7 @@ function AddTestsModal({
   /**
    * Remove a test from selection.
    */
-  const handleRemoveTest = useCallback((testId) => {
+  const handleRemoveTest = useCallback((testId: string) => {
     setSelectedTests((prev) => prev.filter((t) => t.id !== testId));
   }, []);
 
@@ -322,8 +365,12 @@ function AddTestsModal({
       (response) => {
         setLoading(false);
 
+        if (!response) {
+          return;
+        }
+
         if (response.ok) {
-          response.json().then((data) => {
+          response.json().then((data: AddTestsResponse) => {
             if (onSuccess) {
               onSuccess(data);
             }
@@ -332,7 +379,7 @@ function AddTestsModal({
         } else {
           response
             .json()
-            .then((errorData) => {
+            .then((errorData: ErrorResponse) => {
               setError(
                 errorData.message ||
                   intl.formatMessage({
@@ -524,6 +571,9 @@ function AddTestsModal({
                         </h5>
                         <Search
                           id="test-search"
+                          labelText={intl.formatMessage({
+                            id: "sample.management.addTests.modal.searchTestsPlaceholder",
+                          })}
                           placeholder={intl.formatMessage({
                             id: "sample.management.addTests.modal.searchTestsPlaceholder",
                           })}
