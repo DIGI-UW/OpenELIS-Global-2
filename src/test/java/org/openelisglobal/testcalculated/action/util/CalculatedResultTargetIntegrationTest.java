@@ -36,7 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * second analysis of the test, which left the ordered one empty forever and
  * printed the test twice on the report. The value is stored with the
  * destination component's range for the patient on that specimen, not the first
- * range the test happens to have.
+ * range the test happens to have. With two tubes of one type, each tube's value
+ * lands on that tube.
  */
 public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -230,9 +231,13 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     }
 
     private long insertAnalysis(long test, String status) {
+        return insertAnalysis(test, status, itemId);
+    }
+
+    private long insertAnalysis(long test, String status, long item) {
         long id = next("analysis_seq");
         jdbc.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, analysis_type, status_id, revision,"
-                + " lastupdated) VALUES (?, ?, ?, 'MANUAL', ?::numeric, 0, NOW())", id, itemId, test, status);
+                + " lastupdated) VALUES (?, ?, ?, 'MANUAL', ?::numeric, 0, NOW())", id, item, test, status);
         return id;
     }
 
@@ -697,6 +702,176 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
                         + " JOIN clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ?"
                         + " AND i.samp_id = ? AND i.typeosamp_id = ?",
                 String.class, GLUCOSE_TEST, sampleId, specimenType));
+    }
+
+    /**
+     * OGC-1821: a calculation was kept once per order, so with two tubes of one
+     * type the second tube's input replaced the first's and its value was written
+     * on the first tube; the second got none.
+     */
+    @Test
+    public void twoTubesOfOneTypeEachGetTheirOwnCalculatedValue() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        long secondItem = tube(2);
+        long secondGlucose = insertAnalysis(GLUCOSE_TEST, notStarted, secondItem);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+
+        runCalculations(operandResult, secondOperand);
+        assertEquals(24.0, Double.parseDouble(valueOn(glucoseAnalysis)), 0.0);
+        assertEquals(40.0, Double.parseDouble(valueOn(secondGlucose)), 0.0);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+        assertEquals("the corrected tube follows its input", 30.0, Double.parseDouble(valueOn(glucoseAnalysis)), 0.0);
+        assertEquals("the other tube keeps its value", 40.0, Double.parseDouble(valueOn(secondGlucose)), 0.0);
+    }
+
+    /**
+     * OGC-1821: the same saved one tube at a time, for a value written into the
+     * analysis it reads.
+     */
+    @Test
+    public void twoTubesSavedOneAfterTheOtherEachGetTheirOwnComponentValue() {
+        calculation(PCR_TEST, componentB, "+", "30");
+        long secondPcr = insertAnalysis(PCR_TEST, notStarted, tube(2));
+        long secondOperand = operandOn(secondPcr, componentA, "20");
+
+        runCalculations(operandResult);
+        runCalculations(secondOperand);
+
+        assertEquals(42.0, Double.parseDouble(componentBValue(pcrAnalysis)), 0.0);
+        assertEquals(50.0, Double.parseDouble(componentBValue(secondPcr)), 0.0);
+    }
+
+    /**
+     * OGC-1821: a resulting test the order does not carry is added on each tube.
+     */
+    @Test
+    public void twoTubesOfOneTypeEachGetTheResultingTestOnTheirTube() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", glucoseAnalysis);
+        long secondItem = tube(2);
+        long secondOperand = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentA, "20");
+
+        runCalculations(operandResult, secondOperand);
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+
+        assertEquals(List.of(itemId + "=30", secondItem + "=40"), glucoseByTube());
+    }
+
+    /**
+     * A calculation reading one test on each of two tubes of a type still takes
+     * both, and its value goes where the resulting test was ordered, whichever
+     * tube's result is read first.
+     */
+    @Test
+    public void aCalculationReadingTwoTubesOfOneTypeTakesBoth() {
+        pcrPlusGlucose();
+        long secondItem = tube(2);
+        long glucose = enteredOn(insertAnalysis(GLUCOSE_TEST, notStarted, secondItem), "5");
+
+        runCalculations(glucose, operandResult);
+
+        assertEquals(17.0, Double.parseDouble(componentBValue(pcrAnalysis)), 0.0);
+        assertEquals("no test added on the second tube", Integer.valueOf(0),
+                jdbc.queryForObject("SELECT count(*)::int FROM clinlims.analysis WHERE sampitem_id = ? AND test_id = ?",
+                        Integer.class, secondItem, PCR_TEST));
+    }
+
+    /**
+     * A value calculated from two tubes stays on the tube it was first written on
+     * when the other tube's input changes.
+     */
+    @Test
+    public void aValueFromTwoTubesStaysOnTheTubeItWasWrittenOn() {
+        sumOfBothComponents(GLUCOSE_TEST);
+        jdbc.update("DELETE FROM clinlims.analysis WHERE id = ?", glucoseAnalysis);
+        long secondItem = tube(2);
+        long componentBOnSecond = operandOn(insertAnalysis(PCR_TEST, notStarted, secondItem), componentB, "5");
+
+        runCalculations();
+        runCalculations(componentBOnSecond);
+        List<String> written = glucoseByTube();
+        assertEquals(written.toString(), 1, written.size());
+        String tube = written.get(0).split("=")[0];
+        assertEquals("17", written.get(0).split("=")[1]);
+
+        jdbc.update("UPDATE clinlims.result SET value = '15' WHERE id = ?", operandResult);
+        runCalculations();
+        assertEquals("the same tube, the new value", List.of(tube + "=20"), glucoseByTube());
+    }
+
+    /** A second tube of the order's specimen type. */
+    private long tube(int sortOrder) {
+        long item = next("sample_item_seq");
+        jdbc.update("INSERT INTO clinlims.sample_item (id, sort_order, status_id, samp_id, typeosamp_id)"
+                + " VALUES (?, ?, ?::numeric, ?, ?::numeric)", item, sortOrder, notStarted, sampleId, specimen);
+        return item;
+    }
+
+    private long operandOn(long analysis, String component, String value) {
+        long id = next("result_seq");
+        jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, lastupdated)"
+                + " VALUES (?, ?, (SELECT id FROM clinlims.test_result WHERE test_id = ? AND component_id = ?), 'N',"
+                + " ?, NOW())", id, analysis, PCR_TEST, component, value);
+        return id;
+    }
+
+    private long enteredOn(long glucose, String value) {
+        long id = next("result_seq");
+        jdbc.update(
+                "INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, lastupdated)"
+                        + " VALUES (?, ?, (SELECT id FROM clinlims.test_result WHERE test_id = ?), 'N', ?, NOW())",
+                id, glucose, GLUCOSE_TEST, value);
+        return id;
+    }
+
+    private String valueOn(long analysisId) {
+        return jdbc.queryForObject("SELECT value FROM clinlims.result WHERE analysis_id = ?", String.class, analysisId);
+    }
+
+    /** Each Glucose result of the order as "tube=value", in tube order. */
+    private List<String> glucoseByTube() {
+        return jdbc.query(
+                "SELECT a.sampitem_id, r.value FROM clinlims.result r JOIN clinlims.analysis a ON a.id = r.analysis_id"
+                        + " JOIN clinlims.sample_item i ON i.id = a.sampitem_id WHERE a.test_id = ? AND i.samp_id = ?"
+                        + " ORDER BY i.sort_order",
+                (row, n) -> row.getLong(1) + "="
+                        + new java.math.BigDecimal(row.getString(2)).stripTrailingZeros().toPlainString(),
+                GLUCOSE_TEST, sampleId);
+    }
+
+    /** PCR component A plus Glucose, written to PCR component B. */
+    private void pcrPlusGlucose() {
+        Calculation calculation = new Calculation();
+        calculation.setName("CalcTarget pcr plus glucose " + System.nanoTime());
+        calculation.setSampleId(Integer.valueOf(specimen));
+        calculation.setTestId((int) PCR_TEST);
+        calculation.setComponentId(componentB);
+        calculation.setActive(true);
+        calculation.setToggled(true);
+        List<Operation> operations = new ArrayList<>();
+        Operation pcr = new Operation();
+        pcr.setOrder(0);
+        pcr.setType(Operation.OperationType.TEST_RESULT);
+        pcr.setValue(String.valueOf(PCR_TEST));
+        pcr.setSampleId(Integer.valueOf(specimen));
+        pcr.setComponentId(componentA);
+        operations.add(pcr);
+        Operation plus = new Operation();
+        plus.setOrder(1);
+        plus.setType(Operation.OperationType.MATH_FUNCTION);
+        plus.setValue("+");
+        operations.add(plus);
+        Operation glucose = new Operation();
+        glucose.setOrder(2);
+        glucose.setType(Operation.OperationType.TEST_RESULT);
+        glucose.setValue(String.valueOf(GLUCOSE_TEST));
+        glucose.setSampleId(Integer.valueOf(specimen));
+        operations.add(glucose);
+        calculation.setOperations(operations);
+        calculations.add(calculationService.save(calculation).getId());
     }
 
     private void addPatientAgeToTheOperand() {

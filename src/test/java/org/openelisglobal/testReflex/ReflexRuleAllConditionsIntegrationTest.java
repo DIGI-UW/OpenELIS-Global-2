@@ -26,8 +26,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * A reflex rule set to ALL adds its test when every condition holds on the same
  * order. Results of other orders saved together with it do not count, and the
  * order's own results count whether they were saved now or earlier. A rule set
- * to ANY fires on a condition of its own that holds, and adds its test once
- * however many of its conditions an order meets.
+ * to ANY fires on a condition of its own that holds. Each tube gets a test
+ * added by a reflex once, on its own tube, however many rules or conditions
+ * send it there.
  */
 public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -40,6 +41,8 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     private static final long NO_TEST = 96417L;
     private static final long OTHER_SPECIMEN = 96418L;
     private static final long OTHER_RULE = 96419L;
+    private static final long ADDED_TOO = 96420L;
+    private static final long SECOND_ACTION = 96421L;
 
     @Autowired
     private ResultService resultService;
@@ -198,16 +201,7 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     public void anotherRuleAddingTheSameTestDoesNotFireThisOne() {
         anyOf();
         condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
-        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, 'AllRuleIT other',"
-                + " 'Y', NOW())", OTHER_RULE);
-        jdbc.update("INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
-                + " VALUES (?, 'AllRuleIT other', 'ANY', false, false, ?)", (int) OTHER_RULE, (int) OTHER_RULE);
-        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
-                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", OTHER_RULE, FIRST, OTHER_RULE);
-        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
-                + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
-                + " SELECT ?, ?, tr.id, ?, 'GREATER_THAN', '10', ?, ?, ?, NOW() FROM clinlims.test_result tr"
-                + " WHERE tr.test_id = ?", OTHER_RULE, FIRST, ADDED, SPECIMEN, SPECIMEN, OTHER_RULE, FIRST);
+        otherRule(false, "GREATER_THAN", "10", ADDED);
 
         long order = newOrder();
         save(result(order, FIRST, "50"));
@@ -275,6 +269,112 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         assertEquals(tubes(order), tubesWithAddedTest(order));
     }
 
+    /**
+     * OGC-1821: once a tube's first reflex row had fired, its next rows looked for
+     * their test on the whole order, so with two tubes out of range a rule adding
+     * two tests gave the second tube only one of them.
+     */
+    @Test
+    public void aRuleAddingTwoTestsGivesEachTubeBoth() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        secondAction(FIRST, ADDED_TOO);
+        long order = newOrder(2);
+        List<Long> tubes = tubes(order);
+        save(resultOnTube(tubes.get(0), FIRST, "150"), resultOnTube(tubes.get(1), FIRST, "150"));
+
+        assertEquals(tubes, tubesWith(order, ADDED));
+        assertEquals(tubes, tubesWith(order, ADDED_TOO));
+    }
+
+    /** OGC-1821: the same with two rules on the test, each adding its own test. */
+    @Test
+    public void twoRulesOnOneTestEachGiveEveryTubeTheirTest() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        otherRule(true, "GREATER_THAN", "10", ADDED_TOO);
+        long order = newOrder(2);
+        List<Long> tubes = tubes(order);
+        save(resultOnTube(tubes.get(0), FIRST, "150"), resultOnTube(tubes.get(1), FIRST, "150"));
+
+        assertEquals(tubes, tubesWith(order, ADDED));
+        assertEquals(tubes, tubesWith(order, ADDED_TOO));
+    }
+
+    @Test
+    public void twoRulesAddingOneTestGiveEachTubeItOnce() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        otherRule(true, "GREATER_THAN", "10", ADDED);
+        long order = newOrder(2);
+        List<Long> tubes = tubes(order);
+        save(resultOnTube(tubes.get(0), FIRST, "150"), resultOnTube(tubes.get(1), FIRST, "150"));
+
+        assertEquals(tubes, tubesWith(order, ADDED));
+    }
+
+    /**
+     * OGC-1821: a switched-off rule's row that held marked the result as having
+     * fired though it added nothing, so the active rule then looked over the whole
+     * order and the second tube went without. The results are stored on the
+     * switched-off rule's analyte so its row comes first.
+     */
+    @Test
+    public void aSwitchedOffRuleDoesNotHoldBackTheSecondTube() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        otherRule(false, "GREATER_THAN", "10", ADDED_TOO);
+        long order = newOrder(2);
+        List<Long> tubes = tubes(order);
+        save(resultOnTube(tubes.get(0), FIRST, "150", OTHER_RULE),
+                resultOnTube(tubes.get(1), FIRST, "150", OTHER_RULE));
+
+        assertEquals(tubes, tubesWith(order, ADDED));
+        assertEquals("the rule is off", List.of(), tubesWith(order, ADDED_TOO));
+    }
+
+    /**
+     * OGC-1821: a corrected result that now meets another rule gets that rule's
+     * test on its own tube, though the order's other tube has it already. Saved
+     * again, it adds nothing more.
+     */
+    @Test
+    public void aCorrectedTubeGetsTheTestTheOtherTubeHas() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        otherRule(true, "LESS_THAN", "3", ADDED_TOO);
+        long order = newOrder(2);
+        List<Long> tubes = tubes(order);
+        String first = resultOnTube(tubes.get(0), FIRST, "150");
+        save(first, resultOnTube(tubes.get(1), FIRST, "1"));
+        assertEquals(List.of(tubes.get(0)), tubesWith(order, ADDED));
+        assertEquals(List.of(tubes.get(1)), tubesWith(order, ADDED_TOO));
+
+        jdbc.update("UPDATE clinlims.result SET value = '1' WHERE id = ?::numeric", first);
+        save(first);
+        assertEquals(tubes, tubesWith(order, ADDED_TOO));
+
+        save(first);
+        assertEquals("saved again", tubes, tubesWith(order, ADDED_TOO));
+        assertEquals(List.of(tubes.get(0)), tubesWith(order, ADDED));
+    }
+
+    /**
+     * OGC-1821: a test already on the tube, here ordered with the trigger, is not
+     * ordered a second time by a reflex.
+     */
+    @Test
+    public void aTestAlreadyOnTheTubeIsNotAddedAgain() {
+        anyOf();
+        condition(FIRST, FIRST, "GREATER_THAN", "100", SPECIMEN);
+        long order = newOrder();
+        resultOnTube(tubes(order).get(0), ADDED, "5");
+
+        save(result(order, FIRST, "150"));
+
+        assertEquals(1, addedTests(order));
+    }
+
     /** The rule becomes ANY, with no conditions yet. */
     private void anyOf() {
         clearConditions();
@@ -326,12 +426,16 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
                 Long.class, order);
     }
 
-    /** The tubes holding ADDED not cancelled, in tube order, once per test. */
     private List<Long> tubesWithAddedTest(long order) {
+        return tubesWith(order, ADDED);
+    }
+
+    /** The tubes holding the test not cancelled, in tube order, once per test. */
+    private List<Long> tubesWith(long order, long test) {
         return jdbc.queryForList(
                 "SELECT si.id FROM clinlims.analysis a JOIN clinlims.sample_item si ON si.id = a.sampitem_id"
                         + " WHERE si.samp_id = ? AND a.test_id = ? AND a.status_id <> ?::numeric ORDER BY si.sort_order",
-                Long.class, order, ADDED, statusService.getStatusID(AnalysisStatus.Canceled));
+                Long.class, order, test, statusService.getStatusID(AnalysisStatus.Canceled));
     }
 
     private String result(long order, long test, String value) {
@@ -339,6 +443,10 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
     }
 
     private String resultOnTube(long tube, long test, String value) {
+        return resultOnTube(tube, test, value, ANALYTE);
+    }
+
+    private String resultOnTube(long tube, long test, String value, long analyte) {
         long analysis = next("analysis_seq");
         jdbc.update(
                 "INSERT INTO clinlims.analysis (id, sampitem_id, test_id, status_id, revision, analysis_type,"
@@ -348,7 +456,7 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         long result = next("result_seq");
         jdbc.update("INSERT INTO clinlims.result (id, analysis_id, test_result_id, result_type, value, analyte_id,"
                 + " sort_order, lastupdated) SELECT ?, ?, tr.id, 'N', ?, ?, 0, NOW() FROM clinlims.test_result tr"
-                + " WHERE tr.test_id = ?", result, analysis, value, ANALYTE, test);
+                + " WHERE tr.test_id = ?", result, analysis, value, analyte, test);
         return String.valueOf(result);
     }
 
@@ -361,7 +469,7 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
                 + " sort_order, name_localization_id, lastupdated) VALUES (?, 'AllRuleIT blood', 'H', 'ARB', true,"
                 + " 9642, ?, NOW())", OTHER_SPECIMEN, otherName);
-        for (long test : new long[] { FIRST, SECOND, ADDED }) {
+        for (long test : new long[] { FIRST, SECOND, ADDED, ADDED_TOO }) {
             long name = localization("AllRuleIT" + test);
             jdbc.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
                     + " name_localization_id, reporting_name_localization_id) VALUES (?, ?, ?, 'Y', ?, NOW(), ?, ?)",
@@ -404,8 +512,37 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
                 test, ADDED, relation, value, specimen, SPECIMEN, id, test);
     }
 
+    /** A second action on the condition's row: one more row adding the test. */
+    private void secondAction(long condition, long added) {
+        jdbc.update(
+                "INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                        + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
+                        + " SELECT ?, test_id, tst_rslt_id, ?, relation, non_dictionary_value, sample_type_id,"
+                        + " add_sample_type_id, test_analyte_id, NOW() FROM clinlims.test_reflex WHERE id = ?",
+                SECOND_ACTION, added, condition);
+    }
+
+    /**
+     * Another ANY rule on FIRST over SPECIMEN, adding the test on SPECIMEN; its
+     * analyte, test analyte and row share the id OTHER_RULE.
+     */
+    private void otherRule(boolean active, String relation, String value, long added) {
+        jdbc.update("INSERT INTO clinlims.analyte (id, name, is_active, lastupdated) VALUES (?, 'AllRuleIT other',"
+                + " 'Y', NOW())", OTHER_RULE);
+        jdbc.update(
+                "INSERT INTO clinlims.reflex_rule (id, rule_name, overall, toggled, active, analyte_id)"
+                        + " VALUES (?, 'AllRuleIT other', 'ANY', ?, ?, ?)",
+                (int) OTHER_RULE, active, active, (int) OTHER_RULE);
+        jdbc.update("INSERT INTO clinlims.test_analyte (id, test_id, analyte_id, result_group, testalyt_type,"
+                + " lastupdated) VALUES (?, ?, ?, '30', 'R', NOW())", OTHER_RULE, FIRST, OTHER_RULE);
+        jdbc.update("INSERT INTO clinlims.test_reflex (id, test_id, tst_rslt_id, add_test_id, relation,"
+                + " non_dictionary_value, sample_type_id, add_sample_type_id, test_analyte_id, lastupdated)"
+                + " SELECT ?, ?, tr.id, ?, ?, ?, ?, ?, ?, NOW() FROM clinlims.test_result tr WHERE tr.test_id = ?",
+                OTHER_RULE, FIRST, added, relation, value, SPECIMEN, SPECIMEN, OTHER_RULE, FIRST);
+    }
+
     private void clearConditions() {
-        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?)", FIRST, SECOND);
+        jdbc.update("DELETE FROM clinlims.test_reflex WHERE id IN (?, ?, ?)", FIRST, SECOND, SECOND_ACTION);
         jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", RULE);
         jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", FIRST, SECOND);
     }
@@ -450,9 +587,10 @@ public class ReflexRuleAllConditionsIntegrationTest extends BaseWebContextSensit
         jdbc.update("DELETE FROM clinlims.test_analyte WHERE id IN (?, ?)", NO_TEST, OTHER_RULE);
         jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id IN (?, ?, ?)", RULE, (int) NO_TEST, (int) OTHER_RULE);
         jdbc.update("DELETE FROM clinlims.analyte WHERE id IN (?, ?, ?)", ANALYTE, NO_TEST, OTHER_RULE);
-        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
-        jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?)", FIRST, SECOND, ADDED);
-        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", FIRST, SECOND, ADDED);
+        jdbc.update("DELETE FROM clinlims.test_result WHERE test_id IN (?, ?, ?, ?)", FIRST, SECOND, ADDED, ADDED_TOO);
+        jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?, ?)", FIRST, SECOND, ADDED,
+                ADDED_TOO);
+        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?, ?)", FIRST, SECOND, ADDED, ADDED_TOO);
         jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", SPECIMEN, OTHER_SPECIMEN);
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'AllRuleIT')");

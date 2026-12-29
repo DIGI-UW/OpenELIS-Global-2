@@ -301,17 +301,6 @@ public class TestReflexUtil {
         return rule != null && ReflexRuleOptions.OverallOptions.ALL.equals(rule.getOverall());
     }
 
-    /**
-     * Whether the row's rule has more than one condition (OGC-1821). Each condition
-     * writes its own row for the same added test, so with several conditions two of
-     * them can send the test to one specimen, say Serum and Plasma both above the
-     * limit with the test reported on Serum; the specimen gets it once.
-     */
-    private boolean hasSeveralConditions(TestReflex reflex) {
-        ReflexRule rule = ruleOf(reflex);
-        return rule != null && rule.getConditions() != null && rule.getConditions().size() > 1;
-    }
-
     private ReflexRule ruleOf(TestReflex reflex) {
         return testReflexService.getReflexRuleByAnalyteId(reflex.getTestAnalyte().getAnalyte().getId());
     }
@@ -353,19 +342,21 @@ public class TestReflexUtil {
     }
 
     /**
-     * Whether the specimen the generated test goes on already holds that test, not
-     * counting one cancelled or rejected (OGC-1821), so a cancelled test can be
-     * ordered again.
+     * Whether the tube the generated test goes on already holds that test
+     * (OGC-1821). The triggering analysis does not count, so a test whose rule
+     * orders it again gets its repeat, and neither does one cancelled or rejected,
+     * so a cancelled test can be ordered again.
      */
-    private boolean testOnItsSpecimen(Analysis newAnalysis) {
+    private boolean testOnItsSpecimen(Analysis newAnalysis, Analysis trigger) {
         if (newAnalysis == null || newAnalysis.getSampleItem() == null || newAnalysis.getSampleItem().getId() == null) {
             return false;
         }
         Set<String> notCounted = cancelledOrRejected();
         String testId = newAnalysis.getTest().getId();
+        String triggerId = trigger == null ? null : trigger.getId();
         return analysisService.getAnalysesBySampleItem(newAnalysis.getSampleItem()).stream()
                 .anyMatch(analysis -> analysis.getTest() != null && testId.equals(analysis.getTest().getId())
-                        && !notCounted.contains(analysis.getStatusId()));
+                        && !analysis.getId().equals(triggerId) && !notCounted.contains(analysis.getStatusId()));
     }
 
     /** Whether the result meets the condition of this one reflex. */
@@ -450,6 +441,14 @@ public class TestReflexUtil {
         return reflexAnalysises;
     }
 
+    /**
+     * Adds the tests of the reflex rows this result fires. A row of an ALL rule
+     * skips a test already on the order. Any other row skips a test already on the
+     * tube it goes on (OGC-1821): that check used to start only once the result had
+     * fired a row, even a row of a switched-off rule, and then looked over the
+     * whole order, so with two tubes of one type out of range the second missed
+     * every test after its first.
+     */
     private List<Analysis> handleAutomaticReflexes(List<Analysis> parentAnalysisList, TestReflexBean reflexBean,
             List<String> handledReflexIdList, Map<String, Set<String>> metConditionsBySample, String sysUserId) {
         // More than one reflex may be returned if more than one action
@@ -488,12 +487,11 @@ public class TestReflexUtil {
             if (siblingsSatisfied) {
                 // Each condition of an ALL rule has its own row for the same
                 // added test, so the test may already be on the order.
-                boolean failOnDuplicateTest = needsAllConditions
-                        || doAllAnalysisHaveReflex(parentAnalysisList, reflexBean);
+                boolean failOnDuplicateTest = needsAllConditions;
 
                 Optional<Analysis> newAnalysis = addReflexTest(reflexForResult, reflexBean.getResult(),
                         patientIdOf(reflexBean), reflexBean.getSample(), true, true, null, failOnDuplicateTest,
-                        hasSeveralConditions(reflexForResult), sysUserId);
+                        !failOnDuplicateTest, sysUserId);
                 if (newAnalysis.isPresent()) {
                     reflexAnalysises.add(newAnalysis.get());
                 }
@@ -507,7 +505,8 @@ public class TestReflexUtil {
                             && !siblingReflex.getActionScriptletId().equals(reflexForResult.getActionScriptletId());
 
                     newAnalysis = addReflexTest(siblingReflex, reflexBean.getResult(), patientIdOf(reflexBean),
-                            reflexBean.getSample(), addTest, handleAction, null, failOnDuplicateTest, sysUserId);
+                            reflexBean.getSample(), addTest, handleAction, null, failOnDuplicateTest,
+                            !failOnDuplicateTest, sysUserId);
                     if (newAnalysis.isPresent()) {
                         reflexAnalysises.add(newAnalysis.get());
                     }
@@ -578,20 +577,6 @@ public class TestReflexUtil {
         }
     }
 
-    private boolean doAllAnalysisHaveReflex(List<Analysis> parentAnalysisList, TestReflexBean reflexBean) {
-        if (reflexBean.getResult().getAnalysis() == null
-                || !reflexBean.getResult().getAnalysis().getTriggeredReflex()) {
-            return false;
-        }
-
-        for (Analysis analysis : parentAnalysisList) {
-            if (!analysis.getTriggeredReflex()) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     protected boolean checkIfSiblingsSatisfiedAndPopulateParentList(List<Analysis> parentAnalysisList,
             TestReflexBean resultSet, List<String> handledReflexIdList, List<TestReflex> siblingsOfResultReflex) {
         boolean siblingsSatisfied = true;
@@ -642,6 +627,11 @@ public class TestReflexUtil {
                 failOnDuplicateTest, false, sysUserId);
     }
 
+    /**
+     * Adds the reflex's test or action. With {@code failOnDuplicateTest} nothing is
+     * added when the order already has the test on that sample type; with
+     * {@code failOnTestOnItsSpecimen}, when the tube it goes on already has it.
+     */
     private Optional<Analysis> addReflexTest(TestReflex reflex, Result result, String patientId, Sample sample,
             boolean addTest, boolean handleAction, String actionSelectionId, boolean failOnDuplicateTest,
             boolean failOnTestOnItsSpecimen, String sysUserId) {
@@ -701,7 +691,7 @@ public class TestReflexUtil {
             if (failOnDuplicateTest && testDoneForSample(newAnalysis)) {
                 return Optional.empty();
             }
-            if (failOnTestOnItsSpecimen && testOnItsSpecimen(newAnalysis)) {
+            if (failOnTestOnItsSpecimen && testOnItsSpecimen(newAnalysis, result.getAnalysis())) {
                 return Optional.empty();
             }
 

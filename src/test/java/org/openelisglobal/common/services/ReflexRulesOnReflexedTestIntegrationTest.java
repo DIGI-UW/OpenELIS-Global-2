@@ -140,6 +140,19 @@ public class ReflexRulesOnReflexedTestIntegrationTest extends BaseWebContextSens
         assertEquals(List.of(ABON), addedTests(runReflexes(result)));
     }
 
+    /**
+     * OGC-1821: a reflex does not add a test its tube already holds, but the result
+     * that triggers it does not count, so a test whose rule orders it again still
+     * gets its repeat.
+     */
+    @Test
+    public void aDirectlyOrderedTestThatOrdersItselfAgainGetsTheRepeat() {
+        newOrder();
+        long screen = analysis(SCREEN, null);
+
+        assertEquals(List.of(SCREEN, CONFIRM), addedTests(runReflexes(result(screen, SCREEN, POSITIVE))));
+    }
+
     @Test
     public void aRepeatOfItsOwnTestIsLimitedToTheRuleAtItsDepth() {
         newOrder();
