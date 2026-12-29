@@ -188,8 +188,21 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    public void aPreliminaryReportNamesWhoReleasedItAndWhen() {
+    public void aPreliminaryReportNamesTheValidatorWhoReleasedItAndWhen() {
+        var released = releasePreliminary(validator);
+        assertEquals(List.of(users.getUserById(validator).getNameForDisplay() + ", "
+                + org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit
+                        .reportTime(released.getReleasedAt())),
+                printedValidators());
+    }
+
+    @Test
+    public void aPreliminaryReportReleasedByAResultsOnlyUserNamesNoOne() {
+        releasePreliminary(writer);
+        assertEquals(List.of(), printedValidators());
+    }
+
+    private MicroReportVersion releasePreliminary(String releaser) {
         var source = em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId());
         var link = new MicroCaseAnalysis();
         link.setCaseId(c.getId());
@@ -200,18 +213,22 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var run = start(isolate);
         enter(run, "4");
         ast.reviewRun(run.getId(), validator);
-        var released = versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), writer), writer);
+        var released = versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), releaser),
+                releaser);
         em.flush();
+        return released;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> printedValidators() {
         var harness = new PrintedReportHarness();
-        harness.render(source.getSample(), actor(c.getLabUnitId(), Constants.ROLE_REPORTS));
+        harness.render(
+                em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId()).getSample(),
+                actor(c.getLabUnitId(), Constants.ROLE_REPORTS));
         var orders = (Map<String, org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder>) org.springframework.test.util.ReflectionTestUtils
                 .getField(harness, "reportOrders");
         assertEquals(1, orders.size());
-        assertEquals(
-                List.of(users.getUserById(writer).getNameForDisplay() + ", "
-                        + org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit
-                                .reportTime(released.getReleasedAt())),
-                orders.values().iterator().next().getValidators());
+        return orders.values().iterator().next().getValidators();
     }
 
     private static class PrintedReportHarness
