@@ -45,8 +45,9 @@ public class MicroGroupRuleConflictFinder {
 
     private static boolean tieAndDisagree(MicroReportingRuleForm first, MicroReportingRuleForm second) {
         return Objects.equals(first.antibioticId, second.antibioticId)
-                && Objects.equals(first.clinicalContext, second.clinicalContext) && sampleTypesTie(first, second)
-                && tie(first.locationIds, second.locationIds) && disagree(first, second);
+                && Objects.equals(first.clinicalContext, second.clinicalContext)
+                && tie(first.sampleTypeIds, second.sampleTypeIds) && tie(first.locationIds, second.locationIds)
+                && disagree(first, second);
     }
 
     private static String firstOrganism(Map<String, Set<String>> groupsByOrganismId, MicroReportingRuleForm first,
@@ -82,18 +83,6 @@ public class MicroGroupRuleConflictFinder {
         List<String> a = first == null ? List.of() : first;
         List<String> b = second == null ? List.of() : second;
         return a.isEmpty() && b.isEmpty() || !a.isEmpty() && !b.isEmpty() && a.stream().anyMatch(b::contains);
-    }
-
-    private static boolean sampleTypesTie(MicroReportingRuleForm first, MicroReportingRuleForm second) {
-        List<String> firstTypes = first.sampleTypeIds == null ? List.of() : first.sampleTypeIds;
-        List<String> secondTypes = second.sampleTypeIds == null ? List.of() : second.sampleTypeIds;
-        if (firstTypes.isEmpty() && secondTypes.isEmpty()) {
-            return true;
-        }
-        if (firstTypes.isEmpty() || secondTypes.isEmpty()) {
-            return false;
-        }
-        return firstTypes.stream().anyMatch(secondTypes::contains);
     }
 
     private static boolean disagree(MicroReportingRuleForm first, MicroReportingRuleForm second) {
