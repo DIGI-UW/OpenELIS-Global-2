@@ -506,6 +506,49 @@ describe("microbiology reference administration", () => {
     ).toBeDisabled();
   });
 
+  it("names whether each culture purpose is for patient or environmental samples", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          environmental: false,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+        {
+          id: "purpose-2",
+          code: "ROUTINE_MONITORING",
+          displayName: "Routine monitoring",
+          environmental: true,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 2,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={query}
+        setQuery={vi.fn()}
+      />,
+    );
+
+    const diagnostic = (await screen.findByText("Diagnostic")).closest("tr");
+    expect(
+      within(diagnostic).getByText(
+        messages["microbiology.admin.culturePurposes.kind.clinical"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByText("Routine monitoring").closest("tr")).getByText(
+        messages["microbiology.admin.culturePurposes.kind.environmental"],
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says why a reference entry could not be made unavailable", async () => {
     getReferencePage.mockResolvedValue({
       rows: [

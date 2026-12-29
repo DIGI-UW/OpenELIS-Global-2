@@ -238,4 +238,35 @@ public class MicroCulturePurposeIntegrationTest extends BaseWebContextSensitiveT
         assertTrue(purposes.options(false).contains("DIAGNOSTIC"));
         assertTrue(purposes.options(true).contains("ROUTINE_MONITORING"));
     }
+
+    @Test
+    public void thePurposeListSortsByNameEitherWay() throws Exception {
+        var session = administrator();
+        for (String sort : new String[] { "name", "name-desc" }) {
+            String rows = mockMvc.perform(
+                    get(ADMIN_PURPOSES).param("sort", sort).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            java.util.List<String> names = com.jayway.jsonpath.JsonPath.read(rows, "$.rows[*].displayName");
+            var expected = new java.util.ArrayList<>(names);
+            expected.sort(String.CASE_INSENSITIVE_ORDER);
+            if (sort.equals("name-desc"))
+                java.util.Collections.reverse(expected);
+            assertEquals(expected, names);
+        }
+    }
+
+    @Test
+    public void aPurposeSaysHowManyCasesUseIt() throws Exception {
+        var session = administrator();
+        String created = mockMvc
+                .perform(post(ADMIN_PURPOSES).requestAttr(IActionConstants.USER_SESSION_DATA, session)
+                        .contentType(MediaType.APPLICATION_JSON).content(purpose("OUTREACH_CLINIC", "Outreach clinic")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(created, "$.id");
+        context.update(clinicalCase().getId(), request("OUTREACH_CLINIC"), fixtures.createScenarioActor());
+        em.flush();
+
+        mockMvc.perform(get(ADMIN_PURPOSES + "/" + id).requestAttr(IActionConstants.USER_SESSION_DATA, session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.referenceCount").value(1));
+    }
 }
