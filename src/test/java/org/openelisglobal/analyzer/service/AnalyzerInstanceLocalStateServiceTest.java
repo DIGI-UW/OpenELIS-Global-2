@@ -60,6 +60,7 @@ public class AnalyzerInstanceLocalStateServiceTest {
 
     @Test
     public void persistsOnlyOpenElisOwnedIdentityProfileBindingAndLabUnits() {
+        request.setBridgeId("2");
         when(analyzerService.insert(any(Analyzer.class))).thenAnswer(invocation -> {
             Analyzer analyzer = invocation.getArgument(0);
             analyzer.setId("42");
@@ -72,6 +73,7 @@ public class AnalyzerInstanceLocalStateServiceTest {
 
         assertEquals("42", result.analyzerId());
         assertEquals("Synthetic bench 1", result.name());
+        assertEquals("2", result.bridgeId());
         assertEquals(List.of("7", "8"), result.labUnitIds());
         assertEquals("fixture.synthetic-connection", result.profileId());
         assertEquals(3, result.profileRevision());

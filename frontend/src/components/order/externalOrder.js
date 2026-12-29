@@ -147,6 +147,9 @@ const toChoices = (node) =>
  * from the message (the test runs on several sample types and no specimen type
  * matched) comes back under `awaitingSpecimen`, with the sample types to choose
  * from; it is never filed under a guessed type.
+ *
+ * The order's reasons come back as clinical findings (OGC-1686): the list entry
+ * carrying a reason's code, or the reason as sent when the list holds none.
  */
 export const parseExternalOrder = (response, dateLocale) => {
   const fieldmessage = asObject(response?.fieldmessage);
@@ -177,6 +180,14 @@ export const parseExternalOrder = (response, dateLocale) => {
       name: asText(requestingOrg.id) ? asText(requestingOrg.name) : "",
     },
     alert: asText(order.user_alert),
+    clinicalFindings: asList(order.clinicalFindings?.finding)
+      .map((node) => ({
+        dictionaryId: asText(node?.dictionaryId),
+        code: asText(node?.code),
+        system: asText(node?.system),
+        display: asText(node?.display),
+      }))
+      .filter((finding) => finding.display),
     samples: asList(order.sampleTypes?.sampleType)
       .map((node) => toSample(node, dateLocale))
       .filter((sample) => sample.sampleTypeId),
