@@ -3,6 +3,7 @@ package org.openelisglobal.notification.service;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -52,11 +53,14 @@ import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.security.DaemonContextExecutor;
+import org.openelisglobal.testalertrule.service.PatientInstruction;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testresultsview.service.ClientResultsViewInfoService;
 import org.openelisglobal.testresultsview.valueholder.ClientResultsViewBean;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -93,6 +97,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      */
     public static final String RESULT_MESSAGE_EVENT = "RESULT_MESSAGE";
 
+    private static final int RULE_NAME_LENGTH = 255;
     private static final List<String> PER_RESULT_TOKENS = List.of("[testName]", "[testResult]", "[accessPassword]");
 
     @Autowired
@@ -127,6 +132,9 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private DeliverySettingsService deliverySettingsService;
+    @Lazy
+    @Autowired
+    private TestAlertEvaluationService alertEvaluationService;
 
     @Value("${org.openelisglobal.ozeki.active:false}")
     private Boolean ozekiActive;
@@ -215,6 +223,50 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
     }
 
+    /**
+     * Joins the caller's transaction, such as the alert rules' dispatch, or starts
+     * its own. A read that fails is logged and answers none, and the alert rules
+     * then send their instruction as before.
+     */
+    @Override
+    public Set<NotificationChannel> patientResultChannels(String analysisId) {
+        Set<NotificationChannel> channels = new TransactionTemplate(transactionManager).execute(status -> {
+            try {
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
+                return analysis == null ? Set.of() : patientResultChannels(analysis);
+            } catch (RuntimeException e) {
+                LogEvent.logError(this.getClass().getSimpleName(), "patientResultChannels",
+                        "could not read the result channels of analysis " + analysisId);
+                LogEvent.logError(e);
+                return Set.of();
+            }
+        });
+        return channels == null ? Set.of() : channels;
+    }
+
+    private Set<NotificationChannel> patientResultChannels(Analysis analysis) {
+        if (analysis.getTest() == null || analysis.getSampleItem() == null
+                || analysis.getSampleItem().getSample() == null) {
+            return Set.of();
+        }
+        String sampleId = analysis.getSampleItem().getSample().getId();
+        if (!orderPatientMessageService.followsBoxes(sampleId)) {
+            return Set.of();
+        }
+        String testId = analysis.getTest().getId();
+        PatientMessageChoice choice = orderPatientMessageService.storedChoices(sampleId).get(testId);
+        if (!includesResult(choice, testId)) {
+            return Set.of();
+        }
+        Set<NotificationChannel> channels = EnumSet.noneOf(NotificationChannel.class);
+        for (NotificationMethod method : NotificationMethod.values()) {
+            if (systemEnabledForMethod(method) && isTicked(choice, method)) {
+                channels.add(channelOf(method));
+            }
+        }
+        return channels;
+    }
+
     private Set<String> sampleIdsOf(Collection<String> analysisIds) {
         Set<String> sampleIds = new LinkedHashSet<>();
         for (String analysisId : analysisIds) {
@@ -292,12 +344,17 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * result reaches the outbox on is recorded for that result (analysis), so the
      * ready notice can rely on it, and the same result sent again on that channel,
      * after a correction, says so. A Skipped row is not recorded.
+     *
+     * <p>
+     * FR-F6: the instruction of each alert rule that sends the patient one about
+     * this result on a channel goes inside the result message on that channel, in
+     * the rules' order, and the message carries the rules' names. The rules send
+     * the patient nothing there, so the patient gets one message, not two.
      */
     private void sendPatientResult(ReleasedTest released) {
         Sample sample = released.sample();
-        String testId = released.analysis().getTest().getId();
-        PatientMessageChoice choice = orderPatientMessageService.storedChoices(sample.getId()).get(testId);
-        if (!includesResult(choice, testId)) {
+        Set<NotificationChannel> channels = patientResultChannels(released.analysis());
+        if (channels.isEmpty()) {
             return;
         }
         OrderRecipient recipient = recipientOf(sample, NotificationRecipientType.PATIENT);
@@ -313,21 +370,42 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         String analysisId = released.analysis().getId();
         Set<OrderPatientMessageEvent.Channel> sentBefore = orderPatientMessageService.resultChannelsSent(sample.getId())
                 .getOrDefault(analysisId, Set.of());
+        List<PatientInstruction> instructions = alertEvaluationService.patientInstructions(analysisId);
         for (NotificationMethod method : NotificationMethod.values()) {
-            if (!systemEnabledForMethod(method) || !isTicked(choice, method)) {
+            NotificationChannel channel = channelOf(method);
+            if (!channels.contains(channel)) {
                 continue;
             }
-            NotificationChannel channel = channelOf(method);
             OrderPatientMessageEvent.Channel recorded = recordedChannelOf(method);
             PatientResultMessage sent = sentBefore.contains(recorded) ? message.asCorrection() : message;
+            List<PatientInstruction> onChannel = instructions.stream()
+                    .filter(instruction -> instruction.channels().contains(channel)).toList();
+            if (!onChannel.isEmpty()) {
+                sent = sent
+                        .withInstruction(String.join(" ", onChannel.stream().map(PatientInstruction::text).toList()));
+            }
             String text = NotificationChannel.SMS.equals(channel) ? sent.text() : sent.emailBody();
             String address = addressOf(recipient.person(), NotificationRecipientType.PATIENT, channel);
             queueTo(channel, RESULT_MESSAGE_EVENT, NotificationRecipientType.PATIENT, recipient, address,
-                    sent.emailSubject(), text, sample);
+                    sent.emailSubject(), text, sample,
+                    ruleNames(onChannel.stream().map(PatientInstruction::ruleName).toList()));
             if (!GenericValidator.isBlankOrNull(address)) {
                 orderPatientMessageService.recordResultSent(analysisId, recorded);
             }
         }
+    }
+
+    /**
+     * The names of the alert rules whose instructions a message carries, as Sent
+     * Messages shows them; none for a message that carries no instruction. Names
+     * that would not fit the log's column are cut short with an ellipsis.
+     */
+    static String ruleNames(List<String> names) {
+        if (names.isEmpty()) {
+            return null;
+        }
+        String joined = String.join(", ", names);
+        return joined.length() <= RULE_NAME_LENGTH ? joined : joined.substring(0, RULE_NAME_LENGTH - 1) + "\u2026";
     }
 
     private static OrderPatientMessageEvent.Channel recordedChannelOf(NotificationMethod method) {
@@ -617,6 +695,11 @@ public class TestNotificationServiceImpl implements TestNotificationService {
 
     private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
             OrderRecipient receiver, String address, String subject, String message, Sample sample) {
+        queueTo(channel, eventCode, recipientType, receiver, address, subject, message, sample, null);
+    }
+
+    private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
+            OrderRecipient receiver, String address, String subject, String message, Sample sample, String ruleName) {
         String displayName = receiver == null ? address : RecipientAddresses.displayName(receiver.person());
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.NOTICE).setEventCode(eventCode)
                 .setRecipientType(recipientType).setRecipientDisplayName(displayName)
@@ -624,7 +707,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 .setSkipReason(receiver == null ? null : receiver.skipReason())
                 .setRecipientEmail(NotificationChannel.EMAIL.equals(channel) ? address : null)
                 .setRecipientPhone(NotificationChannel.SMS.equals(channel) ? address : null).setSubject(subject)
-                .setMessage(message).setReferenceAccession(sample.getAccessionNumber()).addChannel(channel);
+                .setMessage(message).setReferenceAccession(sample.getAccessionNumber()).setRuleName(ruleName)
+                .addChannel(channel);
         deliveryOutboxService.enqueue(request);
     }
 

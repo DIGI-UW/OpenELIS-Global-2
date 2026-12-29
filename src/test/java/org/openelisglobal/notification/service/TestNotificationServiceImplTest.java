@@ -29,6 +29,7 @@ import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
 import org.openelisglobal.delivery.service.DeliveryChannelService;
 import org.openelisglobal.delivery.valueholder.DeliveryChannel.Channel;
 import org.openelisglobal.notification.valueholder.AnalysisNotificationConfig;
+import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationMethod;
 import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationNature;
@@ -39,6 +40,9 @@ import org.openelisglobal.notification.valueholder.TestNotificationConfig.Patien
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
+import org.openelisglobal.testalertrule.service.TestAlertRuleService;
+import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -58,6 +62,9 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private static final String CREATININE = "9305";
     private static final String PATIENT_EMAIL = "mary.kila@example.org";
     private static final String PROVIDER_EMAIL = "dr.okot@example.org";
+    private static final String GLUCOSE_TEST = "9301";
+    private static final String RULE = "PatientResultIT rule";
+    private static final String INSTRUCTION = "Please stay at home for 7 days and call 1800 200 for advice.";
 
     @Autowired
     private AnalysisService analysisService;
@@ -75,6 +82,16 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
     private SampleManagementService sampleManagementService;
     @Autowired
     private TestNotificationConfigService testNotificationConfigService;
+    @Autowired
+    private TestAlertRuleService alertRuleService;
+    @Autowired
+    private TestAlertEvaluationService alertEvaluationService;
+    /**
+     * The context's stand-in for this service, which the alert rules' evaluation
+     * asks which channels carry a result to the patient.
+     */
+    @Autowired
+    private TestNotificationService contextNotificationService;
 
     private TestNotificationServiceImpl service;
     private Map<String, Object> storedTemplate;
@@ -93,13 +110,13 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
                 DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT).getMessage());
         service = new TestNotificationServiceImpl();
         webApplicationContext.getAutowireCapableBeanFactory().autowireBean(service);
-        Mockito.reset(analysisNotificationConfigService, testNotificationConfigService);
+        Mockito.reset(analysisNotificationConfigService, testNotificationConfigService, contextNotificationService);
         askForPatientEmail(GLUCOSE, null);
     }
 
     @After
     public void cleanUp() {
-        Mockito.reset(analysisNotificationConfigService, testNotificationConfigService);
+        Mockito.reset(analysisNotificationConfigService, testNotificationConfigService, contextNotificationService);
         cleanRows();
         jdbcTemplate
                 .update("UPDATE clinlims.result SET reporting_decimal_places = NULL, value = '6.3' WHERE id = 9301");
@@ -121,6 +138,7 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel");
         jdbcTemplate.update("DELETE FROM clinlims.notification_log");
+        jdbcTemplate.update("DELETE FROM clinlims.test_alert_rule WHERE name LIKE 'PatientResultIT%'");
         jdbcTemplate.update("DELETE FROM clinlims.client_results_view WHERE result_id IN (9301, 9302, 9305, 9396)");
         jdbcTemplate.update("DELETE FROM clinlims.order_patient_result_sent WHERE analysis_id IN"
                 + " (9301, 9302, 9303, 9305, 9396)");
@@ -853,6 +871,281 @@ public class TestNotificationServiceImplTest extends BaseWebContextSensitiveTest
         release(GLUCOSE, CREATININE, "9302");
 
         assertEquals(0, noticeRows());
+    }
+
+    /**
+     * An alert rule on Glucose that fires on every result, alerts the officer and
+     * sends the patient the instruction given on the channels given (OGC-1506
+     * FR-E2).
+     */
+    private TestAlertRule glucoseRule(String name, boolean sms, boolean email, String instruction) {
+        TestAlertRule rule = new TestAlertRule();
+        rule.setTestId(GLUCOSE_TEST);
+        rule.setName(name);
+        rule.setTriggerType("ALL");
+        rule.setEnabled(true);
+        rule.setNotifySms(sms);
+        rule.setNotifyEmail(email);
+        rule.setNotifyCustomEmail("officer@example.org");
+        rule.setNotifyPatient(true);
+        rule.setPatientInstruction(instruction);
+        rule.setSysUserId(ADMIN);
+        alertRuleService.insert(rule);
+        return rule;
+    }
+
+    /**
+     * The release as the application runs it: the alert rules' messages and the
+     * test's own notices both answer the one event, in the order given, and the
+     * alert rules ask this service which channels carry the result.
+     */
+    private void releaseWithAlerts(boolean alertsFirst, String analysisId) {
+        Mockito.when(contextNotificationService.patientResultChannels(Mockito.anyString()))
+                .thenAnswer(call -> service.patientResultChannels(call.getArgument(0)));
+        ResultsValidatedEvent event = new ResultsValidatedEvent(Set.of(SAMPLE), Set.of(Long.valueOf(analysisId)));
+        if (alertsFirst) {
+            alertEvaluationService.dispatchFinalized(event);
+            service.notifyReleased(event);
+        } else {
+            service.notifyReleased(event);
+            alertEvaluationService.dispatchFinalized(event);
+        }
+    }
+
+    /** Every message to the patient, alerts included, oldest first. */
+    private List<Map<String, Object>> everyPatientMessage() {
+        return jdbcTemplate.queryForList("SELECT l.product, l.event_code, l.rule_name, l.rendered_subject,"
+                + " l.rendered_message, c.channel, c.status FROM clinlims.notification_log l"
+                + " JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id"
+                + " WHERE l.recipient_type = 'PATIENT' ORDER BY l.id");
+    }
+
+    private void resultAndInstructionOnEmail() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        ConfigurationProperties.getInstance().setPropertyValue(Property.SiteName, "Kisumu Lab");
+        labContact("0800 100 200");
+        patientBoxesWithResult(GLUCOSE, false, true);
+        glucoseRule(RULE, false, true, INSTRUCTION);
+    }
+
+    private static final String RESULT_WITH_INSTRUCTION = "Dear Mary,\n\nYour Glucose result from Kisumu Lab is 6.3.\n\n"
+            + INSTRUCTION + "\n\nQuestions: 0800 100 200";
+
+    /**
+     * OGC-1506 FR-F6: an alert rule's instruction to the patient on a result the
+     * order asked to send replaces the result message: the patient gets one email,
+     * carrying both, under the rule's name. The officer is still alerted.
+     */
+    @Test
+    public void anInstructionOnAResultTheOrderSendsGoesInsideTheResultMessage() {
+        resultAndInstructionOnEmail();
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals("one message, not two: " + rows, 1, rows.size());
+        assertEquals("NOTICE", rows.get(0).get("product"));
+        assertEquals(TestNotificationServiceImpl.RESULT_MESSAGE_EVENT, rows.get(0).get("event_code"));
+        assertEquals(RULE, rows.get(0).get("rule_name"));
+        assertEquals("EMAIL", rows.get(0).get("channel"));
+        assertEquals("Kisumu Lab: your Glucose result", rows.get(0).get("rendered_subject"));
+        assertEquals(RESULT_WITH_INSTRUCTION, rows.get(0).get("rendered_message"));
+        assertEquals(List.of("officer@example.org"), jdbcTemplate.queryForList(
+                "SELECT recipient_email FROM clinlims.notification_log" + " WHERE product = 'ALERT' AND rule_name = ?",
+                String.class, RULE));
+    }
+
+    @Test
+    public void theOneMessageDoesNotDependOnWhichSideOfTheReleaseRunsFirst() {
+        resultAndInstructionOnEmail();
+
+        releaseWithAlerts(false, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals("one message, not two: " + rows, 1, rows.size());
+        assertEquals(RESULT_WITH_INSTRUCTION, rows.get(0).get("rendered_message"));
+    }
+
+    @Test
+    public void anInstructionOnAnotherChannelLeavesTheResultMessageAsItWas() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        glucoseRule(RULE, true, false, INSTRUCTION);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 2, rows.size());
+        Map<String, Object> result = rows.stream().filter(row -> "NOTICE".equals(row.get("product"))).findFirst()
+                .orElseThrow();
+        assertEquals("EMAIL", result.get("channel"));
+        assertEquals(null, result.get("rule_name"));
+        assertFalse(String.valueOf(result.get("rendered_message")).contains(INSTRUCTION));
+        Map<String, Object> instruction = rows.stream().filter(row -> "ALERT".equals(row.get("product"))).findFirst()
+                .orElseThrow();
+        assertEquals("the rule still texts its instruction", "SMS", instruction.get("channel"));
+    }
+
+    @Test
+    public void anInstructionWithoutIncludeTheResultStillGoesAloneFromTheRule() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxes(GLUCOSE, false, true);
+        glucoseRule(RULE, false, true, INSTRUCTION);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        assertEquals("ALERT", rows.get(0).get("product"));
+        assertTrue(String.valueOf(rows.get(0).get("rendered_message")).contains(INSTRUCTION));
+        assertFalse("no result went to a patient who did not ask for it",
+                String.valueOf(rows.get(0).get("rendered_message")).contains("6.3"));
+    }
+
+    @Test
+    public void aReadyNoticeOnlyTestKeepsTheInstructionApartFromAnyResult() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        Mockito.when(testNotificationConfigService.getPatientMessages(GLUCOSE)).thenReturn(PatientMessages.NOTICE_ONLY);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        glucoseRule(RULE, false, true, INSTRUCTION);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        assertEquals("ALERT", rows.get(0).get("product"));
+        assertFalse(String.valueOf(rows.get(0).get("rendered_message")).contains("6.3"));
+    }
+
+    @Test
+    public void aRuleTheResultDoesNotMatchLeavesTheResultMessageAsItWas() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        TestAlertRule rule = glucoseRule(RULE, false, true, INSTRUCTION);
+        rule.setTriggerType("SPECIFIC_VALUE");
+        rule.setTriggerValue("9.9");
+        alertRuleService.update(rule);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        assertEquals(TestNotificationServiceImpl.RESULT_MESSAGE_EVENT, rows.get(0).get("event_code"));
+        assertEquals(null, rows.get(0).get("rule_name"));
+        assertFalse(String.valueOf(rows.get(0).get("rendered_message")).contains(INSTRUCTION));
+    }
+
+    @Test
+    public void aRuleTurnedOffLeavesTheResultMessageAsItWas() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        TestAlertRule rule = glucoseRule(RULE, false, true, INSTRUCTION);
+        rule.setEnabled(false);
+        alertRuleService.update(rule);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        assertEquals(null, rows.get(0).get("rule_name"));
+        assertFalse(String.valueOf(rows.get(0).get("rendered_message")).contains(INSTRUCTION));
+    }
+
+    /**
+     * A rule saved before rules had an instruction keeps its Skipped row for the
+     * patient, which says why, beside the plain result message.
+     */
+    @Test
+    public void aRuleWithNoInstructionLeavesTheResultMessageAndItsSkippedRow() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        glucoseRule(RULE, false, true, null);
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<String> rows = everyPatientMessage().stream()
+                .map(row -> row.get("product") + "|" + row.get("rule_name") + "|" + row.get("status")).sorted()
+                .toList();
+        assertEquals(List.of("ALERT|" + RULE + "|SKIPPED", "NOTICE|null|QUEUED"), rows);
+    }
+
+    @Test
+    public void twoRulesShareTheOneMessageInTheirOrder() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, false, true);
+        glucoseRule("PatientResultIT B", false, true, "Call 1800 200.");
+        glucoseRule("PatientResultIT A", false, true, "Stay at home.");
+
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 1, rows.size());
+        assertEquals("PatientResultIT A, PatientResultIT B", rows.get(0).get("rule_name"));
+        assertTrue(String.valueOf(rows.get(0).get("rendered_message")),
+                String.valueOf(rows.get(0).get("rendered_message")).contains("\n\nStay at home. Call 1800 200."));
+    }
+
+    @Test
+    public void aCorrectedResultCarriesTheInstructionInTheCorrectedText() {
+        resultAndInstructionOnEmail();
+        releaseWithAlerts(true, GLUCOSE);
+
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '7.1' WHERE id = 9301");
+        releaseWithAlerts(true, GLUCOSE);
+
+        List<Map<String, Object>> rows = everyPatientMessage();
+        assertEquals(rows.toString(), 2, rows.size());
+        assertEquals("Kisumu Lab: your corrected Glucose result", rows.get(1).get("rendered_subject"));
+        assertEquals("Dear Mary,\n\nYour Glucose result from Kisumu Lab has been corrected. It is now 7.1."
+                + " This replaces the result sent to you before.\n\n" + INSTRUCTION + "\n\nQuestions: 0800 100 200",
+                rows.get(1).get("rendered_message"));
+        assertEquals(RULE, rows.get(1).get("rule_name"));
+    }
+
+    /**
+     * The channels the alert rules ask about: a ticked box with "Include the
+     * result", for a test that is not a ready notice only, on a channel that is set
+     * up.
+     */
+    @Test
+    public void theResultGoesOnTheTickedChannelsThatAreSetUp() {
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxesWithResult(GLUCOSE, true, true);
+        assertEquals("no channel is set up yet", Set.of(), service.patientResultChannels(GLUCOSE));
+
+        setUpEmail();
+        assertEquals(Set.of(NotificationChannel.EMAIL), service.patientResultChannels(GLUCOSE));
+        assertEquals("Creatinine has no box", Set.of(), service.patientResultChannels(CREATININE));
+        assertEquals("no such analysis", Set.of(), service.patientResultChannels("999999"));
+    }
+
+    @Test
+    public void ruleNamesThatDoNotFitTheLogAreCutShort() {
+        String name = "R".repeat(100);
+
+        String names = TestNotificationServiceImpl.ruleNames(List.of(name, name, name));
+
+        assertEquals(255, names.length());
+        assertTrue(names, names.endsWith("\u2026"));
+        assertEquals("A, B", TestNotificationServiceImpl.ruleNames(List.of("A", "B")));
+        assertEquals(null, TestNotificationServiceImpl.ruleNames(List.of()));
+    }
+
+    @Test
+    public void noResultChannelWithoutIncludeTheResult() {
+        setUpEmail();
+        Mockito.reset(analysisNotificationConfigService);
+        patientBoxes(GLUCOSE, false, true);
+
+        assertEquals(Set.of(), service.patientResultChannels(GLUCOSE));
     }
 
     private void moveUreaTo(AnalysisStatus status) {

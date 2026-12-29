@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -39,6 +40,7 @@ import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.notification.service.DefaultPayloadTemplates;
+import org.openelisglobal.notification.service.TestNotificationService;
 import org.openelisglobal.notification.service.sender.AsyncNotificationDispatcher;
 import org.openelisglobal.notification.valueholder.EmailNotification;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
@@ -136,6 +138,10 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
 
     @Autowired
     private DeliverySettingsService deliverySettingsService;
+
+    @Lazy
+    @Autowired
+    private TestNotificationService testNotificationService;
 
     @Override
     @Transactional
@@ -373,6 +379,60 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         }
     }
 
+    /**
+     * A read that fails is logged and answers none: the result then goes out
+     * without the instructions.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<PatientInstruction> patientInstructions(String analysisId) {
+        try {
+            Analysis analysis = analysisService.getAnalysisById(analysisId);
+            Test test = analysis == null ? null : analysis.getTest();
+            if (test == null) {
+                return List.of();
+            }
+            List<Result> results = resultService.getResultsByAnalysis(analysis);
+            List<TestAlertRule> rules = alertRuleService.getByTestId(test.getId());
+            if (results == null || rules == null) {
+                return List.of();
+            }
+            List<PatientInstruction> instructions = new ArrayList<>();
+            for (TestAlertRule rule : rules) {
+                Set<NotificationChannel> channels = patientChannels(rule);
+                if (!channels.isEmpty() && results.stream()
+                        .anyMatch(result -> fires(rule, result, isCriticalValue(result, result.getValue())))) {
+                    instructions.add(
+                            new PatientInstruction(rule.getName(), rule.getPatientInstruction().strip(), channels));
+                }
+            }
+            return instructions;
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "patientInstructions",
+                    "could not read the patient instructions of analysis " + analysisId);
+            LogEvent.logError(e);
+            return List.of();
+        }
+    }
+
+    /**
+     * The channels on which the rule sends the patient its instruction: none when
+     * it does not message the patient or has no instruction.
+     */
+    private Set<NotificationChannel> patientChannels(TestAlertRule rule) {
+        if (!Boolean.TRUE.equals(rule.getNotifyPatient()) || !notBlank(rule.getPatientInstruction())) {
+            return Set.of();
+        }
+        Set<NotificationChannel> channels = EnumSet.noneOf(NotificationChannel.class);
+        if (Boolean.TRUE.equals(rule.getNotifySms())) {
+            channels.add(NotificationChannel.SMS);
+        }
+        if (Boolean.TRUE.equals(rule.getNotifyEmail())) {
+            channels.add(NotificationChannel.EMAIL);
+        }
+        return Set.copyOf(channels);
+    }
+
     private List<TestAlertRule> matchingRules(Result result, Test test, boolean critical) {
         List<TestAlertRule> matching = new ArrayList<>();
         List<TestAlertRule> rules = alertRuleService.getByTestId(test.getId());
@@ -380,21 +440,23 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             return matching;
         }
         for (TestAlertRule rule : rules) {
-            if (!Boolean.TRUE.equals(rule.getEnabled())) {
-                continue;
+            if (fires(rule, result, critical)) {
+                matching.add(rule);
             }
-            // The rule names a measurement, not a test: a rule about the numeric
-            // Ct Value must not be handed the coded PCR Result recorded beside
-            // it, nor the same component's result from another specimen.
-            if (!ruleResultScope.matches(result, rule.getComponentId(), rule.getSampleTypeId())) {
-                continue;
-            }
-            if (!matches(rule, result, result.getValue(), critical)) {
-                continue;
-            }
-            matching.add(rule);
         }
         return matching;
+    }
+
+    /**
+     * Whether an enabled rule fires on the result. The rule names a measurement,
+     * not a test: a rule about the numeric Ct Value must not be handed the coded
+     * PCR Result recorded beside it, nor the same component's result from another
+     * specimen.
+     */
+    private boolean fires(TestAlertRule rule, Result result, boolean critical) {
+        return Boolean.TRUE.equals(rule.getEnabled())
+                && ruleResultScope.matches(result, rule.getComponentId(), rule.getSampleTypeId())
+                && matches(rule, result, result.getValue(), critical);
     }
 
     private String testName(Test test) {
@@ -622,6 +684,11 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * Each row records the provider, facility, patient or list member it is for, so
      * a resend reaches the same one (FR-A12). The patient is reached at their
      * primary phone, else their mobile (FR-F4), as a resend would.
+     *
+     * <p>
+     * FR-F6: on a channel on which the release sends the patient this result, the
+     * result message carries the rule's instruction, so the rule sends the patient
+     * nothing there. A rule with no instruction still writes its Skipped row.
      */
     private void dispatchExternal(TestAlertRule rule, String subject, String message, Result result) {
         List<DistributionListMember> listMembers = listMembers(rule);
@@ -642,6 +709,8 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                         notBlank(rule.getPatientInstruction()) ? null
                                 : MessageUtil.getMessage("delivery.skip.noInstruction"));
         PatientInstructionMessage patientMessage = patient == null ? null : patientMessage(rule, patient);
+        Set<NotificationChannel> withTheResult = patient == null || !notBlank(rule.getPatientInstruction()) ? Set.of()
+                : patientResultChannels(result);
         if (Boolean.TRUE.equals(rule.getNotifySms())) {
             Set<String> phones = new HashSet<>();
             if (notBlank(rule.getNotifyCustomPhone()) && phones.add(phoneKey(rule.getNotifyCustomPhone()))) {
@@ -664,7 +733,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                     sendSms(rule, result, phone, subject, message, facilityRecipient);
                 }
             }
-            if (patient != null) {
+            if (patient != null && !withTheResult.contains(NotificationChannel.SMS)) {
                 sendSms(rule, result, RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.SMS),
                         patientMessage.emailSubject(), patientMessage.text(), patientRecipient);
             }
@@ -699,11 +768,28 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
                     }
                 }
             }
-            if (patient != null) {
+            if (patient != null && !withTheResult.contains(NotificationChannel.EMAIL)) {
                 sendEmail(rule, result,
                         RecipientAddresses.patientAddress(patient.getPerson(), NotificationChannel.EMAIL),
                         patientMessage.emailSubject(), patientMessage.emailBody(), patientRecipient);
             }
+        }
+    }
+
+    /**
+     * The channels on which the release sends the patient this result's message.
+     * When they cannot be read the rule sends its instruction as before: a second
+     * message is better than a lost instruction.
+     */
+    private Set<NotificationChannel> patientResultChannels(Result result) {
+        try {
+            Analysis analysis = result.getAnalysis();
+            return analysis == null ? Set.of() : testNotificationService.patientResultChannels(analysis.getId());
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "patientResultChannels",
+                    "could not read the result channels of result " + result.getId());
+            LogEvent.logError(e);
+            return Set.of();
         }
     }
 

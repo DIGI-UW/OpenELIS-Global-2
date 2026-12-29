@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.Mockito;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -25,6 +26,8 @@ import org.openelisglobal.distributionlist.service.DistributionListService;
 import org.openelisglobal.distributionlist.valueholder.DistributionList;
 import org.openelisglobal.distributionlist.valueholder.DistributionListMember;
 import org.openelisglobal.notification.service.DefaultPayloadTemplates;
+import org.openelisglobal.notification.service.TestNotificationService;
+import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.action.util.ResultsUpdateDataSet;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
@@ -33,6 +36,7 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.resultvalidation.util.ResultValidationSaveService;
+import org.openelisglobal.testalertrule.service.PatientInstruction;
 import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testalertrule.service.TestAlertRuleService;
 import org.openelisglobal.testalertrule.valueholder.TestAlertRule;
@@ -80,6 +84,13 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
     @Autowired
     private DistributionListMemberService distributionListMemberService;
 
+    /**
+     * The context's stand-in for the notification service, which says on which
+     * channels a release sends the patient the result.
+     */
+    @Autowired
+    private TestNotificationService testNotificationService;
+
     private String startupFacilityType;
     private String startupWardType;
 
@@ -108,6 +119,7 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
 
     @After
     public void cleanup() {
+        Mockito.reset(testNotificationService);
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_attempt WHERE notification_log_id IN"
                 + " (SELECT id FROM clinlims.notification_log WHERE rule_name = ?)", RULE);
         jdbcTemplate.update("DELETE FROM clinlims.notification_log_channel WHERE notification_log_id IN"
@@ -568,6 +580,133 @@ public class TestAlertEvaluationIntegrationTest extends BaseWebContextSensitiveT
         validate("90.0", AnalysisStatus.Finalized);
 
         assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * What a release puts in the patient's result message (OGC-1506 FR-F6): each
+     * enabled rule the result matches that sends the patient an instruction, on the
+     * rule's channels.
+     */
+    @Test
+    public void patientInstructions_namesEachMatchingRuleWithAnInstructionForThePatient_onItsChannels() {
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
+        assertEquals("the rule sends the patient nothing", List.of(), alertEvaluationService.patientInstructions("1"));
+
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction("  " + INSTRUCTION + " ");
+        });
+        assertEquals(
+                List.of(new PatientInstruction(RULE, INSTRUCTION,
+                        Set.of(NotificationChannel.EMAIL, NotificationChannel.SMS))),
+                alertEvaluationService.patientInstructions("1"));
+
+        updateRule(rule -> rule.setNotifySms(false));
+        assertEquals(List.of(new PatientInstruction(RULE, INSTRUCTION, Set.of(NotificationChannel.EMAIL))),
+                alertEvaluationService.patientInstructions("1"));
+
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '85.0' WHERE id = 1");
+        assertEquals("the result no longer matches", List.of(), alertEvaluationService.patientInstructions("1"));
+        assertEquals("no such analysis", List.of(), alertEvaluationService.patientInstructions("999999"));
+    }
+
+    @Test
+    public void patientInstructions_leavesOutARuleWithNoChannelNoInstructionOrTurnedOff() {
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '90.0' WHERE id = 1");
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction("   ");
+        });
+        assertEquals("a blank instruction", List.of(), alertEvaluationService.patientInstructions("1"));
+
+        updateRule(rule -> {
+            rule.setPatientInstruction(INSTRUCTION);
+            rule.setNotifyEmail(false);
+        });
+        assertEquals("no channel", List.of(), alertEvaluationService.patientInstructions("1"));
+
+        updateRule(rule -> {
+            rule.setNotifyEmail(true);
+            rule.setEnabled(false);
+        });
+        assertEquals("turned off", List.of(), alertEvaluationService.patientInstructions("1"));
+    }
+
+    /**
+     * OGC-1506 FR-F6: on a channel that sends the patient the result, the result
+     * message carries the rule's instruction, so the rule sends the patient nothing
+     * more there. It still sends the instruction on a channel the result does not
+     * use, and still alerts everyone else.
+     */
+    @Test
+    public void finalValidation_leavesThePatientToTheResultMessageOnTheChannelsThatCarryTheResult() {
+        patient("ada@example.org");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444' WHERE id = ?", PATIENT);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+        Mockito.when(testNotificationService.patientResultChannels("1")).thenReturn(Set.of(NotificationChannel.EMAIL));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("SMS"), patientMessages().keySet());
+        assertTrue(recipients().contains("TYPED_ADDRESS|officer@example.org|null|officer@example.org"));
+    }
+
+    @Test
+    public void finalValidation_sendsThePatientNoInstructionWhenTheResultGoesOnEveryChannelOfTheRule() {
+        patient("ada@example.org");
+        jdbcTemplate.update("UPDATE clinlims.person SET primary_phone = '+256 700 000 444' WHERE id = ?", PATIENT);
+        updateRule(rule -> {
+            rule.setNotifySms(true);
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+        Mockito.when(testNotificationService.patientResultChannels("1"))
+                .thenReturn(Set.of(NotificationChannel.EMAIL, NotificationChannel.SMS));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of(), patientMessages().keySet());
+        assertEquals(Set.of("TYPED_ADDRESS|officer@example.org|null|officer@example.org"), recipients());
+    }
+
+    /**
+     * A lost instruction is worse than a second message: when the channels that
+     * carry the result cannot be read, the rule sends its instruction as before.
+     */
+    @Test
+    public void finalValidation_stillSendsThePatientTheInstructionWhenTheResultChannelsCannotBeRead() {
+        patient("ada@example.org");
+        updateRule(rule -> {
+            rule.setNotifyPatient(true);
+            rule.setPatientInstruction(INSTRUCTION);
+        });
+        Mockito.when(testNotificationService.patientResultChannels("1"))
+                .thenThrow(new IllegalStateException("could not read the order"));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL"), patientMessages().keySet());
+    }
+
+    /**
+     * A rule with no instruction has nothing to put in the result message, so it
+     * keeps its Skipped row for the patient on every ticked channel.
+     */
+    @Test
+    public void finalValidation_keepsTheSkippedRowOfARuleWithNoInstructionWhereTheResultGoes() {
+        patient("ada@example.org");
+        updateRule(rule -> rule.setNotifyPatient(true));
+        Mockito.when(testNotificationService.patientResultChannels("1")).thenReturn(Set.of(NotificationChannel.EMAIL));
+
+        validate("90.0", AnalysisStatus.Finalized);
+
+        assertEquals(Set.of("EMAIL|SKIPPED|No instruction to the patient on this rule|Okafor, Ada"),
+                channelRows("PATIENT"));
     }
 
     /**

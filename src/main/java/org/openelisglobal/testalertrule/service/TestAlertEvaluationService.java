@@ -1,6 +1,7 @@
 package org.openelisglobal.testalertrule.service;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
@@ -25,6 +26,17 @@ public interface TestAlertEvaluationService {
     void evaluateAndDispatch(Result result, String sysUserId, Set<String> raised);
 
     void dispatchFinalized(ResultsValidatedEvent event);
+
+    /**
+     * OGC-1506 FR-F6: the instructions to the patient that the alert rules send
+     * when this analysis is released with its results as they stand: each enabled
+     * rule a result of the analysis matches, that messages the patient on at least
+     * one channel and has an instruction, once, in the order of the rules. A
+     * release that sends the patient the result on one of those channels puts the
+     * instruction in that message, and the rule sends the patient nothing there. An
+     * id that names no analysis has none.
+     */
+    List<PatientInstruction> patientInstructions(String analysisId);
 
     /**
      * The analyses among {@code analysisIds} whose result, validated as it stands,
