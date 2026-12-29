@@ -143,7 +143,7 @@ const ReferenceDataPage = ({ definition, query, setQuery }) => {
   const optionLabel = (key, value) => {
     const option = definition.fields
       .find((field) => field.key === key && field.type === "select")
-      ?.options.find((candidate) => candidate.value === value);
+      ?.options.find((candidate) => candidate.value === String(value));
     return option ? intl.formatMessage({ id: option.label }) : value;
   };
 

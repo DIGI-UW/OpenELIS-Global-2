@@ -11,6 +11,10 @@ export const REFERENCE_DEFINITIONS = {
       { key: "code", label: "microbiology.admin.field.code" },
       { key: "displayName", label: "microbiology.admin.field.name" },
       {
+        key: "environmental",
+        label: "microbiology.admin.culturePurposes.kind",
+      },
+      {
         key: "surveillanceUse",
         label: "microbiology.admin.field.surveillanceUse",
       },
