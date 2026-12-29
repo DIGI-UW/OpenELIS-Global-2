@@ -66,8 +66,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private final MicroAstPanelAssignmentDAO assignmentDAO;
     private final MicroBreakpointRuleDAO breakpointRuleDAO;
     private final MicroPatientOriginDAO patientOriginDAO;
-    @org.springframework.beans.factory.annotation.Autowired
-    private MicroCulturePurposeEntryDAO culturePurposeDAO;
+    private final MicroCulturePurposeEntryDAO culturePurposeDAO;
     private final MicroWhonetOrganismDAO whonetOrganismDAO;
     private final MethodService methodService;
     private final TypeOfSampleService typeOfSampleService;
@@ -80,8 +79,9 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             MicroPatientOriginDAO patientOriginDAO, MethodService methodService,
             TypeOfSampleService typeOfSampleService, MicroAstPanelAssignmentDAO assignmentDAO,
             MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO,
-            MicroAstPanelAssignmentService panelAssignments) {
+            MicroAstPanelAssignmentService panelAssignments, MicroCulturePurposeEntryDAO culturePurposeDAO) {
         this.organismDAO = organismDAO;
+        this.culturePurposeDAO = culturePurposeDAO;
         this.panelAssignments = panelAssignments;
         this.whonetOrganismDAO = whonetOrganismDAO;
         this.antibioticDAO = antibioticDAO;
