@@ -88,7 +88,7 @@ test.describe("Merge patient records", () => {
     await test.step("make the first patient primary", async () => {
       const next = page.getByRole("button", { name: "Next Step" });
       await expect(next).toBeDisabled({ timeout: UI_TIMEOUT });
-      const choice = `Patient 1: ${primary.patientPK} - ${primary.firstName} ${primary.lastName}`;
+      const choice = `Patient 1: ${primary.nationalId} - ${primary.firstName} ${primary.lastName}`;
       await page.getByText(choice, { exact: true }).click();
       await expect(page.getByRole("radio", { name: choice })).toBeChecked();
       await next.click();
@@ -103,10 +103,10 @@ test.describe("Merge patient records", () => {
           .getByText(label, { exact: true })
           .locator("xpath=following-sibling::span[1]");
       await expect(summaryValue("Primary Patient:")).toHaveText(
-        `${primary.patientPK} - ${primary.firstName} ${primary.lastName}`,
+        `${primary.nationalId} - ${primary.firstName} ${primary.lastName}`,
       );
       await expect(summaryValue("Merging From:")).toHaveText(
-        `${duplicate.patientPK} - ${duplicate.firstName} ${duplicate.lastName}`,
+        `${duplicate.nationalId} - ${duplicate.firstName} ${duplicate.lastName}`,
       );
       await expect(
         page.getByRole("listitem").filter({ hasText: /^Samples:/ }),

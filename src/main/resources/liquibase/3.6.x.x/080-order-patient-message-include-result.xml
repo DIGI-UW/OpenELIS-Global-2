@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="080-order-patient-message-include-result" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists tableName="order_patient_message" columnName="include_result"/>
+            </not>
+        </preConditions>
+        <comment>OGC-1506 FR-F3: whether the patient also agreed to receive the test's result by message, ticked at order entry beside the patient's boxes. Its ticks and unticks are kept in the order's patient message history as the RESULT channel.</comment>
+        <addColumn tableName="order_patient_message">
+            <column name="include_result" type="BOOLEAN" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <sql>ALTER TABLE order_patient_message_event DROP CONSTRAINT IF EXISTS order_patient_message_event_channel_chk</sql>
+        <sql>ALTER TABLE order_patient_message_event ADD CONSTRAINT order_patient_message_event_channel_chk CHECK (channel IN ('SMS', 'EMAIL', 'RESULT'))</sql>
+        <rollback>
+            <sql>DELETE FROM order_patient_message_event WHERE channel = 'RESULT'</sql>
+            <sql>ALTER TABLE order_patient_message_event DROP CONSTRAINT IF EXISTS order_patient_message_event_channel_chk</sql>
+            <sql>ALTER TABLE order_patient_message_event ADD CONSTRAINT order_patient_message_event_channel_chk CHECK (channel IN ('SMS', 'EMAIL'))</sql>
+            <dropColumn tableName="order_patient_message" columnName="include_result"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="080-order-patient-result-sent" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <tableExists tableName="order_patient_result_sent"/>
+            </not>
+        </preConditions>
+        <comment>OGC-1506 FR-F3: each test result (analysis) whose message reached the patient's outbox, by channel. The ready notice skips a ticked test only on a channel its result was sent on, and a second message for the same result says it is a correction. Kept per analysis, so the same test on two samples of one order counts each result apart.</comment>
+        <createTable tableName="order_patient_result_sent">
+            <column name="analysis_id" type="numeric(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="channel" type="VARCHAR(10)">
+                <constraints nullable="false"/>
+            </column>
+            <column name="sent_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addPrimaryKey tableName="order_patient_result_sent" columnNames="analysis_id, channel"
+            constraintName="pk_order_patient_result_sent"/>
+        <addForeignKeyConstraint constraintName="fk_order_patient_result_sent_analysis"
+            baseTableName="order_patient_result_sent" baseColumnNames="analysis_id"
+            referencedTableName="analysis" referencedColumnNames="id" onDelete="CASCADE"/>
+        <sql>ALTER TABLE order_patient_result_sent ADD CONSTRAINT order_patient_result_sent_channel_chk CHECK (channel IN ('SMS', 'EMAIL'))</sql>
+        <rollback>
+            <dropTable tableName="order_patient_result_sent"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

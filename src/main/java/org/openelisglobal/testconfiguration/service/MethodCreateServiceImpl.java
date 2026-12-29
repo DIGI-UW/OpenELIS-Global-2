@@ -32,11 +32,20 @@ public class MethodCreateServiceImpl implements MethodCreateService {
         localizationService.insert(localization);
         method.setLocalization(localization);
         methodService.insert(method);
-        systemModuleService.insert(workplanModule);
-        systemModuleService.insert(resultModule);
-        systemModuleService.insert(validationModule);
-        roleModuleService.insert(workplanResultModule);
-        roleModuleService.insert(resultResultModule);
-        roleModuleService.insert(validationValidationModule);
+        insertModule(workplanModule, workplanResultModule);
+        insertModule(resultModule, resultResultModule);
+        insertModule(validationModule, validationValidationModule);
+    }
+
+    /**
+     * Saves a module and its role unless the module is there already. Deleting a
+     * method leaves its modules, because a lab unit or panel of the same name uses
+     * the same ones.
+     */
+    private void insertModule(SystemModule module, RoleModule roleModule) {
+        if (systemModuleService.getAllMatching("systemModuleName", module.getSystemModuleName()).isEmpty()) {
+            systemModuleService.insert(module);
+            roleModuleService.insert(roleModule);
+        }
     }
 }
