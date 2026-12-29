@@ -849,6 +849,37 @@ it("names the level of a sender mismatch and reports it as an NCE against the se
   );
 });
 
+it("offers no NCE when the sender's wording differs but the organism is the same", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      received: true,
+      sendingOrganizationName: "Lae Provincial Lab",
+      organismName: "Escherichia coli",
+      reportedOrganismName: "E. coli, presumptive",
+      organismDiscrepancy: null,
+      mismatch: true,
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  expect(
+    await screen.findByText("Sender and local organism identifications differ"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Report NCE" }),
+  ).not.toBeInTheDocument();
+});
+
 it("shows each agent beside the referring lab's result and reports a graded disagreement as an NCE", async () => {
   const service = api([
     {
