@@ -238,12 +238,12 @@ public class StorageLocationFhirTransform {
         identifier.setValue(hierarchicalCode);
         location.addIdentifier(identifier);
 
-        // Physical Type: Vehicle/Equipment
+        // Physical Type: Cabinet/Equipment
         CodeableConcept physicalType = new CodeableConcept();
         Coding physTypeCoding = new Coding();
         physTypeCoding.setSystem("http://terminology.hl7.org/CodeSystem/location-physical-type");
-        physTypeCoding.setCode("ve");
-        physTypeCoding.setDisplay("Vehicle");
+        physTypeCoding.setCode("ca");
+        physTypeCoding.setDisplay("Cabinet");
         physicalType.addCoding(physTypeCoding);
         physicalType.setText("Storage Equipment");
         location.setPhysicalType(physicalType);
@@ -356,13 +356,8 @@ public class StorageLocationFhirTransform {
         identifier.setValue(hierarchicalCode);
         location.addIdentifier(identifier);
 
-        // Physical Type: Container
+        // Physical Type
         CodeableConcept physicalType = new CodeableConcept();
-        Coding coding = new Coding();
-        coding.setSystem("http://terminology.hl7.org/CodeSystem/location-physical-type");
-        coding.setCode("co");
-        coding.setDisplay("Container");
-        physicalType.addCoding(coding);
         physicalType.setText("Storage Shelf");
         location.setPhysicalType(physicalType);
 
@@ -442,13 +437,8 @@ public class StorageLocationFhirTransform {
         identifier.setValue(hierarchicalCode);
         location.addIdentifier(identifier);
 
-        // Physical Type: Container
+        // Physical Type
         CodeableConcept physicalType = new CodeableConcept();
-        Coding coding = new Coding();
-        coding.setSystem("http://terminology.hl7.org/CodeSystem/location-physical-type");
-        coding.setCode("co");
-        coding.setDisplay("Container");
-        physicalType.addCoding(coding);
         physicalType.setText("Storage Rack");
         location.setPhysicalType(physicalType);
 
@@ -578,13 +568,8 @@ public class StorageLocationFhirTransform {
         identifier.setValue(hierarchicalCode);
         location.addIdentifier(identifier);
 
-        // Physical Type: Container (gridded container like 96-well plate)
+        // Physical Type
         CodeableConcept physicalType = new CodeableConcept();
-        Coding coding = new Coding();
-        coding.setSystem("http://terminology.hl7.org/CodeSystem/location-physical-type");
-        coding.setCode("co");
-        coding.setDisplay("Container");
-        physicalType.addCoding(coding);
         physicalType.setText("Storage Box");
         location.setPhysicalType(physicalType);
 
