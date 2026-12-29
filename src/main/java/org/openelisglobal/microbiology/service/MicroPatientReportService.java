@@ -4,6 +4,7 @@ import java.util.*;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.microbiology.valueholder.*;
@@ -205,8 +206,8 @@ public class MicroPatientReportService {
         if (!"GROWTH".equals(culture.getOutcome()))
             return null;
         return culture.getReadings().stream().map(MicroCultureReading::getQuantityId).filter(Objects::nonNull)
-                .reduce((earlier, later) -> later).map(id -> dictionaries.getDictionaryById(id).getLocalizedName())
-                .orElse(null);
+                .reduce((earlier, later) -> later).map(dictionaries::getDictionaryById)
+                .map(Dictionary::getLocalizedName).orElse(null);
     }
 
     static boolean includedNoteTarget(MicroPatientReportForm report, String type, String id) {
