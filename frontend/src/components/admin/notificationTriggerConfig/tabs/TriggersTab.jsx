@@ -148,9 +148,7 @@ export default function TriggersTab() {
           addNotification({
             kind: NotificationKinds.success,
             title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({
-              id: "notification.user.post.save.success",
-            }),
+            message: intl.formatMessage({ id: "save.success" }),
           });
         } else {
           addNotification({

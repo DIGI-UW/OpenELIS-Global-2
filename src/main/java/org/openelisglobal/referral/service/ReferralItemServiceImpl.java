@@ -206,22 +206,26 @@ public class ReferralItemServiceImpl implements ReferralItemService {
         return resultsForOtherTests;
     }
 
-    private String getAppropriateResultValue(List<Result> results) {
+    String getAppropriateResultValue(List<Result> results) {
         Result result = results.get(0);
         if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(result.getResultType())) {
-            Dictionary dictionary = dictionaryService.get(result.getValue());
-            if (dictionary != null) {
-                return dictionary.getLocalizedName();
+            if (!GenericValidator.isBlankOrNull(result.getValue()) && !"0".equals(result.getValue())) {
+                Dictionary dictionary = dictionaryService.get(result.getValue());
+                if (dictionary != null) {
+                    return dictionary.getLocalizedName();
+                }
             }
         } else if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(result.getResultType())) {
             StringBuilder multiResult = new StringBuilder();
 
             for (Result subResult : results) {
-                Dictionary dictionary = dictionaryService.get(subResult.getValue());
+                if (!GenericValidator.isBlankOrNull(subResult.getValue()) && !"0".equals(subResult.getValue())) {
+                    Dictionary dictionary = dictionaryService.get(subResult.getValue());
 
-                if (dictionary.getId() != null) {
-                    multiResult.append(dictionary.getLocalizedName());
-                    multiResult.append(", ");
+                    if (dictionary != null && dictionary.getId() != null) {
+                        multiResult.append(dictionary.getLocalizedName());
+                        multiResult.append(", ");
+                    }
                 }
             }
 

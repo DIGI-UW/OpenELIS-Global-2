@@ -122,6 +122,36 @@
   <include relativeToChangelogFile="true" file="067-tb-late-enable-backfills.xml"/>
   <!-- OGC-1754: the results a validation e-signature released -->
   <include relativeToChangelogFile="true" file="068-electronic-signature-result.xml"/>
+  <include relativeToChangelogFile="true" file="068-analyzer-multiple-bridges.xml"/>
   <!-- OGC-1790: an ordered AST agent marked Not tested with a reason -->
   <include relativeToChangelogFile="true" file="069-microbiology-ast-agent-not-tested.xml"/>
+  <!-- #5312: add B-tree indices on fhir_uuid for high-volume clinical tables -->
+  <include relativeToChangelogFile="true" file="064-add-fhir-uuid-indexes.xml"/>
+  <!-- OGC-1686: coded clinical findings on an order, and the list they are picked from -->
+  <include relativeToChangelogFile="true" file="070-clinical-findings.xml"/>
+  <!-- OGC-1802: a referral whose FHIR Task did not reach the store is kept as not sent -->
+  <include relativeToChangelogFile="true" file="071-referral-fhir-send-pending.xml"/>
+  <!-- OGC-1503: the patient results-ready notice names the laboratory, not the test -->
+  <include relativeToChangelogFile="true" file="072-patient-notice-names-no-test.xml"/>
+  <!-- OGC-1506 FR-B7: distribution lists for priority result alerts -->
+  <include relativeToChangelogFile="true" file="073-distribution-lists.xml"/>
+  <!-- OGC-1506 FR-B8: an address typed for the referring site at order entry is kept for that order only -->
+  <include relativeToChangelogFile="true" file="074-order-site-contact.xml"/>
+  <!-- OGC-1506 FR-A12: a message records whom it was for, so a resend reaches the same recipient -->
+  <include relativeToChangelogFile="true" file="075-notification-log-recipient-ref.xml"/>
+  <!-- OGC-1506 FR-B1: an organization's report email addresses and report number, seeded from its general email -->
+  <include relativeToChangelogFile="true" file="076-organization-report-addresses.xml"/>
+  <!-- OGC-1506 FR-E2: an alert rule's instruction to the patient -->
+  <include relativeToChangelogFile="true" file="077-alert-rule-patient-instruction.xml"/>
+  <!-- OGC-1506 FR-F4: a test's Patient messages setting -->
+  <include relativeToChangelogFile="true" file="078-test-notification-patient-messages.xml"/>
+  <!-- OGC-1506 FR-F1: the patient's agreement to messages, per order and test, with every tick and untick -->
+  <include relativeToChangelogFile="true" file="079-order-patient-messages.xml"/>
+  <!-- OGC-1506 FR-F3: the patient's agreement to receive a test's result by message -->
+  <include relativeToChangelogFile="true" file="080-order-patient-message-include-result.xml"/>
+  <!-- #3481: method source, method codes, and per-method reporting ranges -->
+  <include relativeToChangelogFile="true" file="081-method-source-and-ranges.xml"/>
+  <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
+  <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
+  <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
 </databaseChangeLog>

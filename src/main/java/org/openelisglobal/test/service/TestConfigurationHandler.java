@@ -251,6 +251,7 @@ public class TestConfigurationHandler implements DomainConfigurationHandler {
             bridgeToEditorModel(touchedTestIds);
         }
 
+        typeOfSampleService.clearCache();
         testService.refreshTestNames();
         DisplayListService.getInstance().refreshLists();
 
