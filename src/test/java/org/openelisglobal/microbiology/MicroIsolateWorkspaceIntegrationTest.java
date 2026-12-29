@@ -350,6 +350,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         reload();
 
         assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"), reload().isolates.getLast().performingLab());
+        assertEquals(lab.getOrganizationName(), reload().isolates.getLast().performingLabName());
         assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"),
                 astWorkspace.get(c.getId(), writer).isolates.getFirst().performingLab());
     }

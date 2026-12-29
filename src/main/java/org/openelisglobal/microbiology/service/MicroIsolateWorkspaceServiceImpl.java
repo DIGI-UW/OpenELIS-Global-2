@@ -119,7 +119,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(),
                     reportedName(i), mismatch(i), discrepancies.organism(i), discrepancies.compare(i.getId()),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
-                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i));
+                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i),
+                    organizationName(performingLab(i).performingLabId()));
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
@@ -553,7 +554,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     }
 
     private String organizationName(String id) {
-        var org = id == null ? null : organizations.get(id);
+        var org = id == null ? null : organizations.getOrganizationById(id);
         return org == null ? null : org.getOrganizationName();
     }
 

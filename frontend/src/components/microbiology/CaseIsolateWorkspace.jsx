@@ -730,11 +730,7 @@ export default function CaseIsolateWorkspace({
                         </dt>
                         <dd>
                           {[
-                            options.referralOrganizations.find(
-                              (lab) =>
-                                lab.id ===
-                                isolate.performingLab.performingLabId,
-                            )?.value || isolate.performingLab.performingLabId,
+                            isolate.performingLabName,
                             isolate.performingLab.referenceLabNumber,
                           ]
                             .filter(Boolean)

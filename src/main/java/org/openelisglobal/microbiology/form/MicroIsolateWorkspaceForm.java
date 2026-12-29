@@ -22,7 +22,7 @@ public class MicroIsolateWorkspaceForm {
             String organismDiscrepancy, List<MicroReferralDiscrepancyService.Comparison> referralAgents,
             String mismatchAcknowledgedBy, Timestamp mismatchAcknowledgedAt, boolean canIdentify, boolean canReidentify,
             boolean canAcknowledge, String version, List<Identification> history,
-            org.openelisglobal.microbiology.service.MicroPerformingLab performingLab) {
+            org.openelisglobal.microbiology.service.MicroPerformingLab performingLab, String performingLabName) {
     }
 
     public record Identification(String id, String organismId, String organismName, String status, String method,

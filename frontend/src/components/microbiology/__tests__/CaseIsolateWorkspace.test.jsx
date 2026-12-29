@@ -994,17 +994,18 @@ it("shows each agent beside the referring lab's result and reports a graded disa
   expect(within(meropenem).getByText("Not tested")).toBeInTheDocument();
   expect(within(meropenem).queryByRole("link")).toBeNull();
 });
-it("an isolate identified at a reference laboratory names that laboratory on its card", async () => {
+it("an isolate identified at a reference laboratory names that laboratory on its card, even once it is no longer an active reference laboratory", async () => {
   const service = api([
     {
       ...isolate,
       organismId: "o1",
       performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+      performingLabName: "QMRL",
     },
   ]);
   service.getIsolateOptions.mockResolvedValue({
     ...options,
-    referralOrganizations: [{ id: "7", value: "QMRL" }],
+    referralOrganizations: [],
   });
   show(service);
   expect(
