@@ -1515,6 +1515,28 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
     }
 
     /**
+     * OGC-1822 review round 3: a results save reads every active rule, and reading
+     * a rule's operations sorted its stored list in place, so every save rewrote
+     * every rule and moved its version; two saves at once then refused each other.
+     */
+    @Test
+    public void aSaveDoesNotRewriteTheRulesItReads() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        calculation(THIRD_TEST, null, "*", "3");
+        List<String> before = ruleVersions();
+
+        runCalculations();
+
+        assertEquals(List.of(itemId + "=24"), glucoseByTube());
+        assertEquals(before, ruleVersions());
+    }
+
+    private List<String> ruleVersions() {
+        return jdbc.queryForList("SELECT id || '@' || last_updated FROM clinlims.calculation WHERE name LIKE"
+                + " 'CalcTarget%' ORDER BY id", String.class);
+    }
+
+    /**
      * The order's PCR moved to a second tube: the first tube keeps only Glucose.
      * Returns the PCR component A result on tube 2.
      */
