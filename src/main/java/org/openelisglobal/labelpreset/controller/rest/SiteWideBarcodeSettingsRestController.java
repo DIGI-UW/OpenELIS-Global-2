@@ -1,12 +1,13 @@
 package org.openelisglobal.labelpreset.controller.rest;
 
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
+import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
@@ -40,7 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/siteSettings/barcode")
 @PreAuthorize("hasRole('ADMIN')")
-public class SiteWideBarcodeSettingsRestController {
+public class SiteWideBarcodeSettingsRestController extends BaseRestController {
 
     static final Pattern PREFIX_PATTERN = Pattern.compile("^[A-Za-z0-9]{4}$");
     static final String PREFIX_MESSAGE = "{error.sitesettings.barcode.prefix.format}";
@@ -62,8 +63,8 @@ public class SiteWideBarcodeSettingsRestController {
     }
 
     @PostMapping
-    public ResponseEntity<Object> saveSettings(HttpServletRequest request,
-            @RequestBody @Valid SiteBarcodePreprintSettings body, BindingResult result) {
+    public ResponseEntity<Object> saveSettings(@RequestBody @Valid SiteBarcodePreprintSettings body,
+            BindingResult result) {
         String prefix = body.getPrePrintAltAccessionPrefix() == null ? null
                 : body.getPrePrintAltAccessionPrefix().trim().toUpperCase(Locale.ROOT);
         body.setPrePrintAltAccessionPrefix(prefix);
@@ -76,7 +77,12 @@ public class SiteWideBarcodeSettingsRestController {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(buildErrorBody(result));
         }
 
-        String sysUserId = getSysUserId(request);
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            Map<String, Object> error = new HashMap<>();
+            error.put("message", "Authentication required");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
+        }
 
         // Persist prePrintUseAltAccession
         persistSiteInformationKey(Property.USE_ALT_ACCESSION_PREFIX,
@@ -106,16 +112,6 @@ public class SiteWideBarcodeSettingsRestController {
         si.setValue(value);
         si.setSysUserId(sysUserId);
         siteInformationService.persistData(si, isNew);
-    }
-
-    private String getSysUserId(HttpServletRequest request) {
-        Object sessionData = request.getSession()
-                .getAttribute(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA);
-        if (sessionData instanceof org.openelisglobal.login.valueholder.UserSessionData) {
-            return String
-                    .valueOf(((org.openelisglobal.login.valueholder.UserSessionData) sessionData).getSystemUserId());
-        }
-        return "1";
     }
 
     private Map<String, Object> buildErrorBody(BindingResult result) {

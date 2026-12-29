@@ -82,16 +82,16 @@ public class RunExceptionServiceImpl implements RunExceptionService {
             AnalyzerResults row = first.row();
             List<String> rowIds = group.getValue().stream().map(member -> member.row().getId()).toList();
             ResultRunException.Hold hold = rowIds.stream().map(holds::get).filter(Objects::nonNull)
-                    .filter(event -> group.getKey().equals(event.getRecordKey()))
+                    .filter(event -> heldUnder(group.getKey(), first, event))
                     .max(Comparator.comparing(ResultRunEvent::getOccurredAt))
                     .map(event -> new ResultRunException.Hold(reasonOf(event),
                             names.computeIfAbsent(StringUtils.defaultString(event.getActorId()), this::userName),
                             event.getOccurredAt().toInstant().toString()))
                     .orElse(null);
             return new ResultRunException(group.getKey(), first.exceptionKind(), row.getAccessionNumber(),
-                    row.getTestId(), row.getComponentId(), rowClassifier.testNameOf(row, testNames), codeOf(row),
-                    valueOf(row), row.getImportIssueReason(), reportedPatientOf(group.getValue()), rowIds,
-                    mappingOf(first, analyzerId), hold);
+                    row.getTestId(), row.getComponentId(), rowClassifier.testNameOf(row, testNames),
+                    ResultRunServiceImpl.recordOf(row), valueOf(row), row.getImportIssueReason(),
+                    reportedPatientOf(group.getValue()), rowIds, mappingOf(first, analyzerId), hold);
         }).toList();
     }
 
@@ -243,9 +243,24 @@ public class RunExceptionServiceImpl implements RunExceptionService {
         case UNMATCHED -> "UNMATCHED|" + StringUtils.defaultString(row.getAccessionNumber());
         case UNORDERED -> "UNORDERED|" + row.getAccessionNumber() + "|" + row.getTestId();
         case RESULTED -> "RESULTED|" + row.getAccessionNumber() + "|" + row.getTestId();
-        case UNMAPPED -> "UNMAPPED|" + row.getImportIssueReason() + "|" + codeOf(row) + "|"
-                + StringUtils.defaultString(valueOf(row));
+        case UNMAPPED -> StringUtils.isBlank(row.getRawSubIdentity()) ? codeKeyOf(row)
+                : codeKeyOf(row) + "|" + row.getRawSubIdentity().trim();
         };
+    }
+
+    /**
+     * An unmapped value's key by its code and value alone. Records of one code are
+     * kept apart by their sub-identity; a hold put before that was kept under this
+     * key and is still shown on the record it was put on.
+     */
+    private static String codeKeyOf(AnalyzerResults row) {
+        return "UNMAPPED|" + row.getImportIssueReason() + "|" + codeOf(row) + "|"
+                + StringUtils.defaultString(valueOf(row));
+    }
+
+    private static boolean heldUnder(String key, ClassifiedRow classified, ResultRunEvent event) {
+        return key.equals(event.getRecordKey()) || classified.exceptionKind() == ResultRunExceptionKind.UNMAPPED
+                && codeKeyOf(classified.row()).equals(event.getRecordKey());
     }
 
     /**
@@ -260,7 +275,7 @@ public class RunExceptionServiceImpl implements RunExceptionService {
             return null;
         }
         return new ResultRunException.MappingTarget(analyzerId, row.getRawTestCode(),
-                StringUtils.trimToNull(row.getRawResultValue()));
+                StringUtils.trimToNull(row.getRawSubIdentity()), StringUtils.trimToNull(row.getRawResultValue()));
     }
 
     private static String codeOf(AnalyzerResults row) {
