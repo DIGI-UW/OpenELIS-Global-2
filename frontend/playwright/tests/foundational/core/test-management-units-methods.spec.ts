@@ -117,6 +117,9 @@ test.describe("Test Management: units of measure, methods and result select list
     await main.getByRole("button", { name: "Add New Method" }).click();
     await dialog(page).getByLabel("English").fill(english);
     await dialog(page).getByLabel("French").fill(french);
+    await dialog(page)
+      .getByLabel("Code")
+      .fill(`PW-${letters(6)}`);
     await dialog(page).getByRole("button", { name: "Save" }).click();
     await expect(dialog(page)).toHaveCount(0, { timeout: UI_TIMEOUT });
 

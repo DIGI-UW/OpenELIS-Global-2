@@ -73,7 +73,7 @@ public class SampleSearchPopulateProviderTest {
         verify(sampleService, never()).sampleContainsTest(any(), any());
 
         ArgumentCaptor<String> xmlCaptor = ArgumentCaptor.forClass(String.class);
-        verify(ajaxServlet).sendData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
         assertEquals("empty", xmlCaptor.getValue());
     }
 
@@ -95,7 +95,7 @@ public class SampleSearchPopulateProviderTest {
         verify(sampleService).sampleContainsTestWithLoinc("10", "2345-7");
 
         ArgumentCaptor<String> xmlCaptor = ArgumentCaptor.forClass(String.class);
-        verify(ajaxServlet).sendData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
         assertTrue(xmlCaptor.getValue().contains("<samplePK>10</samplePK>"));
         assertTrue(xmlCaptor.getValue().contains("<labNo>ACC-100</labNo>"));
     }
@@ -118,7 +118,7 @@ public class SampleSearchPopulateProviderTest {
         verify(sampleService, never()).sampleContainsTestWithLoinc(any(), any());
 
         ArgumentCaptor<String> xmlCaptor = ArgumentCaptor.forClass(String.class);
-        verify(ajaxServlet).sendData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
         assertEquals("empty", xmlCaptor.getValue());
     }
 
@@ -135,7 +135,7 @@ public class SampleSearchPopulateProviderTest {
         provider.processRequest(request, response);
 
         ArgumentCaptor<String> xmlCaptor = ArgumentCaptor.forClass(String.class);
-        verify(ajaxServlet).sendData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
+        verify(ajaxServlet).sendXmlData(xmlCaptor.capture(), eq("valid"), eq(request), eq(response));
         assertEquals("empty", xmlCaptor.getValue());
     }
 

@@ -337,6 +337,53 @@ public class LocationsImportRestControllerTest extends BaseWebContextSensitiveTe
                 sharedPlace.get("rows").get(0).get("outcome").asText());
     }
 
+    /**
+     * OGC-1805: a row that gives the name a record had before it was renamed, with
+     * no code, is matched to that record. The former names are looked up once for
+     * the file instead of for each row.
+     */
+    @Test
+    public void aRowGivingARecordsFormerName_isMatchedToThatRecord() throws Exception {
+        organization(9123, "Hohola Clinic", null, null, 2);
+        jdbc.update("INSERT INTO clinlims.organization_change (id, organization_id, changed_at, action, changes,"
+                + " lastupdated) VALUES (nextval('clinlims.organization_change_seq'), 9123, now(), 'EDITED',"
+                + " '[{\"field\":\"name\",\"oldValue\":\"Hohola Health Centre\",\"newValue\":\"Hohola Clinic\"}]',"
+                + " now())");
+
+        JsonNode former = json(preview("organizations-ncd.csv",
+                (HEADER + "referingClinic,,Hohola Health Centre,,,,,Y,,,,,,\n").getBytes(StandardCharsets.UTF_8),
+                "merge"));
+        JsonNode row = former.get("rows").get(0);
+        assertEquals("9123", row.path("targetId").asText());
+        assertTrue("matched, not new: " + row.get("outcome").asText(),
+                List.of("updated", "unchanged").contains(row.get("outcome").asText()));
+    }
+
+    /**
+     * OGC-1805: a row answered "Add as new" is added, even beside a record of a
+     * close name. The preview asked no rename question for it, so Apply has no
+     * rename answer to wait for.
+     */
+    @Test
+    public void aRowAnsweredAddAsNew_isAddedEvenBesideACloseName() throws Exception {
+        organization(9130, "Kaugere Health Centre", null, null, 2);
+        organization(9131, "Kaugere Health Centre", null, null, 2);
+        organization(9132, "Kaugere Health Center", null, null, 2);
+        String file = HEADER + "referingClinic,,Kaugere Health Centre,,,,,Y,,,,,,\n";
+        JsonNode row = json(preview("organizations-twins.csv", file.getBytes(StandardCharsets.UTF_8), "merge"))
+                .get("rows").get(0);
+        assertEquals("decision", row.get("outcome").asText());
+
+        JsonNode applied = json(mockMvc
+                .perform(multipart("/rest/locations/import/apply").file(csv("organizations-twins.csv", file))
+                        .param("areas", "organizations").param("mode", "merge").param("decisions",
+                                "{\"" + row.get("line").asInt() + "\":{\"choice\":\"new\",\"remember\":false}}"))
+                .andExpect(status().isOk()).andReturn());
+        assertEquals("new", applied.get("rows").get(0).get("outcome").asText());
+        assertEquals(Integer.valueOf(3), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.organization WHERE name = 'Kaugere Health Centre'", Integer.class));
+    }
+
     /** OGC-1420 (1b): Excel's "CSV UTF-8" and plain "CSV" both import as typed. */
     @Test
     public void excelFiles_importAsTyped_withAByteOrderMarkOrInWindows1252() throws Exception {
