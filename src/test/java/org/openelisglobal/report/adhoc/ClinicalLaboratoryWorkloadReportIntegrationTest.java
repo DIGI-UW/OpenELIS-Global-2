@@ -60,6 +60,26 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
     }
 
     @Test
+    public void supportsFieldSubsetsAndReturnsTotalMatchingRows() {
+        authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
+        ReportingQueryRequest subsetRequest = new ReportingQueryRequest(List.of("laboratory", "numberOfTests"),
+                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null, 0, 100);
+        ReportingQueryRequest pagedRequest = new ReportingQueryRequest(List.of("laboratory", "test", "numberOfTests"),
+                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null, 1, 1);
+
+        ReportingResult subset = reportService.execute(subsetRequest);
+        ReportingResult page = reportService.execute(pagedRequest);
+
+        assertEquals(2, subset.columns().size());
+        assertEquals(2, subset.rows().size());
+        assertTrue(subset.rows().stream().allMatch(
+                row -> row.containsKey("laboratory") && row.containsKey("numberOfTests") && !row.containsKey("test")));
+        assertEquals(2, page.totalReturnedRows());
+        assertEquals(1, page.rows().size());
+        assertEquals("TestSection2", page.rows().get(0).get("laboratory"));
+    }
+
+    @Test
     public void rejectsInvalidFields() {
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
         ReportingQueryRequest request = new ReportingQueryRequest(List.of("laboratory", "unknown", "numberOfTests"),

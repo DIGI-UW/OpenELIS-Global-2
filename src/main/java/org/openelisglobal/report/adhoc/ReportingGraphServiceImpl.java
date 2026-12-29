@@ -1,11 +1,9 @@
 package org.openelisglobal.report.adhoc;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 
@@ -112,12 +110,10 @@ public class ReportingGraphServiceImpl implements ReportingGraphService {
     private ReportingGraph constructGraph() {
         List<ReportingEntityMetadata> entities = metadataService.getAvailableEntities();
         List<ReportingGraphNode> nodes = new ArrayList<>();
-        Map<String, ReportingGraphNode> nodesByKey = new LinkedHashMap<>();
         for (ReportingEntityMetadata entity : entities) {
             ReportingGraphNode node = new ReportingGraphNode(entity.entityName(), entity.javaType(),
                     entity.javaType().getSimpleName(), entity.reportingEligible());
             nodes.add(node);
-            nodesByKey.put(entity.entityName(), node);
         }
         List<ReportingGraphEdge> edges = new ArrayList<>();
         for (ReportingEntityMetadata entity : entities) {

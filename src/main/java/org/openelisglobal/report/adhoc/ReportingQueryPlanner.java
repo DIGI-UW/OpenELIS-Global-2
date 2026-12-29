@@ -1,7 +1,6 @@
 package org.openelisglobal.report.adhoc;
 
 import java.sql.Timestamp;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -33,8 +32,7 @@ public class ReportingQueryPlanner {
             fields = List.of("laboratory", "test", "numberOfTests");
         }
         if (fields.size() > 3 || !SUPPORTED_FIELDS.containsAll(fields)
-                || fields.stream().distinct().count() != fields.size()
-                || !fields.containsAll(List.of("laboratory", "test", "numberOfTests"))) {
+                || fields.stream().distinct().count() != fields.size()) {
             throw new IllegalArgumentException("Unsupported or duplicate report field");
         }
 
@@ -51,7 +49,7 @@ public class ReportingQueryPlanner {
         joins.add(resolveJoin("Analysis", "Test", "test"));
 
         Timestamp start = Timestamp.valueOf(request.startDate().atStartOfDay());
-        Timestamp end = Timestamp.valueOf(request.endDate().atTime(LocalTime.MAX));
+        Timestamp end = Timestamp.valueOf(request.endDate().plusDays(1).atStartOfDay());
         return new ReportingQueryPlan(analysis.javaType(), fields, "enteredDate", start, end, joins,
                 authorizedLaboratoryIds, authorizedLaboratoryIds == null);
     }
