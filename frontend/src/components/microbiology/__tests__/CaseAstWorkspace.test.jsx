@@ -45,6 +45,8 @@ const astActionFormFields = [
   "lotSelections",
   "orderedAntibioticIds",
   "rawValue",
+  "performingLabId",
+  "referenceLabNumber",
 ];
 const reading = (id, antibioticId, value) => ({
   id,
@@ -91,6 +93,9 @@ const show = (data, rights = { canWrite: true, canValidate: true }) => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(data),
     astAction: vi.fn().mockResolvedValue(data),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "7", value: "QMRL" }],
+    }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -660,6 +665,7 @@ it("lets Results users save a manual reading without requesting the analyzer lis
       .fn()
       .mockResolvedValue({ requirements: [], usages: [] }),
     getAnalyzers: vi.fn().mockRejectedValue(new Error("Forbidden")),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -716,6 +722,7 @@ it("loads analyzer choices when the session has analyzer import rights", async (
     getAnalyzers: vi
       .fn()
       .mockResolvedValue([{ id: "instrument", name: "Instrument" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -1871,4 +1878,50 @@ it("shows a not-tested agent with its reason on the run and the DST list", async
       `Cycloserine: ${t("notTested")} (${t("notTestedReason.CONTAMINATED")}: Mixed growth)`,
     ),
   ).toBeVisible();
+});
+it("a run on an isolate identified at a reference laboratory starts at that laboratory by default", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "panel";
+  data.isolates[0].panels = [{ id: "panel", label: "Routine panel" }];
+  data.isolates[0].assignments = [
+    { panelId: "panel", provenance: "ORGANISM_DEFAULT" },
+  ];
+  data.isolates[0].performingLab = {
+    performingLabId: "7",
+    referenceLabNumber: "QM-1",
+  };
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  await waitFor(() =>
+    expect(
+      modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    ).toHaveValue("7"),
+  );
+  expect(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.change(modal.getByLabelText(t("technique"), { exact: false }), {
+    target: { value: "BROTH_MICRODILUTION" },
+  });
+  fireEvent.change(
+    modal.getByLabelText(t("clinicalContext"), { exact: false }),
+    {
+      target: { value: "NOT_STATED" },
+    },
+  );
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "start",
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+      false,
+    ),
+  );
 });

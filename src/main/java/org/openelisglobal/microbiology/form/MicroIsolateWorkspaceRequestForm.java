@@ -12,7 +12,7 @@ public class MicroIsolateWorkspaceRequestForm {
     public Timestamp identifiedAt;
     public String originalSpecimenTypeId, sendingOrganizationId, reportedOrganismId, reportedOrganismText;
     public String reportedIdentificationMethod, reportedPerformer;
-    public String testId;
+    public String testId, performingLabId, referenceLabNumber;
     public ReferralItem referral;
     public java.util.List<ReferringAst> referringAst;
 

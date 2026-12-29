@@ -339,4 +339,14 @@ public class MicroIsolate extends BaseObject<String> {
     public void setReportedPerformer(String value) {
         reportedPerformer = value;
     }
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "identification_lab_id")
+    private String identificationLabId;
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "identification_lab_number")
+    private String identificationLabNumber;
 }

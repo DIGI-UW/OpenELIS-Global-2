@@ -79,6 +79,8 @@ public class MicroAstServiceImpl implements MicroAstService {
     private MicroAstPanelAssignmentService panelAssignments;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroAstQcService astQc;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private final String defaultBreakpointAuthority;
     private final String defaultBreakpointVersion;
 
@@ -194,6 +196,7 @@ public class MicroAstServiceImpl implements MicroAstService {
             MicroCaseServiceImpl.requireText(command.analyzerInstrumentId(), "analyzerInstrumentId");
             MicroCaseServiceImpl.requireText(command.analyzerCardId(), "analyzerCardId");
         }
+        var lab = MicroPerformingLab.of(organizations, command.performingLabId(), command.referenceLabNumber());
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         if (!MicroIsolateIdentificationStatus.CONFIRMED.name().equals(isolate.getIdentificationStatus())
@@ -248,10 +251,15 @@ public class MicroAstServiceImpl implements MicroAstService {
                 : MicroAstRunStatus.IN_PROGRESS.name());
         run.setStartedAt(MicroCaseServiceImpl.now());
         run.setStartedBy(performedBy);
+        run.setPerformingLabId(lab.performingLabId());
+        run.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(run);
         snapshotOrderedAntibiotics(run, orderedSelection.antibiotics);
+        var created = JSON.createObjectNode().put("astRunId", run.getId());
+        if (lab.performingLabId() != null)
+            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy, "AST run created",
-                "{\"astRunId\":\"" + run.getId() + "\"}");
+                created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
                 command.lotSelections(), performedBy);
         return run;

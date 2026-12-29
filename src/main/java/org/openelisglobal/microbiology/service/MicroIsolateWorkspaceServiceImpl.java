@@ -119,7 +119,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(),
                     reportedName(i), mismatch(i), discrepancies.organism(i), discrepancies.compare(i.getId()),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
-                    validator && identified(i), validator && mismatch(i), version(i), history);
+                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i));
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
@@ -256,10 +256,21 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             var sources = cultures.getSources(caseId);
             if (received(i, sources) && senderCarrier(i, isolates.getWorkspace(caseId), sources).isEmpty())
                 bad("SENDER_REQUIRED");
-            identification.updateIdentification(isolateId, r.organismId, null, parseSignificance(r.significance),
+            var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+            var before = new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber());
+            var updated = identification.updateIdentification(isolateId, r.organismId, null,
+                    parseSignificance(r.significance),
                     "FINAL".equals(r.identificationStatus) ? MicroIsolateIdentificationStatus.CONFIRMED
                             : MicroIsolateIdentificationStatus.PRELIMINARY,
                     method, r.confidence, r.reason, r.identifiedAt, actor);
+            if (!before.equals(lab)) {
+                updated.setIdentificationLabId(lab.performingLabId());
+                updated.setIdentificationLabNumber(lab.referenceLabNumber());
+                isolates.update(updated);
+                audit(caseId, "PERFORMING_LAB_CHANGED", null,
+                        JSON.valueToTree(Map.of("isolateId", isolateId, "before", before, "after", lab)).toString(),
+                        actor);
+            }
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
         case "received-origin" -> {
@@ -338,6 +349,14 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 + Objects.requireNonNullElse(specimen.getExternalId(), specimen.getSample().getAccessionNumber()),
                 "sampleItemId", specimen.getId(), actor);
         return get(caseId, actor);
+    }
+
+    private static MicroPerformingLab performingLab(MicroIsolate i) {
+        if (identified(i))
+            return new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber());
+        var culture = i.getSourceCulture();
+        return culture == null ? new MicroPerformingLab(null, null)
+                : new MicroPerformingLab(culture.getPerformingLabId(), culture.getReferenceLabNumber());
     }
 
     private List<org.openelisglobal.organization.valueholder.Organization> referralLabs() {

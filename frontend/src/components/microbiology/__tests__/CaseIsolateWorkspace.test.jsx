@@ -941,3 +941,50 @@ it("shows each agent beside the referring lab's result and reports a graded disa
   expect(within(meropenem).getByText("Not tested")).toBeInTheDocument();
   expect(within(meropenem).queryByRole("link")).toBeNull();
 });
+it("an isolate identified at a reference laboratory names that laboratory on its card", async () => {
+  const service = api([
+    {
+      ...isolate,
+      organismId: "o1",
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [{ id: "7", value: "QMRL" }],
+  });
+  show(service);
+  expect(
+    await screen.findByText(messages["order.tests.testedElsewhere.lab"]),
+  ).toBeVisible();
+  expect(screen.getByText("QMRL · QM-1")).toBeVisible();
+});
+it("an isolate from a culture done at a reference laboratory is identified at that laboratory by default", async () => {
+  const service = api([
+    {
+      ...isolate,
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [{ id: "7", value: "QMRL" }],
+  });
+  show(service);
+  const fields = await identify();
+  expect(
+    fields.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+  ).toHaveValue("7");
+  expect(
+    fields.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction.mock.calls.at(-1).at(-1)).toEqual(
+      expect.objectContaining({
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+    ),
+  );
+});
