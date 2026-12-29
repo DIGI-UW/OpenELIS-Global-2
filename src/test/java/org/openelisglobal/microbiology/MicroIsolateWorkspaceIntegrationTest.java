@@ -364,14 +364,23 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                         .getMessage());
     }
 
+    @Test
+    public void anIdentificationRefusesAnOrganizationThatIsNotAReferenceLaboratory() {
+        String id = pick();
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName("Ward " + UUID.randomUUID());
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        organizations.insert(ward);
+        var r = identification(id, organismA);
+        r.performingLabId = ward.getId();
+        assertEquals("MICROBIOLOGY_PERFORMING_LAB",
+                assertThrows(IllegalArgumentException.class, () -> workspace.act(c.getId(), id, "identify", r, writer))
+                        .getMessage());
+    }
+
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
-        var lab = new org.openelisglobal.organization.valueholder.Organization();
-        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
-        lab.setIsActive("Y");
-        lab.setMlsSentinelLabFlag("N");
-        lab.setSysUserId(writer);
-        organizations.insert(lab);
-        return lab;
+        return fixtures.createReferralLab(name);
     }
 
     private MicroIsolateWorkspaceRequestForm identification(String id, String organism) {

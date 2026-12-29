@@ -145,6 +145,23 @@ public class MicrobiologyTestFixtures {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService fixtureOrganizations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService fixtureOrganizationTypes;
+
+    public org.openelisglobal.organization.valueholder.Organization createReferralLab(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(defaultUserId());
+        fixtureOrganizations.insert(lab);
+        fixtureOrganizations.linkOrganizationAndType(lab,
+                fixtureOrganizationTypes.getOrganizationTypeByName("referralLab").getId());
+        return lab;
+    }
+
     public String defaultUserId() {
         return systemUserService.getAllSystemUsers().stream().filter(user -> "Y".equalsIgnoreCase(user.getIsActive()))
                 .sorted(Comparator.comparing(SystemUser::getId)).findFirst()

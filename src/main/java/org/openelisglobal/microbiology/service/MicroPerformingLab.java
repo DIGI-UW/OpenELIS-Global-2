@@ -11,11 +11,9 @@ public record MicroPerformingLab(String performingLabId, String referenceLabNumb
             throw new IllegalArgumentException("MICROBIOLOGY_PERFORMING_LAB_REQUIRED");
         if (labNumber != null && labNumber.length() > 80)
             throw new IllegalArgumentException("MICROBIOLOGY_REFERENCE_LAB_NUMBER");
-        if (lab != null) {
-            var organization = organizations.getOrganizationById(lab);
-            if (organization == null || !"Y".equals(organization.getIsActive()))
-                throw new IllegalArgumentException("MICROBIOLOGY_PERFORMING_LAB");
-        }
+        if (lab != null && organizations.getOrganizationsByTypeName("organizationName", "referralLab").stream()
+                .noneMatch(o -> o.getId().equals(lab) && "Y".equals(o.getIsActive())))
+            throw new IllegalArgumentException("MICROBIOLOGY_PERFORMING_LAB");
         return new MicroPerformingLab(lab, labNumber);
     }
 }

@@ -85,8 +85,6 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private RoleService roles;
     @Autowired
     private MicroPatientReportService reports;
-    @Autowired
-    private org.openelisglobal.organization.service.OrganizationService organizations;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -1268,12 +1266,6 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
-        var lab = new org.openelisglobal.organization.valueholder.Organization();
-        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
-        lab.setIsActive("Y");
-        lab.setMlsSentinelLabFlag("N");
-        lab.setSysUserId(actor);
-        organizations.insert(lab);
-        return lab;
+        return fixtures.createReferralLab(name);
     }
 }
