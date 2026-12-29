@@ -98,7 +98,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
-        requireReleaseSignature(current, signatureId, performedBy);
+        signatureId = requireReleaseSignature(current, signatureId, performedBy);
         if ("AMENDMENT_IN_PROGRESS".equals(current.getFinalReleaseState()))
             throw new MicroAmendmentConflictException("AMENDED_RELEASE_REQUIRED");
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
@@ -151,7 +151,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
-        requireReleaseSignature(current, signatureId, performedBy);
+        signatureId = requireReleaseSignature(current, signatureId, performedBy);
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
                 astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
@@ -172,9 +172,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
         return getCase(caseId);
     }
 
-    private void requireReleaseSignature(MicroCase microCase, Long signatureId, String performedBy) {
+    private Long requireReleaseSignature(MicroCase microCase, Long signatureId, String performedBy) {
         if (!electronicSignatures.isEsigEnabled())
-            return;
+            return null;
         if (signatureId == null)
             throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED");
         var signature = electronicSignatures.getMatch("id", signatureId).orElse(null);
@@ -189,6 +189,7 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
                 || signature.getSignedAt().before(oldest)
                 || lastRelease != null && !signature.getSignedAt().after(lastRelease))
             throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID");
+        return signatureId;
     }
 
     private MicroCase getCase(String caseId) {
