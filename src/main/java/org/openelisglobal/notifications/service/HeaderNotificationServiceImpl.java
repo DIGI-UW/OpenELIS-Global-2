@@ -1,6 +1,7 @@
 package org.openelisglobal.notifications.service;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -71,7 +72,7 @@ public class HeaderNotificationServiceImpl implements HeaderNotificationService 
 
     /**
      * Each order is named once: a save that calculated ten tests on one order named
-     * it ten times.
+     * it ten times. Orders that do not fit the notice are counted, not cut.
      */
     @Override
     @Transactional
@@ -84,6 +85,6 @@ public class HeaderNotificationServiceImpl implements HeaderNotificationService 
         if (orders.isEmpty()) {
             return;
         }
-        notifyUser(userId, message + " " + String.join(", ", orders));
+        notifyUser(userId, NoticeText.listing(message + " ", new ArrayList<>(orders)));
     }
 }
