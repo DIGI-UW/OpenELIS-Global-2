@@ -653,7 +653,7 @@ describe("case bar", () => {
     await waitFor(() => expect(service.getReport).toHaveBeenCalled());
     expect(
       await within(bar).findByRole("button", {
-        name: "Release partial report (no validated result yet)",
+        name: "Release partial report (no reportable result yet)",
       }),
     ).toBeDisabled();
   });

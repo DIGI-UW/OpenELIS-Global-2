@@ -537,7 +537,7 @@ it("says partial release waits for a validated result", async () => {
   );
   expect(
     await screen.findByRole("button", {
-      name: "Release partial report (no validated result yet)",
+      name: "Release partial report (no reportable result yet)",
     }),
   ).toBeDisabled();
 });
