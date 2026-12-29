@@ -251,7 +251,9 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
             {error && (
               <InlineNotification
                 kind="error"
-                title={t("microbiology.incoming.error")}
+                title={t(
+                  error === true ? "microbiology.incoming.error" : error,
+                )}
                 hideCloseButton
               />
             )}
