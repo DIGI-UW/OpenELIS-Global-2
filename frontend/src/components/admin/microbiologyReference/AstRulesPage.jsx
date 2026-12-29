@@ -41,6 +41,7 @@ const emptyRule = {
   organismId: "",
   organismGroup: "",
   sampleTypeIds: [],
+  locationIds: [],
   clinicalContext: "",
   reportBehavior: "ALWAYS",
   cascadeCondition: "",
@@ -88,6 +89,7 @@ const historyFields = {
   interpretation: "then",
   source: "source",
   sampleTypeIds: "sampleTypes",
+  locationIds: "locations",
   clinicalContext: "indication",
   reportBehavior: "reportDefault",
   cascadeCondition: "cascadeCondition",
@@ -125,6 +127,7 @@ export default function AstRulesPage() {
     antibiotics: [],
     organismGroups: [],
     sampleTypes: [],
+    locations: [],
   });
   const [draft, setDraft] = useState(null);
   const [interpretationDraft, setInterpretationDraft] = useState(null);
@@ -150,6 +153,7 @@ export default function AstRulesPage() {
       getReferenceOptions("antibiotics", controller.signal),
       getReferenceOptions("lab-organism-groups", controller.signal),
       getReferenceOptions("specimen-types", controller.signal),
+      getReferenceOptions("requesting-locations", controller.signal),
     ])
       .then(
         ([
@@ -159,6 +163,7 @@ export default function AstRulesPage() {
           antibiotics,
           organismGroups,
           sampleTypes,
+          locations,
         ]) => {
           setRules(nextRules || []);
           setSettings(nextSettings || {});
@@ -167,6 +172,7 @@ export default function AstRulesPage() {
             antibiotics: antibiotics || [],
             organismGroups: organismGroups || [],
             sampleTypes: sampleTypes || [],
+            locations: locations || [],
           });
         },
       )
@@ -325,6 +331,7 @@ export default function AstRulesPage() {
   const named = {
     antibioticId: options.antibiotics,
     sampleTypeIds: options.sampleTypes,
+    locationIds: options.locations,
   };
   const coded = {
     reportBehavior: (value) => behaviors[value] && t(behaviors[value]),
@@ -367,6 +374,18 @@ export default function AstRulesPage() {
         ),
       }));
   };
+
+  const savedRule = rules.find((rule) => draft && rule.id === draft.id);
+  const locationItems = options.locations.concat(
+    (savedRule?.locationIds || [])
+      .map((id, index) => ({
+        id,
+        label: savedRule.locationNames?.[index] ?? id,
+      }))
+      .filter(
+        (item) => !options.locations.some((option) => option.id === item.id),
+      ),
+  );
 
   return (
     <Stack gap={5}>
@@ -416,6 +435,7 @@ export default function AstRulesPage() {
             {[
               "antibiotic",
               "sampleTypes",
+              "locations",
               "indication",
               "reportDefault",
               "condition",
@@ -431,7 +451,7 @@ export default function AstRulesPage() {
           {groups.map((group) => (
             <React.Fragment key={group.key}>
               <TableRow>
-                <TableCell colSpan={8}>{group.label}</TableCell>
+                <TableCell colSpan={9}>{group.label}</TableCell>
               </TableRow>
               {group.rules.map((rule) => (
                 <TableRow key={rule.id}>
@@ -443,6 +463,11 @@ export default function AstRulesPage() {
                     {rule.sampleTypeNames?.length
                       ? rule.sampleTypeNames.join(", ")
                       : t("anySampleType")}
+                  </TableCell>
+                  <TableCell>
+                    {rule.locationNames?.length
+                      ? rule.locationNames.join(", ")
+                      : t("anyLocation")}
                   </TableCell>
                   <TableCell>
                     {rule.clinicalContext
@@ -477,6 +502,7 @@ export default function AstRulesPage() {
                         setDraft({
                           ...rule,
                           sampleTypeIds: [...(rule.sampleTypeIds || [])],
+                          locationIds: [...(rule.locationIds || [])],
                         })
                       }
                     >
@@ -688,6 +714,23 @@ export default function AstRulesPage() {
                   setDraft({
                     ...draft,
                     sampleTypeIds: selectedItems.map((item) => item.id),
+                  })
+                }
+                disabled={busy}
+              />
+              <MultiSelect
+                id="reporting-rule-locations"
+                titleText={t("locations")}
+                label={t("chooseLocations")}
+                items={locationItems}
+                itemToString={(item) => item.label}
+                selectedItems={locationItems.filter((item) =>
+                  (draft.locationIds || []).includes(item.id),
+                )}
+                onChange={({ selectedItems }) =>
+                  setDraft({
+                    ...draft,
+                    locationIds: selectedItems.map((item) => item.id),
                   })
                 }
                 disabled={busy}

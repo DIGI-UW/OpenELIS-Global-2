@@ -19,6 +19,7 @@ vi.mock("../../microbiology/OrganismSearch", async (original) => ({
 }));
 
 import React from "react";
+import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
@@ -65,6 +66,7 @@ const options = {
     { id: "Enterobacterales", label: "Enterobacterales" },
   ],
   "specimen-types": [{ id: "7", label: "Blood" }],
+  "requesting-locations": [{ id: "w3", label: "Ward 3" }],
 };
 const show = () =>
   render(
@@ -144,6 +146,76 @@ it("offers the laboratory's organism groups, not the reference package's", async
   expect(
     within(groups).queryByRole("option", { name: "Package group" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the locations or wards a rule is limited to, and Any location otherwise", async () => {
+  getReportingRules.mockResolvedValue([
+    rule,
+    {
+      ...rule,
+      id: "r2",
+      antibioticId: "amk",
+      antibioticName: "Amikacin",
+      locationIds: ["w3"],
+      locationNames: ["Ward 3"],
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  expect(
+    within(table).getByRole("columnheader", { name: "Locations or wards" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("Any location")).toBeInTheDocument();
+  expect(within(table).getByText("Ward 3")).toBeInTheDocument();
+});
+
+it("limits a new rule to a chosen ward", async () => {
+  saveReportingRule.mockResolvedValue({});
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Organism group"), {
+    target: { value: "Enterobacterales" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await user.click(await screen.findByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w3"] }),
+    ),
+  );
+});
+
+it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w9"], locationNames: ["Closed ward"] },
+  ]);
+  saveReportingRule.mockResolvedValue({});
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  fireEvent.click(within(table).getByRole("button", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  expect(
+    await screen.findByRole("option", { name: "Closed ward" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await user.click(screen.getByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w9", "w3"] }),
+    ),
+  );
 });
 
 it("adds a rule and reloads the table", async () => {
@@ -233,7 +305,7 @@ it("names each rule's indication in the list", async () => {
   const indicationOf = (antibiotic) =>
     within(within(table).getByText(antibiotic).closest("tr")).getAllByRole(
       "cell",
-    )[2].textContent;
+    )[3].textContent;
   expect({
     Ceftriaxone: indicationOf("Ceftriaxone"),
     Amikacin: indicationOf("Amikacin"),
