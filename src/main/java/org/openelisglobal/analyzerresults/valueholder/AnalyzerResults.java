@@ -175,6 +175,13 @@ public class AnalyzerResults extends BaseObject<String> implements Cloneable {
     @Column(name = "instrument_operator", length = 255)
     private String instrumentOperator;
 
+    /**
+     * A probe or cycle reading the instrument sent with an assay's result for the
+     * same sample, not a result of the sample. Decided when the delivery arrives.
+     */
+    @Column(name = "instrument_reading", nullable = false)
+    private boolean instrumentReading = false;
+
     @Column(name = "source_message_id", length = 255)
     private String sourceMessageId;
 
@@ -291,6 +298,14 @@ public class AnalyzerResults extends BaseObject<String> implements Cloneable {
 
     public void setAssayName(String assayName) {
         this.assayName = assayName;
+    }
+
+    public boolean isInstrumentReading() {
+        return instrumentReading;
+    }
+
+    public void setInstrumentReading(boolean instrumentReading) {
+        this.instrumentReading = instrumentReading;
     }
 
     public String getAssayVersion() {
