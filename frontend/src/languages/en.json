@@ -10858,6 +10858,7 @@
   "microbiology.admin.astRules.error.REPORTING_RULE_TIE": "Another active rule for the same organism, antibiotic, specimen, indication and location gives a different answer. Change one of them so only one applies.",
   "microbiology.admin.astRules.error.REPORTING_RULE_GROUP_CONFLICT": "Another active group rule gives a different answer for an organism that is in both groups. Add a rule for that organism, or change one of the group rules.",
   "microbiology.admin.astRules.export": "Export",
+  "microbiology.admin.astRules.exportWithoutLocations": "The export leaves out rules limited to locations or wards; they are managed on this page only.",
   "microbiology.admin.astRules.history": "History",
   "microbiology.admin.astRules.historyFor": "History {antibiotic}",
   "microbiology.admin.astRules.historyTitle": "Change history",

@@ -429,6 +429,7 @@ export default function AstRulesPage() {
       >
         {t("export")}
       </Button>
+      <p>{t("exportWithoutLocations")}</p>
       <Table aria-label={t("rulesTable")}>
         <TableHead>
           <TableRow>

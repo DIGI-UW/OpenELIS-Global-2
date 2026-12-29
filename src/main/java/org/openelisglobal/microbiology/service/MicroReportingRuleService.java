@@ -233,7 +233,7 @@ public class MicroReportingRuleService {
             }
         }
         StringBuilder csv = new StringBuilder(EXPORT_HEADER).append('\n');
-        for (MicroReportingRuleForm rule : getRules()) {
+        for (MicroReportingRuleForm rule : getRules().stream().filter(r -> r.locationIds.isEmpty()).toList()) {
             boolean species = rule.organismId != null;
             boolean group = rule.organismGroup != null;
             String organism = species ? rule.organismName : rule.organismGroup;
