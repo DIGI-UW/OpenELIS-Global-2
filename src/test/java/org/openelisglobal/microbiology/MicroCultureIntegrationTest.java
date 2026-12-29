@@ -879,6 +879,29 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aCultureReadScantThenSetToNoGrowthPrintsNoColonyCount() {
+        ensureVocabulary("Culture quantity", "Scant");
+        var culture = create();
+        var read = new MicroCultureRequestForm();
+        read.readingId = code("Culture reading", 0);
+        read.quantityId = dictionaries.getDictionaryEntryByNameAndCategoryName("Scant", "Culture quantity").getId();
+        service.act(microCase.getId(), culture.id, "reading", read, actor);
+        var none = new MicroCultureRequestForm();
+        none.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), culture.id, "outcome", none, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .filter(line -> line.startsWith(culture.containerIdentifier + ":")).toList();
+
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0), lines.get(0).contains("No growth"));
+        assertFalse(lines.get(0), lines.get(0).contains("Colony count"));
+    }
+
+    @Test
     public void extensionsAddTimeWithoutRestartingIncubulation() {
         var row = create();
         var r = new MicroCultureRequestForm();
