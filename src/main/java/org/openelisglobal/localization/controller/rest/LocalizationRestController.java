@@ -54,11 +54,13 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>
  * A localization value is a test's name or another label everyone sees, so
- * every write needs the admin role the Test Catalog editor requires (OGC-1457);
- * reads stay open to signed-in users.
+ * every read and write on {@code /rest/localizations} needs the admin role
+ * required by the Translation Management and Test Catalog admin screens
+ * (OGC-1457, #3966).
  */
 @RestController
 @RequestMapping("/rest/localizations")
+@PreAuthorize("hasRole('ADMIN')")
 public class LocalizationRestController extends BaseController {
 
     @Autowired

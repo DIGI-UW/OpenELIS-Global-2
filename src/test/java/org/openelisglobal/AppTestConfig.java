@@ -105,18 +105,19 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.systemmodule", "org.openelisglobal.testdictionary", "org.openelisglobal.dictionarycategory",
         "org.openelisglobal.sampledomain", "org.openelisglobal.sampleproject",
         "org.openelisglobal.observationhistorytype", "org.openelisglobal.statusofsample", "org.openelisglobal.test",
-        "org.openelisglobal.testmethod.service", "org.openelisglobal.testmethod.daoimpl",
-        "org.openelisglobal.configuration.service", "org.openelisglobal.configuration.dao",
-        "org.openelisglobal.testresultcomponent.service", "org.openelisglobal.testresultcomponent.daoimpl",
-        "org.openelisglobal.testresultinterpretation.service", "org.openelisglobal.testresultinterpretation.daoimpl",
-        "org.openelisglobal.testactivation.service", "org.openelisglobal.testactivation.daoimpl",
-        "org.openelisglobal.testsamplehandling.service", "org.openelisglobal.testsamplehandling.daoimpl",
-        "org.openelisglobal.testterminology.service", "org.openelisglobal.testterminology.daoimpl",
-        "org.openelisglobal.sampletypeterminology.service", "org.openelisglobal.sampletypeterminology.daoimpl",
-        "org.openelisglobal.panelterminology.service", "org.openelisglobal.panelterminology.daoimpl",
-        "org.openelisglobal.dictionaryterminology.service", "org.openelisglobal.dictionaryterminology.daoimpl",
-        "org.openelisglobal.testreagentlink.service", "org.openelisglobal.testreagentlink.daoimpl",
-        "org.openelisglobal.testalertrule", "org.openelisglobal.testcatalog.service",
+        "org.openelisglobal.testmethod.service", "org.openelisglobal.testmethod.controller.rest",
+        "org.openelisglobal.testmethod.daoimpl", "org.openelisglobal.configuration.service",
+        "org.openelisglobal.configuration.dao", "org.openelisglobal.testresultcomponent.service",
+        "org.openelisglobal.testresultcomponent.daoimpl", "org.openelisglobal.testresultinterpretation.service",
+        "org.openelisglobal.testresultinterpretation.daoimpl", "org.openelisglobal.testactivation.service",
+        "org.openelisglobal.testactivation.daoimpl", "org.openelisglobal.testsamplehandling.service",
+        "org.openelisglobal.testsamplehandling.daoimpl", "org.openelisglobal.testterminology.service",
+        "org.openelisglobal.testterminology.daoimpl", "org.openelisglobal.sampletypeterminology.service",
+        "org.openelisglobal.sampletypeterminology.daoimpl", "org.openelisglobal.panelterminology.service",
+        "org.openelisglobal.panelterminology.daoimpl", "org.openelisglobal.dictionaryterminology.service",
+        "org.openelisglobal.dictionaryterminology.daoimpl", "org.openelisglobal.testreagentlink.service",
+        "org.openelisglobal.testreagentlink.daoimpl", "org.openelisglobal.testalertrule",
+        "org.openelisglobal.distributionlist", "org.openelisglobal.testcatalog.service",
         "org.openelisglobal.testcatalog.dao", "org.openelisglobal.analyzerimport", "org.openelisglobal.analyzer",
         "org.openelisglobal.testanalyte", "org.openelisglobal.observationhistory",
         "org.openelisglobal.systemusersection", "org.openelisglobal.citystatezip", "org.openelisglobal.typeofsample",
@@ -147,7 +148,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
         "org.openelisglobal.batchworkplan", "org.openelisglobal.resultrun", "org.openelisglobal.containertype",
         "org.openelisglobal.validationpolicy", "org.openelisglobal.facilityregistry", "org.openelisglobal.reportqueue",
         "org.openelisglobal.delivery", "org.openelisglobal.workplan.daoimpl", "org.openelisglobal.dashboard",
-        "org.openelisglobal.textmacro.service", "org.openelisglobal.textmacro.daoimpl" }, excludeFilters = {
+        "org.openelisglobal.textmacro.service", "org.openelisglobal.textmacro.daoimpl",
+        "org.openelisglobal.clinicalfinding.service", "org.openelisglobal.clinicalfinding.daoimpl" }, excludeFilters = {
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.patient.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.organization.controller.*"),
                 @ComponentScan.Filter(type = FilterType.REGEX, pattern = "org.openelisglobal.sample.controller.[BS].*"),
@@ -196,6 +198,11 @@ public class AppTestConfig implements WebMvcConfigurer {
     @Profile("test")
     public BridgeProfileCatalogService bridgeProfileCatalogService() {
         return new BridgeProfileCatalogService() {
+            @Override
+            public BridgeProfileCatalogService remote(String id) {
+                return this;
+            }
+
             @Override
             public org.openelisglobal.analyzer.service.BridgeProfileCatalog getCatalog() {
                 return AnalyzerTestProfileCatalog.catalog();

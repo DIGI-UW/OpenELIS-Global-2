@@ -34,6 +34,7 @@ import {
   getAnalyzers,
   getAnalyzerLabUnits,
   getAnalyzerTypeCatalog,
+  type RemoteBridge,
   getAnalyzerTypeRevision,
   type AnalyzerFilters,
   type AnalyzersResponse,
@@ -88,6 +89,33 @@ const profileRevisionKey = (profileId: string, revision: number) =>
 const hasHeldResults = (analyzer: Analyzer) =>
   Number(analyzer.heldResultCount || 0) > 0;
 
+const revisionOwnerKey = (analyzer: Analyzer, key: string) =>
+  JSON.stringify([analyzer.bridgeId ?? null, key]);
+
+const catalogRevisions = (data?: AnalyzerTypeCatalog) => {
+  const latest: Record<
+    string,
+    { displayName: string; revision: number; adoptable?: number }
+  > = {};
+  (data?.types || []).forEach((type) => {
+    const known = latest[type.profileId];
+    const adoptable =
+      type.status === "ACTIVE" &&
+      (known?.adoptable === undefined || known.adoptable < type.revision)
+        ? type.revision
+        : known?.adoptable;
+    latest[type.profileId] =
+      !known || known.revision < type.revision
+        ? {
+            displayName: type.displayName,
+            revision: type.revision,
+            adoptable,
+          }
+        : { ...known, adoptable };
+  });
+  return latest;
+};
+
 const isAnalyzerSetupStep = (
   value: string | null,
 ): value is AnalyzerSetupStep =>
@@ -99,6 +127,7 @@ const isAnalyzerSetupStep = (
 // Setup's own address; the rest of the list's address survives it.
 const SETUP_PARAMS = [
   "setup",
+  "bridgeId",
   "analyzerId",
   "profile",
   "revision",
@@ -148,6 +177,42 @@ const AnalyzersList = () => {
 
   const [analyzers, setAnalyzers] = useState<Analyzer[]>([]);
   const [filteredAnalyzers, setFilteredAnalyzers] = useState<Analyzer[]>([]);
+  const [remotes, setRemotes] = useState<RemoteBridge[]>([]);
+  const [remoteRevisions, setRemoteRevisions] = useState<
+    Record<string, ReturnType<typeof catalogRevisions>>
+  >({});
+  const [remoteCatalogs, setRemoteCatalogs] = useState<
+    Record<string, Record<string, string>>
+  >({});
+  useEffect(() => {
+    const controller = new AbortController();
+    setRemoteCatalogs({});
+    setRemoteRevisions({});
+    for (const bridge of remotes) {
+      getAnalyzerTypeCatalog(
+        (data) => {
+          if (controller.signal.aborted) return;
+          const names = Object.fromEntries(
+            (data?.types || []).map((type) => [
+              profileRevisionKey(type.profileId, type.revision),
+              type.displayName,
+            ]),
+          );
+          setRemoteRevisions((prev) => ({
+            ...prev,
+            [bridge.id]: catalogRevisions(data),
+          }));
+          setRemoteCatalogs((previous) => ({
+            ...previous,
+            [bridge.id]: names,
+          }));
+        },
+        controller.signal,
+        bridge.id,
+      );
+    }
+    return () => controller.abort();
+  }, [remotes]);
   const [profileNames, setProfileNames] = useState<Record<
     string,
     string
@@ -381,27 +446,7 @@ const AnalyzersList = () => {
           type.displayName,
         ]),
       );
-      const latest: Record<
-        string,
-        { displayName: string; revision: number; adoptable?: number }
-      > = {};
-      (data?.types || []).forEach((type) => {
-        const known = latest[type.profileId];
-        const adoptable =
-          type.status === "ACTIVE" &&
-          (known?.adoptable === undefined || known.adoptable < type.revision)
-            ? type.revision
-            : known?.adoptable;
-        latest[type.profileId] =
-          !known || known.revision < type.revision
-            ? {
-                displayName: type.displayName,
-                revision: type.revision,
-                adoptable,
-              }
-            : { ...known, adoptable };
-      });
-      setLatestRevisions(latest);
+      setLatestRevisions(catalogRevisions(data));
       setProfileNames(names);
     }, controller.signal);
     getAnalyzerLabUnits((units) => {
@@ -420,30 +465,48 @@ const AnalyzersList = () => {
   useEffect(() => {
     analyzers.forEach((analyzer) => {
       const profileId = analyzer.profileId;
-      const latest = profileId ? latestRevisions[profileId] : undefined;
+      const revisions = analyzer.bridgeId
+        ? remoteRevisions[analyzer.bridgeId]
+        : latestRevisions;
+      const latest = profileId ? revisions?.[profileId] : undefined;
       const revision = Number(analyzer.profileRevision);
       if (!profileId || !latest || !(revision < latest.revision)) {
         return;
       }
-      const key = profileRevisionKey(profileId, revision);
-      if (profileNames?.[key] || requestedRevisions.current.has(key)) {
+      const profileKey = profileRevisionKey(profileId, revision);
+      const key = revisionOwnerKey(analyzer, profileKey);
+      const names = analyzer.bridgeId
+        ? remoteCatalogs[analyzer.bridgeId]
+        : profileNames;
+      if (names?.[profileKey] || requestedRevisions.current.has(key)) {
         return;
       }
       requestedRevisions.current.add(key);
-      getAnalyzerTypeRevision(profileId, revision, (type) => {
-        if (!listMounted.current) {
-          return;
-        }
-        const name =
-          type &&
-          type.profileId === profileId &&
-          Number(type.revision) === revision
-            ? type.displayName
-            : null;
-        setPinnedRevisionNames((names) => ({ ...names, [key]: name }));
-      });
+      getAnalyzerTypeRevision(
+        profileId,
+        revision,
+        (type) => {
+          if (!listMounted.current) {
+            return;
+          }
+          const name =
+            type &&
+            type.profileId === profileId &&
+            Number(type.revision) === revision
+              ? type.displayName
+              : null;
+          setPinnedRevisionNames((names) => ({ ...names, [key]: name }));
+        },
+        analyzer.bridgeId,
+      );
     });
-  }, [analyzers, latestRevisions, profileNames]);
+  }, [
+    analyzers,
+    latestRevisions,
+    profileNames,
+    remoteRevisions,
+    remoteCatalogs,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -571,15 +634,23 @@ const AnalyzersList = () => {
       });
 
       const unifiedStatus = analyzer.status || "SETUP";
+      const owner = analyzer.bridgeId
+        ? remotes.find((bridge) => bridge.id === analyzer.bridgeId)
+        : undefined;
+      const catalog = analyzer.bridgeId
+        ? remoteCatalogs[analyzer.bridgeId]
+        : profileNames;
       const profileName =
-        analyzer.profileId && analyzer.profileRevision && profileNames
-          ? profileNames[
+        analyzer.profileId && analyzer.profileRevision && catalog
+          ? catalog[
               profileRevisionKey(analyzer.profileId, analyzer.profileRevision)
             ]
           : undefined;
       const newerRevision =
         !profileName && analyzer.profileId
-          ? latestRevisions[analyzer.profileId]
+          ? (analyzer.bridgeId
+              ? remoteRevisions[analyzer.bridgeId]
+              : latestRevisions)?.[analyzer.profileId]
           : undefined;
       const onOlderRevision =
         !!newerRevision &&
@@ -587,9 +658,12 @@ const AnalyzersList = () => {
       const pinnedName =
         onOlderRevision && analyzer.profileId
           ? pinnedRevisionNames[
-              profileRevisionKey(
-                analyzer.profileId,
-                Number(analyzer.profileRevision),
+              revisionOwnerKey(
+                analyzer,
+                profileRevisionKey(
+                  analyzer.profileId,
+                  Number(analyzer.profileRevision),
+                ),
               )
             ]
           : undefined;
@@ -618,7 +692,7 @@ const AnalyzersList = () => {
       return {
         id: analyzer.id || "",
         name: analyzer.name || "-",
-        connection: connection,
+        connection: owner ? owner.name + " · " + connection : connection,
         labUnits:
           analyzer.testUnitIds && analyzer.testUnitIds.length > 0
             ? analyzer.testUnitIds
@@ -631,7 +705,7 @@ const AnalyzersList = () => {
           (analyzer.profileId
             ? intl.formatMessage({
                 id:
-                  profileNames === null || onOlderRevision
+                  catalog === null || (owner && !catalog) || onOlderRevision
                     ? "analyzer.table.type.loading"
                     : "analyzer.table.type.unavailable",
               })
@@ -702,7 +776,7 @@ const AnalyzersList = () => {
         </div>
       )}
 
-      <BridgePairing />
+      <BridgePairing onBridges={setRemotes} />
 
       {firstAttentionAnalyzer && (
         <Callout

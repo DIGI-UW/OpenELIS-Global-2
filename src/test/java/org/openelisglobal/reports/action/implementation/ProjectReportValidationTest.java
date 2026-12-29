@@ -112,4 +112,38 @@ public class ProjectReportValidationTest {
         assertFalse(valid);
         verify(projectService, never()).getProjectById(anyString());
     }
+
+    @Test
+    public void exportTrendsByDate_writeAble_preservesDecimalValues() {
+        String[] suppressedValues = { "10.00", "40.00", "99.50", "120.5", "999.9", "999", ".5", "125.5 copies/ml" };
+        for (String value : suppressedValues) {
+            assertFalse("Expected not unsuppressed for: " + value, writeAbleFor("28:Unsuppressed VL", value));
+            assertTrue("Expected suppressed for: " + value, writeAbleFor("28:Suppressed VL", value));
+        }
+
+        String[] unsuppressedValues = { "1000", "1000.0", "1000.5", "1,234", "1,234.5", "1 234" };
+        for (String value : unsuppressedValues) {
+            assertTrue("Expected unsuppressed for: " + value, writeAbleFor("28:Unsuppressed VL", value));
+            assertFalse("Expected not suppressed for: " + value, writeAbleFor("28:Suppressed VL", value));
+        }
+    }
+
+    @Test
+    public void exportTrendsByDate_writeAble_handlesSpecialAndInvalidValues() {
+        assertTrue(writeAbleFor("28:Unsuppressed VL", "Log7"));
+        assertTrue(writeAbleFor("28:Suppressed VL", "< 40"));
+        assertFalse(writeAbleFor("28:Unsuppressed VL", "< 40"));
+
+        String[] rejectedValues = { "", ".", "N/A", "invalid", "12.3.4" };
+        for (String value : rejectedValues) {
+            assertFalse("Expected not unsuppressed for: " + value, writeAbleFor("28:Unsuppressed VL", value));
+            assertFalse("Expected not suppressed for: " + value, writeAbleFor("28:Suppressed VL", value));
+        }
+    }
+
+    private boolean writeAbleFor(String indicator, String result) {
+        ExportTrendsByDate report = new ExportTrendsByDate();
+        ReflectionTestUtils.setField(report, "indicStr", indicator);
+        return Boolean.TRUE.equals(ReflectionTestUtils.invokeMethod(report, "writeAble", result));
+    }
 }
