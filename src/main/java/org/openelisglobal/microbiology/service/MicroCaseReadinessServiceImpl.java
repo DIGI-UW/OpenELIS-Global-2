@@ -180,7 +180,8 @@ public class MicroCaseReadinessServiceImpl implements MicroCaseReadinessService 
                             .add(new MicroCaseReadinessForm.MissingIsolate(isolate.getId(), isolate.getIsolateLabel(),
                                     astNotPerformed.containsKey(isolate.getId())
                                             ? astNotPerformed.get(isolate.getId()).reason()
-                                            : null));
+                                            : null,
+                                    !activeRuns.isEmpty()));
                 } else {
                     addBlocker(readiness, "AST_REVIEW_REQUIRED");
                 }
