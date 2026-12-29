@@ -681,6 +681,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         form.surveillanceUse = purpose.getSurveillanceUse();
         form.sortOrder = purpose.getSortOrder();
         form.active = "Y".equals(purpose.getIsActive());
+        form.referenceCount = culturePurposeDAO.countCases(purpose.getCode());
         return form;
     }
 

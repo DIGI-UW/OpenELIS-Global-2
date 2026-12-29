@@ -8,4 +8,5 @@ public class MicroCulturePurposeAdminForm {
     public String surveillanceUse;
     public Integer sortOrder;
     public boolean active;
+    public long referenceCount;
 }
