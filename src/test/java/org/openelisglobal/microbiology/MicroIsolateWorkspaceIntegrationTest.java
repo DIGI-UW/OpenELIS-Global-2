@@ -789,6 +789,28 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aSenderWhoAbbreviatesTheGenusReportedTheSameOrganism() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
+        var origin = senderDetails();
+        origin.reportedOrganismId = null;
+        origin.reportedOrganismText = "E.coli";
+        workspace.act(c.getId(), picked, "received-origin", origin, writer);
+        reload();
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+        assertTrue(reload().isolates.getFirst().mismatch());
+
+        String ecoli = fixtures.createOrganism("Escherichia coli " + UUID.randomUUID(), "Enterobacterales", null)
+                .getId();
+        workspace.act(c.getId(), picked, "reidentify", identification(picked, ecoli), validator);
+
+        assertFalse(reload().isolates.getFirst().mismatch());
+    }
+
+    @Test
     public void anIsolatePickedFromASubcultureOfAReceivedIsolateIsIdentifiedWithoutSenderDetails() {
         var received = existingReceivedCulture();
         var subculture = culture("GROWTH");
