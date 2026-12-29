@@ -15,8 +15,9 @@ import {
   Tag,
   TextInput,
 } from "@carbon/react";
-import { Add } from "@carbon/icons-react";
+import { Add, Printer } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { useHistory } from "react-router-dom";
 import CustomDatePicker from "../../common/CustomDatePicker";
 import { ConfigurationContext } from "../../layout/Layout";
 import {
@@ -63,6 +64,30 @@ const sameSelection = (next, current) =>
   next.length === current.length &&
   next.every((item, index) => item.id === current[index].id);
 
+const NUMERIC_ID = /^\d+$/;
+const PRIORITY = /^[A-Z_]+$/;
+
+/**
+ * A filter preset from the page address (OGC-1807), kept by id until the
+ * filter's options arrive with its name.
+ */
+const presetItems = (values, pattern) =>
+  Array.from(
+    new Set((values || []).filter((value) => pattern.test(value))),
+  ).map((id) => ({ id, name: id, preset: true }));
+
+/** A preset item shows as its option once the options name it. */
+const withOptionNames = (selected, options) => {
+  if (!selected.some((item) => item.preset)) return selected;
+  return selected.map((item) => {
+    if (!item.preset) return item;
+    const option = options.find(
+      (candidate) => String(candidate.id) === item.id,
+    );
+    return option || item;
+  });
+};
+
 /**
  * Pending Tests (OGC-427 FR-WP-002..007, FR-BA-001/002): every pending test the
  * user may work, filtered by test, panel, lab unit, priority and order date,
@@ -77,19 +102,34 @@ export default function PendingTestsPanel({
   onCreateBatch,
   draftBatches = [],
   onAddToBatch,
+  presets = {},
 }) {
   const intl = useIntl();
+  const history = useHistory();
   const { configurationProperties = {} } =
     useContext(ConfigurationContext) || {};
   const dateLocale = configurationProperties.DEFAULT_DATE_LOCALE;
 
   const [selectedIds, setSelectedIds] = useState([]);
-  const [search, setSearch] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [testFilter, setTestFilter] = useState([]);
-  const [panelFilter, setPanelFilter] = useState([]);
-  const [unitFilter, setUnitFilter] = useState([]);
-  const [priorityFilter, setPriorityFilter] = useState([]);
+  const [search, setSearch] = useState(() => (presets.search || "").trim());
+  const [searchTerm, setSearchTerm] = useState(() =>
+    (presets.search || "").trim(),
+  );
+  const [testFilter, setTestFilter] = useState(() =>
+    presetItems(presets.testId, NUMERIC_ID),
+  );
+  const [panelFilter, setPanelFilter] = useState(() =>
+    presetItems(presets.panelId, NUMERIC_ID),
+  );
+  const [unitFilter, setUnitFilter] = useState(() =>
+    presetItems(presets.testSectionId, NUMERIC_ID),
+  );
+  const [priorityFilter, setPriorityFilter] = useState(() =>
+    presetItems(presets.priority, PRIORITY).map((item) => ({
+      id: item.id,
+      name: intl.formatMessage({ id: `sample.priority.${item.id}` }),
+    })),
+  );
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [sort, setSort] = useState({ key: null, direction: "NONE" });
@@ -114,10 +154,8 @@ export default function PendingTestsPanel({
   const fromIso = displayDateToIso(fromDate, dateLocale);
   const toIso = displayDateToIso(toDate, dateLocale);
 
-  useEffect(() => {
+  const listQuery = useMemo(() => {
     const params = new URLSearchParams();
-    params.set("page", String(page));
-    params.set("pageSize", String(pageSize));
     if (searchTerm) params.set("search", searchTerm);
     testFilter.forEach((item) => params.append("testId", item.id));
     panelFilter.forEach((item) => params.append("panelId", item.id));
@@ -129,6 +167,25 @@ export default function PendingTestsPanel({
       params.set("sort", sort.key);
       params.set("direction", sort.direction);
     }
+    return params.toString();
+  }, [
+    searchTerm,
+    testFilter,
+    panelFilter,
+    unitFilter,
+    priorityFilter,
+    fromIso,
+    toIso,
+    sort,
+  ]);
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+    params.set("page", String(page));
+    params.set("pageSize", String(pageSize));
+    new URLSearchParams(listQuery).forEach((value, key) =>
+      params.append(key, value),
+    );
     const timer = setTimeout(() => {
       const request = latestRequest.current + 1;
       latestRequest.current = request;
@@ -148,19 +205,7 @@ export default function PendingTestsPanel({
       );
     }, 0);
     return () => clearTimeout(timer);
-  }, [
-    page,
-    pageSize,
-    searchTerm,
-    testFilter,
-    panelFilter,
-    unitFilter,
-    priorityFilter,
-    fromIso,
-    toIso,
-    sort,
-    refreshToken,
-  ]);
+  }, [page, pageSize, listQuery, refreshToken]);
 
   // A refresh follows a batch being created, extended or cleared; tests chosen
   // before it may now sit in a batch, so the selection starts again.
@@ -171,6 +216,18 @@ export default function PendingTestsPanel({
   const testOptions = pageData.tests;
   const panelOptions = pageData.panels;
   const unitOptions = pageData.units;
+  const shownTestFilter = useMemo(
+    () => withOptionNames(testFilter, testOptions),
+    [testFilter, testOptions],
+  );
+  const shownPanelFilter = useMemo(
+    () => withOptionNames(panelFilter, panelOptions),
+    [panelFilter, panelOptions],
+  );
+  const shownUnitFilter = useMemo(
+    () => withOptionNames(unitFilter, unitOptions),
+    [unitFilter, unitOptions],
+  );
   const priorityOptions = useMemo(
     () =>
       pageData.priorities.map((priority) => ({
@@ -229,6 +286,17 @@ export default function PendingTestsPanel({
     });
   };
 
+  /**
+   * OGC-1807: a printed list of the chosen tests, or of every test the filters
+   * keep, with no batch, reagent lot or QC step.
+   */
+  const printList = () =>
+    history.push({
+      pathname: "/Workplan/print",
+      search: listQuery ? `?${listQuery}` : "",
+      state: selectedIds.length > 0 ? { analysisIds: selectedIds } : undefined,
+    });
+
   const clearFilters = () => {
     setTestFilter([]);
     setPanelFilter([]);
@@ -266,21 +334,21 @@ export default function PendingTestsPanel({
           "batch-filter-test",
           "workplan.batch.filter.test",
           testOptions,
-          testFilter,
+          shownTestFilter,
           setTestFilter,
         )}
         {multiSelect(
           "batch-filter-panel",
           "workplan.batch.filter.panel",
           panelOptions,
-          panelFilter,
+          shownPanelFilter,
           setPanelFilter,
         )}
         {multiSelect(
           "batch-filter-unit",
           "workplan.batch.filter.unit",
           unitOptions,
-          unitFilter,
+          shownUnitFilter,
           setUnitFilter,
         )}
         {multiSelect(
@@ -322,6 +390,29 @@ export default function PendingTestsPanel({
         />
         <Button kind="ghost" size="sm" onClick={clearFilters}>
           <FormattedMessage id="workplan.batch.filter.clear" />
+        </Button>
+      </div>
+
+      <div className="batch-workplan__list-actions">
+        <Button
+          id="batch-workplan-print-list"
+          kind="tertiary"
+          size="sm"
+          renderIcon={Printer}
+          onClick={printList}
+          disabled={selectedIds.length === 0 && pageData.total === 0}
+        >
+          {selectedIds.length > 0 ? (
+            <FormattedMessage
+              id="workplan.print.list.selected"
+              values={{ count: selectedIds.length }}
+            />
+          ) : (
+            <FormattedMessage
+              id="workplan.print.list.filtered"
+              values={{ count: pageData.total }}
+            />
+          )}
         </Button>
       </div>
 

@@ -144,3 +144,86 @@ export const qcSubjects = (qc) => {
     lot,
   };
 };
+
+/** The most rows the pending tests page answers at once. */
+export const PRINT_PAGE_SIZE = 100;
+
+/** The query keys of the pending list that a printed list carries over. */
+export const PRINT_LIST_KEYS = [
+  "search",
+  "testId",
+  "panelId",
+  "testSectionId",
+  "priority",
+  "fromDate",
+  "toDate",
+  "sort",
+  "direction",
+];
+
+/**
+ * The query of a printed list: the pending list's filters, search and sort,
+ * without its page (OGC-1807).
+ */
+export const printListQuery = (search) => {
+  const source = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  PRINT_LIST_KEYS.forEach((key) =>
+    source.getAll(key).forEach((value) => kept.append(key, value)),
+  );
+  return kept;
+};
+
+const byLabNumber = (left, right) => {
+  const a = left.accessionNumber || "";
+  const b = right.accessionNumber || "";
+  if (a !== b) return a < b ? -1 : 1;
+  return Number(left.analysisId) - Number(right.analysisId);
+};
+
+/**
+ * Every row of a printed list (OGC-1807 FR-A2): the chosen tests when there
+ * are any, read in groups of {@link PRINT_PAGE_SIZE} and put in lab number
+ * order, else every page of the filtered list in the list's own order. A test
+ * that is no longer pending drops out. Resolves to null when any page fails,
+ * so a partial list is never printed.
+ *
+ * @param fetchPage resolves the parsed answer of one pending tests page query
+ */
+export const loadPrintRows = async (query, chosenIds, fetchPage) => {
+  const valid = (page) => page && Array.isArray(page.items);
+  if (chosenIds && chosenIds.length > 0) {
+    const rows = [];
+    for (let at = 0; at < chosenIds.length; at += PRINT_PAGE_SIZE) {
+      const params = new URLSearchParams();
+      chosenIds
+        .slice(at, at + PRINT_PAGE_SIZE)
+        .forEach((id) => params.append("analysisId", id));
+      params.set("page", "1");
+      params.set("pageSize", String(PRINT_PAGE_SIZE));
+      const page = await fetchPage(params);
+      if (!valid(page)) return null;
+      rows.push(...page.items);
+    }
+    return rows.sort(byLabNumber);
+  }
+  const rows = [];
+  const seen = new Set();
+  let pages = 1;
+  for (let number = 1; number <= pages; number++) {
+    const params = new URLSearchParams(query);
+    params.set("page", String(number));
+    params.set("pageSize", String(PRINT_PAGE_SIZE));
+    const page = await fetchPage(params);
+    if (!valid(page)) return null;
+    if (number === 1) {
+      pages = Math.max(1, Math.ceil(Number(page.total || 0) / PRINT_PAGE_SIZE));
+    }
+    page.items.forEach((row) => {
+      if (seen.has(row.analysisId)) return;
+      seen.add(row.analysisId);
+      rows.push(row);
+    });
+  }
+  return rows;
+};

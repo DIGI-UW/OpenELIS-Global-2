@@ -13,17 +13,15 @@ import {
 import { Printer } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useParams } from "react-router-dom";
-import {
-  convertAlphaNumLabNumForDisplay,
-  getFromOpenElisServer,
-} from "../../utils/Utils";
+import { getFromOpenElisServer } from "../../utils/Utils";
 import { BATCH_ENDPOINT, formatDateTime } from "./batchWorkplanUtils";
+import WorkplanPrintTable from "./WorkplanPrintTable";
 import "../wpStyle.css";
 
 /**
  * The printable workplan of a released batch (OGC-427 FR-WG-002): what it runs
  * with, the QC it was released on and the NCE an override raised, then the
- * tests to run.
+ * tests to run, laid out by the Workplan print settings (OGC-1807).
  */
 export default function BatchWorkplanPrint() {
   const intl = useIntl();
@@ -174,48 +172,7 @@ export default function BatchWorkplanPrint() {
           values={{ count: batch.itemCount }}
         />
       </h3>
-      <Table size="sm">
-        <TableHead>
-          <TableRow>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.column.labNumber" />
-            </TableHeader>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.column.patient" />
-            </TableHeader>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.column.test" />
-            </TableHeader>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.column.sampleType" />
-            </TableHeader>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.column.priority" />
-            </TableHeader>
-            <TableHeader>
-              <FormattedMessage id="workplan.batch.print.result" />
-            </TableHeader>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {(batch.items || []).map((item) => (
-            <TableRow key={item.analysisId}>
-              <TableCell>
-                {convertAlphaNumLabNumForDisplay(item.accessionNumber)}
-              </TableCell>
-              <TableCell>{item.patientName}</TableCell>
-              <TableCell>{item.testName}</TableCell>
-              <TableCell>{item.sampleType}</TableCell>
-              <TableCell>
-                {item.priority && (
-                  <FormattedMessage id={`sample.priority.${item.priority}`} />
-                )}
-              </TableCell>
-              <TableCell className="batch-workplan-print__blank" />
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <WorkplanPrintTable rows={batch.items || []} />
     </div>
   );
 }

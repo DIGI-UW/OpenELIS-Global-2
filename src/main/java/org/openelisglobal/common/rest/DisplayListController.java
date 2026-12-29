@@ -512,6 +512,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.SUBJECT_ON_WORKPLAN));
         configs.put(Property.NEXT_VISIT_DATE_ON_WORKPLAN.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.NEXT_VISIT_DATE_ON_WORKPLAN));
+        configs.put(Property.RESULTS_ON_WORKPLAN.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.RESULTS_ON_WORKPLAN));
         configs.put(Property.configurationName.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName));
         configs.put(Property.REQUIRE_LAB_UNIT_AT_LOGIN.toString(),

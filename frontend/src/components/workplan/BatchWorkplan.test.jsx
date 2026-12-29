@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route } from "react-router-dom";
 import messages from "../../languages/en.json";
 import BatchWorkplan from "./BatchWorkplan";
 import {
@@ -21,14 +21,29 @@ vi.mock("../utils/Utils", () => ({
   putToOpenElisServerFullResponse: vi.fn(),
 }));
 
-const renderWithIntl = () =>
+const renderWithIntl = (entry = "/Workplan") =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <IntlProvider locale="en" messages={messages}>
         <BatchWorkplan />
+        <Route
+          path="*"
+          render={({ location }) => (
+            <output data-testid="location">
+              {`${location.pathname}${location.search} ${JSON.stringify(
+                location.state ?? null,
+              )}`}
+            </output>
+          )}
+        />
       </IntlProvider>
     </MemoryRouter>,
   );
+
+const pendingPageCalls = () =>
+  getFromOpenElisServer.mock.calls
+    .map(([url]) => url)
+    .filter((url) => url.includes("pending-tests/page"));
 
 const pending = [
   {
@@ -379,5 +394,83 @@ describe("BatchWorkplan", () => {
         expect.any(Function),
       ),
     );
+  });
+
+  describe("OGC-1807 printed list and address presets", () => {
+    it("presets the filters from the address and drops what is not an id", async () => {
+      renderWithIntl("/Workplan?testSectionId=5&priority=STAT&testId=abc");
+      await screen.findByText("DEV-001");
+
+      expect(pendingPageCalls()[0]).toBe(
+        "/rest/batch-workplans/pending-tests/page?page=1&pageSize=20&testSectionId=5&priority=STAT",
+      );
+      fireEvent.click(screen.getByRole("combobox", { name: /Lab Unit/ }));
+      expect(
+        await screen.findByRole("option", { name: "Hematology" }),
+      ).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("presets the search from the address", async () => {
+      renderWithIntl("/Workplan?search=glucose");
+
+      expect(await screen.findByText("DEV-002")).toBeInTheDocument();
+      expect(screen.queryByText("DEV-001")).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Search")).toHaveValue("glucose");
+      expect(pendingPageCalls()[0]).toBe(
+        "/rest/batch-workplans/pending-tests/page?page=1&pageSize=20&search=glucose",
+      );
+    });
+
+    it("asks for the whole pool when the address presets nothing", async () => {
+      renderWithIntl("/Workplan");
+      await screen.findByText("DEV-001");
+
+      expect(pendingPageCalls()[0]).toBe(
+        "/rest/batch-workplans/pending-tests/page?page=1&pageSize=20",
+      );
+    });
+
+    it("prints every filtered test when none is selected", async () => {
+      renderWithIntl("/Workplan?testSectionId=5");
+      await screen.findByText("DEV-001");
+
+      fireEvent.click(screen.getByRole("button", { name: "Print list (2)" }));
+
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        "/Workplan/print?testSectionId=5 null",
+      );
+    });
+
+    it("prints only the selected tests when some are selected", async () => {
+      renderWithIntl();
+      fireEvent.click(await screen.findByLabelText("Select DEV-002"));
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Print list (1 selected)" }),
+      );
+
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        '/Workplan/print {"analysisIds":["12"]}',
+      );
+    });
+
+    it("offers no printed list when nothing is pending", async () => {
+      const pageOf = getFromOpenElisServer.getMockImplementation();
+      getFromOpenElisServer.mockImplementation((url, callback) =>
+        url.includes("pending-tests/page")
+          ? pageOf(url, (res) => callback({ ...res, items: [], total: 0 }))
+          : pageOf(url, callback),
+      );
+      renderWithIntl();
+
+      await waitFor(() =>
+        expect(
+          screen.getByText(messages["workplan.batch.pending.empty"]),
+        ).toBeInTheDocument(),
+      );
+      expect(
+        screen.getByRole("button", { name: "Print list (0)" }),
+      ).toBeDisabled();
+    });
   });
 });

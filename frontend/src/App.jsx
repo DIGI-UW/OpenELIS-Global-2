@@ -119,6 +119,7 @@ import Aliquot from "./components/sample/Aliquot";
 import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import WorkplanPrintList from "./components/workplan/batch/WorkplanPrintList";
 import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
@@ -1659,6 +1660,12 @@ export default function App() {
                   path="/Workplan"
                   exact
                   render={() => <BatchWorkplan />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
+                  path="/Workplan/print"
+                  exact
+                  render={() => <WorkplanPrintList />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
