@@ -188,7 +188,9 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        action === "start" && panelsWithRuns(isolate).has(defaultPanel)
+        (action === "start" && panelsWithRuns(isolate).has(defaultPanel)) ||
+        (action === "assign" &&
+          isolate?.assignments?.some((a) => a.panelId === defaultPanel))
           ? ""
           : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
@@ -1078,15 +1080,22 @@ export default function CaseAstWorkspace({
                 {activeIsolate.panels.map((p) => {
                   const taken =
                     draft.action === "start" && takenPanels.has(p.id);
+                  const assigned =
+                    draft.action === "assign" &&
+                    activeIsolate.assignments.some((a) => a.panelId === p.id);
                   return (
                     <SelectItem
                       key={p.id}
                       value={p.id}
-                      disabled={taken}
+                      disabled={taken || assigned}
                       text={
-                        taken
+                        taken || assigned
                           ? intl.formatMessage(
-                              { id: "microbiology.ast.panelHasRun" },
+                              {
+                                id: taken
+                                  ? "microbiology.ast.panelHasRun"
+                                  : "microbiology.ast.panelAssigned",
+                              },
                               { panel: p.label },
                             )
                           : p.label

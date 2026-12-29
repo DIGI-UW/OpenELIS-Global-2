@@ -181,6 +181,34 @@ it.each(["IN_PROGRESS", "REVIEWED"])(
     ).toBeEnabled();
   },
 );
+it("does not offer to add a panel the isolate already has", async () => {
+  const data = workspace();
+  data.isolates[0].panels = [
+    { id: "p1", label: "Gram-negative v1" },
+    { id: "p2", label: "Urine v1" },
+  ];
+  data.isolates[0].assignments = [
+    { panelId: "p1", provenance: "ORGANISM_DEFAULT" },
+  ];
+  show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.assign") }),
+  );
+  const panel = within(screen.getByRole("dialog")).getByLabelText(
+    new RegExp(`^${t("panel")}`),
+  );
+  expect(
+    within(panel).getByRole("option", { name: /Gram-negative/ }),
+  ).toBeDisabled();
+  expect(within(panel).getByRole("option", { name: "Urine v1" })).toBeEnabled();
+  expect(panel).toHaveValue("");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: t("save"),
+      exact: true,
+    }),
+  ).toBeDisabled();
+});
 it("starts a run with no technique chosen and keeps Save off until one is", async () => {
   const { modal, indication, save } = await startDialog(
     "ORGANISM_DEFAULT",
