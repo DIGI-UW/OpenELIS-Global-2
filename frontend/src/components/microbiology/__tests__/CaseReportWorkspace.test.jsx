@@ -160,6 +160,22 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
+it("names the site of infection an interpretation's breakpoint is for", async () => {
+  const data = report();
+  const [ampicillin] = data.isolates[0].susceptibilities;
+  data.isolates[0].susceptibilities = [
+    { ...ampicillin, breakpointSiteOfInfection: "Intravenous" },
+    { ...ampicillin, antibioticId: "b" },
+  ];
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(
+    within(rows[1]).getByText("Susceptible (Intravenous)"),
+  ).toBeInTheDocument();
+  expect(within(rows[2]).getByText("Susceptible")).toBeInTheDocument();
+});
 it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
   show(undefined, undefined, {
     ...report(),

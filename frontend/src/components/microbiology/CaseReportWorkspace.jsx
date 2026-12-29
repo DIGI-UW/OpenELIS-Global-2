@@ -146,6 +146,8 @@ export function MicrobiologyReportBlock({ report }) {
                           </TableCell>
                           <TableCell>
                             {t(`interpretation.${row.interpretation}`)}
+                            {row.breakpointSiteOfInfection &&
+                              ` (${row.breakpointSiteOfInfection})`}
                             {row.manualInterpretation && " †"}
                           </TableCell>
                           <TableCell>

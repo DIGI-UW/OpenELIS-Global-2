@@ -18,6 +18,7 @@ public class MicroAstReadingForm {
     public String rawText;
     public String interpretation;
     public String breakpointRuleId;
+    public String breakpointSiteOfInfection;
     public String source;
     public String matchedBy;
     public String units;

@@ -39,7 +39,8 @@ public final class MicroPatientReportRows {
             for (var row : isolate.susceptibilities()) {
                 String indication = row.clinicalContext() == null ? ""
                         : message("clinicalContext." + row.clinicalContext());
-                String interpretation = message("interpretation." + row.interpretation());
+                String interpretation = message("interpretation." + row.interpretation())
+                        + (row.breakpointSiteOfInfection() == null ? "" : " (" + row.breakpointSiteOfInfection() + ")");
                 String standard = row.standard() + " " + row.version()
                         + (indication.isEmpty() ? "" : " - " + indication);
                 if (row.manualInterpretation()) {

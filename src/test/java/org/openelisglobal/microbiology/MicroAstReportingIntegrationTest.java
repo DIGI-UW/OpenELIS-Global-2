@@ -157,6 +157,32 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void theReportSaysWhichIndicationEachInterpretationsBreakpointIsFor() {
+        var rule = rules.getAll().stream().filter(r -> drugB.equals(r.getAntibioticId())).findFirst().orElseThrow();
+        rule.setSiteOfInfection("Intravenous");
+        rules.update(rule);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        var overridden = rules.get(readings.get(entered.get(0).getId()).orElseThrow().getBreakpointRuleId())
+                .orElseThrow();
+        overridden.setSiteOfInfection("Intravenous");
+        rules.update(overridden);
+        ast.overrideReading(entered.get(0).getId(), MicroAstInterpretation.RESISTANT, "Local SOP", validator);
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var report = reports.preview(c.getId());
+
+        var byAgent = report.isolates.get(0).susceptibilities().stream().collect(java.util.stream.Collectors.toMap(
+                org.openelisglobal.microbiology.form.MicroPatientReportForm.Susceptibility::antibioticId, s -> s));
+        assertEquals("Intravenous", byAgent.get(drugB).breakpointSiteOfInfection());
+        assertNull(byAgent.get(reference.antibiotic().getId()).breakpointSiteOfInfection());
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .anyMatch(row -> row.isGrid() && "Susceptible (Intravenous)".equals(row.getInterpretation())));
+    }
+
+    @Test
     public void issuedAstReportIncludesPendingAnchorOnceAndUsesCaseOwningUnitForAccess() {
         var source = em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId());
         var test = fixtures.createCatalogTest();
