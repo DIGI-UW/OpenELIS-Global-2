@@ -34,7 +34,6 @@ import org.openelisglobal.analyte.valueholder.Analyte;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
-import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -486,44 +485,7 @@ public class TestReflexUtil {
     }
 
     private Boolean applyNumericRelationRulesForReflex(TestReflex reflexTest, Result result) {
-        if (reflexTest.getRelation() == null) {
-            return false;
-        }
-        // a blanked value (e.g. a rejected result, OGC-1023) or one that is not a
-        // plain number ("<5") can trigger nothing —
-        // parsing it would throw and fail the whole save
-        if (!BoundedDecimal.isBoundedDecimal(StringUtils.trimToEmpty(result.getValue()))
-                || GenericValidator.isBlankOrNull(reflexTest.getNonDictionaryValue())) {
-            return false;
-        }
-        boolean rangeKnown = result.getMinNormal() != null && result.getMaxNormal() != null;
-        switch (reflexTest.getRelation()) {
-        case EQUALS:
-            return Double.valueOf(reflexTest.getNonDictionaryValue()).equals(Double.valueOf(result.getValue()));
-        case NOT_EQUALS:
-            return !(Double.valueOf(reflexTest.getNonDictionaryValue()).equals(Double.valueOf(result.getValue())));
-        case GREATER_THAN:
-            return Double.valueOf(reflexTest.getNonDictionaryValue()) < Double.valueOf(result.getValue());
-        case LESS_THAN:
-            return Double.valueOf(reflexTest.getNonDictionaryValue()) > Double.valueOf(result.getValue());
-        case GREATER_THAN_OR_EQUAL:
-            return Double.valueOf(reflexTest.getNonDictionaryValue()) <= Double.valueOf(result.getValue());
-        case LESS_THAN_OR_EQUAL:
-            return Double.valueOf(reflexTest.getNonDictionaryValue()) >= Double.valueOf(result.getValue());
-        case INSIDE_NORMAL_RANGE:
-            return rangeKnown && Double.valueOf(result.getValue()) >= result.getMinNormal()
-                    && Double.valueOf(result.getValue()) <= result.getMaxNormal();
-        case OUTSIDE_NORMAL_RANGE:
-            return rangeKnown && !(Double.valueOf(result.getValue()) >= result.getMinNormal()
-                    && Double.valueOf(result.getValue()) <= result.getMaxNormal());
-        case BETWEEN:
-            String value1 = reflexTest.getNonDictionaryValue().split("-")[0];
-            String value2 = reflexTest.getNonDictionaryValue().split("-")[1];
-            return Double.valueOf(result.getValue()) >= Double.valueOf(value1)
-                    && Double.valueOf(result.getValue()) <= Double.valueOf(value2);
-        default:
-            return false;
-        }
+        return ReflexNumericRuleEvaluator.matches(reflexTest, result);
     }
 
     private Boolean applyTextRelationRulesForReflex(TestReflex reflexTest, Result result) {
