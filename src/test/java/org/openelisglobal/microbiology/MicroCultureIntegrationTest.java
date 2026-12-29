@@ -879,6 +879,30 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aColonyCountWhoseVocabularyEntryIsGoneDoesNotBreakThePatientReport() {
+        ensureVocabulary("Culture quantity", "Heavy");
+        var culture = create();
+        var read = new MicroCultureRequestForm();
+        read.readingId = code("Culture reading", 0);
+        read.quantityId = dictionaries.getDictionaryEntryByNameAndCategoryName("Heavy", "Culture quantity").getId();
+        read.note = "gone";
+        service.act(microCase.getId(), culture.id, "reading", read, actor);
+        em.createQuery("update MicroCultureReading set quantityId = '999999999' where note = 'gone'").executeUpdate();
+        var growth = new MicroCultureRequestForm();
+        growth.outcome = "GROWTH";
+        service.act(microCase.getId(), culture.id, "outcome", growth, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .filter(line -> line.startsWith(culture.containerIdentifier + ":")).toList();
+
+        assertEquals(1, lines.size());
+        assertFalse(lines.get(0), lines.get(0).contains("Colony count"));
+    }
+
+    @Test
     public void aCultureReadScantThenSetToNoGrowthPrintsNoColonyCount() {
         ensureVocabulary("Culture quantity", "Scant");
         var culture = create();
