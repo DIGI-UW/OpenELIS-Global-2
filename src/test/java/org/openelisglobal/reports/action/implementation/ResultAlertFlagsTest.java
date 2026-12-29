@@ -67,6 +67,33 @@ public class ResultAlertFlagsTest {
     }
 
     @Test
+    public void comparatorLettersRequireTheWholeIntervalToBeOutsideTheRange() {
+        ResultLimit range = componentRange(10d, 20d);
+        range.setLowCritical(5d);
+        range.setHighCritical(25d);
+        assertEquals("B", ResultAlertFlags.componentLetter(range, "N", "<10"));
+        assertEquals("E", ResultAlertFlags.componentLetter(range, "N", " > 2×10¹ "));
+        assertEquals("B", ResultAlertFlags.componentLetter(range, "N", "<=9"));
+        assertEquals("E", ResultAlertFlags.componentLetter(range, "N", ">=21"));
+        assertEquals("BB", ResultAlertFlags.componentLetter(range, "N", "<5"));
+        assertEquals("EE", ResultAlertFlags.componentLetter(range, "N", ">25"));
+        assertEquals("B", ResultAlertFlags.componentLetter(range, "N", "<=5"));
+        assertEquals("E", ResultAlertFlags.componentLetter(range, "N", ">=25"));
+        for (String value : new String[] { "<=10", ">=20", "<15", ">15", ">4", "<30", ">", "<NaN" }) {
+            assertEquals(value, "", ResultAlertFlags.componentLetter(range, "N", value));
+        }
+    }
+
+    @Test
+    public void comparatorEndpointsAreNotRoundedOntoTheBound() {
+        ResultLimit range = componentRange(10d, 20d);
+        assertEquals("", ResultAlertFlags.componentLetter(range, "N", "<10.0000000000000001"));
+        assertEquals("", ResultAlertFlags.componentLetter(range, "N", ">19.9999999999999999"));
+        assertEquals("B", ResultAlertFlags.componentLetter(range, "N", "<=9.99999999999999999"));
+        assertEquals("E", ResultAlertFlags.componentLetter(range, "N", ">=20.0000000000000001"));
+    }
+
+    @Test
     public void componentLetter_criticalBeatsNormal() {
         ResultLimit range = componentRange(22d, 32d);
         range.setHighCritical(40d);
