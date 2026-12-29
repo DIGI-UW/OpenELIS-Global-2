@@ -21,7 +21,9 @@ public record AnalyzerMappingView(String analyzerId, String profileId, int profi
 
     /**
      * One record of the mapping. On a main record, {@code enabled} says whether
-     * this instrument runs the assay.
+     * this instrument runs the assay. {@code declared} says whether the profile
+     * declares the record; a code the analyzer sent or a saved row the profile no
+     * longer has is not declared.
      */
     public record TestRow(String sourceRowKey, String rawCode, List<String> aliases, String testNameHint, String loinc,
             String unit, String resultType, List<Coding> codings, AnalyzerMappingState mappingState,
@@ -29,7 +31,7 @@ public record AnalyzerMappingView(String analyzerId, String profileId, int profi
             AnalyzerMappingCatalogService.TestOption selectedTest,
             AnalyzerMappingCatalogService.TestOption suggestedTest, AnalyzerUnresolvedReason unresolvedReason,
             List<ResultRow> results, String subIdentity, String callComponentId, String componentCode,
-            String callComponentCode, boolean enabled, List<ReceivedValue> receivedValues) {
+            String callComponentCode, boolean enabled, List<ReceivedValue> receivedValues, boolean declared) {
 
         public TestRow {
             aliases = aliases == null ? List.of() : List.copyOf(aliases);

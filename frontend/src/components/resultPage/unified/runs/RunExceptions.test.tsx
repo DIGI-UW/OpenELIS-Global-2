@@ -127,6 +127,19 @@ describe("RunExceptions (OGC-1200 FR-E4)", () => {
     );
   });
 
+  it("opens the mapping on the record of a code that reports several", () => {
+    expect(
+      mapNowUrl(7, {
+        analyzerId: "9",
+        focusTest: "HIVVL",
+        focusSubIdentity: "HIV-1&Ct",
+        focusValue: "38.4",
+      }),
+    ).toBe(
+      "/analyzers/9/mapping?returnTo=%2FResults%3Frun%3D7&focusTest=HIVVL&focusSubIdentity=HIV-1%26Ct&focusValue=38.4",
+    );
+  });
+
   it("finds the order by the start of its lab number, says where the test stands on each, and matches the values to it with a reason", async () => {
     vi.useFakeTimers();
     const onResolved = vi.fn();
