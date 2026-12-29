@@ -54,7 +54,8 @@ public class AsyncNotificationDispatcher {
      * {@link #dispatch(RemoteNotification, String, String, NotificationRecipientType, String, String)},
      * for the recipient given: its kind, the name Sent Messages shows, the record a
      * resend goes back to, and a skip reason that writes the row as Skipped instead
-     * of queuing it.
+     * of queuing it. A message to the patient is the rule's instruction, never the
+     * alert, so its row carries its own event.
      */
     public void dispatch(RemoteNotification notification, String ruleName, String accession,
             DeliveryRecipient recipient, String sysUserId) {
@@ -62,9 +63,11 @@ public class AsyncNotificationDispatcher {
             return;
         }
         DeliveryRecipient to = recipient == null ? DeliveryRecipient.typedAddress() : recipient;
-        DeliveryRequest request = new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT")
-                .setRuleName(ruleName).setReferenceAccession(accession)
-                .setRecipientType(to.type() == null ? NotificationRecipientType.TYPED_ADDRESS : to.type())
+        NotificationRecipientType type = to.type() == null ? NotificationRecipientType.TYPED_ADDRESS : to.type();
+        DeliveryRequest request = new DeliveryRequest().setProduct(Product.ALERT)
+                .setEventCode(type == NotificationRecipientType.PATIENT ? DeliveryRequest.PATIENT_INSTRUCTION_EVENT
+                        : DeliveryRequest.ALERT_EVENT)
+                .setRuleName(ruleName).setReferenceAccession(accession).setRecipientType(type)
                 .setRecipientRefId(to.refId()).setSubject(notification.getSubject())
                 .setMessage(notification.getMessage()).setSentByUserId(sysUserId).setSkipReason(to.skipReason());
         if (notification instanceof EmailNotification email) {
