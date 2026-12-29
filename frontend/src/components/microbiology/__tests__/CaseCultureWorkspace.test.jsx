@@ -1190,6 +1190,32 @@ it("a subculture of a culture done at a reference laboratory defaults to that la
     ),
   );
 });
+it("choosing another reference laboratory clears the previous laboratory's number", async () => {
+  const service = api([
+    { ...row, performingLabId: "7", referenceLabNumber: "QM-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue({
+    referralOrganizations: [
+      { id: "7", value: "QMRL" },
+      { id: "8", value: "NRL" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const lab = dialog.getByLabelText(
+    messages["order.tests.testedElsewhere.lab"],
+  );
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  fireEvent.change(lab, { target: { value: "8" } });
+  expect(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("");
+});
 it("records a different performing laboratory for a culture", async () => {
   const service = api();
   service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);

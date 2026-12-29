@@ -23,12 +23,7 @@ export default function PerformingLabFields({
         labelText={t("order.tests.testedElsewhere.lab")}
         value={labId}
         onChange={(e) =>
-          onChange({
-            performingLabId: e.target.value,
-            referenceLabNumber: e.target.value
-              ? value?.referenceLabNumber || ""
-              : "",
-          })
+          onChange({ performingLabId: e.target.value, referenceLabNumber: "" })
         }
       >
         <SelectItem value="" text={t("label.locations.thisLab.title")} />
