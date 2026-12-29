@@ -25,6 +25,7 @@ import {
 import { NotificationContext } from "../../../layout/Layout";
 import { NotificationKinds } from "../../../common/CustomNotification";
 import { TRIGGER_DESCRIPTORS } from "../descriptors";
+import { disclosesResult } from "../../testNotificationConfigMenu/patientNoticeDisclosure";
 
 // Substitute `[token]` placeholders in `template` with values from `sampleValues`.
 // Tokens not present in `sampleValues` are rendered blank — matches the runtime
@@ -118,9 +119,7 @@ export default function TemplatesTab() {
           addNotification({
             kind: NotificationKinds.success,
             title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({
-              id: "notification.user.post.save.success",
-            }),
+            message: intl.formatMessage({ id: "save.success" }),
           });
         } else if (
           res &&
@@ -352,6 +351,21 @@ export default function TemplatesTab() {
                         <FormattedMessage id="notificationtrigger.templates.body.help" />
                       </p>
 
+                      {type === "TEST_RESULT" && disclosesResult(tpl) && (
+                        <InlineNotification
+                          kind="warning"
+                          lowContrast
+                          hideCloseButton
+                          data-testid="patient-notice-disclosure-warning"
+                          title={intl.formatMessage({
+                            id: "testnotification.disclosure.title",
+                          })}
+                          subtitle={intl.formatMessage({
+                            id: "notificationtrigger.templates.testresult.disclosure",
+                          })}
+                        />
+                      )}
+
                       <Tile
                         light
                         style={{
@@ -453,15 +467,19 @@ export default function TemplatesTab() {
                           </Tile>
                         ))}
                       </div>
-                      <p
-                        style={{
-                          color: "#6f6f6f",
-                          fontSize: "0.75rem",
-                          marginTop: "0.75rem",
-                        }}
-                      >
-                        <FormattedMessage id="notificationtrigger.templates.mergefields.optionalnote" />
-                      </p>
+                      {(tpl.availableVariables || []).some(
+                        (v) => v.token === "expectedReturn",
+                      ) && (
+                        <p
+                          style={{
+                            color: "#6f6f6f",
+                            fontSize: "0.75rem",
+                            marginTop: "0.75rem",
+                          }}
+                        >
+                          <FormattedMessage id="notificationtrigger.templates.mergefields.optionalnote" />
+                        </p>
+                      )}
                     </Column>
                   </Grid>
                 </TabPanel>
