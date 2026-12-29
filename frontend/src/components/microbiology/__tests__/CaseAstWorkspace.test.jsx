@@ -1070,6 +1070,18 @@ it.each([
     "AST_PANEL_ALREADY_ACTIVE",
     "This isolate already has a run on this panel. Repeat or cancel that run instead of starting another.",
   ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB",
+    "Choose an active reference laboratory from the list.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+    "Choose the reference laboratory this lab number belongs to.",
+  ],
+  [
+    "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+    "Keep the reference laboratory number to 80 characters or fewer.",
+  ],
 ])("explains a run refused with %s", async (code, text) => {
   const service = show(defaultChanged());
   service.astAction.mockRejectedValue({ response: { message: code } });

@@ -468,6 +468,38 @@ it("says to record the sender identification when an isolate of a received tube 
   ).toBeVisible();
 });
 
+it.each([
+  [
+    "MICROBIOLOGY_ISOLATE_REFERRING_AST",
+    "Check the referring laboratory's results: list each agent once with an interpretation, and keep values to 8 digits before and 4 after the decimal point.",
+  ],
+  [
+    "MICROBIOLOGY_ISOLATE_TEXT",
+    "A required text field is empty or a text field is too long. Check the form and save again.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB",
+    "Choose an active reference laboratory from the list.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+    "Choose the reference laboratory this lab number belongs to.",
+  ],
+  [
+    "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+    "Keep the reference laboratory number to 80 characters or fewer.",
+  ],
+])("explains a save the server refused with %s", async (code, text) => {
+  const service = api();
+  service.isolateAction.mockRejectedValue({
+    response: { status: 400, message: code },
+  });
+  show(service);
+  const fields = await identify();
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  expect(await fields.findByText(text)).toBeVisible();
+});
+
 it("requires a reason and valid confidence before submitting a versioned reidentification", async () => {
   const service = api([
     {
