@@ -186,7 +186,12 @@ const ReferenceDataPage = ({ definition, query, setQuery }) => {
   };
 
   const toggleActive = async (row) => {
-    await setReferenceActive(definition.resource, row.id, !row.active);
+    try {
+      await setReferenceActive(definition.resource, row.id, !row.active);
+    } catch (requestError) {
+      setError(requestError.message);
+      return;
+    }
     setNotice(
       intl.formatMessage({
         id: row.active

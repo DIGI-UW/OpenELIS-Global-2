@@ -42,6 +42,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
+import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
 import org.openelisglobal.microbiology.valueholder.MicroCulturePurposeEntry;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
@@ -626,6 +627,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
             purpose.setCode(code);
         } else {
             purpose = culturePurpose(id);
+            requireDefaultStaysActive(purpose, request.active);
             if (!name.equals(purpose.getDisplayName())) {
                 purpose.setDisplayKey(null);
             }
@@ -649,10 +651,19 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     public MicroCulturePurposeAdminForm setCulturePurposeActive(String id, boolean active, String actorId) {
         requireActor(actorId);
         MicroCulturePurposeEntry purpose = culturePurpose(id);
+        requireDefaultStaysActive(purpose, active);
         purpose.setIsActive(active ? "Y" : "N");
         purpose.setSysUserId(actorId);
         culturePurposeDAO.update(purpose);
         return toCulturePurposeForm(purpose);
+    }
+
+    private static void requireDefaultStaysActive(MicroCulturePurposeEntry purpose, boolean active) {
+        if (!active && (purpose.getCode().equals(MicroCulturePurpose.defaultFor(false))
+                || purpose.getCode().equals(MicroCulturePurpose.defaultFor(true)))) {
+            throw new IllegalArgumentException(
+                    "New cases are given this purpose when none is chosen, so it cannot be made unavailable");
+        }
     }
 
     private MicroCulturePurposeEntry culturePurpose(String id) {
