@@ -44,6 +44,7 @@ import { FlagChip } from "../resultPage/unified/flags";
 import { normalizeScientificNotation } from "../resultPage/scientificNotation";
 import { getFromOpenElisServer } from "../utils/Utils";
 import { routedScope } from "./MicrobiologyRoutes";
+import { useOnline } from "./OfflineNotice";
 
 function valid(row) {
   if (!row.resultValue) return true;
@@ -86,6 +87,7 @@ function hasResult(row) {
 
 function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
   const intl = useIntl();
+  const online = useOnline();
   const t = (id) => intl.formatMessage({ id });
   const mounted = useRef(true);
   useLayoutEffect(
@@ -241,6 +243,7 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
       <Button
         disabled={
           saving ||
+          !online ||
           external !== test.testedElsewhere ||
           (external &&
             (performer?.id !==
@@ -303,7 +306,7 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
       )}
       <Button
         kind="secondary"
-        disabled={saving || (external && (!performer || !date))}
+        disabled={saving || !online || (external && (!performer || !date))}
         onClick={() => submit(true)}
       >
         {t("microbiology.testing.saveProvenance")}
@@ -346,6 +349,7 @@ export default function CaseTestingWorkspace({
   const labTimestamp = useLabTimestamp();
   const { formatIsoDate } = useSiteDateFormat();
   const t = (id, values) => intl.formatMessage({ id }, values);
+  const online = useOnline();
   const [tests, setTests] = useState([]);
   const [timeline, setTimeline] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -424,13 +428,15 @@ export default function CaseTestingWorkspace({
     service
       .getIsolates(detail.id)
       .then((data) => {
-        if (live)
+        if (live) {
           setAuxiliaryIsolates(
             data.isolates.map((i) => ({ ...i, isolateLabel: i.label })),
           );
+          setError((current) => (current === "isolates" ? false : current));
+        }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("isolates");
       });
     return () => {
       live = false;
@@ -459,10 +465,11 @@ export default function CaseTestingWorkspace({
         if (live) {
           setTests(data);
           setTimeline(history);
+          setError((current) => (current === "tests" ? false : current));
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("tests");
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -492,9 +499,10 @@ export default function CaseTestingWorkspace({
         if (!mounted.current) return;
         setTests(data);
         setTimeline(history);
+        setError((current) => (current === "tests" ? false : current));
       })
       .catch(() => {
-        if (mounted.current) setError(true);
+        if (mounted.current) setError("tests");
       });
   };
   const addTests = async () => {
@@ -679,7 +687,9 @@ export default function CaseTestingWorkspace({
                             test: test.testName,
                           })}
                           disabled={
-                            test.selfValidationBlocked || !test.canValidate
+                            test.selfValidationBlocked ||
+                            !test.canValidate ||
+                            !online
                           }
                           ariaDescribedBy={
                             test.selfValidationBlocked
@@ -733,7 +743,11 @@ export default function CaseTestingWorkspace({
       {error && (
         <InlineNotification
           kind="error"
-          title={t("microbiology.testing.saveError")}
+          title={t(
+            ["isolates", "tests"].includes(error)
+              ? "microbiology.case.loadError"
+              : "microbiology.testing.saveError",
+          )}
           hideCloseButton
         />
       )}
@@ -988,6 +1002,7 @@ export default function CaseTestingWorkspace({
                           onClick={addTests}
                           disabled={
                             adding ||
+                            !online ||
                             !(
                               placement === "CULTURE"
                                 ? [cultureSource].filter(Boolean)
@@ -1076,7 +1091,10 @@ export default function CaseTestingWorkspace({
                 checked={sendWithResult}
                 onChange={(_, { checked }) => setSendWithResult(checked)}
               />
-              <Button disabled={noting || !note.trim()} onClick={addNote}>
+              <Button
+                disabled={noting || !note.trim() || !online}
+                onClick={addNote}
+              >
                 {t("microbiology.testing.saveNote")}
               </Button>
             </>

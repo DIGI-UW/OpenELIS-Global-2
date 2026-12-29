@@ -13,6 +13,7 @@ import {
 import { useIntl } from "react-intl";
 import MicrobiologyService from "./MicrobiologyService";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
+import { useOnline } from "./OfflineNotice";
 import SearchableSelect from "../common/SearchableSelect";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 
@@ -44,6 +45,7 @@ const CaseNonconformancePanel = ({
   onCancel,
 }) => {
   const intl = useIntl();
+  const online = useOnline();
   const lostMode = mode === "mark-lost";
   const [categories, setCategories] = useState([]);
   const [reportingUnits, setReportingUnits] = useState([]);
@@ -54,6 +56,8 @@ const CaseNonconformancePanel = ({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [configurationLoadFailed, setConfigurationLoadFailed] = useState(false);
+  const [retestLoadFailed, setRetestLoadFailed] = useState(false);
   const [astRuns, setAstRuns] = useState([]);
   const [antibiotics, setAntibiotics] = useState([]);
   const [loadingRetest, setLoadingRetest] = useState(false);
@@ -113,11 +117,7 @@ const CaseNonconformancePanel = ({
       })
       .catch(() => {
         if (active) {
-          setError(
-            intl.formatMessage({
-              id: "microbiology.nce.configurationLoadError",
-            }),
-          );
+          setConfigurationLoadFailed(true);
         }
       })
       .finally(() => {
@@ -131,6 +131,7 @@ const CaseNonconformancePanel = ({
   }, [intl, lostMode, service]);
 
   useEffect(() => {
+    setRetestLoadFailed(false);
     if (lostMode || form.disposition !== "RETEST") {
       return;
     }
@@ -159,9 +160,7 @@ const CaseNonconformancePanel = ({
       })
       .catch(() => {
         if (active) {
-          setError(
-            intl.formatMessage({ id: "microbiology.nce.retestLoadError" }),
-          );
+          setRetestLoadFailed(true);
         }
       })
       .finally(() => {
@@ -271,6 +270,24 @@ const CaseNonconformancePanel = ({
               id: "microbiology.nce.lostTypeMissing",
             })}
           />
+        )}
+        {[
+          [configurationLoadFailed, "microbiology.nce.configurationLoadError"],
+          [retestLoadFailed, "microbiology.nce.retestLoadError"],
+        ].map(
+          ([failed, id]) =>
+            failed && (
+              <InlineNotification
+                key={id}
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title={intl.formatMessage({
+                  id: "microbiology.case.loadError",
+                })}
+                subtitle={intl.formatMessage({ id })}
+              />
+            ),
         )}
         {error && (
           <InlineNotification
@@ -525,6 +542,7 @@ const CaseNonconformancePanel = ({
             disabled={
               loading ||
               saving ||
+              !online ||
               loadingRetest ||
               lostConfigurationMissing ||
               retestSelectionMissing

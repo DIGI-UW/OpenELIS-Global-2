@@ -1,3 +1,10 @@
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 vi.mock("../../esignature/api", async () => ({
   ...(await vi.importActual("../../esignature/api")),
   isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
@@ -24,6 +31,8 @@ import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import AmendmentHistoryPanel from "../AmendmentHistoryPanel";
+import MicrobiologyService from "../MicrobiologyService";
+import { getFromOpenElisServer } from "../../utils/Utils";
 import { executeSignature, isEsigEnabled } from "../../esignature/api";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
@@ -344,4 +353,52 @@ it("calls a partial report version Partial", async () => {
   renderPanel({ service });
   expect(await screen.findByText("Partial")).toBeInTheDocument();
   expect(screen.queryByText("Preliminary")).not.toBeInTheDocument();
+});
+it("keeps Open amendment disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    renderPanel({ service: baseService() });
+    const openButton = await screen.findByRole("button", {
+      name: "Open amendment",
+    });
+    await userEvent.type(
+      screen.getByLabelText("Amendment reason"),
+      "Correct organism identification",
+    );
+    expect(openButton).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+it("says the amendment history could not be loaded instead of an action failure", async () => {
+  const service = baseService();
+  service.getCaseAmendments.mockRejectedValue(new Error("offline"));
+  renderPanel({ service });
+  expect(
+    await screen.findByText("Unable to load microbiology case"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.amendment.actionError"]),
+  ).toBeNull();
+});
+
+it("says the amendment history could not be loaded when the server gives no answer", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    renderPanel({ service: MicrobiologyService });
+    expect(
+      await screen.findByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    for (const id of [
+      "microbiology.amendment.none",
+      "microbiology.amendment.noReportVersions",
+    ])
+      expect(screen.queryByText(messages[id])).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });

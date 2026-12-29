@@ -1,17 +1,8 @@
-import MicrobiologyService from "./MicrobiologyService";
+import MicrobiologyService, { read } from "./MicrobiologyService";
 import {
-  getFromOpenElisServer,
   postToOpenElisServerForBlob,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
-const read = (url) =>
-  new Promise((resolve, reject) =>
-    getFromOpenElisServer(url, (data) =>
-      data && typeof data.status !== "number" && !data.error
-        ? resolve(data)
-        : reject(new Error("request failed")),
-    ),
-  );
 export const searchCases = (query) =>
   read(`/rest/microbiology/cases/search?${query}`);
 export const getCase = (id) =>

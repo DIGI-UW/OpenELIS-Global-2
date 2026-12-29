@@ -8,6 +8,15 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseAstWorkspace from "../CaseAstWorkspace";
+import MicrobiologyService from "../MicrobiologyService";
+import { getFromOpenElisServer } from "../../utils/Utils";
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -1464,6 +1473,85 @@ it("words an expert rule override from the rule, not from the stored audit reaso
   expect(
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();
+});
+it("keeps the AST action Save disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    const { indication, save } = await startDialog();
+    fireEvent.change(indication, { target: { value: "MENINGITIS" } });
+    expect(save).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+it("keeps the report ticks and the reset disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    const data = ticks();
+    data.isolates[0].runs[0].orderedAntibiotics[0].reportManual = true;
+    show(data);
+    expect(
+      await screen.findByRole("checkbox", { name: "Report Ampicillin" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: t("action.report-reset") }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+it("says the AST section could not be loaded instead of a save failure", async () => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseAstWorkspace
+        detail={{ id: "c1", canWrite: true, canValidate: true }}
+        service={{
+          getAstWorkspace: vi.fn().mockRejectedValue(new Error("offline")),
+        }}
+      />
+    </IntlProvider>,
+  );
+  expect(
+    await screen.findByText("Unable to load microbiology case"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(t("saveError"))).toBeNull();
+});
+it("says the reagent lots could not be loaded instead of offering none", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    const data = workspace("IN_PROGRESS");
+    data.isolates[0].defaultPanelId = "panel";
+    data.isolates[0].panels = [{ id: "panel", label: "Routine panel" }];
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseAstWorkspace
+          detail={{ id: "c1", canWrite: true, canValidate: true }}
+          service={{
+            ...MicrobiologyService,
+            getAstWorkspace: vi.fn().mockResolvedValue(data),
+          }}
+        />
+      </IntlProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("action.start") }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(messages["microbiology.reagentLots.empty"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });
 it("names a susceptible-dose dependent reading and keeps the override choices to S, I and R", async () => {
   const data = workspace("IN_PROGRESS");

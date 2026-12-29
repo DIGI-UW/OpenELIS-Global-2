@@ -307,6 +307,28 @@ describe("MVP microbiology case workspace", () => {
     await screen.findByText("TB lab");
     expect(screen.queryByText("Culture lab")).toBeNull();
   });
+  test("keeps Transfer case disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      renderPage(
+        <CaseViewShell
+          service={{ getCase: vi.fn().mockResolvedValue(shell) }}
+          caseId="case-1"
+        />,
+      );
+      await screen.findByText("Test Patient");
+      fireEvent.change(screen.getByLabelText("Destination lab unit"), {
+        target: { value: "11" },
+      });
+      expect(
+        screen.getByRole("button", { name: "Transfer case" }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
   test("a completed transfer cannot overwrite a different case after navigation", async () => {
     let finish;
     const service = {

@@ -356,4 +356,20 @@ describe("canonical case workspace", () => {
     expect(scroll.mock.contexts).toContain(heading);
     scroll.mockRestore();
   });
+  test("keeps the case information saves disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      setup();
+      expect(
+        await screen.findByRole("button", { name: "Save order detail" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Save", exact: true }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
 });

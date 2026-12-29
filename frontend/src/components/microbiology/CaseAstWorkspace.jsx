@@ -3,6 +3,7 @@ import ReagentUsageHistory from "./ReagentUsageHistory";
 import CaseAstRunQc from "./CaseAstRunQc";
 import { useLabTimestamp } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
+import { useOnline } from "./OfflineNotice";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
@@ -88,6 +89,7 @@ export default function CaseAstWorkspace({
 }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const canListAnalyzers = [
     Roles.ANALYSER_IMPORT,
@@ -100,6 +102,7 @@ export default function CaseAstWorkspace({
     [busy, setBusy] = useState(false),
     [draft, setDraft] = useState(null);
   const [lots, setLots] = useState({ requirements: [], usages: [] });
+  const [lotsFailed, setLotsFailed] = useState(false);
   const [selectedLots, setSelectedLots] = useState({});
   const [analyzers, setAnalyzers] = useState([]);
   const [antibiotics, setAntibiotics] = useState([]);
@@ -115,7 +118,7 @@ export default function CaseAstWorkspace({
           );
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("load");
       });
     return () => {
       live = false;
@@ -137,7 +140,7 @@ export default function CaseAstWorkspace({
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("load");
       });
     return () => {
       live = false;
@@ -158,10 +161,14 @@ export default function CaseAstWorkspace({
             usages: overview?.usages || [],
           });
           setAnalyzers(instruments || []);
+          setLotsFailed(false);
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) {
+          setLotsFailed(true);
+          setError("load");
+        }
       });
     return () => {
       live = false;
@@ -361,9 +368,11 @@ export default function CaseAstWorkspace({
     // i18n-keys: microbiology.m6.error.*
     typeof error === "string" ? `microbiology.m6.error.${error}` : "";
   const errorMessage =
-    errorKey && intl.messages[errorKey]
-      ? intl.formatMessage({ id: errorKey })
-      : error?.localized || t("saveError");
+    error === "load"
+      ? intl.formatMessage({ id: "microbiology.case.loadError" })
+      : errorKey && intl.messages[errorKey]
+        ? intl.formatMessage({ id: errorKey })
+        : error?.localized || t("saveError");
   return (
     <Stack gap={5}>
       <h3>{t("ast")}</h3>
@@ -459,7 +468,7 @@ export default function CaseAstWorkspace({
                         service
                           .getAstWorkspace(detail.id)
                           .then(setData)
-                          .catch(() => setError(true))
+                          .catch(() => setError("load"))
                       }
                     />
                     {run.status === "QC_FAILED" && (
@@ -652,6 +661,7 @@ export default function CaseAstWorkspace({
                                         disabled={
                                           !(canEnter || canValidate) ||
                                           busy ||
+                                          !online ||
                                           [
                                             "INVALIDATED",
                                             "CANCELLED",
@@ -860,7 +870,7 @@ export default function CaseAstWorkspace({
                   <Button
                     size="sm"
                     kind="ghost"
-                    disabled={busy}
+                    disabled={busy || !online}
                     onClick={() =>
                       reportAction({
                         action: "report-reset",
@@ -934,6 +944,7 @@ export default function CaseAstWorkspace({
           )}
           primaryButtonDisabled={
             busy ||
+            !online ||
             invalid ||
             (draft.action === "start" &&
               draft.awaitAnalyzerResults &&
@@ -1047,18 +1058,29 @@ export default function CaseAstWorkspace({
                     text={t("clinicalContext.notStated")}
                   />
                 </Select>
-                <ReagentLotPicker
-                  id="case-ast-lots"
-                  requirements={lots.requirements}
-                  selectedLots={selectedLots}
-                  disabled={busy}
-                  onChange={(lot) =>
-                    setSelectedLots((previous) => ({
-                      ...previous,
-                      [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
-                    }))
-                  }
-                />
+                {lotsFailed ? (
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage({
+                      id: "microbiology.case.loadError",
+                    })}
+                  />
+                ) : (
+                  <ReagentLotPicker
+                    id="case-ast-lots"
+                    requirements={lots.requirements}
+                    selectedLots={selectedLots}
+                    disabled={busy}
+                    onChange={(lot) =>
+                      setSelectedLots((previous) => ({
+                        ...previous,
+                        [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
+                      }))
+                    }
+                  />
+                )}
               </>
             )}
             {["start", "assign"].includes(draft.action) && (
@@ -1188,18 +1210,29 @@ export default function CaseAstWorkspace({
                       />
                     ))}
                 </Select>
-                <ReagentLotPicker
-                  id="case-repeat-lots"
-                  requirements={lots.requirements}
-                  selectedLots={selectedLots}
-                  disabled={busy}
-                  onChange={(lot) =>
-                    setSelectedLots((previous) => ({
-                      ...previous,
-                      [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
-                    }))
-                  }
-                />
+                {lotsFailed ? (
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage({
+                      id: "microbiology.case.loadError",
+                    })}
+                  />
+                ) : (
+                  <ReagentLotPicker
+                    id="case-repeat-lots"
+                    requirements={lots.requirements}
+                    selectedLots={selectedLots}
+                    disabled={busy}
+                    onChange={(lot) =>
+                      setSelectedLots((previous) => ({
+                        ...previous,
+                        [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
+                      }))
+                    }
+                  />
+                )}
               </>
             )}
             {["start", "repeat", "retest"].includes(draft.action) && (
