@@ -354,6 +354,16 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 astWorkspace.get(c.getId(), writer).isolates.getFirst().performingLab());
     }
 
+    @Test
+    public void anIdentificationRefusesAnUnknownLaboratory() {
+        String id = pick();
+        var r = identification(id, organismA);
+        r.performingLabId = "999999999";
+        assertEquals("MICROBIOLOGY_PERFORMING_LAB",
+                assertThrows(IllegalArgumentException.class, () -> workspace.act(c.getId(), id, "identify", r, writer))
+                        .getMessage());
+    }
+
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
         var lab = new org.openelisglobal.organization.valueholder.Organization();
         lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));

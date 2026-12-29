@@ -12,7 +12,7 @@ public record MicroPerformingLab(String performingLabId, String referenceLabNumb
         if (labNumber != null && labNumber.length() > 80)
             throw new IllegalArgumentException("MICROBIOLOGY_REFERENCE_LAB_NUMBER");
         if (lab != null) {
-            var organization = organizations.get(lab);
+            var organization = organizations.getOrganizationById(lab);
             if (organization == null || !"Y".equals(organization.getIsActive()))
                 throw new IllegalArgumentException("MICROBIOLOGY_PERFORMING_LAB");
         }

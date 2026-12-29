@@ -85,7 +85,7 @@ public class MicroReferralDiscrepancyService {
                     grade -> tally.merge(List.of(isolate.getReceivedFromOrganizationId(), grade), 1L, Long::sum));
         }
         return tally.entrySet().stream().map(e -> {
-            var lab = organizations.get(e.getKey().get(0));
+            var lab = organizations.getOrganizationById(e.getKey().get(0));
             return new Count(e.getKey().get(0), lab == null ? null : lab.getOrganizationName(), e.getKey().get(1),
                     e.getValue());
         }).sorted(Comparator.comparing(Count::referringLab, Comparator.nullsLast(Comparator.naturalOrder()))
