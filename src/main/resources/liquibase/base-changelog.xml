@@ -184,5 +184,4 @@
   <include file="liquibase/qa/051-eqa-followup-audit-ref-table.xml" />
   <include file="liquibase/textmacro/001-text-macro-library.xml" />
   <include file="liquibase/textmacro/002-text-macro-code-per-category.xml" />
-  <include file="liquibase/textmacro/003-text-macro-package.xml" />
 </databaseChangeLog>

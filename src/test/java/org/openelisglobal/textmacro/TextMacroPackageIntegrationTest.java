@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -26,6 +28,8 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
     private TextMacroService service;
     @Autowired
     private TextMacroPackageConfigurationHandler packages;
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private final String suffix = lastEight(Long.toUnsignedString(System.nanoTime(), 36));
 
@@ -51,6 +55,12 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
         return service.save(null, request, TEST_SYS_USER_ID);
     }
 
+    private int packageRows(String id) {
+        entityManager.flush();
+        return jdbcTemplate.queryForObject("SELECT COUNT(*) FROM clinlims.text_macro_package WHERE macro_id = ?",
+                Integer.class, Long.valueOf(id));
+    }
+
     private TextMacroAdminForm phrase(String code) {
         TextMacroAdminQueryForm query = new TextMacroAdminQueryForm();
         query.setQ(code);
@@ -71,6 +81,15 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
         assertEquals("2026.1", added.packageVersion);
         assertEquals("Packaged text", added.expansionText);
         assertEquals(1, packages.getLastSummary().getCreated());
+        assertEquals(1, packageRows(added.id));
+    }
+
+    @Test
+    public void thePackageTableIsCreatedByItsChangeset() {
+        assertEquals(Integer.valueOf(1),
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM databasechangelog WHERE id = '20261230T1020-OGC-1658-text-macro-package'",
+                        Integer.class));
     }
 
     @Test
@@ -85,6 +104,7 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
         assertEquals("Our own text", kept.expansionText);
         assertEquals(1, packages.getLastSummary().getSkipped());
         assertTrue(packages.getLastSummary().getRows().get(0).reason().contains(code));
+        assertEquals(0, packageRows(kept.id));
     }
 
     @Test
@@ -92,8 +112,10 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
         String edited = ".e" + suffix, untouched = ".u" + suffix;
         loadPackage("2026.1", edited + ",First text,CULTURE," + READING, untouched + ",First text,CULTURE," + READING);
         TextMacroAdminForm change = phrase(edited);
+        assertEquals(1, packageRows(change.id));
         change.expansionText = "Our edit";
         service.save(change.id, change, TEST_SYS_USER_ID);
+        assertEquals(0, packageRows(change.id));
 
         loadPackage("2026.2", edited + ",Second text,CULTURE," + READING,
                 untouched + ",Second text,CULTURE," + READING);
@@ -149,5 +171,6 @@ public class TextMacroPackageIntegrationTest extends BaseWebContextSensitiveTest
 
         assertEquals(1, service.bulk(remove, TEST_SYS_USER_ID).affectedCount);
         assertEquals("PACKAGED", phrase(theirs).source);
+        assertEquals(1, packageRows(phrase(theirs).id));
     }
 }
