@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,19 @@ public class EQAOrdersRestController extends ControllerUtills {
             @RequestParam(required = false) String from, @RequestParam(required = false) String to,
             @RequestParam(required = false) String search) {
 
+        LocalDate fromDate = null;
+        LocalDate toDate = null;
+        try {
+            if (from != null && !from.isBlank()) {
+                fromDate = LocalDate.parse(from.trim());
+            }
+            if (to != null && !to.isBlank()) {
+                toDate = LocalDate.parse(to.trim());
+            }
+        } catch (DateTimeParseException e) {
+            return ResponseEntity.badRequest().build();
+        }
+
         List<SampleEQA> samples = sampleEQAService.findEqaSamples();
 
         if (programId != null) {
@@ -57,15 +71,13 @@ public class EQAOrdersRestController extends ControllerUtills {
                     .collect(Collectors.toList());
         }
 
-        if (from != null && !from.isBlank()) {
-            LocalDate fromDate = LocalDate.parse(from);
+        if (fromDate != null) {
             Timestamp fromTs = Timestamp.valueOf(fromDate.atStartOfDay());
             samples = samples.stream().filter(s -> s.getEqaDeadline() != null && !s.getEqaDeadline().before(fromTs))
                     .collect(Collectors.toList());
         }
 
-        if (to != null && !to.isBlank()) {
-            LocalDate toDate = LocalDate.parse(to);
+        if (toDate != null) {
             Timestamp toTs = Timestamp.valueOf(toDate.atTime(LocalTime.MAX));
             samples = samples.stream().filter(s -> s.getEqaDeadline() != null && !s.getEqaDeadline().after(toTs))
                     .collect(Collectors.toList());

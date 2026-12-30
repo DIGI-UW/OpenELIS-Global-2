@@ -357,10 +357,10 @@ function ImmunohistochemistryCaseView() {
                   >
                     <SelectItem disabled value="placeholder" text="Intensity" />
                     <SelectItem value="" text="" />
-                    {intensityList.map((status, index) => {
+                    {intensityList.map((status) => {
                       return (
                         <SelectItem
-                          key={index}
+                          key={status.id}
                           text={status.value}
                           value={status.value}
                         />
@@ -435,10 +435,10 @@ function ImmunohistochemistryCaseView() {
                   >
                     <SelectItem disabled value="placeholder" text="Intensity" />
                     <SelectItem value="" text="" />
-                    {intensityList.map((status, index) => {
+                    {intensityList.map((status) => {
                       return (
                         <SelectItem
-                          key={index}
+                          key={status.id}
                           text={status.value}
                           value={status.value}
                         />
@@ -637,10 +637,10 @@ function ImmunohistochemistryCaseView() {
                   >
                     <SelectItem disabled value="placeholder" text="" />
                     <SelectItem value="" text="" />
-                    {molecularSubTypeList.map((status, index) => {
+                    {molecularSubTypeList.map((status) => {
                       return (
                         <SelectItem
-                          key={index}
+                          key={status.id}
                           text={status.value}
                           value={status.value}
                         />
@@ -845,7 +845,7 @@ function ImmunohistochemistryCaseView() {
                         reportParams[index]?.codedConclusions.map(
                           (conclusion, conclusionIndex) => (
                             <Tag
-                              key={conclusionIndex}
+                              key={conclusion.id}
                               filter
                               onClose={() => {
                                 var params = { ...reportParams };
@@ -943,11 +943,6 @@ function ImmunohistochemistryCaseView() {
       e.assignedPathologist =
         userSessionDetails.lastName + " " + userSessionDetails.firstName;
     }
-    if (!e.assignedTechnicianId) {
-      e.assignedTechnicianId = userSessionDetails.userId;
-      e.assignedTechnician =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
-    }
     setImmunohistochemistrySampleInfo(e);
     setLoading(false);
   };
@@ -975,7 +970,10 @@ function ImmunohistochemistryCaseView() {
       setMolecularSubTypeList,
     );
     //TODO make conclusions list instead of reusing pathrequest
-    getFromOpenElisServer("/rest/users", setTechnicianUsers);
+    getFromOpenElisServer(
+      "/rest/users/Results/labUnit/Immunohistochemistry",
+      setTechnicianUsers,
+    );
     getFromOpenElisServer("/rest/users/Pathologist", setPathologistUsers);
     getFromOpenElisServer(
       "/rest/immunohistochemistry/caseView/" + immunohistochemistrySampleId,
@@ -1121,10 +1119,10 @@ function ImmunohistochemistryCaseView() {
             >
               <SelectItem disabled value="placeholder" text="Status" />
 
-              {statuses.map((status, index) => {
+              {statuses.map((status) => {
                 return (
                   <SelectItem
-                    key={index}
+                    key={status.id}
                     text={status.value}
                     value={status.id}
                   />
@@ -1139,7 +1137,7 @@ function ImmunohistochemistryCaseView() {
               labelText={
                 <FormattedMessage id="label.button.select.technician" />
               }
-              value={immunohistochemistrySampleInfo.assignedTechnicianId}
+              value={immunohistochemistrySampleInfo.assignedTechnicianId ?? ""}
               onChange={(event) => {
                 setImmunohistochemistrySampleInfo({
                   ...immunohistochemistrySampleInfo,
@@ -1148,9 +1146,9 @@ function ImmunohistochemistryCaseView() {
               }}
             >
               <SelectItem value="" text="" />
-              {technicianUsers.map((user, index) => {
+              {technicianUsers.map((user) => {
                 return (
-                  <SelectItem key={index} text={user.value} value={user.id} />
+                  <SelectItem key={user.id} text={user.value} value={user.id} />
                 );
               })}
             </Select>
@@ -1171,9 +1169,9 @@ function ImmunohistochemistryCaseView() {
               }}
             >
               <SelectItem value="" text="" />
-              {pathologistUsers.map((user, index) => {
+              {pathologistUsers.map((user) => {
                 return (
-                  <SelectItem key={index} text={user.value} value={user.id} />
+                  <SelectItem key={user.id} text={user.value} value={user.id} />
                 );
               })}
             </Select>
@@ -1227,10 +1225,10 @@ function ImmunohistochemistryCaseView() {
                       id: "immunohistochemistry.label.addreport",
                     })}
                   />
-                  {reportTypes.map((report, index) => {
+                  {reportTypes.map((report) => {
                     return (
                       <SelectItem
-                        key={index}
+                        key={report.id}
                         text={report.value}
                         value={report.id}
                       />
@@ -1638,10 +1636,8 @@ function ImmunohistochemistryCaseView() {
                       <Column lg={14} md={4} sm={2}>
                         {immunohistochemistrySampleInfo.techniques &&
                           immunohistochemistrySampleInfo.techniques.map(
-                            (technique, index) => (
-                              <>
-                                <Tag key={index}>{technique.value} </Tag>
-                              </>
+                            (technique) => (
+                              <Tag key={technique.id}>{technique.value} </Tag>
                             ),
                           )}
                       </Column>
@@ -1692,10 +1688,11 @@ function ImmunohistochemistryCaseView() {
                       <Column lg={14} md={4} sm={2}>
                         {immunohistochemistrySampleInfo.conclusions &&
                           immunohistochemistrySampleInfo.conclusions.map(
-                            (conclusion, index) => (
-                              <>
-                                <Tag key={index}> {conclusion.value} </Tag>
-                              </>
+                            (conclusion) => (
+                              <Tag key={conclusion.id}>
+                                {" "}
+                                {conclusion.value}{" "}
+                              </Tag>
                             ),
                           )}
                       </Column>
