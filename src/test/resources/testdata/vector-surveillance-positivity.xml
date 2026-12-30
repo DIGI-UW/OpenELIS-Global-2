@@ -46,7 +46,7 @@
         on every test row so dbunit column-sensing keeps it for tests 901/902. -->
     <test id="900" description="Malaria Parasite Detection"
         loinc="32700-7" reporting_description="Malaria Parasite"
-        active_begin="2026-01-01 00:00:00" active_end="2027-01-01 00:00:00"
+        active_begin="2026-01-01 00:00:00" active_end="2099-12-31 00:00:00"
         time_holding="0" time_wait="0" time_ta_average="0" time_ta_warning="0"
         time_ta_max="0" label_qty="1" sort_order="1"
         name="Malaria Parasite Detection" local_code="MPD"
@@ -56,7 +56,7 @@
     <!-- Sporozoite assay: CSP-ELISA, identified by LOINC 71712-2. -->
     <test id="901" description="Pan-Plasmodium CSP ELISA"
         loinc="71712-2" reporting_description="CSP ELISA"
-        active_begin="2026-01-01 00:00:00" active_end="2027-01-01 00:00:00"
+        active_begin="2026-01-01 00:00:00" active_end="2099-12-31 00:00:00"
         time_holding="0" time_wait="0" time_ta_average="0" time_ta_warning="0"
         time_ta_max="0" label_qty="1" sort_order="2"
         name="Pan-Plasmodium CSP ELISA" local_code="CSP"
@@ -68,7 +68,7 @@
         sporozoite rate. -->
     <test id="902" description="Pan-Plasmodium 18S rRNA PCR"
         loinc="32702-1" reporting_description="18S PCR"
-        active_begin="2026-01-01 00:00:00" active_end="2027-01-01 00:00:00"
+        active_begin="2026-01-01 00:00:00" active_end="2099-12-31 00:00:00"
         time_holding="0" time_wait="0" time_ta_average="0" time_ta_warning="0"
         time_ta_max="0" label_qty="1" sort_order="3"
         name="Pan-Plasmodium 18S rRNA PCR" local_code="P18S"

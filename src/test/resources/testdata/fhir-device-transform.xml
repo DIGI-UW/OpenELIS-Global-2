@@ -6,7 +6,7 @@
 
     <test id="5001" description="Glucose Test" loinc="2345-7"
         reporting_description="Glucose" sticker_req_flag="N" is_active="Y"
-        active_begin="2025-01-01 12:00:00" active_end="2026-12-31 12:00:00"
+        active_begin="2025-01-01 12:00:00" active_end="2099-12-31 12:00:00"
         is_reportable="Y" time_holding="30" time_wait="15"
         time_ta_average="60" time_ta_warning="90" time_ta_max="120"
         label_qty="1" lastupdated="2025-03-20 12:00:00" local_code="GLU"

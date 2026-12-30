@@ -23,7 +23,7 @@
         instrument_id="1" calculation_method="INITIAL_RUNS"
         initial_runs_count="20" manufacturer_mean="100.00000"
         manufacturer_std_dev="5.00000" activation_date="2025-01-01 00:00:00"
-        expiration_date="2026-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
+        expiration_date="2099-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
         last_updated="2025-01-01 12:00:00" />
 
     <!-- Statistics: mean=100.0, SD=5.0 -->
