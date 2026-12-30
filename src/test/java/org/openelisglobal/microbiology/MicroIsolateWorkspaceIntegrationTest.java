@@ -470,6 +470,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 reading.getExtensionByUrl(shippedResults.standardExtension()).getValue().primitiveValue());
         assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.PRELIMINARY, reading.getStatus());
         assertEquals(specimen, reading.getSpecimen().getReference());
+        assertFalse(organism.hasSubject());
     }
 
     @Test
@@ -486,6 +487,29 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(2, observations.get(0).getPerformer().size());
         assertEquals(testedAt.getOrganizationName(), observations.get(1).getPerformer().get(0).getDisplay());
         assertEquals(2, observations.get(1).getPerformer().size());
+    }
+
+    @Test
+    public void aShippedIsolateNamesThePatientAndWhenEachResultWasObtained() {
+        var patient = fixtures.createPatient("M5PAT");
+        var human = new org.openelisglobal.samplehuman.valueholder.SampleHuman();
+        human.setSampleId(source.getSample().getId());
+        human.setPatientId(patient.getId());
+        human.setSysUserId(writer);
+        em.persist(human);
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var isolate = isolates.get(id).orElseThrow();
+        var reading = reportChoices.reportedOrLatest(id).values().iterator().next();
+
+        var observations = shippedResults.observations(sampleItems.get(isolate.getSampleItemId()));
+
+        for (var observation : observations)
+            assertEquals("Patient/" + patient.getFhirUuidAsString(), observation.getSubject().getReference());
+        assertEquals(isolate.getIdentifiedAt().getTime(),
+                observations.get(0).getEffectiveDateTimeType().getValue().getTime());
+        assertEquals(reading.getCreatedAt().getTime(),
+                observations.get(1).getEffectiveDateTimeType().getValue().getTime());
     }
 
     @Test
