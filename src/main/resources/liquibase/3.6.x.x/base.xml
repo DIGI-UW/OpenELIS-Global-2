@@ -155,6 +155,8 @@
   <include relativeToChangelogFile="true" file="081-method-source-and-ranges.xml"/>
   <!-- OGC-1506: patient texts longer than 160 characters reach the Ozeki gateway -->
   <include relativeToChangelogFile="true" file="082-ozeki-message-out-long-text.xml"/>
+  <!-- #5436: correct the shipped adult MCH and RBC reference ranges without overwriting local edits. -->
+  <include relativeToChangelogFile="true" file="083-correct-hematology-reference-ranges.xml"/>
   <include relativeToChangelogFile="true" file="070-microbiology-sdd-category.xml"/>
   <!-- New timestamped migrations (Issue #4517) -->
   <includeAll path="changes/" relativeToChangelogFile="true" errorIfMissingOrEmpty="false"/>
