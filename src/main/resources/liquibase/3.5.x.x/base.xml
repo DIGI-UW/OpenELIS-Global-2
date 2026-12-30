@@ -724,6 +724,4 @@
   <!-- An instrument's probe and cycle readings, told apart from the sample's results (OGC-1791). -->
   <include relativeToChangelogFile="true" file="162-analyzer-result-instrument-reading.xml"/>
   <include relativeToChangelogFile="true" file="163-address-last-updated.xml"/>
-  <!-- Reflex rows left behind by conditions taken off a rule (OGC-1821). -->
-  <include relativeToChangelogFile="true" file="163-reflex-rows-of-removed-conditions.xml"/>
 </databaseChangeLog>
