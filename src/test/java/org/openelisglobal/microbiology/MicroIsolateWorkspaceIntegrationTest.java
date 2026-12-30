@@ -101,6 +101,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @Autowired
+    private org.openelisglobal.analyzer.service.AnalyzerService analyzers;
+    @Autowired
     private org.openelisglobal.microbiology.dao.MicroReferringAstResultDAO referringResults;
     @Autowired
     private org.openelisglobal.microbiology.service.MicroReferringResultService referring;
@@ -393,6 +395,36 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anAnalyzerRunReplacedAtAReferenceLaboratoryDoesNotWaitForThisLaboratorysAnalyzer() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, analyzer(), "CARD-1", null, null, null),
+                writer);
+        em.createQuery("update MicroAstRun set status = 'RESULTS_IN' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.clear();
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = id;
+        request.action = "invalidate";
+        request.runId = run.getId();
+        request.reason = "Purity plate mixed";
+        request.performingLabId = lab.getId();
+
+        astWorkspace.act(c.getId(), request, writer, false);
+
+        var replacement = ast.getRunsForIsolate(id).stream().filter(r -> run.getId().equals(r.getSourceRunId()))
+                .findFirst().orElseThrow();
+        assertEquals("IN_PROGRESS", replacement.getStatus());
+        assertNull(replacement.getAnalyzerInstrumentId());
+        assertNull(replacement.getAnalyzerCardId());
+    }
+
+    @Test
     public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
         String id = pick();
         var lab = laboratory("QMRL");
@@ -521,6 +553,14 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals("MICROBIOLOGY_PERFORMING_LAB",
                 assertThrows(IllegalArgumentException.class, () -> workspace.act(c.getId(), id, "identify", r, writer))
                         .getMessage());
+    }
+
+    private String analyzer() {
+        var analyzer = new org.openelisglobal.analyzer.valueholder.Analyzer();
+        analyzer.setName("AST analyzer " + java.util.UUID.randomUUID().toString().substring(0, 8));
+        analyzer.setActive(true);
+        analyzer.setSysUserId(fixtures.defaultUserId());
+        return analyzers.insert(analyzer);
     }
 
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
