@@ -131,10 +131,11 @@ const openQueueFor = async (page: Page, accessionNumber: string) => {
     { timeout: LONG_TIMEOUT },
   );
   await main.getByTestId("validation-load").click();
-  await loaded;
+  const response = await loaded;
   await expect(page.getByTestId("release-all-clear")).toBeVisible({
     timeout: LONG_TIMEOUT,
   });
+  return response;
 };
 
 test.describe("Validation clearance rule (OGC-1226)", () => {
@@ -215,6 +216,40 @@ test.describe("Validation clearance rule (OGC-1226)", () => {
     });
     await expect(page.getByTestId("auto-validated-empty")).toBeVisible();
   });
+
+  // #5685: the WBC limits themselves are inclusive, but the entered
+  // comparators exclude them. Neither reading can go through bulk release.
+  for (const value of ["<4", ">10"]) {
+    test(`#5685: WBC ${value} retains its comparator and requires individual review`, async ({
+      page,
+    }) => {
+      const order = await createEsigSampleOrder(page);
+      expect(order, "a sample order is needed").toBeTruthy();
+      const accession = order!.accessionNumber;
+
+      await enterResult(page, accession, value);
+      const response = await openQueueFor(page, accession);
+      expect(response.status()).toBe(200);
+      const { resultList } = await response.json();
+      expect(resultList).toHaveLength(1);
+      expect(resultList[0]).toMatchObject({
+        result: value,
+        normal: false,
+        clear: false,
+      });
+
+      const summary = page.getByTestId("validation-lane-summary");
+      await expect(summary).toContainText("Clear: 0");
+      await expect(summary).toContainText("Needs review: 1");
+      await expect(page.getByTestId(/^validation-result-value-/)).toHaveText(
+        `${value}.00`,
+      );
+      await expect(page.getByTestId("flag-ABNORMAL")).toBeVisible();
+      const release = page.getByTestId("release-all-clear");
+      await expect(release).toHaveText("Release all clear (0)");
+      await expect(release).toBeDisabled();
+    });
+  }
 
   test("an abnormal result is held, and the queue says why the bulk release is unavailable", async ({
     page,
