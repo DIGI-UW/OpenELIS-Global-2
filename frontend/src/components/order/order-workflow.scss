@@ -1621,6 +1621,44 @@
       font-size: 0.8125rem;
     }
 
+    // The table sets --env-*-chars to its longest choice; 1ch is the box's
+    // own font, and the rem is the box's padding around the text.
+    &--sample-type {
+      .cds--list-box__wrapper {
+        width: 100%;
+      }
+
+      .cds--text-input {
+        min-width: calc(var(--env-sample-type-chars, 16) * 1ch + 5.5rem);
+      }
+
+      .cds--list-box__menu-item {
+        height: auto;
+      }
+
+      .cds--list-box__menu-item__option {
+        height: auto;
+        white-space: normal;
+        overflow: visible;
+      }
+    }
+
+    &--site .cds--select-input {
+      min-width: calc(var(--env-site-chars, 20) * 1ch + 4rem);
+    }
+
+    &--container .cds--select-input {
+      min-width: calc(var(--env-container-chars, 12) * 1ch + 4rem);
+    }
+
+    &--location {
+      min-width: 13rem;
+    }
+
+    &--gps .cds--text-input-wrapper {
+      min-width: 8rem;
+    }
+
     &--num {
       text-align: center;
       font-weight: 600;

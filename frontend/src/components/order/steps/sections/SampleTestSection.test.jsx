@@ -14,7 +14,7 @@ const { getFromOpenElisServer } = vi.hoisted(() => ({
 
 vi.mock("../../../utils/Utils", () => ({ getFromOpenElisServer }));
 
-import SampleTestSection from "./SampleTestSection";
+import SampleTestSection, { manifestColumnChars } from "./SampleTestSection";
 
 // The sample-type-filtered catalogue the server returns for ST1: only T1 is
 // configured for the sample type; the panel P1 additionally lists T2, which is
@@ -815,5 +815,22 @@ describe("SampleTestSection — removing a saved sample", () => {
     await waitFor(() =>
       expect(setSamples.mock.calls.at(-1)[0]).toHaveLength(1),
     );
+  });
+});
+
+describe("manifestColumnChars (OGC-527)", () => {
+  it("is as long as the longest label", () => {
+    expect(
+      manifestColumnChars(["Sea water", "Synthetic Drinking Water"], 12, 40),
+    ).toBe(24);
+  });
+
+  it("keeps a short list at the floor, so the column stays usable", () => {
+    expect(manifestColumnChars(["Soil"], 16, 40)).toBe(16);
+    expect(manifestColumnChars([], 16, 40)).toBe(16);
+  });
+
+  it("stops at the cap; a longer label reads whole in the tooltip", () => {
+    expect(manifestColumnChars(["x".repeat(120), null], 20, 48)).toBe(48);
   });
 });
