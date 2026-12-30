@@ -53,7 +53,8 @@ import org.springframework.transaction.annotation.Transactional;
  * select-list result takes the status its option is mapped to, and a
  * multi-select result the worst status of its options; a qualitative threshold
  * or an unmapped option is left Borderline for the analyst to review. The
- * Compliance Dashboard counts results by the same rule.
+ * Compliance Dashboard counts numeric results by the same rule; it does not
+ * count select-list results.
  */
 @Service
 @Transactional(readOnly = true)
