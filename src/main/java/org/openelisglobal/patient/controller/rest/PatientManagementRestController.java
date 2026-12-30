@@ -82,7 +82,12 @@ public class PatientManagementRestController extends BaseRestController {
 
         if (patientInfo.getPatientUpdateStatus() != PatientUpdateStatus.NO_ACTION) {
 
-            PatientUtil.preparePatientData(bindingResult, request, patientInfo, patient);
+            String sysUserId = getSysUserId();
+            if (sysUserId == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("message", "Authentication required"));
+            }
+            PatientUtil.preparePatientData(bindingResult, sysUserId, patientInfo, patient);
             if (bindingResult.hasErrors()) {
                 // Surface validation errors instead of falling through to
                 // persist with a half-built entity (which would later throw
@@ -98,7 +103,6 @@ public class PatientManagementRestController extends BaseRestController {
                 return ResponseEntity.badRequest().body(Map.of("error", message));
             }
             try {
-                String sysUserId = getSysUserId(request);
                 // One transaction for the patient and everything submitted with it: a
                 // failure saving the photo used to leave the patient persisted behind
                 // an error message, so the user could not tell what had been kept.
@@ -231,10 +235,14 @@ public class PatientManagementRestController extends BaseRestController {
 
     @PutMapping("patient-id-documents/{documentId}")
     @ResponseBody
-    public ResponseEntity<Map<String, String>> updateIdDocument(HttpServletRequest request,
-            @PathVariable Integer documentId, @RequestBody PatientIdDocumentInfo docInfo) throws LIMSRuntimeException {
+    public ResponseEntity<Map<String, String>> updateIdDocument(@PathVariable Integer documentId,
+            @RequestBody PatientIdDocumentInfo docInfo) throws LIMSRuntimeException {
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authentication required"));
+        }
         PatientIdDocument updated = idDocumentService.updateDocument(documentId, docInfo.getData(),
-                docInfo.getCategory(), docInfo.getDescription(), getSysUserId(request));
+                docInfo.getCategory(), docInfo.getDescription(), sysUserId);
         if (updated != null) {
             return ResponseEntity.ok(Map.of("status", "success"));
         }
@@ -243,9 +251,13 @@ public class PatientManagementRestController extends BaseRestController {
 
     @DeleteMapping("patient-id-documents/{documentId}")
     @ResponseBody
-    public ResponseEntity<Map<String, String>> deleteIdDocument(HttpServletRequest request,
-            @PathVariable Integer documentId) throws LIMSRuntimeException {
-        idDocumentService.softDeleteDocument(documentId, getSysUserId(request));
+    public ResponseEntity<Map<String, String>> deleteIdDocument(@PathVariable Integer documentId)
+            throws LIMSRuntimeException {
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authentication required"));
+        }
+        idDocumentService.softDeleteDocument(documentId, sysUserId);
         return ResponseEntity.ok(Map.of("status", "success"));
     }
 
