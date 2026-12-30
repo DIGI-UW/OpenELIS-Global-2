@@ -630,20 +630,20 @@ const BoxCreation = () => {
               `/rest/shipping-box/${response.id}/state?newState=READY_TO_SEND`,
               null,
               (status) => {
-                if (status < 200 || status >= 300) {
-                  addNotification({
-                    kind: "error",
-                    title: intl.formatMessage({ id: "notification.error" }),
-                    message: intl.formatMessage({
-                      id: "shipment.error.markReady",
-                    }),
-                  });
-                } else {
+                if (status >= 200 && status < 300) {
                   addNotification({
                     kind: "success",
                     title: intl.formatMessage({ id: "notification.success" }),
                     message: intl.formatMessage({
                       id: "shipment.notification.boxReadyToSend",
+                    }),
+                  });
+                } else {
+                  addNotification({
+                    kind: "error",
+                    title: intl.formatMessage({ id: "notification.error" }),
+                    message: intl.formatMessage({
+                      id: "shipment.error.markReady",
                     }),
                   });
                 }

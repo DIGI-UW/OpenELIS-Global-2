@@ -319,7 +319,7 @@ describe("Save and mark box ready", () => {
       expect(addNotificationMock).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: "error",
-          message: "Failed to mark box as ready to send",
+          message: messages["shipment.error.markReady"],
         }),
       );
 
