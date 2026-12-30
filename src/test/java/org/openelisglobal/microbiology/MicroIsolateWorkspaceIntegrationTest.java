@@ -128,6 +128,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     private org.openelisglobal.role.service.RoleService roles;
     @Autowired
     private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
+    @Autowired
+    private org.openelisglobal.qaevent.service.NceCategoryService nceCategories;
     @PersistenceContext
     private EntityManager em;
     private MicroCase c;
@@ -394,8 +396,11 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var ref = fixtures.createReferenceData(method);
         workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
         var run = reviewedRunHere(id, ref, null);
+        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
+        category.setName("Inoculum preparation");
+        category.setActive(true);
         var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
-        request.categoryId = "1";
+        request.categoryId = String.valueOf(nceCategories.insert(category));
         request.reportingUnitId = Integer.valueOf(c.getLabUnitId());
         request.severity = "MAJOR";
         request.description = "Inoculum density out of range";
