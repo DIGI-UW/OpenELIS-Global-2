@@ -16,6 +16,8 @@ import { RequiredMarker, requiredProps } from "./RequiredMarker";
  * technology only (a table cell); `onBlur` fires when focus leaves the input.
  * A search left without a choice (Escape, or focus moving away) shows the
  * chosen label again, so the box never looks empty while a value is kept.
+ * `autoAlign` floats the open list above its container, for a box inside a
+ * scrolling table whose edges would otherwise cut the list off.
  */
 const SearchableSelect = ({
   id,
@@ -32,6 +34,7 @@ const SearchableSelect = ({
   className,
   required = false,
   hideLabel = false,
+  autoAlign = false,
   onBlur,
 }) => {
   const selectedItem = useMemo(
@@ -79,6 +82,7 @@ const SearchableSelect = ({
     <ComboBox
       id={id}
       className={className}
+      autoAlign={autoAlign}
       titleText={
         hideLabel ? (
           <span className="cds--visually-hidden">{labelText}</span>

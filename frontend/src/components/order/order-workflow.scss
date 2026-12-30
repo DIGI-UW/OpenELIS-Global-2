@@ -1621,6 +1621,40 @@
       font-size: 0.8125rem;
     }
 
+    &--sample-type {
+      min-width: 17rem;
+
+      .cds--list-box__wrapper {
+        width: 100%;
+      }
+
+      .cds--list-box__menu-item {
+        height: auto;
+      }
+
+      .cds--list-box__menu-item__option {
+        height: auto;
+        white-space: normal;
+        overflow: visible;
+      }
+    }
+
+    &--site {
+      min-width: 20rem;
+    }
+
+    &--container {
+      min-width: 14rem;
+    }
+
+    &--location {
+      min-width: 13rem;
+    }
+
+    &--gps .cds--text-input-wrapper {
+      min-width: 8rem;
+    }
+
     &--num {
       text-align: center;
       font-weight: 600;

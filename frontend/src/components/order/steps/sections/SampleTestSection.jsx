@@ -1061,10 +1061,11 @@ const SampleTestSection = ({
                       <td className="env-manifest-cell env-manifest-cell--num">
                         {sampleIndex + 1}
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--sample-type">
                         <SearchableSelect
                           id={`sampleType-${sampleIndex}`}
                           hideLabel
+                          autoAlign
                           labelText={intl.formatMessage({
                             id: "sample.type",
                             defaultMessage: "Sample Type",
@@ -1077,7 +1078,7 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--container">
                         <Select
                           id={`container-${sampleIndex}`}
                           labelText=""
@@ -1102,7 +1103,7 @@ const SampleTestSection = ({
                           ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLat-${sampleIndex}`}
                           labelText=""
@@ -1122,7 +1123,7 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLng-${sampleIndex}`}
                           labelText=""
@@ -1142,7 +1143,7 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--site">
                         <Select
                           id={`sample-site-${sampleIndex}`}
                           labelText={intl.formatMessage({
@@ -1186,7 +1187,7 @@ const SampleTestSection = ({
                             ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--location">
                         <TextInput
                           id={`locationDetails-${sampleIndex}`}
                           labelText=""

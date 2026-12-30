@@ -178,4 +178,29 @@ describe("SearchableSelect", () => {
     await userEvent.keyboard("{Escape}");
     expect(onRequestClose).toHaveBeenCalled();
   });
+
+  const openListPosition = async (props) => {
+    const { container } = render(
+      <SearchableSelect
+        id="floating"
+        labelText="Sample type"
+        options={OPTIONS}
+        value=""
+        onChange={vi.fn()}
+        {...props}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Sample type" }),
+    );
+    return container.querySelector(".cds--list-box__menu").style.position;
+  };
+
+  it("floats its open list above a scrolling table when asked to, so the list is not cut off", async () => {
+    expect(await openListPosition({ autoAlign: true })).toBe("fixed");
+  });
+
+  it("keeps its open list in the page flow by default", async () => {
+    expect(await openListPosition({})).not.toBe("fixed");
+  });
 });
