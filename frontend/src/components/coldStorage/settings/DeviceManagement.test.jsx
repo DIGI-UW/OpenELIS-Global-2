@@ -7,7 +7,7 @@ import messages from "../../../languages/en.json";
 import { NotificationContext } from "../../layout/contexts";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import DeviceManagement from "./DeviceManagement";
-import { fetchLocations, createDevice } from "../api";
+import { fetchDevices, fetchLocations, createDevice } from "../api";
 
 vi.mock("../api", () => ({
   fetchDevices: vi.fn(() =>
@@ -118,5 +118,31 @@ describe("DeviceManagement humidity register", () => {
 
     expect(createDevice).toHaveBeenCalledTimes(1);
     expect(createDevice.mock.calls[0][0].humidityRegister).toBeNull();
+  });
+});
+
+describe("DeviceManagement status filter", () => {
+  it("returns to the first page when the filter changes", async () => {
+    // Six devices at five per page; only the first is inactive.
+    fetchDevices.mockResolvedValueOnce(
+      Array.from({ length: 6 }, (_, i) => ({
+        id: i + 1,
+        name: `Freezer ${i + 1}`,
+        active: i !== 0,
+        protocol: "TCP",
+      })),
+    );
+    renderFor(["Global Administrator"]);
+    expect(await screen.findByText("Freezer 1")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("Freezer 6")).toBeInTheDocument();
+    expect(screen.queryByText("Freezer 1")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("combobox", { name: /All Devices/ }));
+    fireEvent.click(screen.getByRole("option", { name: "Inactive Only" }));
+
+    expect(screen.getByText("Freezer 1")).toBeInTheDocument();
+    expect(screen.queryByText("Freezer 6")).not.toBeInTheDocument();
   });
 });

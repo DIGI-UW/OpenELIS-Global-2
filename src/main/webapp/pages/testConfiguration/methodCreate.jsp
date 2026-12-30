@@ -179,11 +179,12 @@
 
     <table>
         <tr>
-            <th colspan="2" style="text-align: center"><spring:message code="method.new"/></th>
+            <th colspan="3" style="text-align: center"><spring:message code="method.new"/></th>
         </tr>
         <tr>
             <td style="text-align: center"><spring:message code="label.english"/></td>
             <td style="text-align: center"><spring:message code="label.french"/></td>
+            <td style="text-align: center"><spring:message code="statusofsample.code"/></td>
         </tr>
         <tr>
             <td><span class="requiredlabel">*</span><form:input path="methodEnglishName" cssClass="required" size="40"
@@ -191,6 +192,10 @@
             </td>
             <td><span class="requiredlabel">*</span><form:input path="methodFrenchName" cssClass="required" size="40"
                                                                onchange="handleInput(this, 'french');"/>
+            </td>
+            <td><span class="requiredlabel">*</span><form:input path="methodCode" cssClass="required" size="20"
+                                                               maxlength="16"
+                                                               onchange="jQuery(this).removeClass('error'); makeDirty();"/>
             </td>
         </tr>
     </table>

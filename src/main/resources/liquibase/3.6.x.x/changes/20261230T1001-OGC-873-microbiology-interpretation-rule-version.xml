@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd"
+    logicalFilePath="20261230T1001-OGC-873-microbiology-interpretation-rule-version">
+
+  <changeSet id="20261230T1001-OGC-873-microbiology-interpretation-rule-version" author="openelis">
+    <comment>OGC-873: version history for always-resistant rules</comment>
+    <addColumn schemaName="clinlims" tableName="micro_interpretation_rule">
+      <column name="version" type="integer" defaultValueNumeric="1">
+        <constraints nullable="false"/>
+      </column>
+    </addColumn>
+    <createTable schemaName="clinlims" tableName="micro_interpretation_rule_history">
+      <column name="id" type="varchar(36)">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="rule_id" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="version" type="integer">
+        <constraints nullable="false"/>
+      </column>
+      <column name="changed_at" type="timestamp">
+        <constraints nullable="false"/>
+      </column>
+      <column name="changed_by" type="varchar(36)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="before_value" type="text"/>
+      <column name="after_value" type="text">
+        <constraints nullable="false"/>
+      </column>
+      <column name="last_updated" type="timestamp"/>
+    </createTable>
+    <addUniqueConstraint schemaName="clinlims" tableName="micro_interpretation_rule_history"
+        columnNames="rule_id,version" constraintName="uq_micro_interpretation_rule_history_version"/>
+    <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_interpretation_rule_history"
+        baseColumnNames="rule_id" referencedTableSchemaName="clinlims" referencedTableName="micro_interpretation_rule"
+        referencedColumnNames="id" constraintName="fk_micro_interpretation_rule_history_rule"/>
+    <addColumn schemaName="clinlims" tableName="micro_ast_reading">
+      <column name="override_rule_version" type="integer"/>
+    </addColumn>
+    <addColumn schemaName="clinlims" tableName="micro_ast_override_event">
+      <column name="rule_version" type="integer"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

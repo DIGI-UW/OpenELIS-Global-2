@@ -26,6 +26,8 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.util.ResultsValidationUtility;
 import org.openelisglobal.sample.service.SampleService;
@@ -358,6 +360,103 @@ public class AccessionValidationBulkReleaseTest extends BaseWebContextSensitiveT
         assertEquals("Batch reviewed", notes.get(0).get("text"));
     }
 
+    // The fixture has no completed order status. Keep one analysis outside the
+    // batch.
+    private void keepOrderOpen() {
+        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision,"
+                + " status_id, started_date, lastupdated, analysis_type, is_reportable)"
+                + " VALUES (106, 100, 1, 1, 0, 2, now(), now(), 'MANUAL', 'Y')");
+    }
+
+    private Long batchSignature() {
+        return jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
+                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 100, 1, 'LOCAL') RETURNING id", Long.class);
+    }
+
+    // Put all three fixture rows on one accession without a QC hold. Only the
+    // numeric interpretation should distinguish the two bounds from the exact
+    // value.
+    private String comparatorBatch() {
+        entityManager.find(ResultLimit.class, "1").setLowNormal(10d);
+        analysisService.get("104").setSampleItem(analysisService.get("100").getSampleItem());
+        entityManager.find(Result.class, "104").setQcEvaluation(null);
+        entityManager.find(Result.class, "102").setValue("<10");
+        entityManager.find(Result.class, "100").setValue("15");
+        entityManager.find(Result.class, "104").setValue(">20");
+        entityManager.flush();
+        entityManager.clear();
+        return requestBody(rowJson("102", "", ""), rowJson("100", "", ""), rowJson("104", "", ""));
+    }
+
+    @Test
+    public void comparatorQueuePreservesBothBoundsAndClearsOnlyTheExactValue() throws Exception {
+        comparatorBatch();
+        mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
+                .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.resultList.length()").value(3))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='102')].result").value("<10"))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='104')].result").value(">20"))
+                .andExpect(jsonPath("$.resultList[?(@.normal==true)].analysisId").value("100"))
+                .andExpect(jsonPath("$.resultList[?(@.clear==true)].analysisId").value("100"));
+    }
+
+    @Test
+    public void comparatorBatchReleasesAndLinksOnlyTheExactValueToTheSignature() throws Exception {
+        keepOrderOpen();
+        String body = comparatorBatch();
+        Long signatureId = batchSignature();
+        body = body.substring(0, body.length() - 1) + ",\"signatureId\":" + signatureId + "}";
+        mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.released.length()").value(1)).andExpect(jsonPath("$.released[0]").value("100"))
+                .andExpect(jsonPath("$.skipped.length()").value(2))
+                .andExpect(jsonPath("$.skipped[0].analysisId").value("102"))
+                .andExpect(jsonPath("$.skipped[0].reason").value("notClear"))
+                .andExpect(jsonPath("$.skipped[1].analysisId").value("104"))
+                .andExpect(jsonPath("$.skipped[1].reason").value("notClear"));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized), analysisService.get("100").getStatusId());
+        assertNotNull(analysisService.get("100").getReleasedDate());
+        assertComparatorsStillInReview();
+        assertEquals(List.of(100),
+                entityManager.createQuery(
+                        "select r.analysisId from ElectronicSignatureResult r where r.electronicSignatureId = :id",
+                        Integer.class).setParameter("id", signatureId).getResultList());
+    }
+
+    private void assertComparatorsStillInReview() {
+        for (String id : List.of("102", "104")) {
+            assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
+                    analysisService.get(id).getStatusId());
+            assertNull(analysisService.get(id).getReleasedDate());
+        }
+        assertEquals("<10", entityManager.find(Result.class, "102").getEnteredValue());
+        assertEquals(">20", entityManager.find(Result.class, "104").getEnteredValue());
+    }
+
+    @Test
+    public void comparatorBatchSignsOnlyTheExactValue() throws Exception {
+        withTwoReviews(() -> {
+            mockMvc.perform(post("/rest/AccessionValidation/sign-clear").session(session)
+                    .contentType(MediaType.APPLICATION_JSON).content(comparatorBatch())).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.signed.length()").value(1)).andExpect(jsonPath("$.signed[0]").value("100"))
+                    .andExpect(jsonPath("$.skipped.length()").value(2))
+                    .andExpect(jsonPath("$.skipped[0].analysisId").value("102"))
+                    .andExpect(jsonPath("$.skipped[0].reason").value("notClear"))
+                    .andExpect(jsonPath("$.skipped[1].analysisId").value("104"))
+                    .andExpect(jsonPath("$.skipped[1].reason").value("notClear"));
+            entityManager.flush();
+            entityManager.clear();
+            assertEquals(1, signOffsOf("100").size());
+            assertEquals(0, signOffsOf("102").size());
+            assertEquals(0, signOffsOf("104").size());
+            assertComparatorsStillInReview();
+        });
+    }
+
     /**
      * OGC-1754: both clear results are released under one signature, and each is
      * recorded against it. A third result stays unreleased so the order is not
@@ -366,13 +465,8 @@ public class AccessionValidationBulkReleaseTest extends BaseWebContextSensitiveT
     @Test
     public void bulkRelease_recordsEveryResultItReleasesUnderItsSignature() throws Exception {
         jdbcTemplate.update("UPDATE clinlims.result SET value = '10.5' WHERE id = 102");
-        jdbcTemplate.update("INSERT INTO clinlims.analysis (id, sampitem_id, test_id, test_sect_id, revision,"
-                + " status_id, started_date, lastupdated, analysis_type, is_reportable)"
-                + " VALUES (106, 100, 1, 1, 0, 2, now(), now(), 'MANUAL', 'Y')");
-        Long signatureId = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
-                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
-                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'Signer',"
-                + " 'VALIDATED_AND_RELEASED', now(), 'VALIDATION_BATCH', 100, 1, 'LOCAL') RETURNING id", Long.class);
+        keepOrderOpen();
+        Long signatureId = batchSignature();
 
         mockMvc.perform(post("/rest/AccessionValidation/release-clear").session(session)
                 .contentType(MediaType.APPLICATION_JSON)

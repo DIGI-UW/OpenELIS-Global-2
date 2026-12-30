@@ -208,13 +208,17 @@ function UserManagement() {
   useEffect(() => {
     if (userManagementListShow) {
       if (selectedRowIds.length > 0) {
-        const combinedIds = selectedRowIds.map((id) => {
-          const selectedRow = userManagementListShow.find(
-            (row) => row.id === id,
-          );
-          return selectedRow.combinedUserID;
-        });
-        setSelectedRowCombinedUserID(combinedIds);
+        // A ticked user may no longer be listed once the list is read again.
+        // Untick them, so no button acts on a user out of view.
+        const selectedRows = selectedRowIds
+          .map((id) => userManagementListShow.find((row) => row.id === id))
+          .filter(Boolean);
+        setSelectedRowCombinedUserID(
+          selectedRows.map((row) => row.combinedUserID),
+        );
+        if (selectedRows.length < selectedRowIds.length) {
+          setSelectedRowIds(selectedRows.map((row) => row.id));
+        }
       } else {
         setSelectedRowCombinedUserID([]);
       }
@@ -321,9 +325,26 @@ function UserManagement() {
     }
   }, [isSearching, panelSearchTerm]);
 
+  // A filter changes which users are listed, as a search does, so the page and
+  // the ticked rows of the previous list no longer apply.
+  const startNewList = () => {
+    setPage(1);
+    setSelectedRowIds([]);
+  };
+
   function handleTestSectionsSelectChange(e) {
     setRoleFilter(e.target.value);
+    startNewList();
   }
+
+  const handleFilterChange = (name, isChecked) => {
+    setFilters(
+      isChecked
+        ? [...filters, name]
+        : filters.filter((filter) => filter !== name),
+    );
+    startNewList();
+  };
 
   if (userListFetching && !userManagementList) {
     return (
@@ -441,30 +462,18 @@ function UserManagement() {
                 id="only-active"
                 checked={filters.includes("isActive")}
                 label={<FormattedMessage id="menu.label.filter.active" />}
-                onChange={(isChecked) => {
-                  if (isChecked) {
-                    setFilters([...filters, "isActive"]);
-                  } else {
-                    setFilters(
-                      filters.filter((filter) => filter !== "isActive"),
-                    );
-                  }
-                }}
+                onChange={(isChecked) =>
+                  handleFilterChange("isActive", isChecked)
+                }
               />
               <br />
               <CustomCheckBox
                 id="only-administrator"
                 checked={filters.includes("isAdmin")}
                 label={<FormattedMessage id="menu.label.filter.admin" />}
-                onChange={(isChecked) => {
-                  if (isChecked) {
-                    setFilters([...filters, "isAdmin"]);
-                  } else {
-                    setFilters(
-                      filters.filter((filter) => filter !== "isAdmin"),
-                    );
-                  }
-                }}
+                onChange={(isChecked) =>
+                  handleFilterChange("isAdmin", isChecked)
+                }
               />
             </Column>
           </Grid>
