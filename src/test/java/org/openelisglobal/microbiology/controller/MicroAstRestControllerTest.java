@@ -114,13 +114,12 @@ public class MicroAstRestControllerTest {
         request.technique = MicroAstTechnique.VITEK_2.name();
         request.orderedAntibioticIds = java.util.List.of("abx-2");
         when(service.startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Confirm carbapenem",
-                MicroAstTechnique.VITEK_2, java.util.List.of(), java.util.List.of("abx-2"), null, null, "42"))
-                .thenReturn(repeat);
+                MicroAstTechnique.VITEK_2, java.util.List.of(), java.util.List.of("abx-2"), "42")).thenReturn(repeat);
 
         controller(service).startRepeatRun("run-1", request, requestFor("42"));
 
         verify(service).startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Confirm carbapenem",
-                MicroAstTechnique.VITEK_2, java.util.List.of(), java.util.List.of("abx-2"), null, null, "42");
+                MicroAstTechnique.VITEK_2, java.util.List.of(), java.util.List.of("abx-2"), "42");
     }
 
     @Test
