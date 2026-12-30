@@ -144,6 +144,28 @@ public class MicroReagentLotServiceTest {
     }
 
     @Test
+    public void requirementsRecommendTheOldestReceiptThenLotNumberWhenLotsExpireTogether() {
+        Timestamp expiration = daysFromNow(30);
+        Timestamp firstReceipt = daysFromNow(-20);
+        InventoryLot noReceiptDate = lot(5L, "MEDIA-A", 10.0, expiration);
+        InventoryLot receivedLast = lot(6L, "MEDIA-B", 10.0, expiration);
+        receivedLast.setReceiptDate(daysFromNow(-2));
+        InventoryLot receivedFirstHigherNumber = lot(7L, "MEDIA-D", 10.0, expiration);
+        receivedFirstHigherNumber.setReceiptDate(firstReceipt);
+        InventoryLot receivedFirstLowerNumber = lot(8L, "MEDIA-C", 10.0, expiration);
+        receivedFirstLowerNumber.setReceiptDate(firstReceipt);
+        when(inventoryLotService.getByInventoryItemId(13L))
+                .thenReturn(List.of(noReceiptDate, receivedLast, receivedFirstHigherNumber, receivedFirstLowerNumber));
+
+        MicroReagentRequirementForm requirement = service.getRequirements("case-1").get(0);
+
+        assertEquals(List.of("MEDIA-C", "MEDIA-D", "MEDIA-B", "MEDIA-A"),
+                requirement.lots.stream().map(lot -> lot.lotNumber).toList());
+        assertEquals(List.of("MEDIA-C"),
+                requirement.lots.stream().filter(lot -> lot.fefoRecommended).map(lot -> lot.lotNumber).toList());
+    }
+
+    @Test
     public void requirementsBlockLotBelowConfiguredPerTestQuantity() {
         reagentLink.setQuantityPerTest(new BigDecimal("2.0"));
         InventoryLot tooSmall = lot(7L, "MEDIA-LOW", 1.5, daysFromNow(10));
