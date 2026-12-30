@@ -13,8 +13,10 @@ import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  * Sample Type box was squeezed to a few characters and its open list was cut
  * off by the table's scroll area, so only the first option could be read.
  * The list now opens above the table at the box's width with long names
- * wrapped, and the Sample Type, Container and Sampling Site cells are wide
- * enough to show the chosen value whole.
+ * wrapped, the Sample Type, Container and Sampling Site columns are as wide
+ * as their longest choice, and each box's tooltip holds its whole value. The
+ * names seeded here end in digits, which all have the same width, so every
+ * run measures the same text.
  */
 
 const SAMPLE_TYPE = "Synthetic Drinking Water";
@@ -63,7 +65,7 @@ test.describe("OGC-527 environmental manifest fields", () => {
     page,
   }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    const run = Math.random().toString(36).slice(2, 7);
+    const run = String(randomInt(10_000, 100_000));
     const [seededTest] = await seedNumericTests(
       page,
       run,
@@ -97,10 +99,6 @@ test.describe("OGC-527 environmental manifest fields", () => {
 
     const sampleType = page.locator("#sampleType-0");
     await expect(sampleType).toBeVisible({ timeout: UI_TIMEOUT });
-    expect(
-      (await sampleType.boundingBox())!.width,
-      "the Sample Type box is wide enough to read",
-    ).toBeGreaterThanOrEqual(240);
 
     await sampleType.click();
     const menuId = await sampleType.getAttribute("aria-controls");
@@ -132,6 +130,7 @@ test.describe("OGC-527 environmental manifest fields", () => {
     await options.filter({ hasText: SAMPLE_TYPE }).click();
     await expect(sampleType).toHaveValue(SAMPLE_TYPE);
     await expectShownWhole(page, "sampleType-0");
+    await expect(sampleType).toHaveAttribute("title", SAMPLE_TYPE);
 
     const container = page.locator("#container-0");
     const longestContainer = await container.evaluate(
@@ -144,10 +143,15 @@ test.describe("OGC-527 environmental manifest fields", () => {
     );
     await container.selectOption({ label: longestContainer });
     await expectShownWhole(page, "container-0");
+    await expect(container).toHaveAttribute("title", longestContainer);
 
     const sampleSite = page.locator("#sample-site-0");
     await sampleSite.selectOption(String(site.id));
     await expectShownWhole(page, "sample-site-0");
+    await expect(sampleSite).toHaveAttribute(
+      "title",
+      `${site.name} (${site.code})`,
+    );
 
     await page.locator("#locationDetails-0").fill("Inlet");
 

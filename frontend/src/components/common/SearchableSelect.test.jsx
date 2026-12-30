@@ -203,4 +203,14 @@ describe("SearchableSelect", () => {
   it("keeps its open list in the page flow by default", async () => {
     expect(await openListPosition({})).not.toBe("fixed");
   });
+
+  it("holds the chosen label in its tooltip, so a label wider than the box reads whole", async () => {
+    const user = userEvent.setup();
+    render(<Controlled onChange={vi.fn()} />);
+    const box = screen.getByRole("combobox", { name: "Lab unit" });
+    expect(box).not.toHaveAttribute("title");
+    await user.click(box);
+    await user.click(screen.getByRole("option", { name: "Sérologie VIH" }));
+    expect(box).toHaveAttribute("title", "Sérologie VIH");
+  });
 });

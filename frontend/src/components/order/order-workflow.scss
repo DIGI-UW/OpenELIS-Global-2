@@ -1621,11 +1621,15 @@
       font-size: 0.8125rem;
     }
 
+    // The table sets --env-*-chars to its longest choice; 1ch is the box's
+    // own font, and the rem is the box's padding around the text.
     &--sample-type {
-      min-width: 17rem;
-
       .cds--list-box__wrapper {
         width: 100%;
+      }
+
+      .cds--text-input {
+        min-width: calc(var(--env-sample-type-chars, 16) * 1ch + 5.5rem);
       }
 
       .cds--list-box__menu-item {
@@ -1639,12 +1643,12 @@
       }
     }
 
-    &--site {
-      min-width: 20rem;
+    &--site .cds--select-input {
+      min-width: calc(var(--env-site-chars, 20) * 1ch + 4rem);
     }
 
-    &--container {
-      min-width: 14rem;
+    &--container .cds--select-input {
+      min-width: calc(var(--env-container-chars, 12) * 1ch + 4rem);
     }
 
     &--location {
