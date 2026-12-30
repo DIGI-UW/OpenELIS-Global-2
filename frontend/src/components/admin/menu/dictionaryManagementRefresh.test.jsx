@@ -266,32 +266,34 @@ describe("Dictionary menu deactivate gate", () => {
     expect(postToOpenElisServer).toHaveBeenCalledOnce();
   });
 
-  it("keeps Modify disabled when a selected row disappears from search results", async () => {
+  it("disables Modify when a row ticked during a search is not in its results", async () => {
     renderScreen();
     await screen.findByText("Entry A");
-
-    selectRowOf("Entry A");
-    expect(document.querySelector('[data-cy="modifyButton"]')).toBeEnabled();
-
-    let resolveSearch;
+    const modifyButton = () =>
+      document.querySelector('[data-cy="modifyButton"]');
+    const search = (value) =>
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+    let finishSearch;
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/SearchDictionaryMenu")) {
-        resolveSearch = () => callback({ menuList: [] });
+        if (url.includes("searchString=Entry A")) return callback(menuList);
+        finishSearch = () => callback({ menuList: [] });
         return;
       }
-      if (url.startsWith("/rest/DictionaryMenu")) return callback(menuList);
-      return callback([]);
+      return callback(url.startsWith("/rest/DictionaryMenu") ? menuList : []);
     });
 
-    fireEvent.change(screen.getByRole("searchbox"), {
-      target: { value: "Entry" },
-    });
-    await waitFor(() => expect(resolveSearch).toBeDefined());
-    resolveSearch();
+    search("Entry A");
+    await screen.findByText("Entry A");
+    search("Entry X");
+    await waitFor(() => expect(finishSearch).toBeDefined());
+    selectRowOf("Entry A");
+    expect(modifyButton()).toBeEnabled();
 
+    finishSearch();
     await waitFor(() =>
-      expect(document.querySelector('[data-cy="modifyButton"]')).toBeDisabled(),
+      expect(screen.queryByText("Entry A")).not.toBeInTheDocument(),
     );
-    expect(deactivateButton()).toBeDisabled();
+    expect(modifyButton()).toBeDisabled();
   });
 });
