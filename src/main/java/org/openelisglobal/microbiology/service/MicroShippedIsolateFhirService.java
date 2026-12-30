@@ -26,6 +26,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationEvent;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
+import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.stereotype.Service;
@@ -43,11 +44,12 @@ public class MicroShippedIsolateFhirService {
     private final MicroAstReportChoiceService choices;
     private final MicroAstRunDAO runs;
     private final SystemUserService users;
+    private final OrganizationService organizations;
     private final FhirConfig fhirConfig;
 
     public MicroShippedIsolateFhirService(MicroIsolateDAO isolates, MicroOrganismDAO organisms,
             MicroAntibioticDAO antibiotics, MicroBreakpointStandardDAO standards, MicroAstReportChoiceService choices,
-            MicroAstRunDAO runs, SystemUserService users, FhirConfig fhirConfig) {
+            MicroAstRunDAO runs, SystemUserService users, OrganizationService organizations, FhirConfig fhirConfig) {
         this.isolates = isolates;
         this.organisms = organisms;
         this.antibiotics = antibiotics;
@@ -55,6 +57,7 @@ public class MicroShippedIsolateFhirService {
         this.choices = choices;
         this.runs = runs;
         this.users = users;
+        this.organizations = organizations;
         this.fhirConfig = fhirConfig;
     }
 
@@ -81,7 +84,7 @@ public class MicroShippedIsolateFhirService {
     }
 
     private Observation organism(MicroIsolate isolate, MicroOrganism organism, Reference specimen) {
-        var observation = base("organism:" + isolate.getId(), specimen);
+        var observation = base("organism:" + isolate.getId(), specimen, isolate.getIdentificationLabId());
         observation.setStatus("CONFIRMED".equals(isolate.getIdentificationStatus()) ? ObservationStatus.FINAL
                 : ObservationStatus.PRELIMINARY);
         observation.setCode(
@@ -97,7 +100,8 @@ public class MicroShippedIsolateFhirService {
 
     private Observation agent(MicroAstReading reading, MicroAntibiotic antibiotic, Reference specimen) {
         var run = runs.get(reading.getAstRunId()).orElseThrow();
-        var observation = base("ast:" + run.getIsolateId() + ":" + antibiotic.getId(), specimen);
+        var observation = base("ast:" + run.getIsolateId() + ":" + antibiotic.getId(), specimen,
+                run.getPerformingLabId());
         observation.setStatus(
                 "REVIEWED".equals(run.getStatus()) ? ObservationStatus.FINAL : ObservationStatus.PRELIMINARY);
         observation.setCode(concept("whonet_antibiotic", antibiotic.getWhonetCode(), antibiotic.getDisplayName()));
@@ -119,11 +123,13 @@ public class MicroShippedIsolateFhirService {
         return observation;
     }
 
-    private Observation base(String key, Reference specimen) {
+    private Observation base(String key, Reference specimen, String labId) {
         var observation = new Observation();
         observation.setId(UUID.nameUUIDFromBytes(("microbiology:" + key).getBytes(StandardCharsets.UTF_8)).toString());
         observation.setSpecimen(specimen);
-        String site = ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName);
+        var lab = labId == null ? null : organizations.getOrganizationById(labId);
+        String site = labId == null ? ConfigurationProperties.getInstance().getPropertyValue(Property.SiteName)
+                : lab == null ? labId : lab.getOrganizationName();
         if (site != null && !site.isBlank())
             observation.addPerformer().setDisplay(site);
         return observation;
