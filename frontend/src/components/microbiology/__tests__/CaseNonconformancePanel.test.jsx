@@ -307,6 +307,33 @@ describe("CaseNonconformancePanel", () => {
     );
   });
 
+  it("offers the reviewed runs to retest when the laboratory list cannot be loaded", async () => {
+    const user = userEvent.setup();
+    const { service } = renderPanel({
+      isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+    });
+    service.getIsolateOptions = vi.fn().mockRejectedValue(new Error("down"));
+    service.getAstRunsForIsolate = vi.fn().mockResolvedValue([
+      {
+        id: "run-1",
+        status: "REVIEWED",
+        technique: "VITEK_2",
+        orderedAntibiotics: [],
+      },
+    ]);
+    service.getAntibiotics = vi.fn().mockResolvedValue([]);
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await user.selectOptions(
+      await screen.findByLabelText("AST run to retest"),
+      "run-1",
+    );
+    expect(
+      screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeNull();
+  });
+
   it("names a missing specimen-lost configuration instead of guessing", async () => {
     const service = {
       getNceCategories: vi
