@@ -194,6 +194,53 @@ test.describe("Report Management", () => {
     await expect(patient).toHaveCount(0);
   });
 
+  test("the list follows the Reports menu: an entry is listed exactly when the menu shows it", async ({
+    page,
+    baseURL,
+  }) => {
+    type MenuEntry = {
+      menu: { elementId: string; isActive?: boolean };
+      childMenus?: MenuEntry[];
+    };
+    const answer = await page.request.get(
+      `${baseURL}/api/OpenELIS-Global/rest/menu`,
+    );
+    expect(answer.status()).toBe(200);
+    const menu = (await answer.json()) as MenuEntry[];
+    const shown = (entries: MenuEntry[], id: string): boolean | null => {
+      for (const entry of entries) {
+        const active = entry.menu.isActive !== false;
+        if (entry.menu.elementId === id) {
+          return active;
+        }
+        const below = shown(entry.childMenus || [], id);
+        if (below !== null) {
+          return active && below;
+        }
+      }
+      return null;
+    };
+
+    await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+    const list = page.getByTestId("report-list");
+    await expect(list.getByTestId("report-patientCILNSP_vreduit")).toBeVisible({
+      timeout: NAV_TIMEOUT,
+    });
+    await page.locator('label[for="report-list-show-all"]').click();
+
+    for (const [elementId, row] of [
+      ["menu_reports_tatreport", "report-/TATReport"],
+      ["menu_reports_vectorsurveillance", "report-/VectorSurveillanceReport"],
+      ["menu_reports_export_general", "report-CIStudyExport"],
+      ["menu_tb_patient_report", "report-TBPatientReport"],
+    ]) {
+      await expect(list.getByTestId(row), elementId).toHaveCount(
+        shown(menu, elementId) ? 1 : 0,
+      );
+    }
+    await expect(list.getByText("Management Overview")).toHaveCount(0);
+  });
+
   test("a user without the Admin role neither opens the page nor reads or saves its settings", async ({
     page,
     browser,

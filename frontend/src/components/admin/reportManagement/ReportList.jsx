@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   DataTable,
+  InlineLoading,
+  InlineNotification,
   Table,
   TableBody,
   TableCell,
@@ -15,19 +17,34 @@ import {
   Toggle,
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
+import { getFromOpenElisServer } from "../../utils/Utils";
 import { reportCatalog } from "./reportCatalog";
 
 /**
- * The reports of Report Management (RM-4, RM-5): the reports OpenELIS prints,
- * with a search over name and category. Only the patient report is configured
- * here; the others are managed in code and listed only while "Show not
- * configurable" is on.
+ * The reports of Report Management (RM-4, RM-5): the reports of the Reports
+ * menu, with a search over name and category. Only the patient report is
+ * configured here; the others are managed in code and listed only while "Show
+ * not configurable" is on.
  */
 export default function ReportList() {
   const intl = useIntl();
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const reports = useMemo(() => reportCatalog(intl), [intl]);
+  const [menu, setMenu] = useState(undefined);
+
+  useEffect(() => {
+    let current = true;
+    getFromOpenElisServer("/rest/menu", (answer) => {
+      if (current) {
+        setMenu(Array.isArray(answer) ? answer : null);
+      }
+    });
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const reports = useMemo(() => reportCatalog(intl, menu), [intl, menu]);
 
   const term = search.trim().toLowerCase();
   const visible = reports.filter(
@@ -52,6 +69,24 @@ export default function ReportList() {
     },
   ];
   const byId = Object.fromEntries(reports.map((report) => [report.id, report]));
+
+  if (menu === undefined) {
+    return (
+      <InlineLoading
+        description={intl.formatMessage({ id: "loading.description" })}
+      />
+    );
+  }
+  if (menu === null) {
+    return (
+      <InlineNotification
+        kind="error"
+        lowContrast
+        hideCloseButton
+        title={intl.formatMessage({ id: "admin.reports.list.loadFailed" })}
+      />
+    );
+  }
 
   return (
     <>

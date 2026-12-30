@@ -29,9 +29,41 @@ const LAYOUT_LABELS = {
   List: "admin.reports.defaults.envLayout.list",
 };
 
+const SETTING_LABELS = {
+  [PAPER_SIZE]: "admin.reports.defaults.paperSize",
+  [PAGE_NUMBERS]: "admin.reports.defaults.pageNumbers",
+  [ENV_LAYOUT]: "admin.reports.defaults.envLayout",
+};
+
+/** The message for a refused default, alone and after others were saved. */
+const FAILURE_MESSAGES = {
+  stale: ["resultSettings.stale", "resultSettings.stalePartial"],
+  refused: ["resultSettings.refused", "resultSettings.refusedPartial"],
+  failed: ["resultSettings.saveFailed", "resultSettings.savePartial"],
+};
+
+/**
+ * The draft less the defaults saved with the value still in it, and less the
+ * one someone else changed meanwhile, which the stored value replaces.
+ */
+const withoutSaved = (draft, saved, replaced) => {
+  const rest = { ...draft };
+  saved.forEach(({ name, value }) => {
+    if (rest[name] === value) {
+      delete rest[name];
+    }
+  });
+  if (replaced) {
+    delete rest[replaced];
+  }
+  return rest;
+};
+
 /**
  * The Print defaults tile of Report Management (RM-1 to RM-3, RM-2a): the
- * settings every printed report follows, saved together and read back.
+ * settings every printed report follows, saved together and read back. The
+ * controls are locked while a save runs, and a refused default is named with
+ * the ones saved before it.
  */
 export default function PrintDefaults() {
   const intl = useIntl();
@@ -74,36 +106,47 @@ export default function PrintDefaults() {
     setDraft((previous) => ({ ...previous, [name]: value }));
   };
 
+  const labelOf = (name) => intl.formatMessage({ id: SETTING_LABELS[name] });
+
   const save = async () => {
     setSaving(true);
     setNotice(null);
-    const remaining = { ...draft };
+    const saved = [];
     try {
       for (const name of changed) {
-        await saveSetting(stored[name], valueOf(name));
-        delete remaining[name];
+        const value = valueOf(name);
+        try {
+          await saveSetting(stored[name], value);
+        } catch (failure) {
+          const stale = failure.status === 409;
+          setDraft((previous) =>
+            withoutSaved(previous, saved, stale ? name : null),
+          );
+          await reload();
+          const [alone, partial] =
+            FAILURE_MESSAGES[
+              stale ? "stale" : failure.reason ? "refused" : "failed"
+            ];
+          setNotice({
+            kind: "error",
+            text: intl.formatMessage(
+              { id: saved.length > 0 ? partial : alone },
+              {
+                saved: saved.map((entry) => labelOf(entry.name)).join(", "),
+                setting: labelOf(name),
+                reason: failure.reason,
+              },
+            ),
+          });
+          return;
+        }
+        saved.push({ name, value });
       }
-      setDraft({});
+      setDraft((previous) => withoutSaved(previous, saved));
       await reload();
       setNotice({
         kind: "success",
         text: intl.formatMessage({ id: "admin.reports.defaults.saved" }),
-      });
-    } catch (failure) {
-      const failed = changed.find((name) =>
-        Object.prototype.hasOwnProperty.call(remaining, name),
-      );
-      if (failure.status === 409) {
-        delete remaining[failed];
-      }
-      setDraft(remaining);
-      await reload();
-      setNotice({
-        kind: "error",
-        text:
-          failure.status === 409
-            ? intl.formatMessage({ id: "config.stale" })
-            : failure.reason || intl.formatMessage({ id: "server.error.msg" }),
       });
     } finally {
       setSaving(false);
@@ -140,6 +183,7 @@ export default function PrintDefaults() {
               id: "admin.reports.defaults.paperSize",
             })}
             name="report-paper-size"
+            disabled={saving}
             valueSelected={valueOf(PAPER_SIZE)}
             onChange={(value) => edit(PAPER_SIZE, value)}
             helperText={intl.formatMessage({
@@ -166,6 +210,7 @@ export default function PrintDefaults() {
               })}
               labelA={intl.formatMessage({ id: "admin.reports.defaults.off" })}
               labelB={intl.formatMessage({ id: "admin.reports.defaults.on" })}
+              disabled={saving}
               toggled={valueOf(PAGE_NUMBERS) === "true"}
               onToggle={(on) => edit(PAGE_NUMBERS, on ? "true" : "false")}
             />
@@ -180,6 +225,7 @@ export default function PrintDefaults() {
               id: "admin.reports.defaults.envLayout",
             })}
             name="report-env-layout"
+            disabled={saving}
             valueSelected={valueOf(ENV_LAYOUT)}
             onChange={(value) => edit(ENV_LAYOUT, value)}
             helperText={intl.formatMessage({

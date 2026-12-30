@@ -51,6 +51,8 @@ public class PrintedReportSettingSaveTest extends BaseWebContextSensitiveTest {
 
     private static final String SITE_INFO = "additional site info";
 
+    private static final String STUCK_DAYS = "referralStuckThresholdDays";
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final Map<String, String> before = new HashMap<>();
@@ -75,6 +77,7 @@ public class PrintedReportSettingSaveTest extends BaseWebContextSensitiveTest {
         seed(PAGE_NUMBERS, "false", "boolean");
         seed(PAPER_SIZE, "A4", "dictionary");
         seed(SITE_INFO, "Call 0800 100 200 for results", "freeText");
+        seed(STUCK_DAYS, "7", "int");
         UserSessionData sessionData = new UserSessionData();
         sessionData.setSytemUserId(1);
         sessionData.setAdmin(true);
@@ -135,6 +138,17 @@ public class PrintedReportSettingSaveTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aWholeNumberSettingTakesAWholeNumberAndRefusesAnythingElse() throws Exception {
+        mockMvc.perform(save("/rest/SiteInformation", STUCK_DAYS, "two weeks")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorKey").value("siteInfo.number.nonnumber"));
+        assertEquals("7", storedValue(STUCK_DAYS));
+
+        mockMvc.perform(save("/rest/SiteInformation", STUCK_DAYS, "14")).andExpect(status().isOk());
+
+        assertEquals("14", storedValue(STUCK_DAYS));
+    }
+
+    @Test
     public void theHeaderLineInstructionAsksForPlainTextNotMarkup() {
         for (Locale locale : List.of(Locale.ENGLISH, Locale.FRENCH)) {
             String instruction = MessageUtil.getMessage("siteInformation.instruction.headerInfo", null, locale);
@@ -160,17 +174,19 @@ public class PrintedReportSettingSaveTest extends BaseWebContextSensitiveTest {
     }
 
     private RequestBuilder save(String name, String value) throws Exception {
+        return save("/rest/PrintedReportsConfiguration", name, value);
+    }
+
+    private RequestBuilder save(String endpoint, String name, String value) throws Exception {
         String id = jdbcTemplate.queryForObject("SELECT id FROM clinlims.site_information WHERE name = ?", String.class,
                 name);
-        String json = mockMvc
-                .perform(get("/rest/PrintedReportsConfiguration").param("ID", id).session(session)
-                        .accept(MediaType.APPLICATION_JSON))
+        String json = mockMvc.perform(get(endpoint).param("ID", id).session(session).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         Map<String, Object> form = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
         });
         form.put("value", value);
-        return post("/rest/PrintedReportsConfiguration").param("ID", id).session(session)
-                .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(form));
+        return post(endpoint).param("ID", id).session(session).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(form));
     }
 
     private String storedValue(String name) {
