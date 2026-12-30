@@ -375,6 +375,7 @@ export default function CaseAstWorkspace({
           (draft.reason === "OTHER" && !draft.note.trim()))) ||
       (draft.action === "invalidate" &&
         draft.analyzerInstrumentId &&
+        !draft.performingLabId &&
         !draft.analyzerCardId.trim()));
   const errorKey =
     // i18n-keys: microbiology.m6.error.*
@@ -1020,7 +1021,7 @@ export default function CaseAstWorkspace({
                       id: "microbiology.ast.entryMode.manual",
                     })}
                   />
-                  {canListAnalyzers && (
+                  {canListAnalyzers && !draft.performingLabId && (
                     <SelectItem
                       value="ANALYZER"
                       text={intl.formatMessage({
@@ -1098,7 +1099,15 @@ export default function CaseAstWorkspace({
                   id="case-ast"
                   labs={labs || []}
                   value={draft}
-                  onChange={(lab) => setDraft({ ...draft, ...lab })}
+                  onChange={(lab) =>
+                    setDraft({
+                      ...draft,
+                      ...lab,
+                      awaitAnalyzerResults: false,
+                      analyzerInstrumentId: "",
+                      analyzerCardId: "",
+                    })
+                  }
                 />
                 {lotsFailed ? (
                   <InlineNotification
@@ -1329,16 +1338,18 @@ export default function CaseAstWorkspace({
                 ))}
               </Select>
             )}
-            {draft.action === "invalidate" && draft.analyzerInstrumentId && (
-              <TextInput
-                id="ast-replacement-card"
-                labelText={t("replacementCard")}
-                value={draft.analyzerCardId}
-                onChange={(e) =>
-                  setDraft({ ...draft, analyzerCardId: e.target.value })
-                }
-              />
-            )}
+            {draft.action === "invalidate" &&
+              draft.analyzerInstrumentId &&
+              !draft.performingLabId && (
+                <TextInput
+                  id="ast-replacement-card"
+                  labelText={t("replacementCard")}
+                  value={draft.analyzerCardId}
+                  onChange={(e) =>
+                    setDraft({ ...draft, analyzerCardId: e.target.value })
+                  }
+                />
+              )}
             {draft.action === "invalidate" && (
               <PerformingLabFields
                 id="case-invalidate"
