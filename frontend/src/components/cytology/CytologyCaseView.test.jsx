@@ -200,7 +200,7 @@ describe("stable list keys", () => {
         { id: "PREPARING_SLIDES", value: "Preparing Slides" },
         { id: "SCREENING", value: "Screening" },
       ],
-      "/rest/users": [
+      "/rest/users/Results/labUnit/Cytology": [
         { id: "10", value: "Tech One" },
         { id: "20", value: "Tech Two" },
       ],
