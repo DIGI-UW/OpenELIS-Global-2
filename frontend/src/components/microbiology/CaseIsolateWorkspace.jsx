@@ -842,7 +842,7 @@ export default function CaseIsolateWorkspace({
                     subtitle={
                       isolate.mismatchAcknowledgedAt
                         ? t("acknowledged", {
-                            by: isolate.mismatchAcknowledgedBy,
+                            by: isolate.mismatchAcknowledgedByDisplay,
                             at: date(isolate.mismatchAcknowledgedAt),
                           })
                         : t("acknowledgmentRequired")
