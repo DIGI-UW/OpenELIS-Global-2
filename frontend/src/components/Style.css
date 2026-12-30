@@ -163,6 +163,7 @@ li.clickableUserDetails:hover {
   width: 100%;
   max-width: 300px;
   height: auto;
+	aspect-ratio: 300 / 56;
   object-fit: contain;
   margin-bottom: 1rem;
 }
