@@ -45,27 +45,56 @@ import org.openelisglobal.spring.util.SpringContext;
 
 public class ResultReportingTransfer {
 
-    protected PatientService patientService = SpringContext.getBean(PatientService.class);
+    protected PatientService patientService;
 
     private static DocumentType DOCUMENT_TYPE;
     private static String QUEUE_TYPE_ID;
     private static String RESULT_REFERRANCE_TABLE_ID;
 
-    static {
-        DOCUMENT_TYPE = SpringContext.getBean(DocumentTypeService.class).getDocumentTypeByName("resultExport");
-        ReferenceTables referenceTable = SpringContext.getBean(ReferenceTablesService.class)
-                .getReferenceTableByName("RESULT");
-        if (referenceTable != null) {
-            RESULT_REFERRANCE_TABLE_ID = referenceTable.getId();
+    private final ReportTransmission reportTransmission;
+
+    public ResultReportingTransfer() {
+        this.patientService = SpringContext.getBean(PatientService.class);
+        this.reportTransmission = new ReportTransmission();
+    }
+
+    ResultReportingTransfer(ReportTransmission reportTransmission) {
+        this.reportTransmission = reportTransmission;
+    }
+
+    private static DocumentType getDocumentType() {
+        if (DOCUMENT_TYPE == null) {
+            DOCUMENT_TYPE = SpringContext.getBean(DocumentTypeService.class).getDocumentTypeByName("resultExport");
         }
-        ReportQueueType queueType = SpringContext.getBean(ReportQueueTypeService.class)
-                .getReportQueueTypeByName("Results");
-        if (queueType != null) {
-            QUEUE_TYPE_ID = queueType.getId();
+        return DOCUMENT_TYPE;
+    }
+
+    private static String getResultReferenceTableId() {
+        if (RESULT_REFERRANCE_TABLE_ID == null) {
+            ReferenceTables referenceTable = SpringContext.getBean(ReferenceTablesService.class)
+                    .getReferenceTableByName("RESULT");
+            if (referenceTable != null) {
+                RESULT_REFERRANCE_TABLE_ID = referenceTable.getId();
+            }
         }
+        return RESULT_REFERRANCE_TABLE_ID;
+    }
+
+    private static String getQueueTypeId() {
+        if (QUEUE_TYPE_ID == null) {
+            ReportQueueType queueType = SpringContext.getBean(ReportQueueTypeService.class)
+                    .getReportQueueTypeByName("Results");
+            if (queueType != null) {
+                QUEUE_TYPE_ID = queueType.getId();
+            }
+        }
+        return QUEUE_TYPE_ID;
     }
 
     public void sendResults(ResultReportXmit resultReport, List<Result> reportingResult, String url) {
+        if (resultReport == null || resultReport.getTestResults() == null) {
+            return;
+        }
         for (TestResultsXmit result : resultReport.getTestResults()) {
 
             // TODO delete if successfully moved to other area
@@ -99,8 +128,8 @@ public class ResultReportingTransfer {
             // }
             if (!GenericValidator.isBlankOrNull(result.getReferringOrderNumber())) { // HL7
                 ITransmissionResponseHandler responseHandler = new ResultFailHandler(reportingResult);
-                new ReportTransmission().sendHL7Report(resultReport, url, responseHandler);
-                continue;
+                reportTransmission.sendHL7Report(resultReport, url, responseHandler);
+                break;
             }
         }
     }
@@ -148,7 +177,7 @@ public class ResultReportingTransfer {
             report.setSysUserId(resolveSysUserId());
             report.setEventDate(DateUtil.getNowAsTimestamp());
             report.setCollectionDate(DateUtil.getNowAsTimestamp());
-            report.setTypeId(QUEUE_TYPE_ID);
+            report.setTypeId(getQueueTypeId());
             report.setBookkeepingData(getResultIdListString() == null ? "" : getResultIdListString());
             report.setSend(true);
 
@@ -182,10 +211,10 @@ public class ResultReportingTransfer {
             for (Result result : reportingResults) {
                 if (result.getResultEvent() == Event.FINAL_RESULT || result.getResultEvent() == Event.CORRECTION) {
                     DocumentTrack document = new DocumentTrack();
-                    document.setDocumentTypeId(DOCUMENT_TYPE.getId());
+                    document.setDocumentTypeId(getDocumentType().getId());
                     document.setRecordId(result.getId());
                     document.setReportTime(now);
-                    document.setTableId(RESULT_REFERRANCE_TABLE_ID);
+                    document.setTableId(getResultReferenceTableId());
                     document.setSysUserId(resolveSysUserId());
                     documents.add(document);
                 }

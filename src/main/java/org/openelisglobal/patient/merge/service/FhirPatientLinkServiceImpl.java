@@ -85,6 +85,26 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
     }
 
     @Override
+    public void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid)
+            throws FhirLocalPersistingException {
+        Optional<Patient> primaryFhirPatientOpt = fhirPersistenceService.getPatientByUuid(primaryFhirUuid);
+        if (!primaryFhirPatientOpt.isPresent()) {
+            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
+                    "Primary patient FHIR resource not found for UUID: " + primaryFhirUuid);
+            throw new FhirLocalPersistingException(
+                    "Primary patient FHIR resource not found with UUID: " + primaryFhirUuid);
+        }
+
+        Optional<Patient> mergedFhirPatientOpt = fhirPersistenceService.getPatientByUuid(mergedFhirUuid);
+        if (!mergedFhirPatientOpt.isPresent()) {
+            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
+                    "Merged patient FHIR resource not found for UUID: " + mergedFhirUuid);
+            throw new FhirLocalPersistingException(
+                    "Merged patient FHIR resource not found with UUID: " + mergedFhirUuid);
+        }
+    }
+
+    @Override
     public boolean hasFhirResource(String patientId) {
         org.openelisglobal.patient.valueholder.Patient patient = patientDAO.getData(patientId);
         return patient != null && patient.getFhirUuid() != null;
