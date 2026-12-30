@@ -65,6 +65,14 @@ public class MicroWhonetBreakpointDAOImpl extends BaseDAOImpl<MicroWhonetBreakpo
 
     @Override
     @Transactional(readOnly = true)
+    public List<Object[]> humanDiskPotencies() {
+        return entityManager.createQuery("select distinct b.guidelines, b.year, b.whonetTest, b.potency"
+                + " from MicroWhonetBreakpoint b where b.breakpointType = 'Human' and b.testMethod = 'DISK'"
+                + " and b.whonetTest is not null and b.potency is not null", Object[].class).getResultList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<MicroWhonetBreakpoint> findHumanFromYear(Collection<String> guidelines, String fromYear) {
         return entityManager
                 .createQuery(

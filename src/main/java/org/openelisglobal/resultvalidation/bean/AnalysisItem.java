@@ -46,6 +46,8 @@ public class AnalysisItem implements Serializable {
     private String patientName;
 
     private String patientInfo;
+    private String noPatientReasonCode;
+    private String noPatientReason;
     private String expandedUncertainty;
 
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { ResultValidationForm.ResultValidation.class })
@@ -249,6 +251,12 @@ public class AnalysisItem implements Serializable {
     private boolean nceOpen = false;
 
     private boolean ackPending = false;
+
+    /**
+     * OGC-1506 FR-E10: validating this result as it stands sends an alert rule's
+     * message outside the laboratory, so the queue lists it first with a tag.
+     */
+    private boolean priorityAlert = false;
 
     private boolean critical = false;
 
@@ -1087,6 +1095,14 @@ public class AnalysisItem implements Serializable {
         this.ackPending = ackPending;
     }
 
+    public boolean isPriorityAlert() {
+        return priorityAlert;
+    }
+
+    public void setPriorityAlert(boolean priorityAlert) {
+        this.priorityAlert = priorityAlert;
+    }
+
     public boolean isCritical() {
         return critical;
     }
@@ -1317,6 +1333,27 @@ public class AnalysisItem implements Serializable {
 
     public void setPatientInfo(String patientInfo) {
         this.patientInfo = patientInfo;
+    }
+
+    /**
+     * Why the order has no patient, when it was taken without one: the reason code
+     * of its no-patient decision (EQA or MANUAL), else null (OGC-1239).
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
     }
 
     public String getCollectionDate() {

@@ -13,6 +13,7 @@ import {
   sendGeneXpertFixture,
   sendUnassignedGeneXpertFixture,
 } from "../../../helpers/analyzer-native-traffic";
+import { mappingRow } from "../../../helpers/analyzer-mapping-page";
 import { acceptAll, savedValue } from "../../../helpers/analyzer-review";
 import { GENEXPERT } from "../../../helpers/shipped-profiles";
 import { csrfToken } from "../../../helpers/api-session";
@@ -86,11 +87,15 @@ test(
       "20261028160000",
     );
     const sources = page.getByTestId("analyzer-received-sources");
+    // The Bridge lists a sender a moment after the instrument's last frame, so
+    // the check is repeated until it does.
     await expect(async () => {
       await sources
         .getByRole("button", { name: "Check for received senders" })
         .click();
-      await expect(sources.getByText(sender, { exact: false })).toBeVisible();
+      await expect(sources.getByText(sender, { exact: false })).toBeVisible({
+        timeout: 1000,
+      });
     }).toPass({ timeout: 20000 });
     const receivedSource = sources
       .locator('[data-testid^="analyzer-received-source-"]')
@@ -157,16 +162,12 @@ test(
       reception.getByRole("button", { name: "Stop setup reception" }),
     ).toBeVisible();
     await setup.continueToVerify();
-    const code = page
-      .getByRole("button")
-      .filter({ has: page.getByText("HIVVL", { exact: true }) });
-    if ((await code.getAttribute("aria-expanded")) === "false")
-      await code.click();
+    await mappingRow(page, "HIVVL");
     const received = page.getByRole("table").filter({ hasText: "1009.64" });
     await expect(received).toContainText("Number");
     await expect(received).toContainText("copies/mL");
     const confirm = page.getByRole("button", {
-      name: "Confirm mappings",
+      name: "Confirm mapping",
       exact: true,
     });
     if (await confirm.isVisible()) {

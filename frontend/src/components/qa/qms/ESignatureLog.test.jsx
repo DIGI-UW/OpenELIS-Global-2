@@ -343,4 +343,17 @@ describe("ESignatureLog", () => {
       screen.queryByRole("option", { name: "VALIDATION_BATCH" }),
     ).not.toBeInTheDocument();
   });
+
+  test("filters on a validation of one result apart from a batch", async () => {
+    mockEndpoints();
+    renderPage();
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: /Subject Type/ }),
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Result validation" }));
+    fireEvent.click(screen.getByTestId("esig-log-apply-filters"));
+
+    expect(lastLogUrl()).toContain("recordType=VALIDATION&");
+  });
 });

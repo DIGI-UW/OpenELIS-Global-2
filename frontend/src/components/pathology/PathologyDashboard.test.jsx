@@ -109,10 +109,10 @@ const dashboardRequests = () =>
     .filter(([url]) => url.startsWith("/rest/pathology/dashboard?"))
     .map(([url]) => requestedStages(url));
 
-const renderDashboard = ({ roles = [] } = {}) =>
+const renderDashboard = ({ roles = [], messageOverrides = {} } = {}) =>
   render(
     <MemoryRouter initialEntries={["/PathologyDashboard"]}>
-      <IntlProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={{ ...messages, ...messageOverrides }}>
         <NotificationContext.Provider value={{ notificationVisible: false }}>
           <UserSessionDetailsContext.Provider
             value={{ userSessionDetails: { roles } }}
@@ -359,4 +359,47 @@ it("keeps the page the user moved to when an earlier search answers late", async
   expect(screen.getByText("ACC11")).toBeInTheDocument();
   expect(screen.queryByText("ACC9")).toBeNull();
   expect(screen.getByText("2 / 2")).toBeInTheDocument();
+});
+
+it("preserves status option DOM identity when an earlier status is removed", async () => {
+  let statusCallback;
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    if (url.startsWith("/rest/displayList/PATHOLOGY_STATUS")) {
+      statusCallback = callback;
+      return callback(PATHOLOGY_STATUS_LIST);
+    }
+    if (url.startsWith("/rest/pathology/dashboard/count")) {
+      return callback(DASHBOARD_COUNTS);
+    }
+    if (url.startsWith("/rest/pathology/dashboard?")) {
+      return callback({
+        items: [],
+        paging: { currentPage: "1", totalPages: "1" },
+      });
+    }
+    return callback([]);
+  });
+
+  const { container } = renderDashboard();
+  const select = container.querySelector("#statusFilter");
+  await waitFor(() =>
+    expect(select.querySelector('option[value="GROSSING"]')).not.toBeNull(),
+  );
+  const grossingOption = select.querySelector('option[value="GROSSING"]');
+
+  act(() => statusCallback(PATHOLOGY_STATUS_LIST.slice(1)));
+
+  expect(select.querySelector('option[value="GROSSING"]')).toBe(grossingOption);
+});
+
+describe("the loading spinner", () => {
+  it("shows the translated dashboard.loading text while the first load is pending", () => {
+    getFromOpenElisServer.mockImplementation(() => {});
+
+    renderDashboard({
+      messageOverrides: { "dashboard.loading": "Cargando panel..." },
+    });
+
+    expect(screen.getByText("Cargando panel...")).toBeInTheDocument();
+  });
 });

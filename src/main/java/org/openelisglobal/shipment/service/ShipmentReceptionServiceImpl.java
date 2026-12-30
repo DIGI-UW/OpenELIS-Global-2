@@ -124,7 +124,10 @@ public class ShipmentReceptionServiceImpl implements ShipmentReceptionService {
 
     /**
      * Link an accepted Sample to the box (LINKED), else mark it for the operator to
-     * accept (PENDING).
+     * accept (PENDING). An order already entered here whose samples are not
+     * prepared yet (the order flow makes them at Prepare Samples) is ENTERED, with
+     * its lab number, so the operator finishes that order rather than accepting it
+     * again.
      */
     private void reconcileOne(ExpectedSpecimenDTO dto, String externalOrderNumber, Integer shippingBoxId,
             Integer systemUserId, List<BoxSampleItem> existingLinks) {
@@ -134,9 +137,10 @@ public class ShipmentReceptionServiceImpl implements ShipmentReceptionService {
             return;
         }
 
+        dto.setLabNumber(sample.getAccessionNumber());
         List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
         if (sampleItems == null || sampleItems.isEmpty()) {
-            dto.setStatus(ExpectedSpecimenDTO.Status.PENDING);
+            dto.setStatus(ExpectedSpecimenDTO.Status.ENTERED);
             return;
         }
 

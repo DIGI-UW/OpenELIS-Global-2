@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -18,6 +19,7 @@ import org.openelisglobal.common.services.RuleResultScope;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.common.util.DateUtil;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -27,6 +29,7 @@ import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
@@ -74,6 +77,8 @@ public class TestCalculatedUtil {
     }
 
     private String CALCULATION_SUBJECT = "Calculated Result Note";
+
+    private static final String CORRECTED_RESULT_SUBJECT = "Result Note";
 
     public List<Analysis> addNewTestsToDBForCalculatedTests(List<ResultSet> resultSetList, String sysUserId)
             throws IllegalStateException {
@@ -205,8 +210,9 @@ public class TestCalculatedUtil {
                         try {
                             value = expressions.get(calculation.getId()).evaluate(operation -> {
                                 if (operation.getType() == Operation.OperationType.PATIENT_ATTRIBUTE) {
-                                    return new CalculationExpression.Operand(DateUtil.getAgeInYears(
-                                            new Date(resultSet.patient.getBirthDate().getTime()), new Date()));
+                                    return new CalculationExpression.Operand(
+                                            DateUtil.getAgeInYears(new Date(resultSet.patient.getBirthDate().getTime()),
+                                                    ageDate(resultCalculation, resultSet, calculation)));
                                 }
                                 return calculationOperand(operation, resultCalculation);
                             });
@@ -380,6 +386,8 @@ public class TestCalculatedUtil {
             if (result == null) {
                 result = new Result();
             }
+            Result current = currentResult(resultCalculation, resultSet, calculation);
+            String previousValue = current == null ? null : current.getValue();
             result.setTestResult(testResult);
             if (testResult.getReportingDecimalPlaces() != null) {
                 result.setReportingDecimalPlaces(Integer.valueOf(testResult.getReportingDecimalPlaces()));
@@ -412,7 +420,10 @@ public class TestCalculatedUtil {
             analysis = createCalculatedAnalysis(resultCalculation.getResult() == null ? null : result.getAnalysis(),
                     test, resultSet.result, value, calculation.getName(), systemUserId, resultCalculated,
                     calculation.getNote(),
-                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString());
+                    calculation.getSampleId() == null ? null : calculation.getSampleId().toString(),
+                    replacesValue(resultCalculation, previousValue, result.getValue()),
+                    StringUtils.isBlank(previousValue) && StringUtils.isNotBlank(result.getValue()),
+                    calculation.getComponentId());
             if (analysis == null) {
                 return null;
             }
@@ -460,14 +471,37 @@ public class TestCalculatedUtil {
     // Rules share a coded result; one whose condition fails clears only its own
     // answer.
     private boolean holdsOwnAnswer(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+        Result current = currentResult(resultCalculation, resultSet, calculation);
+        return current != null && StringUtils.isNotBlank(current.getValue())
+                && current.getValue().equals(calculation.getResult());
+    }
+
+    /** The result this calculation is about to write over, if there is one. */
+    private Result currentResult(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
         Result current = storedResult(resultCalculation);
         if (current == null) {
             Analysis destination = orderedDestination(resultSet.result, calculation);
             current = destination == null || destination.getId() == null ? null
                     : recordedResultFor(destination, getTestResultForCalculation(calculation));
         }
-        return current != null && StringUtils.isNotBlank(current.getValue())
-                && current.getValue().equals(calculation.getResult());
+        return current;
+    }
+
+    /**
+     * Whether this save replaces a recorded value with a different one. A rule that
+     * has no result of its own yet never clears a recorded value.
+     */
+    private static boolean replacesValue(ResultCalculation resultCalculation, String previous, String value) {
+        if (StringUtils.isBlank(previous)) {
+            return false;
+        }
+        if (StringUtils.isBlank(value)) {
+            return resultCalculation.getResult() != null;
+        }
+        if (BoundedDecimal.isBoundedDecimal(previous) && BoundedDecimal.isBoundedDecimal(value)) {
+            return new BigDecimal(previous).compareTo(new BigDecimal(value)) != 0;
+        }
+        return !previous.equals(value);
     }
 
     private void createInternalNote(Analysis newAnalysis, Analysis currentAnalysis, String calculatioName,
@@ -644,6 +678,52 @@ public class TestCalculatedUtil {
                         && Operation.PatientAttribute.AGE.toString().equals(oper.getValue()));
     }
 
+    /**
+     * The date a calculation takes the patient's age on, read from the specimen its
+     * result is reported on. That is not always the specimen of the result that
+     * made the rule run, and the two can be collected on different days.
+     */
+    private Date ageDate(ResultCalculation resultCalculation, ResultSet resultSet, Calculation calculation) {
+        Analysis trigger = resultSet.result.getAnalysis();
+        SampleItem triggerItem = trigger == null ? null : trigger.getSampleItem();
+        Result stored = storedResult(resultCalculation);
+        Analysis written = stored == null ? null : stored.getAnalysis();
+        // The same choice createCalculatedAnalysis makes: an analysis that was ordered
+        // stays on its own specimen, a generated one is placed again on every run.
+        if (written != null && (written.getParentAnalysis() == null
+                || trigger != null && written.getId().equals(trigger.getId()))) {
+            return ageDate(written.getSampleItem(), resultSet.sample);
+        }
+        if (calculation.getSampleId() == null || triggerItem == null) {
+            return ageDate(triggerItem, resultSet.sample);
+        }
+        // Not on the order yet: the specimen that gets added takes the order's date.
+        return ageDate(
+                ruleResultScope.sampleItemForTarget(triggerItem.getSample(), calculation.getSampleId().toString()),
+                triggerItem.getSample());
+    }
+
+    /**
+     * When the specimen was collected, or when the order was received if no
+     * collection date is recorded, so entering or recalculating a result later does
+     * not change the age.
+     *
+     * @param orderSample used when there is no sample item, as for a vector pool
+     */
+    static Date ageDate(SampleItem item, Sample orderSample) {
+        if (item != null && item.getCollectionDate() != null) {
+            return item.getCollectionDate();
+        }
+        Sample sample = item == null || item.getSample() == null ? orderSample : item.getSample();
+        if (sample != null && sample.getCollectionDate() != null) {
+            return sample.getCollectionDate();
+        }
+        if (sample != null && sample.getReceivedTimestamp() != null) {
+            return sample.getReceivedTimestamp();
+        }
+        return new Date();
+    }
+
     private CalculationExpression.Operand calculationOperand(Operation operation, ResultCalculation calculation) {
         Integer resultId = calculation.getOperandResultMap().get(operation.getId());
         Result result = resultId == null ? null : resultService.get(resultId.toString());
@@ -772,13 +852,36 @@ public class TestCalculatedUtil {
      * the calculation changes is touched: the analysis moves out of NotStarted once
      * a value is calculated, and is flagged as calculated; it keeps its own test,
      * specimen, revision and lineage.
+     *
+     * <p>
+     * A released analysis whose value changes goes back for validation, because
+     * nobody has checked the new value. That includes a value written where the
+     * released result was empty. An analysis whose value is cleared goes back to
+     * NotStarted only when no other part of it holds a result. If a patient report
+     * already showed an old value it is also marked as corrected, like a change
+     * made by hand. The analysis being saved keeps the status that save gave it.
      */
     private Analysis fillOrderedAnalysis(Analysis ordered, Analysis currentAnalysis, String calculationName,
-            String systemUserId, Boolean resultCalculated, String externalNote) {
+            String systemUserId, Boolean resultCalculated, String externalNote, boolean valueReplaced,
+            boolean valueFilled, String componentId) {
         Analysis target = analysisService.get(ordered.getId());
         IStatusService statusService = SpringContext.getBean(IStatusService.class);
         if (resultCalculated && statusService.getStatusID(AnalysisStatus.NotStarted).equals(target.getStatusId())) {
             target.setStatusId(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        } else if ((valueReplaced || valueFilled) && !target.getId().equals(currentAnalysis.getId())
+                && statusService.getStatusID(AnalysisStatus.Finalized).equals(target.getStatusId())) {
+            target.setStatusId(
+                    statusService.getStatusID(resultCalculated || anotherPartHoldsAResult(target, componentId)
+                            ? AnalysisStatus.TechnicalAcceptance
+                            : AnalysisStatus.NotStarted));
+            if (valueReplaced && analysisService.releasedResultHasBeenReported(target)) {
+                target.setCorrectedSincePatientReport(true);
+                Note corrected = noteService.createSavableNote(target, NoteType.EXTERNAL,
+                        MessageUtil.getMessage("note.corrected.result"), CORRECTED_RESULT_SUBJECT, systemUserId);
+                if (!noteService.duplicateNoteExists(corrected)) {
+                    noteService.save(corrected);
+                }
+            }
         }
         if (target.getStartedDate() == null) {
             target.setStartedDate(DateUtil.getNowAsTimestamp());
@@ -801,14 +904,24 @@ public class TestCalculatedUtil {
         return target;
     }
 
+    /** Whether a part other than the one being written holds a result. */
+    private boolean anotherPartHoldsAResult(Analysis analysis, String componentId) {
+        String writtenPart = StringUtils.isBlank(componentId)
+                ? ruleResultScope.primaryComponentId(analysis.getTest().getId())
+                : componentId;
+        return resultService.getResultsByAnalysis(analysis).stream()
+                .anyMatch(stored -> stored.getParentResult() == null && StringUtils.isNotBlank(stored.getValue())
+                        && !Objects.equals(writtenPart, ruleResultScope.componentIdOf(stored)));
+    }
+
     private Analysis createCalculatedAnalysis(Analysis existingAnalysis, Test test, Result result, String value,
             String calculationName, String systemUserId, Boolean resultCalculated, String externalNote,
-            String targetSampleTypeId) {
+            String targetSampleTypeId, boolean valueReplaced, boolean valueFilled, String componentId) {
         Analysis currentAnalysis = result.getAnalysis();
         if (existingAnalysis != null && (existingAnalysis.getParentAnalysis() == null
                 || existingAnalysis.getId().equals(currentAnalysis.getId()))) {
             return fillOrderedAnalysis(existingAnalysis, currentAnalysis, calculationName, systemUserId,
-                    resultCalculated, externalNote);
+                    resultCalculated, externalNote, valueReplaced, valueFilled, componentId);
         }
         if (existingAnalysis == null) {
             SampleItem targetItem = ruleResultScope.resolveOrCreateSampleItemForTarget(
@@ -817,7 +930,7 @@ public class TestCalculatedUtil {
             Analysis ordered = orderedTargetAnalysis(currentAnalysis, test, targetItem);
             if (ordered != null) {
                 return fillOrderedAnalysis(ordered, currentAnalysis, calculationName, systemUserId, resultCalculated,
-                        externalNote);
+                        externalNote, valueReplaced, valueFilled, componentId);
             }
         }
         Analysis generatedAnalysis = null;

@@ -7,7 +7,7 @@ import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
-import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.common.util.IdValuePair;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,8 +19,11 @@ import org.springframework.web.server.ResponseStatusException;
  */
 public class PagingUtilityTest {
 
+    private static final String PAGES = "TestPages";
+    private static final String MAPPING = "TestPageMapping";
+
     private final MockHttpSession session = new MockHttpSession();
-    private final PagingUtility<List<String>> paging = new PagingUtility<>();
+    private final PagingUtility<List<String>> paging = new PagingUtility<>(PAGES, MAPPING);
     private final IPageUpdater<List<String>> updater = (cache, client) -> {
         for (int i = 0; i < client.size(); i++) {
             cache.set(i, client.get(i));
@@ -92,12 +95,41 @@ public class PagingUtilityTest {
         assertEquals(List.of("edited", "p2-r2"), pages.get(1));
     }
 
+    @Test
+    public void separateKeysKeepPagesAndMappingsIsolatedWithinOneSession() {
+        PagingUtility<List<String>> other = new PagingUtility<>("OtherTestPages", "OtherTestPageMapping");
+        IPageDivider<List<String>> divider = new IPageDivider<>() {
+            @Override
+            public void createPages(List<String> rows, List<List<String>> pages) {
+                rows.forEach(row -> pages.add(List.of(row)));
+            }
+
+            @Override
+            public List<IdValuePair> createSearchToPageMapping(List<List<String>> pages) {
+                List<IdValuePair> mapping = new ArrayList<>();
+                for (int i = 0; i < pages.size(); i++) {
+                    mapping.add(new IdValuePair(pages.get(i).get(0), String.valueOf(i + 1)));
+                }
+                return mapping;
+            }
+        };
+
+        paging.setDatabaseResults(session, List.of("first", "second"), divider);
+        other.setDatabaseResults(session, List.of("other"), divider);
+
+        assertEquals(List.of("second"), paging.getPage(2, session));
+        assertEquals(List.of("other"), other.getPage(1, session));
+        assertEquals("second", paging.getPageMapping(session).get(1).getId());
+        assertEquals("2", paging.getPageMapping(session).get(1).getValue());
+        assertEquals("other", other.getPageMapping(session).get(0).getId());
+    }
+
     private void loadPages(int count) {
         List<List<String>> pages = new ArrayList<>();
         for (int p = 1; p <= count; p++) {
             pages.add(new ArrayList<>(List.of("p" + p + "-r1", "p" + p + "-r2")));
         }
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(PAGES, pages);
     }
 
     private static PagingBean page(String currentPage) {

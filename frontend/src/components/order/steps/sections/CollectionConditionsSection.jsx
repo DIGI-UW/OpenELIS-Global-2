@@ -39,7 +39,7 @@ const CollectionConditionsSection = ({
     return () => {
       componentMounted.current = false;
     };
-  }, []);
+  }, [intl.locale]);
 
   const updateField = (field, value) => {
     setOrderData((prev) => ({
@@ -91,7 +91,11 @@ const CollectionConditionsSection = ({
               })}
             />
             {collectionMethods.map((m) => (
-              <SelectItem key={m.id} value={m.dictEntry} text={m.dictEntry} />
+              <SelectItem
+                key={m.id}
+                value={m.dictEntry}
+                text={m.displayValue || m.dictEntry}
+              />
             ))}
           </Select>
         </Column>
@@ -143,7 +147,11 @@ const CollectionConditionsSection = ({
               })}
             />
             {weatherOptions.map((w) => (
-              <SelectItem key={w.id} value={w.dictEntry} text={w.dictEntry} />
+              <SelectItem
+                key={w.id}
+                value={w.dictEntry}
+                text={w.displayValue || w.dictEntry}
+              />
             ))}
           </Select>
         </Column>

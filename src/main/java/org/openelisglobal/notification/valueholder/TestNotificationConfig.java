@@ -3,7 +3,10 @@ package org.openelisglobal.notification.valueholder;
 import com.fasterxml.jackson.annotation.JsonGetter;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -30,6 +33,22 @@ import org.openelisglobal.test.valueholder.Test;
 public class TestNotificationConfig extends NotificationConfig<Test> {
 
     private static final long serialVersionUID = -3516692281036957868L;
+
+    /**
+     * OGC-1506 FR-F4: whether messages to patients about the test may include the
+     * result.
+     */
+    public enum PatientMessages {
+        /** The patient gets the ready notice; no message carries the result. */
+        NOTICE_ONLY,
+        /** The result goes to the patient when the order asks for it. */
+        ON_REQUEST,
+        /**
+         * The order starts asking for the result whenever the patient has a phone
+         * number, and alert rules on the test may include it.
+         */
+        BY_DEFAULT
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "test_notification_config_generator")
@@ -75,6 +94,10 @@ public class TestNotificationConfig extends NotificationConfig<Test> {
     @JsonIgnore
     private List<NotificationConfigOption> options;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "patient_messages", nullable = false, length = 20)
+    private PatientMessages patientMessages = PatientMessages.ON_REQUEST;
+
     @Override
     public Integer getId() {
         return id;
@@ -100,6 +123,14 @@ public class TestNotificationConfig extends NotificationConfig<Test> {
 
     public void setTest(Test test) {
         this.test = test;
+    }
+
+    public PatientMessages getPatientMessages() {
+        return patientMessages == null ? PatientMessages.ON_REQUEST : patientMessages;
+    }
+
+    public void setPatientMessages(PatientMessages patientMessages) {
+        this.patientMessages = patientMessages;
     }
 
     public NotificationPayloadTemplate getDefaultPayloadTemplate() {

@@ -50,7 +50,8 @@ const labels = {
   organismId: "microbiology.isolate.organism",
   identificationMethod: "microbiology.isolate.identificationMethod",
   confidence: "microbiology.isolate.identificationConfidence",
-  reason: "microbiology.isolate.identificationReason",
+  reason: "microbiology.isolate.reason",
+  reidentificationReason: "microbiology.isolate.identificationReason",
   identify: "microbiology.isolate.identify",
   reidentify: "microbiology.isolate.reidentify",
   history: "microbiology.isolate.identificationHistory",
@@ -298,7 +299,11 @@ function IsolateAction({
             id="isolate-reason"
             labelText={
               <>
-                {t("reason")}
+                {t(
+                  action.kind === "reidentify"
+                    ? "reidentificationReason"
+                    : "reason",
+                )}
                 <RequiredMarker required={reasonRequired} />
               </>
             }

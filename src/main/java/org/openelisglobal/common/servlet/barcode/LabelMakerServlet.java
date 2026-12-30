@@ -380,7 +380,11 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
     /**
      * Validate the given parameters
      *
-     * @param labNo       Make sure it is properly formatted
+     * @param labNo       Make sure it is properly formatted. The lab number of an
+     *                    existing sample is not checked against the current format:
+     *                    it may have been issued under an earlier one (a prefix
+     *                    since removed, or another format chosen on Lab Number
+     *                    Management), and its labels must still reprint.
      * @param programCode Optional variable to tell what accessionNumberUtil to get
      * @param patientId   Ensure is int
      * @param type        Ensure is default, specimen, order, or blank
@@ -409,10 +413,13 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
                 && !"slideOrder".equals(type) && !"freezerOrder".equals(type)) {
             errors.reject("barcode.label.error.type.invalid", "barcode.label.error.type.invalid");
         }
+        SampleService sampleService = SpringContext.getBean(SampleService.class);
+        String accessionForLookup = labNo.contains(".") ? labNo.substring(0, labNo.lastIndexOf(".")) : labNo;
+        boolean sampleExists = sampleService.getSampleByAccessionNumber(accessionForLookup) != null;
         // Validate "labNo" (either labNo, labNo.itemNo)
         boolean validateAccessionNumber = ConfigurationProperties.getInstance()
                 .isPropertyValueEqual(Property.ACCESSION_NUMBER_VALIDATE, "true");
-        if (validateAccessionNumber) {
+        if (validateAccessionNumber && !sampleExists) {
             IAccessionNumberValidator accessionNumberValidator = AccessionNumberUtil
                     .getGeneralAccessionNumberValidator();
             String accessionNumber;
@@ -428,12 +435,10 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
                     .validFormat(accessionNumber, false))) {
                 errors.reject("barcode.label.error.accession.invalid", "barcode.label.error.accession.invalid");
             }
-        } else if (AccessionNumberUtil.containsBlackListCharacters(labNo)) {
+        } else if (!validateAccessionNumber && AccessionNumberUtil.containsBlackListCharacters(labNo)) {
             errors.reject("barcode.label.error.accession.invalid", "barcode.label.error.accession.invalid");
         }
-        SampleService sampleService = SpringContext.getBean(SampleService.class);
-        String accessionForLookup = labNo.contains(".") ? labNo.substring(0, labNo.lastIndexOf(".")) : labNo;
-        if (sampleService.getSampleByAccessionNumber(accessionForLookup) == null) {
+        if (!sampleExists) {
             errors.reject("barcode.label.error.accession.nosample", "barcode.label.error.accession.nosample");
         }
         // validate override

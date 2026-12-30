@@ -187,7 +187,7 @@ cleanup() {
       local root="$ARTIFACT_DIR/checkouts/$lane"
       [[ -d "$root" ]] || continue
       for reports in "$root"/target/surefire-reports "$root"/target/failsafe-reports \
-          "$root"/dataexport/*/target/surefire-reports; do
+          "$root"/target/site/jacoco "$root"/dataexport/*/target/surefire-reports; do
         [[ -d "$reports" ]] || continue
         mkdir -p "$ARTIFACT_DIR/$lane-reports"
         cp -R "$reports" "$ARTIFACT_DIR/$lane-reports/$(basename "$(dirname "$reports")")-$(basename "$reports")" || result=1

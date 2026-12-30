@@ -12,6 +12,14 @@ case "$1" in
     (cd dataexport && ../scripts/run-java21 mvn clean install)
     scripts/run-java21 mvn -f module-contracts/pom.xml clean install
     scripts/run-java21 mvn clean install -Dspotless.check.skip=true
+    if [[ -f target/site/jacoco/jacoco.csv ]]; then
+      coverage_args=(--csv target/site/jacoco/jacoco.csv)
+      if [[ -n "${OE_CI_JOB_ARTIFACT_DIR:-}" ]]; then
+        mkdir -p "$OE_CI_JOB_ARTIFACT_DIR"
+        coverage_args+=(--summary "$OE_CI_JOB_ARTIFACT_DIR/layer-coverage.md")
+      fi
+      python3 .github/scripts/backend_layer_coverage.py "${coverage_args[@]}"
+    fi
     scripts/run-java21 mvn -f module-test/pom.xml clean install
     ;;
   deployment-contract)
@@ -19,6 +27,7 @@ case "$1" in
     "$OE_CI_NODE22_BIN" --test .github/scripts/publish-checkpoints.test.cjs .github/scripts/publish-source.test.cjs .github/scripts/publish-release-manifest.test.cjs
     python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v
     python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
+    python3 .github/scripts/check-liquibase-changelogs.py
     ;;
   agent-assets)
     printf 'code\n' > "$OE_CI_PHASE_FILE"

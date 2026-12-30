@@ -138,6 +138,8 @@ public abstract class ConfigurationProperties {
         // only if user has correct permissions
         USE_PAGE_NUMBERS_ON_REPORTS("reportPageNumbers", "text"), // If true page numbers will be used on reports
         REPORT_PAPER_SIZE("reportPaperSize", "text"), // A4 or Letter, the paper printed reports are laid out on
+        ENV_REPORT_RESULTS_LAYOUT("envReportResultsLayout", "text"), // Table or List, the environmental report's
+                                                                     // results
         QA_SORT_EVENT_LIST("sortQaEvents", "text"), // If true QA events will be sorted by name
         ALWAYS_VALIDATE_RESULTS("validate all results", "text"), // If true all results will be validated, otherwise
                                                                  // just those
@@ -277,6 +279,7 @@ public abstract class ConfigurationProperties {
         USE_ALT_ACCESSION_PREFIX("prePrintUseAltAccession", "text"), //
         USE_ALPHANUM_ACCESSION_PREFIX("useAlphanumAccessionPrefix", "text"), //
         ALPHANUM_ACCESSION_PREFIX("alphanumAccessionPrefix", "text"), //
+        LAB_NUMBER_TEMPLATE("labNumberTemplate", "text"), // template for the CUSTOM lab number format
         LAB_DIRECTOR_NAME("labDirectorName", "text"), //
         LAB_DIRECTOR_TITLE("labDirectorTitle", "text"), //
         INFO_HIGHWAY_USERNAME("infoHighway.username", "text"), //
@@ -357,6 +360,7 @@ public abstract class ConfigurationProperties {
         // How many earlier anatomic-pathology cases the case view lists before Show
         // all.
         PATHOLOGY_PRIOR_RESULTS_ROWS("pathology.caseView.priorResultsRows", "text"),
+        PATHOLOGY_SECOND_OPINION_SUGGEST_CODES("pathology.secondOpinion.suggestForCodes", "text"),
 
         // FR-9.3: how a deployment names and barcodes the cassettes, blocks and
         // slides cut from a case. A missing row means the scheme below.

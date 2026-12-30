@@ -114,4 +114,48 @@ public class MicroAstRunAntibiotic extends BaseObject<String> {
     public void setDiskContent(String diskContent) {
         this.diskContent = diskContent;
     }
+
+    @Column(name = "not_tested_reason", length = 40)
+    private String notTestedReason;
+
+    @Column(name = "not_tested_note")
+    private String notTestedNote;
+
+    @Column(name = "not_tested_by", length = 20)
+    private String notTestedBy;
+
+    @Column(name = "not_tested_at")
+    private java.sql.Timestamp notTestedAt;
+
+    public String getNotTestedReason() {
+        return notTestedReason;
+    }
+
+    public void setNotTestedReason(String notTestedReason) {
+        this.notTestedReason = notTestedReason;
+    }
+
+    public String getNotTestedNote() {
+        return notTestedNote;
+    }
+
+    public void setNotTestedNote(String notTestedNote) {
+        this.notTestedNote = notTestedNote;
+    }
+
+    public String getNotTestedBy() {
+        return notTestedBy;
+    }
+
+    public void setNotTestedBy(String notTestedBy) {
+        this.notTestedBy = notTestedBy;
+    }
+
+    public java.sql.Timestamp getNotTestedAt() {
+        return notTestedAt;
+    }
+
+    public void setNotTestedAt(java.sql.Timestamp notTestedAt) {
+        this.notTestedAt = notTestedAt;
+    }
 }

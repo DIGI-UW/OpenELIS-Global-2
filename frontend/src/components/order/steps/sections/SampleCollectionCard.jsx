@@ -346,7 +346,12 @@ const SampleCollectionCard = ({
             <Link
               className="remove-link"
               onClick={() => onRemove(sampleIndex)}
-              disabled={isReadOnly}
+              disabled={isReadOnly || Boolean(sample.sampleItemId)}
+              title={
+                sample.sampleItemId
+                  ? intl.formatMessage({ id: "sample.remove.savedSample" })
+                  : undefined
+              }
             >
               <FormattedMessage
                 id="collect.sample.remove"

@@ -20,6 +20,7 @@ public class MicroCriticalCommunicationForm {
     public String acknowledgedBy;
     public Timestamp closedAt;
     public String closedBy;
+    public String closedByDisplay;
     public String resolutionNote;
     public Long alertId;
     public boolean followUpNeeded;

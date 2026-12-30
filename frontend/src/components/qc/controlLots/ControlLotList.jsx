@@ -27,6 +27,7 @@ import {
 } from "@carbon/react";
 import { Add } from "@carbon/icons-react";
 import { useIntl } from "react-intl";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import { useHistory } from "react-router-dom";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import PageTitle from "../../common/PageTitle/PageTitle";
@@ -53,6 +54,7 @@ const headers = [
 
 const ControlLotList = () => {
   const intl = useIntl();
+  const { formatDay } = useSiteDateFormat();
   const history = useHistory();
 
   const [lots, setLots] = useState([]);
@@ -134,9 +136,7 @@ const ControlLotList = () => {
           defaultMessage: lot.calculationMethod,
         })
       : "-",
-    expirationDate: lot.expirationDate
-      ? new Date(lot.expirationDate).toLocaleDateString()
-      : "-",
+    expirationDate: formatDay(lot.expirationDate) || "-",
     actions: lot.id,
   }));
 

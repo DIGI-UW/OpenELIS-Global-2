@@ -10,12 +10,12 @@ import { useOrderContext, SaveStatus } from "./OrderContext";
  * A rejection reported as `field: key` is translated on its key half so the
  * field the server names is still visible.
  */
-export const localizeServerMessage = (intl, value) => {
+export const localizeServerMessage = (intl, value, values) => {
   if (!value) {
     return value;
   }
   if (intl.messages[value]) {
-    return intl.formatMessage({ id: value });
+    return intl.formatMessage({ id: value }, values);
   }
   const separator = value.indexOf(": ");
   if (separator > 0) {
@@ -34,10 +34,12 @@ const ORDER_LEVEL_FIELD = "sampleOrderItems";
  * on the order form. A field not listed keeps its path.
  */
 const FIELD_LABELS = {
+  "sampleOrderItems.labNo": "order.labNumber",
   "sampleOrderItems.requestorFirstName": "order.field.requestorFirstName",
   "sampleOrderItems.requestorLastName": "order.field.requestorLastName",
   "sampleOrderItems.providerFirstName": "order.field.providerFirstName",
   "sampleOrderItems.providerLastName": "order.field.providerLastName",
+  sampleXML: "order.field.samples",
 };
 
 export const fieldLabel = (intl, field) =>
@@ -72,7 +74,10 @@ const withoutOrderLevelField = (text) =>
  */
 export const saveFailureMessage = (intl, error) =>
   withoutOrderLevelField(
-    withFieldLabel(intl, localizeServerMessage(intl, error?.message)),
+    withFieldLabel(
+      intl,
+      localizeServerMessage(intl, error?.message, error?.messageArgs),
+    ),
   ) || intl.formatMessage({ id: "server.error.msg" });
 
 /**
@@ -82,7 +87,7 @@ export const saveFailureMessage = (intl, error) =>
  */
 const SaveFailureNotice = ({ inlineFields = [] }) => {
   const intl = useIntl();
-  const { saveStatus, error, fieldErrors } = useOrderContext();
+  const { saveStatus, error, errorValues, fieldErrors } = useOrderContext();
   if (saveStatus !== SaveStatus.ERROR) {
     return null;
   }
@@ -94,7 +99,7 @@ const SaveFailureNotice = ({ inlineFields = [] }) => {
   const summary = summaryRepeatsAField
     ? undefined
     : withoutOrderLevelField(
-        withFieldLabel(intl, localizeServerMessage(intl, error)),
+        withFieldLabel(intl, localizeServerMessage(intl, error, errorValues)),
       );
   return (
     <InlineNotification

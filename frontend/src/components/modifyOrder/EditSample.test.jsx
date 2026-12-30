@@ -9,6 +9,7 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import EditSample from "./EditSample";
+import { getFromOpenElisServer } from "../utils/Utils";
 
 const { sampleTypeProps, pickerProps } = vi.hoisted(() => ({
   sampleTypeProps: [],
@@ -345,7 +346,10 @@ describe("EditSample rows for a test on two samples", () => {
         <EditSample
           samples={[]}
           setSamples={vi.fn()}
-          orderFormValues={{ existingTests: [], possibleTests: [] }}
+          orderFormValues={{
+            existingTests: [glucose("276", "291", "DEV01260000000000454-2")],
+            possibleTests: [],
+          }}
           setOrderFormValues={vi.fn()}
           error={() => null}
         />
@@ -357,5 +361,73 @@ describe("EditSample rows for a test on two samples", () => {
         "Every orderable test of the existing samples is already on this order.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("does not claim every test is ordered when the order has no samples yet (OGC-1239)", () => {
+    window.scrollTo = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <EditSample
+          samples={[]}
+          setSamples={vi.fn()}
+          orderFormValues={{
+            accessionNumber: "DEV01260000000000412",
+            existingTests: [],
+            possibleTests: [],
+          }}
+          setOrderFormValues={vi.fn()}
+          error={() => null}
+        />
+      </IntlProvider>,
+    );
+
+    expect(
+      screen.queryByText(
+        "Every orderable test of the existing samples is already on this order.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("EditSample on an order whose samples are not prepared (OGC-1239)", () => {
+  it("names the specimens the order still asks for", async () => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/order/search")) {
+        callback({ id: "286", workflowType: "clinical" });
+      } else if (url === "/rest/sample-type-requests/sample/286/pending") {
+        callback([
+          {
+            id: "68",
+            typeOfSampleName: "Serum",
+            requestedTestNames: "Creatinine",
+            status: "REQUESTED",
+          },
+        ]);
+      }
+    });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <EditSample
+          samples={[]}
+          setSamples={vi.fn()}
+          orderFormValues={{
+            accessionNumber: "DEV01260000000000412",
+            existingTests: [],
+            possibleTests: [],
+          }}
+          setOrderFormValues={vi.fn()}
+          error={() => null}
+        />
+      </IntlProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("modify-order-pending-specimens"),
+    ).toHaveTextContent("Serum: Creatinine");
+    expect(getFromOpenElisServer).toHaveBeenCalledWith(
+      "/rest/order/search?labNumber=DEV01260000000000412",
+      expect.any(Function),
+    );
   });
 });

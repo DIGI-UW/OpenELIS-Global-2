@@ -26,7 +26,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import PatientHeader from "../common/PatientHeader";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import createModifyOrderEntryValidationSchema from "../formModel/validationSchema/ModifyOrderEntryValidationSchema";
-import { sampleObject } from "../addOrder/Index";
+import { sampleObject } from "../addOrder/sampleObject";
 import {
   missingTestsTitle,
   samplesMissingTests,
@@ -34,6 +34,10 @@ import {
 } from "../addOrder/orderSamples";
 import useSampleTypeNames from "../addOrder/useSampleTypeNames";
 import { xmlAttribute } from "../utils/xmlAttribute";
+import {
+  choicesForSave,
+  testsOfModifiedOrder,
+} from "../order/patientMessageChoices";
 /**
  * The edit page of the workflow an order was entered in, when that is not the
  * clinical one. Environmental and vector orders have no patient, so the
@@ -95,6 +99,7 @@ const ModifyOrder = () => {
     patientId: "",
     subjectNumber: "",
     accessionNumber: "",
+    noPatient: null,
   });
   const [changed, setChanged] = useState({
     "sampleOrderItems.providerFirstName": false,
@@ -113,9 +118,17 @@ const ModifyOrder = () => {
     accessionNumber = accessionNumber ? accessionNumber : "";
     patientIdParam = patientIdParam ? patientIdParam : "";
 
-    const loadForModify = () => {
+    /**
+     * An order taken without a patient has no patient to look up by its lab
+     * number (OGC-1239).
+     */
+    const loadForModify = (order) => {
       // If searching by accession number and no patientId, fetch patient from accession number
-      if (!patientIdParam && accessionNumber) {
+      if (
+        !patientIdParam &&
+        accessionNumber &&
+        !order?.sampleOrderItems?.noPatientOverride
+      ) {
         getFromOpenElisServer(
           "/rest/patientByLabNumer?accessionNumber=" + accessionNumber,
           (response) => {
@@ -147,7 +160,7 @@ const ModifyOrder = () => {
             window.location.replace(editPath);
             return;
           }
-          loadForModify();
+          loadForModify(order);
         },
       );
     } else {
@@ -204,6 +217,12 @@ const ModifyOrder = () => {
           patientId: data.patientId || "",
           subjectNumber: data.subjectNumber || "",
           accessionNumber: data.accessionNumber || "",
+          noPatient: data.sampleOrderItems.noPatientOverride
+            ? {
+                reasonCode: data.sampleOrderItems.noPatientReasonCode,
+                reason: data.sampleOrderItems.noPatientReason,
+              }
+            : null,
         });
       }
       setOrderLoad("loaded");
@@ -296,6 +315,12 @@ const ModifyOrder = () => {
     orderFormValues.sampleOrderItems.providersList = [];
     orderFormValues.sampleOrderItems.paymentOptions = [];
     orderFormValues.sampleOrderItems.testLocationCodeList = [];
+    orderFormValues.patientMessageChoices = orderFormValues.patientId
+      ? choicesForSave(
+          testsOfModifiedOrder(orderFormValues, samples),
+          orderFormValues.patientMessageChoices,
+        )
+      : undefined;
     postToOpenElisServerFullResponse(
       "/rest/SampleEdit",
       JSON.stringify(orderFormValues),
@@ -399,6 +424,7 @@ const ModifyOrder = () => {
           accesionNumber={patientHeaderInfo.accessionNumber}
           className="patient-header2"
           isOrderPage={true}
+          noPatient={patientHeaderInfo.noPatient}
         >
           {" "}
         </PatientHeader>

@@ -7,6 +7,8 @@ public class ReportQueueRowDTO {
     private String labNumber;
     private String type = "PATIENT";
     private String patientName;
+    private String noPatientReasonCode;
+    private String noPatientReason;
     private String patientCode;
     private String facility;
     private String ward;
@@ -171,5 +173,26 @@ public class ReportQueueRowDTO {
 
     public void setNothingReleased(boolean nothingReleased) {
         this.nothingReleased = nothingReleased;
+    }
+
+    /**
+     * The reason code of the order's no-patient decision when it was taken without
+     * a patient (OGC-1239), else null.
+     */
+    public String getNoPatientReasonCode() {
+        return noPatientReasonCode;
+    }
+
+    public void setNoPatientReasonCode(String noPatientReasonCode) {
+        this.noPatientReasonCode = noPatientReasonCode;
+    }
+
+    /** The reason recorded with the order's no-patient decision, else null. */
+    public String getNoPatientReason() {
+        return noPatientReason;
+    }
+
+    public void setNoPatientReason(String noPatientReason) {
+        this.noPatientReason = noPatientReason;
     }
 }

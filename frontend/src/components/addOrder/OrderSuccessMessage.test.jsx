@@ -13,9 +13,7 @@ const { notificationMock } = vi.hoisted(() => ({
   },
 }));
 
-// Index.jsx pulls in the entire add-order tree (NotificationContext,
-// AddSample, etc); we only need sampleObject here.
-vi.mock("./Index", () => ({
+vi.mock("./sampleObject", () => ({
   sampleObject: { index: 0 },
 }));
 

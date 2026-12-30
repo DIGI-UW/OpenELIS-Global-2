@@ -3,6 +3,7 @@ import { expect as baseExpect, test } from "../../../helpers/test-base";
 import { worklistFor } from "../../../helpers/analyzer-api";
 import { seedNumericTests } from "../../../helpers/analyzer-catalog-api";
 import { activateShippedAnalyzer } from "../../../helpers/analyzer-setup-flow";
+import { openDetails, showSample } from "../../../helpers/analyzer-review";
 import {
   API,
   numeric,
@@ -130,6 +131,7 @@ test(
       for (const row of original) {
         const box = page.locator(`[id="resultList${row.id}.isAccepted"]`);
         await expect(box).toBeAttached();
+        await openDetails(page, String(row.id));
         await page
           .locator(`[id="resultList${row.id}.note"]`)
           .fill("Synthetic mock patient; review workflow test.");
@@ -146,9 +148,7 @@ test(
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await response;
       if (held) {
-        await expect(page.getByText("Specimen decision required")).toHaveCount(
-          2,
-        );
+        await expectSpecimenHeld();
         await expect(
           page.getByText(
             /Some results need a placement decision\. Follow each row's guidance/,
@@ -157,6 +157,16 @@ test(
       } else {
         await expect(page.getByTestId("analyzer-results-empty")).toBeVisible();
       }
+    };
+    // The sample states its hold once, for both of its results.
+    const expectSpecimenHeld = async () => {
+      const detail = await showSample(page, accession);
+      await expect(detail.getByText("Specimen decision required")).toHaveCount(
+        1,
+      );
+      await expect(
+        detail.getByText(/Choose a sample type before saving/),
+      ).toHaveCount(1);
     };
     // Submit through normal review without a choice to create the real held state.
     await save(true);
@@ -174,22 +184,23 @@ test(
         /Some results need a placement decision\. Follow each row's guidance/,
       ),
     ).toBeVisible();
-    await expect(page.getByText("Specimen decision required")).toHaveCount(2);
-    await expect(
-      page.getByText(/Choose a sample type before saving/),
-    ).toHaveCount(2);
+    await expectSpecimenHeld();
     await expect(
       page.getByText("Held results cannot be accepted", { exact: false }),
     ).toHaveCount(0);
-    const heldRow = page.getByRole("row").filter({
-      has: page.locator(`[id="resultList${original[0].id}.note"]`),
-    });
+    // A result held for its specimen can be accepted or removed, nothing else.
+    for (const field of ["isRejected", "isDeleted"])
+      await expect(
+        page.locator(`[id="resultList${original[0].id}.${field}"]`),
+      ).toHaveCount(0);
+    const heldRow = page.getByTestId(`result-row-${original[0].id}`);
+    await openDetails(page, String(original[0].id));
     const remove = heldRow.getByRole("button", {
       name: "Remove from review",
       exact: true,
     });
-    // The neighboring Notes field previously covered the action's center.
-    // A text-presence assertion cannot catch an obscured click target.
+    // With the note open beside it the action must still take a click at its
+    // centre, which a text-presence assertion cannot show.
     await remove.scrollIntoViewIfNeeded();
     await expect
       .poll(() =>

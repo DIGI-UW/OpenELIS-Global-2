@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useContext } from "react";
+import React, { useState, useEffect, useRef, useContext, useMemo } from "react";
 import { useIntl, FormattedMessage } from "react-intl";
 import {
   Grid,
@@ -30,6 +30,7 @@ import { ConfigurationContext } from "../../../layout/Layout";
 import { priorities } from "../../../data/orderOptions";
 import {
   forgetRequester,
+  holdsRequester,
   readRememberedRequester,
   rememberRequester,
 } from "../../rememberedRequester";
@@ -48,15 +49,43 @@ import { RequiredMarker, requiredProps } from "../../../common/RequiredMarker";
  * - Requester element revamp — Env/Vector use the same
  *   Requesting-Organization + Requestor-contact element (Vector no longer
  *   hides the organization search); Provider (Clinical) surfaces Fax/Email.
+ *
+ * A new order starts from the remembered site and requester unless
+ * `restoreRemembered` is false: an existing order, and an order opened from an
+ * electronic order, carry their own. The step mounts after an existing order
+ * has loaded, so the section cannot tell it from a new one by itself. An order
+ * that already names a site or a requester is left as it is, so a saved
+ * requester is never renamed to the remembered one. They
+ * are put on through `seedOrderData` when the step passes it, since a default
+ * the form sets for itself leaves the order untouched: no "Unsaved changes"
+ * and no prompt on leaving it. An existing order leaves the stored copy alone
+ * unless the user ticks "Remember" on it.
  */
+
+/**
+ * Whether a phone, fax or email typed for an existing referring site differs
+ * from the site's own. Such a value is kept on the order alone and leaves the
+ * site's record unchanged (OGC-1506 FR-B8, RD-X4), so the field says "Used for
+ * this order only". A blank value means the order uses the site's own.
+ */
+const siteContactDiffersFromSite = (site, typedValue, sitesOwnValue) => {
+  const typed = String(typedValue || "").trim();
+  return (
+    Boolean(site) &&
+    typed !== "" &&
+    typed !== String(sitesOwnValue || "").trim()
+  );
+};
 
 const RequesterSection = ({
   orderData,
   setOrderData,
+  seedOrderData,
   isReadOnly,
   workflowType,
   siteRequired = false,
   providerRequired = false,
+  restoreRemembered = true,
 }) => {
   const intl = useIntl();
   const componentMounted = useRef(true);
@@ -124,31 +153,32 @@ const RequesterSection = ({
 
   // Pre-fill a brand-new order from the last remembered site and requester.
   useEffect(() => {
-    if (restoredRef.current || isReadOnly) {
+    if (restoredRef.current || isReadOnly || !restoreRemembered) {
       return;
     }
     restoredRef.current = true;
-    if (orderData?.sampleOrderItems?.referringSiteId) {
-      return;
-    }
-    const remembered = readRememberedRequester();
+    const remembered = readRememberedRequester(workflowType);
     if (!remembered) {
       return;
     }
-    setOrderData((prev) => ({
-      ...prev,
-      rememberSiteAndRequester: true,
-      sampleOrderItems: { ...prev.sampleOrderItems, ...remembered },
-    }));
+    (seedOrderData || setOrderData)((prev) =>
+      holdsRequester(prev?.sampleOrderItems, workflowType)
+        ? prev
+        : {
+            ...prev,
+            rememberSiteAndRequester: true,
+            sampleOrderItems: { ...prev?.sampleOrderItems, ...remembered },
+          },
+    );
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the stored copy in step with what is on the order right now, so the
   // next order starts from what the user last actually used.
   useEffect(() => {
     if (rememberChecked) {
-      rememberRequester(orderData?.sampleOrderItems);
+      rememberRequester(orderData?.sampleOrderItems, workflowType);
     }
-  }, [rememberChecked, orderData?.sampleOrderItems]);
+  }, [rememberChecked, orderData?.sampleOrderItems, workflowType]);
 
   const handleRememberChange = (_event, { checked }) => {
     if (!checked) {
@@ -168,12 +198,25 @@ const RequesterSection = ({
     providerFax.length > 0 && !/^\+?[0-9().\-\s]{6,}$/.test(providerFax);
 
   const referringSiteId = sampleOrderItems.referringSiteId || "";
+  const newRequesterName = sampleOrderItems.newRequesterName || "";
+  /**
+   * The organization "+ Add new organization" put on the order, read from the
+   * order so it shows again when the step opens again on it.
+   */
+  const pendingNewSite = useMemo(
+    () =>
+      !referringSiteId && newRequesterName
+        ? { organizationName: newRequesterName, isNew: true }
+        : null,
+    [referringSiteId, newRequesterName],
+  );
   const effectiveSelectedSite =
-    selectedSite?.isNew ||
+    (selectedSite?.isNew && !referringSiteId) ||
     (selectedSite &&
+      !selectedSite.isNew &&
       (!referringSiteId || String(selectedSite.id) === String(referringSiteId)))
       ? selectedSite
-      : null;
+      : pendingNewSite;
   const departmentOptions =
     departmentResponse.siteId === String(referringSiteId)
       ? departmentResponse.options
@@ -242,7 +285,7 @@ const RequesterSection = ({
 
     let active = true;
     getFromOpenElisServer(
-      `/rest/organization/${referringSiteId}`,
+      `/rest/organization/${encodeURIComponent(referringSiteId)}/summary`,
       (response) => {
         if (active && componentMounted.current && response) {
           setSelectedSite(response);
@@ -1133,7 +1176,7 @@ const RequesterSection = ({
                 defaultMessage:
                   "Type at least 2 characters to auto-search. Required for routing results back to the requesting site.",
               })}
-              value={siteSearchTerm}
+              value={effectiveSelectedSite?.organizationName || siteSearchTerm}
               onChange={(e) => setSiteSearchTerm(e.target.value)}
               disabled={isReadOnly || Boolean(effectiveSelectedSite)}
             />
@@ -1386,8 +1429,9 @@ const RequesterSection = ({
             independent of any Requestor contact person below.
             restrictFreeTextRefSiteEntry only blocks
             CREATING a brand-new organization (no existing org selected from
-            search yet); editing an already-selected organization's contact
-            info is always allowed (subject to the edit-lock below).
+            search yet); typing contact info for an already-selected
+            organization is always allowed (subject to the edit-lock below)
+            and applies to this order only.
             An org pulled in via search/backend load starts
             read-only (isSiteLocked) until "Edit details" is clicked; a
             brand-new org (isNew) is never locked, since it has no prior
@@ -1402,6 +1446,20 @@ const RequesterSection = ({
             isReadOnly ||
             isOrgContactEntryRestricted ||
             isOrgContactEntryLocked;
+          const thisOrderOnlyNote = (typedValue, sitesOwnValue) =>
+            !isCreatingNewOrg &&
+            siteContactDiffersFromSite(
+              effectiveSelectedSite,
+              typedValue,
+              sitesOwnValue,
+            ) ? (
+              <span data-testid="site-contact-this-order-only">
+                <FormattedMessage
+                  id="delivery.order.thisOrderOnly"
+                  defaultMessage="Used for this order only. Change the facility's addresses in Locations & Organizations."
+                />
+              </span>
+            ) : undefined;
           return (
             <>
               <Grid>
@@ -1421,6 +1479,11 @@ const RequesterSection = ({
                         e.target.value,
                       )
                     }
+                    helperText={thisOrderOnlyNote(
+                      orderData?.sampleOrderItems?.referringSitePhone,
+                      effectiveSelectedSite?.phone,
+                    )}
+                    maxLength={20}
                     disabled={isOrgContactFieldDisabled}
                   />
                 </Column>
@@ -1441,6 +1504,11 @@ const RequesterSection = ({
                           e.target.value,
                         )
                       }
+                      helperText={thisOrderOnlyNote(
+                        orderData?.sampleOrderItems?.referringSiteFax,
+                        effectiveSelectedSite?.fax,
+                      )}
+                      maxLength={20}
                       disabled={isOrgContactFieldDisabled}
                     />
                   </Column>
@@ -1461,6 +1529,11 @@ const RequesterSection = ({
                         e.target.value,
                       )
                     }
+                    helperText={thisOrderOnlyNote(
+                      orderData?.sampleOrderItems?.referringSiteEmail,
+                      effectiveSelectedSite?.email,
+                    )}
+                    maxLength={255}
                     disabled={isOrgContactFieldDisabled}
                   />
                 </Column>

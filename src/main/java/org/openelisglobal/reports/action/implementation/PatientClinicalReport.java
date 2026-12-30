@@ -77,8 +77,8 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
 
     @Override
     protected void createReportItems() {
-        List<Analysis> analysisList = analysisService
-                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), reportedAnalysisStatusIds());
+        List<Analysis> analysisList = analysisService.withoutReorderedCancellations(analysisService
+                .getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample), reportedAnalysisStatusIds()));
 
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
@@ -117,9 +117,21 @@ public class PatientClinicalReport extends PatientReport implements IReportCreat
         setCollectionTime(sampleSet, currentSampleReportItems, false);
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return hasSeveralComponents(test);
+    }
+
     private List<ClinicalPatientData> addReferredTests(Referral referral, ClinicalPatientData parentData) {
 
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setNote(noteWithReferralAttribution(parentData.getNote(), referral));
+            }
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
         List<ReferralResult> referralResults = referralResultService.getReferralResultsForReferral(referral.getId());
         NoteService noteService = SpringContext.getBean(NoteService.class);
         String note = noteService.getNotesAsString(currentAnalysis, false, true, "<br/>", FILTER, true);

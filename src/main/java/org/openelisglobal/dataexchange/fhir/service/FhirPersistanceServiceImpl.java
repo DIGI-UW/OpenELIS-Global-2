@@ -15,6 +15,7 @@ import org.hl7.fhir.instance.model.api.IBaseBundle;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.Bundle.BundleType;
+import org.hl7.fhir.r4.model.CapabilityStatement;
 import org.hl7.fhir.r4.model.DiagnosticReport;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Organization;
@@ -82,6 +83,21 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
      */
     private boolean noStore() {
         return localFhirClient == null;
+    }
+
+    @Override
+    public boolean storeReachable() {
+        if (noStore()) {
+            return false;
+        }
+        try {
+            localFhirClient.capabilities().ofType(CapabilityStatement.class).execute();
+            return true;
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "storeReachable",
+                    "the FHIR store did not answer: " + e.getMessage());
+            return false;
+        }
     }
 
     private Bundle emptyTransactionResponse() {
@@ -232,15 +248,21 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
         if (noStore() || StringUtils.isBlank(orgName)) {
             return Optional.empty();
         }
-        Bundle bundle = localFhirClient.search() //
-                .forResource(Organization.class) //
-                .returnBundle(Bundle.class) //
-                .where(Organization.NAME.matchesExactly().value(orgName)) //
-                .execute();
-        if (bundle.hasEntry()) {
-            return Optional.of((Organization) bundle.getEntryFirstRep().getResource());
+        try {
+            Bundle bundle = localFhirClient.search() //
+                    .forResource(Organization.class) //
+                    .returnBundle(Bundle.class) //
+                    .where(Organization.NAME.matchesExactly().value(orgName)) //
+                    .execute();
+            if (bundle.hasEntry()) {
+                return Optional.of((Organization) bundle.getEntryFirstRep().getResource());
+            }
+            return Optional.empty();
+        } catch (RuntimeException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "getFhirOrganizationByName",
+                    "the FHIR store could not be searched for organization " + orgName + ": " + e.getMessage());
+            return Optional.empty();
         }
-        return Optional.empty();
     }
 
     @Override

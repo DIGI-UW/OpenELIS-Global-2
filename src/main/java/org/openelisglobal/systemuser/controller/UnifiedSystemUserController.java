@@ -32,6 +32,7 @@ import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.common.validator.BaseErrors;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.dao.UserModuleService;
 import org.openelisglobal.login.service.LoginUserService;
 import org.openelisglobal.login.valueholder.LoginUser;
@@ -86,7 +87,14 @@ public class UnifiedSystemUserController extends BaseController {
     private static final String RESERVED_ADMIN_NAME = "admin";
 
     private static String GLOBAL_ADMIN_ID;
-    private static String ID;
+    /**
+     * The request attribute naming the user a save wrote, as
+     * {@code systemUserId-loginUserId}. It used to be a static field shared by
+     * every request, so two saves at once could send one admin on to the other's
+     * user; and its name hid the {@code ID} request parameter, so the page title
+     * read the parameter named null and an edit page was titled as an add.
+     */
+    private static final String SAVED_USER_ID = "savedUserId";
     public static final char DEFAULT_OBFUSCATED_CHARACTER = '@';
     public static final String ALL_LAB_UNITS = "AllLabUnits";
 
@@ -429,7 +437,7 @@ public class UnifiedSystemUserController extends BaseController {
             redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);
             Map<String, String> params = new HashMap<>();
             params.put("forward", FWD_SUCCESS);
-            params.put("ID", ID);
+            params.put(ID, (String) request.getAttribute(SAVED_USER_ID));
             return getForwardWithParameters(findForward(forward, form), params);
         } else {
             setupRoles(form, request, doFiltering);
@@ -484,7 +492,7 @@ public class UnifiedSystemUserController extends BaseController {
                     userService.saveUserLabUnitRoles(systemUser, copiedLabUnitRolesMap, loggedOnUserId);
                 }
             }
-            ID = systemUser.getId() + "-" + loginUser.getId();
+            request.setAttribute(SAVED_USER_ID, systemUser.getId() + "-" + loginUser.getId());
         } catch (LIMSRuntimeException e) {
             if (e.getCause() instanceof org.hibernate.StaleObjectStateException) {
                 errors.reject("errors.OptimisticLockException", "errors.OptimisticLockException");
@@ -519,6 +527,8 @@ public class UnifiedSystemUserController extends BaseController {
 
         if (GenericValidator.isBlankOrNull(form.getUserLoginName())) {
             errors.reject("errors.loginName.required", "errors.loginName.required");
+        } else if (tooLong(form.getUserLoginName())) {
+            rejectAsTooLong(errors, "login.login.name");
         } else if (checkForDuplicateName) {
             LoginUser login = loginService.getMatch("loginName", form.getUserLoginName()).orElse(null);
             if (login != null) {
@@ -530,6 +540,12 @@ public class UnifiedSystemUserController extends BaseController {
         if (GenericValidator.isBlankOrNull(form.getUserFirstName())
                 || GenericValidator.isBlankOrNull(form.getUserLastName())) {
             errors.reject("errors.userName.required", "errors.userName.required");
+        }
+        if (tooLong(form.getUserFirstName())) {
+            rejectAsTooLong(errors, "systemuser.firstName");
+        }
+        if (tooLong(form.getUserLastName())) {
+            rejectAsTooLong(errors, "systemuser.lastName");
         }
 
         if (passwordUpdated) {
@@ -546,6 +562,21 @@ public class UnifiedSystemUserController extends BaseController {
         if (!timeoutValidAndInRange(form.getTimeout())) {
             errors.reject("errors.timeout.range", "errors.timeout.range");
         }
+    }
+
+    private boolean tooLong(String value) {
+        return value != null && value.length() > UnifiedSystemUserForm.NAME_MAX_LENGTH;
+    }
+
+    /**
+     * A login, first name or last name longer than its column is refused naming the
+     * limit (OGC-1786): this page had no such check, so the value went on to the
+     * insert and answered a bare 500.
+     */
+    private void rejectAsTooLong(Errors errors, String labelKey) {
+        errors.reject("errors.maxlength",
+                new Object[] { MessageUtil.getMessage(labelKey), UnifiedSystemUserForm.NAME_MAX_LENGTH },
+                "errors.maxlength");
     }
 
     private boolean userNameChanged(String loginUserId, String newName) {
