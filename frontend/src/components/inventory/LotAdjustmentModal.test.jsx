@@ -120,4 +120,76 @@ describe("LotAdjustmentModal", () => {
       expect(InventoryLotAPI.adjust).toHaveBeenCalledWith(3, 4, "FOUND", ""),
     );
   });
+
+  describe("new quantity", () => {
+    const renderModal = () => {
+      InventoryLotAPI.adjust.mockReset();
+      InventoryLotAPI.adjust.mockResolvedValue({});
+      render(
+        <IntlProvider locale="en" messages={messages}>
+          <LotAdjustmentModal
+            open
+            lot={lot}
+            onClose={vi.fn()}
+            onSave={vi.fn()}
+          />
+        </IntlProvider>,
+      );
+    };
+    const quantity = () =>
+      screen.getByLabelText(messages["adjustment.newQuantity"]);
+    const type = (value) => fireEvent.change(quantity(), { target: { value } });
+    const adjust = () =>
+      fireEvent.click(screen.getByText(messages["button.adjust"]));
+
+    it("stays empty when it is emptied, and is not read as a change to 0", () => {
+      renderModal();
+      type("");
+
+      expect(quantity()).toHaveDisplayValue("");
+      expect(screen.queryByText("-4 kits")).not.toBeInTheDocument();
+    });
+
+    it("has to be filled in before the lot is adjusted", async () => {
+      renderModal();
+      type("");
+      adjust();
+
+      expect(
+        (await screen.findAllByText(messages["error.field.required"])).length,
+      ).toBeGreaterThan(0);
+      expect(InventoryLotAPI.adjust).not.toHaveBeenCalled();
+
+      type("3");
+      expect(
+        screen.queryByText(messages["error.field.required"]),
+      ).not.toBeInTheDocument();
+      adjust();
+      await waitFor(() =>
+        expect(InventoryLotAPI.adjust).toHaveBeenCalledWith(
+          3,
+          3,
+          "INVENTORY_COUNT",
+          "",
+        ),
+      );
+    });
+
+    it("can still be a typed 0", async () => {
+      renderModal();
+      type("");
+      type("0");
+      expect(screen.getByText("-4 kits")).toBeInTheDocument();
+      adjust();
+
+      await waitFor(() =>
+        expect(InventoryLotAPI.adjust).toHaveBeenCalledWith(
+          3,
+          0,
+          "INVENTORY_COUNT",
+          "",
+        ),
+      );
+    });
+  });
 });
