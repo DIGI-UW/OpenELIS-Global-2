@@ -473,6 +473,22 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aShippedIsolateNamesTheReferenceLaboratoriesThatIdentifiedAndTestedIt() {
+        var ref = fixtures.createReferenceData(method);
+        var identifiedAt = laboratory("QMRL");
+        var testedAt = laboratory("QMAST");
+        String id = shippedIsolate(ref, identifiedAt.getId(), testedAt.getId());
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(identifiedAt.getOrganizationName(), observations.get(0).getPerformer().get(0).getDisplay());
+        assertEquals(2, observations.get(0).getPerformer().size());
+        assertEquals(testedAt.getOrganizationName(), observations.get(1).getPerformer().get(0).getDisplay());
+        assertEquals(2, observations.get(1).getPerformer().size());
+    }
+
+    @Test
     public void aShippedIsolateSendsTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
         var ref = fixtures.createReferenceData(method);
         String id = shippedIsolate(ref);
@@ -564,6 +580,11 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
+        return shippedIsolate(ref, null, null);
+    }
+
+    private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref, String identificationLabId,
+            String astLabId) {
         breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
                 fixtures.defaultUserId());
         String id = pick();
@@ -571,8 +592,12 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         r.sampleTypeId = isolateType.getId();
         r.purpose = "LABEL";
         workspace.act(c.getId(), id, "sample-item", r, writer);
-        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
-        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        var identification = identification(id, ref.organism().getId());
+        identification.performingLabId = identificationLabId;
+        workspace.act(c.getId(), id, "identify", identification, writer);
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.LEGACY_UNSPECIFIED_MIC, List.of(), null, false, null, null, null, astLabId, null),
+                writer);
         ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
         em.flush();
         em.clear();
