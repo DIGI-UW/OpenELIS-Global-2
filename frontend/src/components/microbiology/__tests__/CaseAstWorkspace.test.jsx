@@ -1938,3 +1938,35 @@ it("a run on an isolate identified at a reference laboratory starts at that labo
     ),
   );
 });
+
+it("a repeat starts at the laboratory its source run was done at and can be moved to this laboratory", async () => {
+  const data = workspace();
+  data.isolates[0].runs[0].performingLabId = "7";
+  data.isolates[0].runs[0].referenceLabNumber = "QM-1";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.repeat") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  const lab = modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]);
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  expect(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.change(lab, { target: { value: "" } });
+  fireEvent.change(modal.getByLabelText(t("reason"), { exact: false }), {
+    target: { value: "Subculture grew" },
+  });
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "repeat",
+        performingLabId: "",
+        referenceLabNumber: "",
+      }),
+      false,
+    ),
+  );
+});

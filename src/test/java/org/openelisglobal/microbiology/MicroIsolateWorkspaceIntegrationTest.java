@@ -83,6 +83,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstWorkspaceService astWorkspace;
     @Autowired
+    private MicroAstRunDAO runs;
+    @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
     private MicroOrderRoutingService routing;
@@ -305,6 +307,67 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(
                 activities.getByCaseId(c.getId()).stream().anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
                         && a.getStructuredData().contains(lab.getId()) && a.getStructuredData().contains("QM-2041-D")));
+    }
+
+    @Test
+    public void aRepeatAstDoneAtAReferenceLaboratoryPrintsThatLaboratoryOnTheReport() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        reportChoices.clear(id);
+
+        String repeatId = repeat(id, run.getId(), lab.getId(), "QM-2041-R");
+        ast.recordReading(repeatId, ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("8"), writer);
+        ast.reviewRun(repeatId, validator);
+        reload();
+
+        var repeat = runs.get(repeatId).orElseThrow();
+        assertEquals(lab.getId(), repeat.getPerformingLabId());
+        assertEquals("QM-2041-R", repeat.getReferenceLabNumber());
+        assertEquals(1, MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .filter(("Performed at " + lab.getOrganizationName() + ", lab number QM-2041-R")::equals).count());
+    }
+
+    @Test
+    public void aRepeatDoneHereAfterAReferredRunRecordsNoLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, lab.getId());
+
+        var repeat = runs.get(repeat(id, run.getId(), null, null)).orElseThrow();
+
+        assertNull(repeat.getPerformingLabId());
+        assertNull(repeat.getReferenceLabNumber());
+    }
+
+    private MicroAstRun reviewedRunHere(String isolateId, MicrobiologyTestFixtures.ReferenceData ref, String labId) {
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(new MicroAstRunSetupCommand(isolateId, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, null, null, null, labId,
+                labId == null ? null : "QM-1"), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+        return run;
+    }
+
+    private String repeat(String isolateId, String runId, String labId, String labNumber) {
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = isolateId;
+        request.action = "repeat";
+        request.runId = runId;
+        request.reason = "Subculture grew";
+        request.technique = MicroAstTechnique.BROTH_MICRODILUTION.name();
+        request.performingLabId = labId;
+        request.referenceLabNumber = labNumber;
+        astWorkspace.act(c.getId(), request, writer, false);
+        return ast.getRunsForIsolate(isolateId).stream().filter(r -> runId.equals(r.getSourceRunId())).findFirst()
+                .orElseThrow().getId();
     }
 
     @Test
