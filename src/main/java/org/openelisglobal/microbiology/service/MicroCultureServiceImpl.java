@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -210,7 +211,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         row.setOccurredAt(r.inoculatedAt);
         row.setPerformedBy(actor);
         row.setSysUserId(actor);
-        row.setActivityId((event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), r, actor) : event).getId());
+        Object data = lab.performingLabId() == null ? r
+                : new ObjectMapper().<ObjectNode>valueToTree(r).setAll(lab.named(organizations));
+        row.setActivityId(
+                (event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), data, actor) : event).getId());
         rows.insert(row);
         if (List.of("RECEIVED", "INITIAL_TESTING", "SETUP_RECORDED").contains(c.getStage())) {
             c.setStage(MicroCaseStage.INCUBATING.name());
@@ -353,7 +357,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
             var before = new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber());
             if (!before.equals(lab))
-                audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("before", before, "after", lab), actor);
+                audit(caseId, "PERFORMING_LAB_CHANGED", rowId,
+                        Map.of("before", before.named(organizations), "after", lab.named(organizations)), actor);
             row.setPerformingLabId(lab.performingLabId());
             row.setReferenceLabNumber(lab.referenceLabNumber());
         }
