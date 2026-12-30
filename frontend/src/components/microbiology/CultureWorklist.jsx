@@ -210,6 +210,7 @@ export default function CultureWorklist({ service }) {
       id={`bench-${name}`}
       type={type}
       labelText={t(label)}
+      step={type === "datetime-local" ? "0.001" : undefined}
       value={input[name] || ""}
       onChange={(e) => setInput({ ...input, [name]: e.target.value })}
     />

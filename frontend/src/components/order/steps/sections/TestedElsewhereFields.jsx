@@ -27,7 +27,7 @@ const TestedElsewhereFields = ({ testId, mark, onSave, disabled }) => {
     let active = true;
     const timer = setTimeout(() => {
       getFromOpenElisServer(
-        `/rest/organization/search?search=${encodeURIComponent(term)}`,
+        `/rest/organization/search?search=${encodeURIComponent(term)}&type=referralLab`,
         (response) => {
           if (active) {
             setLabs(
