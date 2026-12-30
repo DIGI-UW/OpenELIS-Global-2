@@ -3,6 +3,7 @@ package org.openelisglobal.coldstorage.controller;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -60,6 +61,16 @@ public class CorrectiveActionRestController extends BaseRestController {
             @RequestBody CreateCorrectiveActionRequest request, HttpServletRequest httpRequest) {
 
         try {
+            if (request.getFreezerId() == null) {
+                logger.error("freezerId is required");
+                return ResponseEntity.badRequest().build();
+            }
+
+            if (request.getActionType() == null || request.getActionType().isBlank()) {
+                logger.error("actionType is required");
+                return ResponseEntity.badRequest().build();
+            }
+
             Optional<Freezer> freezerOpt = freezerService.findById(request.getFreezerId());
             if (freezerOpt.isEmpty()) {
                 logger.error("Freezer not found with ID: {}", request.getFreezerId());
@@ -106,7 +117,7 @@ public class CorrectiveActionRestController extends BaseRestController {
                     .collect(Collectors.toList());
 
             return ResponseEntity.ok(actionDTOs);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException | DateTimeParseException e) {
             logger.error("Invalid filter parameter", e);
             return ResponseEntity.badRequest().build();
         } catch (Exception e) {

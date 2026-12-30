@@ -132,6 +132,67 @@ describe("SampleBatchEntrySetup EID form", () => {
   });
 });
 
+describe("SampleBatchEntrySetup time validation and site/department guards", () => {
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/SamplePatientEntry") {
+        callback({ sampleOrderItems: { referringSiteList: [] } });
+      } else {
+        callback([]);
+      }
+    });
+    postToOpenElisServerFullResponse.mockReset();
+  });
+
+  test("rejects invalid Current Time and Reception Time and blocks submission", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await chooseEidWithMethod(user);
+    await user.click(box("DNA PCR"));
+    expect(next()).toBeEnabled();
+
+    const currentTimeInput = document.getElementById("order_CurrentTime");
+    const receptionTimeInput = document.getElementById("order_ReceptionTime");
+
+    await user.clear(currentTimeInput);
+    await user.type(currentTimeInput, "12:ss");
+    expect(screen.getByText(messages["sample.time.invalid"])).toBeVisible();
+    expect(next()).toBeDisabled();
+
+    await user.clear(currentTimeInput);
+    await user.type(currentTimeInput, "09:30");
+    expect(
+      screen.queryByText(messages["sample.time.invalid"]),
+    ).not.toBeInTheDocument();
+    expect(next()).toBeEnabled();
+
+    await user.clear(receptionTimeInput);
+    await user.type(receptionTimeInput, "25:10");
+    expect(screen.getByText(messages["sample.time.invalid"])).toBeVisible();
+    expect(next()).toBeDisabled();
+
+    await user.clear(receptionTimeInput);
+    await user.type(receptionTimeInput, "14:45");
+    expect(next()).toBeEnabled();
+
+    const form = await postedForm(user);
+    expect(form.currentTime).toBe("09:30");
+    expect(form.sampleOrderItems.receivedTime).toBe("14:45");
+  });
+
+  test("does not throw when selecting the blank department option", async () => {
+    const user = userEvent.setup();
+    renderSetup();
+    await chooseEidWithMethod(user);
+
+    const deptSelect = document.getElementById("requesterDepartmentId");
+    await user.selectOptions(deptSelect, "");
+    expect(deptSelect).toHaveValue("");
+  });
+});
+
 describe("SampleBatchEntrySetup viral load form", () => {
   beforeEach(() => {
     window.scrollTo = vi.fn();

@@ -16,6 +16,7 @@
 package org.openelisglobal.login.daoimpl;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
@@ -63,7 +64,8 @@ public class UserModuleServiceImpl implements UserModuleService, IActionConstant
 
     @Override
     public boolean isSessionExpired(HttpServletRequest request) throws LIMSRuntimeException {
-        return request.getSession().getAttribute(USER_SESSION_DATA) == null;
+        HttpSession session = request.getSession(false);
+        return session == null || session.getAttribute(USER_SESSION_DATA) == null;
     }
 
     /**

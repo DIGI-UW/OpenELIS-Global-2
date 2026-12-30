@@ -29,6 +29,7 @@ import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.validationpolicy.dao.AnalysisReviewSignOffDAO;
@@ -362,7 +363,7 @@ public class AccessionValidationSequentialSignOffTest extends BaseWebContextSens
     private org.springframework.test.web.servlet.ResultActions formSave(MockHttpSession httpSession) throws Exception {
         mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).param("doRange", "false")
                 .session(httpSession)).andExpect(status().isOk());
-        httpSession.setAttribute(IActionConstants.RESULTS_SESSION_CACHE,
+        httpSession.setAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE,
                 new java.util.ArrayList<>(List.of(new java.util.ArrayList<>(List.of(new Result())))));
         String row = rowBody("10.5", "").replace("}", ",\"isAccepted\":true,\"isRejected\":false}");
         return mockMvc

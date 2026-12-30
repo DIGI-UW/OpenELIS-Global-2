@@ -17,7 +17,11 @@ import org.openelisglobal.spring.util.SpringContext;
 
 public class OrderProgramsDashboardPaging {
 
-    private final PagingUtility<List<OrderPrograms>> paging = new PagingUtility<>();
+    static final String ORDER_PROGRAMS_SESSION_CACHE = "OrderProgramsSessionCache";
+    static final String ORDER_PROGRAMS_MAPPING_SESSION_CACHE = "OrderProgramsPageMappingSessionCache";
+
+    private final PagingUtility<List<OrderPrograms>> paging = new PagingUtility<>(ORDER_PROGRAMS_SESSION_CACHE,
+            ORDER_PROGRAMS_MAPPING_SESSION_CACHE);
 
     private static final OrderProgramsDashboardPageHelper pagingHelper = new OrderProgramsDashboardPageHelper();
 

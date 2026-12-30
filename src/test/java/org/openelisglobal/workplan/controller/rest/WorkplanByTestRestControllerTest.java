@@ -11,9 +11,9 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
-import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.result.action.util.ResultsPaging;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -116,7 +116,7 @@ public class WorkplanByTestRestControllerTest extends BaseWebContextSensitiveTes
         MockHttpSession session = new MockHttpSession();
         mockMvc.perform(get("/rest/WorkPlanByTest").param("test_id", "4001").session(session))
                 .andExpect(status().isOk());
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, List.of(List.of()));
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, List.of(List.of()));
         mockMvc.perform(get("/rest/WorkPlanByTest").param("test_id", "4002").session(session))
                 .andExpect(status().isOk());
 
