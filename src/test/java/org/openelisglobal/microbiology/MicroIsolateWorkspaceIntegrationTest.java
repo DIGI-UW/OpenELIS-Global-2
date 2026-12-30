@@ -308,9 +308,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         String performedAt = "Performed at " + lab.getOrganizationName() + ", lab number ";
         assertEquals(1, text.stream().filter((performedAt + "QM-2041")::equals).count());
         assertEquals(1, text.stream().filter((performedAt + "QM-2041-D")::equals).count());
-        assertTrue(
-                activities.getByCaseId(c.getId()).stream().anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
-                        && a.getStructuredData().contains(lab.getId()) && a.getStructuredData().contains("QM-2041-D")));
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(lab.getId()) && a.getStructuredData().contains("QM-2041-D")
+                        && a.getStructuredData().contains(named(lab))));
     }
 
     @Test
@@ -336,7 +337,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertTrue(activities.getByCaseId(c.getId()).stream()
                 .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType()) && a.getStructuredData().contains(repeatId)
                         && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
-                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-R\"")));
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-R\"")
+                        && a.getStructuredData().contains(named(lab))));
     }
 
     @Test
@@ -386,7 +388,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 .anyMatch(a -> "AST_RUN_INVALIDATED".equals(a.getActivityType())
                         && a.getStructuredData().contains(replacement.getId())
                         && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
-                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-I\"")));
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-I\"")
+                        && a.getStructuredData().contains(named(lab))));
     }
 
     @Test
@@ -415,6 +418,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
         assertEquals(lab.getId(), retest.getPerformingLabId());
         assertEquals("QM-2041-T", retest.getReferenceLabNumber());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(retest.getId())
+                        && a.getStructuredData().contains(named(lab))));
     }
 
     private MicroAstRun reviewedRunHere(String isolateId, MicrobiologyTestFixtures.ReferenceData ref, String labId) {
