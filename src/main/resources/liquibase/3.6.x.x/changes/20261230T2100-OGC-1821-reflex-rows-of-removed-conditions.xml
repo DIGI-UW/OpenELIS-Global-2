@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<databaseChangeLog
+<databaseChangeLog logicalFilePath="20261230T2100-OGC-1821-reflex-rows-of-removed-conditions"
     xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
@@ -13,7 +13,7 @@
          analyte whose test analyte no condition of any rule still holds are
          removed; reflexes made outside the rule builder have their own analyte
          and stay. -->
-    <changeSet id="163-reflex-rows-of-removed-conditions" author="oe">
+    <changeSet id="20261230T2100-OGC-1821-reflex-rows-of-removed-conditions" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <tableExists schemaName="clinlims" tableName="test_reflex"/>
             <tableExists schemaName="clinlims" tableName="test_analyte"/>

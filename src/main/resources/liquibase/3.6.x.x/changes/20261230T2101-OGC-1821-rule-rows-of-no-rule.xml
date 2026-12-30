@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+<databaseChangeLog logicalFilePath="20261230T2101-OGC-1821-rule-rows-of-no-rule" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
 
-    <changeSet id="088-calculation-operations-of-no-rule" author="mozzy11">
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-calculation-operations" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="calculation_operation" columnName="calculation_id"/>
         </preConditions>
@@ -14,7 +14,7 @@
         <rollback/>
     </changeSet>
 
-    <changeSet id="088-reflex-conditions-of-no-rule" author="mozzy11">
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-reflex-conditions" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="reflex_rule_condition" columnName="reflex_rule_id"/>
         </preConditions>
@@ -25,7 +25,7 @@
         <rollback/>
     </changeSet>
 
-    <changeSet id="088-reflex-actions-of-no-rule" author="mozzy11">
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-reflex-actions" author="mozzy11">
         <preConditions onFail="MARK_RAN">
             <columnExists tableName="reflex_rule_action" columnName="reflex_rule_id"/>
         </preConditions>
