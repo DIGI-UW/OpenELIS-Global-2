@@ -73,6 +73,8 @@ public class DiagnosticReportTransformServiceImpl implements DiagnosticReportTra
 
         if (analysis.getStatusId().equals(statusService.getStatusID(AnalysisStatus.Finalized))) {
             diagnosticReport.setStatus(DiagnosticReportStatus.FINAL);
+        } else if (analysis.getStatusId().equals(statusService.getStatusID(AnalysisStatus.Canceled))) {
+            diagnosticReport.setStatus(DiagnosticReportStatus.CANCELLED);
         } else if (analysis.getStatusId().equals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance))) {
             diagnosticReport.setStatus(DiagnosticReportStatus.PRELIMINARY);
         } else if (analysis.getStatusId().equals(statusService.getStatusID(AnalysisStatus.TechnicalRejected))) {
