@@ -151,7 +151,7 @@ const CaseNonconformancePanel = ({
         ),
       ),
       service.getAntibiotics(),
-      service.getIsolateOptions?.(caseId),
+      service.getIsolateOptions?.(caseId).catch(() => null),
     ])
       .then(([runsByIsolate, antibioticRows, options]) => {
         if (!active) {
