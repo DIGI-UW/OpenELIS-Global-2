@@ -8949,6 +8949,7 @@
   "workplan.batch.print.notFound": "This batch could not be found.",
   "workplan.batch.print.notReleased": "This batch has not been released; generate its workplan first.",
   "workplan.batch.print.overridden": "released by QC override",
+  "workplan.batch.print.placesFailed": "The run's planned places could not be loaded. The tests are listed in batch order.",
   "workplan.batch.print.qc": "QC at release",
   "workplan.batch.print.qcNone": "No control lot was checked when this batch was released.",
   "workplan.batch.print.result": "Result",

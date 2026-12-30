@@ -46,6 +46,7 @@ test("a batch run is laid out by its test's placement rules, and its places can 
     { testSection: "Biochemistry", sampleType: "Serum" },
   );
   let batchId: number | undefined;
+  let archived = false;
 
   try {
     await test.step("The QC section sets the placement rules and previews a 40-sample batch", async () => {
@@ -206,9 +207,37 @@ test("a batch run is laid out by its test's placement rules, and its places can 
       await expect(page.getByTestId("bench-qc-none")).toHaveText(
         "No control lot was checked when this batch was released.",
       );
+      await expect(
+        page.getByRole("button", { name: "Print workplan" }),
+      ).toBeEnabled();
+    });
+
+    await test.step("An archived batch that was released still prints as released", async () => {
+      await page.request.put(
+        `${API}/rest/batch-workplans/batches/${batchId}/status`,
+        {
+          headers: { "X-CSRF-Token": await csrfToken(page) },
+          data: { status: "ARCHIVED" },
+        },
+      );
+      archived = true;
+      await page.goto(`/Workplan/batch/${batchId}/print`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(page.getByTestId("bench-row-1")).toContainText("Blank", {
+        timeout: LONG_TIMEOUT,
+      });
+      await expect(page.getByTestId("bench-row-4")).toContainText(
+        orders[1].accession,
+      );
+      await expect(
+        page.getByText(
+          "This batch has not been released; generate its workplan first.",
+        ),
+      ).toHaveCount(0);
     });
   } finally {
-    if (batchId) {
+    if (batchId && !archived) {
       await page.request.put(
         `${API}/rest/batch-workplans/batches/${batchId}/status`,
         {

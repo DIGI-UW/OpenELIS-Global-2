@@ -28,13 +28,15 @@ import "../wpStyle.css";
  *
  * OGC-1200 FR-I2: when the batch's run has planned positions, the tests are
  * printed in that order, numbered, with each blank, control and duplicate
- * place on its own marked line; otherwise in the batch's order.
+ * place on its own marked line; otherwise in the batch's order. The tests and
+ * the Print button wait for the run's places, so a quick print never comes
+ * out unnumbered; places that fail to load are said to have failed.
  */
 export default function BatchWorkplanPrint() {
   const intl = useIntl();
   const { id } = useParams();
   const [batch, setBatch] = useState(undefined);
-  const [positions, setPositions] = useState([]);
+  const [positions, setPositions] = useState(undefined);
   const runId = batch?.runId;
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function BatchWorkplanPrint() {
       return;
     }
     getFromOpenElisServer(`/rest/result-runs/${runId}/positions`, (res) =>
-      setPositions(Array.isArray(res) ? res : []),
+      setPositions(Array.isArray(res) ? res : null),
     );
   }, [runId]);
 
@@ -81,18 +83,24 @@ export default function BatchWorkplanPrint() {
   const overrideReason = releaseRows.find(
     (release) => release.overrideReason,
   )?.overrideReason;
-  const released = batch.status === "ACTIVE" || batch.status === "COMPLETED";
+  const released =
+    batch.status === "ACTIVE" ||
+    batch.status === "COMPLETED" ||
+    (batch.status === "ARCHIVED" && Boolean(batch.generatedAt));
   const items = batch.items || [];
-  const planned = positions.length > 0;
+  const placesLoading = Boolean(runId) && positions === undefined;
+  const placesFailed = Boolean(runId) && positions === null;
+  const plan = Array.isArray(positions) ? positions : [];
+  const planned = plan.length > 0;
   const itemOf = new Map(items.map((item) => [String(item.analysisId), item]));
   const placedIds = new Set(
-    positions
+    plan
       .filter((line) => line.kind === "SAMPLE")
       .map((line) => line.analysisId),
   );
   const sheetRows = planned
     ? [
-        ...positions.map((line) =>
+        ...plan.map((line) =>
           line.kind === "SAMPLE"
             ? {
                 key: `p${line.id}`,
@@ -138,7 +146,12 @@ export default function BatchWorkplanPrint() {
   return (
     <div className="batch-workplan-print" data-testid="batch-workplan-print">
       <div className="batch-workplan-print__actions">
-        <Button size="sm" renderIcon={Printer} onClick={() => window.print()}>
+        <Button
+          size="sm"
+          renderIcon={Printer}
+          disabled={placesLoading}
+          onClick={() => window.print()}
+        >
           <FormattedMessage id="workplan.batch.print" />
         </Button>
       </div>
@@ -248,8 +261,24 @@ export default function BatchWorkplanPrint() {
           values={{ count: batch.itemCount }}
         />
       </h3>
+      {placesFailed && (
+        <InlineNotification
+          kind="warning"
+          hideCloseButton
+          lowContrast
+          title={intl.formatMessage({
+            id: "workplan.batch.print.placesFailed",
+          })}
+        />
+      )}
       <WorkplanPrintLegend />
-      <WorkplanPrintTable showPlace={planned} rows={printRows} />
+      {placesLoading ? (
+        <InlineLoading
+          description={intl.formatMessage({ id: "loading.description" })}
+        />
+      ) : (
+        <WorkplanPrintTable showPlace={planned} rows={printRows} />
+      )}
     </div>
   );
 }

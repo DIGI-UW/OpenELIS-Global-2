@@ -5,7 +5,7 @@
  */
 import React from "react";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -161,6 +161,90 @@ describe("OGC-1200 FR-I2 the batch bench sheet", () => {
     expect(width(cellsOf("bench-row-3"))).toBe(headerCount);
     expect(cellsOf("bench-row-1")[0].text).toBe("1");
     expect(cellsOf("bench-row-3")[0].text).toBe("3");
+  });
+
+  it("holds the tests and the Print button until the run's places arrive", () => {
+    let deliverPlan;
+    utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (typeof callback !== "function") {
+        return;
+      }
+      if (String(url).includes("/positions")) {
+        deliverPlan = callback;
+      } else {
+        callback(BATCH);
+      }
+    });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <BatchWorkplanPrint />
+        </ConfigurationContext.Provider>
+      </IntlProvider>,
+    );
+
+    expect(
+      screen.queryByTestId("workplan-print-table"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /print/i })).toBeDisabled();
+
+    act(() => deliverPlan(PLAN));
+
+    expect(screen.getByTestId("workplan-print-table")).toBeInTheDocument();
+    expect(screen.getByText("Pos.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /print/i })).toBeEnabled();
+  });
+
+  it("says the places could not be loaded when the plan fails, and lists the batch order", () => {
+    renderSheet(undefined);
+
+    expect(
+      screen.getByText(
+        "The run's planned places could not be loaded. The tests are listed in batch order.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Pos.")).not.toBeInTheDocument();
+    const rows = bodyRows();
+    expect(rows[0]).toContain("DEV0126000001");
+    expect(rows[1]).toContain("DEV0126000002");
+  });
+
+  it("prints a batch without a run straight away, in batch order", () => {
+    renderSheet(PLAN, { ...BATCH, runId: undefined });
+
+    expect(utilsMock.getFromOpenElisServer).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: /print/i })).toBeEnabled();
+    expect(screen.queryByText("Pos.")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "The run's planned places could not be loaded. The tests are listed in batch order.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  const NOT_RELEASED =
+    "This batch has not been released; generate its workplan first.";
+
+  it("does not call an archived batch that was released unreleased", () => {
+    renderSheet(PLAN, {
+      ...BATCH,
+      status: "ARCHIVED",
+      generatedAt: 1798670641365,
+    });
+
+    expect(screen.queryByText(NOT_RELEASED)).not.toBeInTheDocument();
+  });
+
+  it("still warns for an archived batch that was never released", () => {
+    renderSheet([], { ...BATCH, status: "ARCHIVED", generatedAt: null });
+
+    expect(screen.getByText(NOT_RELEASED)).toBeInTheDocument();
+  });
+
+  it("warns for a batch back in setup", () => {
+    renderSheet([], { ...BATCH, status: "DRAFT", generatedAt: null });
+
+    expect(screen.getByText(NOT_RELEASED)).toBeInTheDocument();
   });
 
   it("prints the batch order, unnumbered, when the run has no plan", () => {
