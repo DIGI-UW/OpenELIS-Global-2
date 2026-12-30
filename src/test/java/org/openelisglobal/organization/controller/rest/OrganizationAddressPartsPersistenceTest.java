@@ -3,7 +3,6 @@ package org.openelisglobal.organization.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -15,12 +14,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
+import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.address.service.AddressPartService;
 import org.openelisglobal.address.service.OrganizationAddressService;
 import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.OrganizationAddress;
 import org.openelisglobal.common.action.IActionConstants;
-import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.organization.controller.OrganizationController;
 import org.openelisglobal.organization.form.OrganizationForm;
@@ -29,9 +28,12 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.util.ReflectionTestUtils;
 
-public class OrganizationAddressPartsPersistenceTest {
+/**
+ * The controllers read their form field flags once, when the class loads, and
+ * that needs the test context.
+ */
+public class OrganizationAddressPartsPersistenceTest extends BaseWebContextSensitiveTest {
 
-    private Object originalFormFields;
     private Object origRestDept;
     private Object origRestCommune;
     private Object origRestVillage;
@@ -44,11 +46,15 @@ public class OrganizationAddressPartsPersistenceTest {
     private OrganizationController mvcController;
 
     @Before
-    public void setUp() {
-        originalFormFields = ReflectionTestUtils.getField(FormFields.class, "instance");
-        FormFields formFields = mock(FormFields.class);
-        when(formFields.useField(any(FormFields.Field.class))).thenReturn(true);
-        ReflectionTestUtils.setField(FormFields.class, "instance", formFields);
+    @Override
+    public void setUp() throws Exception {
+        super.setUp();
+        origRestDept = ReflectionTestUtils.getField(OrganizationRestController.class, "useDepartment");
+        origRestCommune = ReflectionTestUtils.getField(OrganizationRestController.class, "useCommune");
+        origRestVillage = ReflectionTestUtils.getField(OrganizationRestController.class, "useVillage");
+        origMvcDept = ReflectionTestUtils.getField(OrganizationController.class, "useDepartment");
+        origMvcCommune = ReflectionTestUtils.getField(OrganizationController.class, "useCommune");
+        origMvcVillage = ReflectionTestUtils.getField(OrganizationController.class, "useVillage");
 
         AddressPartService addressPartService = mock(AddressPartService.class);
         when(addressPartService.getAll())
@@ -56,13 +62,6 @@ public class OrganizationAddressPartsPersistenceTest {
 
         restController = new OrganizationRestController(addressPartService);
         mvcController = new OrganizationController(addressPartService);
-
-        origRestDept = ReflectionTestUtils.getField(OrganizationRestController.class, "useDepartment");
-        origRestCommune = ReflectionTestUtils.getField(OrganizationRestController.class, "useCommune");
-        origRestVillage = ReflectionTestUtils.getField(OrganizationRestController.class, "useVillage");
-        origMvcDept = ReflectionTestUtils.getField(OrganizationController.class, "useDepartment");
-        origMvcCommune = ReflectionTestUtils.getField(OrganizationController.class, "useCommune");
-        origMvcVillage = ReflectionTestUtils.getField(OrganizationController.class, "useVillage");
 
         ReflectionTestUtils.setField(OrganizationRestController.class, "useDepartment", true);
         ReflectionTestUtils.setField(OrganizationRestController.class, "useCommune", true);
@@ -93,7 +92,6 @@ public class OrganizationAddressPartsPersistenceTest {
         ReflectionTestUtils.setField(OrganizationController.class, "useDepartment", origMvcDept);
         ReflectionTestUtils.setField(OrganizationController.class, "useCommune", origMvcCommune);
         ReflectionTestUtils.setField(OrganizationController.class, "useVillage", origMvcVillage);
-        ReflectionTestUtils.setField(FormFields.class, "instance", originalFormFields);
     }
 
     @Test
