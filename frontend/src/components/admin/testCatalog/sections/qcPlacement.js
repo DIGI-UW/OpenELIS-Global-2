@@ -55,7 +55,11 @@ export const placementPreview = (rules, samples) => {
     if (positive(rules.duplicateEvery) && i % rules.duplicateEvery === 0) {
       duplicates++;
     }
-    if (i < samples && positive(rules.blankEvery) && i % rules.blankEvery === 0) {
+    if (
+      i < samples &&
+      positive(rules.blankEvery) &&
+      i % rules.blankEvery === 0
+    ) {
       blanks++;
     }
     if (i < samples && repeatsControl(rules) && i % rules.controlEvery === 0) {
