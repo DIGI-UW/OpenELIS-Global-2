@@ -35,6 +35,7 @@ public class LastUpdatedStampLiquibaseTest {
 
     private static final String CHANGELOG = "liquibase/base-changelog.xml";
     private static final String STAMP = "20261230T2120-OGC-1205-stamp-seeded-rows-lastupdated";
+    private static final String STAMP_LAST_UPDATED = STAMP + "-last-updated";
     private static final String TB_STOOL = "SELECT id FROM clinlims.type_of_sample WHERE local_abbrev = 'Selles'";
 
     @Test
@@ -69,6 +70,14 @@ public class LastUpdatedStampLiquibaseTest {
                         + " true, 9999, name_localization_id FROM clinlims.type_of_sample WHERE id = " + stool);
                 assertNotNull("a later insert without lastupdated is stamped", stringValue(connection,
                         "SELECT lastupdated::text FROM clinlims.type_of_sample WHERE id = 95699"));
+                execute(connection,
+                        "INSERT INTO clinlims.localization_value (id, localization_id, locale, value)"
+                                + " SELECT 95699, localization_id, 'zz', 'Stamp probe' FROM clinlims.localization_value"
+                                + " ORDER BY id LIMIT 1");
+                assertNotNull("a later insert without last_updated is stamped", stringValue(connection,
+                        "SELECT last_updated::text FROM clinlims.localization_value WHERE id = 95699"));
+                assertEquals("EXECUTED", stringValue(connection,
+                        "SELECT exectype FROM clinlims.databasechangelog WHERE id = '" + STAMP_LAST_UPDATED + "'"));
             }
         }
     }
@@ -82,13 +91,17 @@ public class LastUpdatedStampLiquibaseTest {
 
     /** The database as 3.6 left it: the stamp not run, seeded rows unstamped. */
     private static void rewindToBeforeTheStamp(Connection connection, long stool) throws Exception {
-        execute(connection, "DELETE FROM clinlims.databasechangelog WHERE id = '" + STAMP + "'");
+        execute(connection,
+                "DELETE FROM clinlims.databasechangelog WHERE id IN ('" + STAMP + "', '" + STAMP_LAST_UPDATED + "')");
+        execute(connection, "ALTER TABLE clinlims.localization_value ALTER COLUMN last_updated DROP DEFAULT");
+        execute(connection, "UPDATE clinlims.localization_value SET last_updated = NULL WHERE id = (SELECT min(id)"
+                + " FROM clinlims.localization_value)");
         execute(connection, "ALTER TABLE clinlims.type_of_sample ALTER COLUMN lastupdated DROP DEFAULT");
         execute(connection, "ALTER TABLE clinlims.dictionary ALTER COLUMN lastupdated DROP DEFAULT");
         execute(connection, "UPDATE clinlims.type_of_sample SET lastupdated = NULL WHERE id = " + stool);
         execute(connection, "UPDATE clinlims.dictionary SET lastupdated = NULL WHERE id = (SELECT min(id)"
                 + " FROM clinlims.dictionary)");
-        assertTrue("the rewind left unstamped rows", tablesWithoutLastUpdated(connection).size() >= 2);
+        assertTrue("the rewind left unstamped rows", tablesWithoutLastUpdated(connection).size() >= 3);
     }
 
     private static int versionedUpdate(Connection connection, long id) throws Exception {
@@ -112,23 +125,24 @@ public class LastUpdatedStampLiquibaseTest {
     }
 
     private static List<String> tablesWithoutLastUpdated(Connection connection) throws Exception {
-        List<String> tables = new ArrayList<>();
+        List<String[]> columns = new ArrayList<>();
         try (Statement statement = connection.createStatement();
-                ResultSet result = statement.executeQuery("SELECT c.table_name FROM information_schema.columns c"
-                        + " JOIN information_schema.tables t ON t.table_schema = c.table_schema"
-                        + " AND t.table_name = c.table_name WHERE c.table_schema = 'clinlims'"
-                        + " AND c.column_name = 'lastupdated' AND t.table_type = 'BASE TABLE'"
-                        + " ORDER BY c.table_name")) {
+                ResultSet result = statement
+                        .executeQuery("SELECT c.table_name, c.column_name FROM information_schema.columns c"
+                                + " JOIN information_schema.tables t ON t.table_schema = c.table_schema"
+                                + " AND t.table_name = c.table_name WHERE c.table_schema = 'clinlims'"
+                                + " AND c.column_name IN ('lastupdated', 'last_updated') AND t.table_type = 'BASE TABLE'"
+                                + " AND c.table_name <> 'electronic_signature' ORDER BY c.table_name, c.column_name")) {
             while (result.next()) {
-                tables.add(result.getString(1));
+                columns.add(new String[] { result.getString(1), result.getString(2) });
             }
         }
         List<String> unstamped = new ArrayList<>();
-        for (String table : tables) {
+        for (String[] column : columns) {
             long rows = longValue(connection,
-                    "SELECT count(*) FROM clinlims.\"" + table + "\" WHERE lastupdated IS NULL");
+                    "SELECT count(*) FROM clinlims.\"" + column[0] + "\" WHERE \"" + column[1] + "\" IS NULL");
             if (rows > 0) {
-                unstamped.add(table + "=" + rows);
+                unstamped.add(column[0] + "." + column[1] + "=" + rows);
             }
         }
         return unstamped;
