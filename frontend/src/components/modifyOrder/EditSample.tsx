@@ -1,4 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type MouseEvent,
+  type SetStateAction,
+} from "react";
 import {
   Button,
   Link,
@@ -15,6 +23,8 @@ import {
   Pagination,
   Column,
   Checkbox,
+  type DataTableCell,
+  type DataTableRow,
   InlineNotification,
 } from "@carbon/react";
 import { Add } from "@carbon/react/icons";
@@ -30,13 +40,41 @@ import { FormattedMessage, useIntl } from "react-intl";
 import { OrderCurrentTestsHeaders } from "../data/orderCurrentTestsHeaders";
 import ExistingSampleTests from "./ExistingSampleTests";
 import PendingSpecimensNotice from "./PendingSpecimensNotice";
+import type {
+  ElementError,
+  IdValue,
+  ModifyOrderForm,
+  NewSample,
+  OrderTest,
+  SampleTypeUpdate,
+} from "./types";
+
+type CollectionField = "collectionDate" | "collectionTime";
+type CellValue = string | boolean;
+
+interface AvailableSample {
+  sampleItemId?: string | null;
+  accessionNumber: string;
+  sampleType: string;
+  sampleTypeId: string;
+  tests: OrderTest[];
+}
+
+interface EditSampleProps {
+  samples: NewSample[];
+  setSamples: Dispatch<SetStateAction<NewSample[]>>;
+  orderFormValues: ModifyOrderForm;
+  setOrderFormValues: Dispatch<SetStateAction<ModifyOrderForm>>;
+  error: ElementError;
+}
+
 /**
  * The row id of a test on Modify Order: the analysis for a current test, the
  * sample item and test for one that can be added. A test id alone repeats
  * whenever two samples carry the same test, which made those rows share one
  * React key and one checkbox, so ticking one ticked the other.
  */
-export const editTestRowId = (test) =>
+export const editTestRowId = (test: OrderTest) =>
   test.analysisId
     ? "analysis-" + test.analysisId
     : "item-" + test.sampleItemId + "-test-" + test.testId;
@@ -46,8 +84,8 @@ export const editTestRowId = (test) =>
  * to. The server names the sample (accession number, sample type) on the first
  * row of each group only.
  */
-export const availableTestsBySample = (possibleTests) => {
-  const groups = [];
+export const availableTestsBySample = (possibleTests?: OrderTest[]) => {
+  const groups: AvailableSample[] = [];
   (possibleTests || []).forEach((test) => {
     let group = groups.find((g) => g.sampleItemId === test.sampleItemId);
     if (!group) {
@@ -68,7 +106,7 @@ export const availableTestsBySample = (possibleTests) => {
   return groups;
 };
 
-const EditSample = (props) => {
+const EditSample = (props: EditSampleProps) => {
   const { samples, setSamples, orderFormValues, setOrderFormValues, error } =
     props;
 
@@ -80,7 +118,9 @@ const EditSample = (props) => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
 
-  const [rejectSampleReasons, setRejectSampleReasons] = useState([]);
+  const [rejectSampleReasons, setRejectSampleReasons] = useState<
+    IdValue[] | undefined
+  >([]);
 
   const handleAddNewSample = () => {
     let updateSamples = [...samples];
@@ -100,7 +140,7 @@ const EditSample = (props) => {
     setSamples(updateSamples);
     setElementsCounter(count);
   };
-  const formatTestsObject = (tests) => {
+  const formatTestsObject = (tests: OrderTest[]) => {
     return tests.map((test) => {
       test.id = editTestRowId(test);
       if (!test.accessionNumber) {
@@ -115,10 +155,14 @@ const EditSample = (props) => {
       if (!test.collectionTime) {
         test.collectionTime = "";
       }
-      return test;
+      return test as OrderTest & { id: string };
     });
   };
-  const setTestsAdded = (sampleItemId, testIds, add) => {
+  const setTestsAdded = (
+    sampleItemId: OrderTest["sampleItemId"],
+    testIds: string[],
+    add: boolean,
+  ) => {
     const ids = new Set(testIds);
     setOrderFormValues({
       ...orderFormValues,
@@ -130,7 +174,7 @@ const EditSample = (props) => {
     });
   };
 
-  const handleChecked = (e, rowId) => {
+  const handleChecked = (e: ChangeEvent<HTMLInputElement>, rowId: string) => {
     var tests;
     var updatedTests;
     if (e.currentTarget.name === "removeSample") {
@@ -164,7 +208,11 @@ const EditSample = (props) => {
     }
   };
 
-  const handleCollectionChange = (rowId, field, value) => {
+  const handleCollectionChange = (
+    rowId: string,
+    field: CollectionField,
+    value: string,
+  ) => {
     const changedRow = orderFormValues.existingTests.find(
       (test) => editTestRowId(test) === rowId,
     );
@@ -174,7 +222,7 @@ const EditSample = (props) => {
     const tubeRows = orderFormValues.existingTests.filter(
       (test) => test.sampleItemId === changedRow.sampleItemId,
     );
-    const tubeValue = (name) =>
+    const tubeValue = (name: CollectionField) =>
       tubeRows.map((test) => test[name]).find((current) => current) || "";
     const collection = {
       collectionDate: tubeValue("collectionDate"),
@@ -191,13 +239,13 @@ const EditSample = (props) => {
     });
   };
 
-  const sampleTypeObject = (object) => {
+  const sampleTypeObject = (object: SampleTypeUpdate) => {
     setSamples((currentSamples) =>
       applySampleTypeUpdate(currentSamples, object),
     );
   };
 
-  const handlePageChange = (pageInfo) => {
+  const handlePageChange = (pageInfo: { page: number; pageSize: number }) => {
     if (page != pageInfo.page) {
       setPage(pageInfo.page);
     }
@@ -207,13 +255,13 @@ const EditSample = (props) => {
     }
   };
 
-  const fetchRejectSampleReasons = (res) => {
+  const fetchRejectSampleReasons = (res: IdValue[] | undefined) => {
     if (componentMounted.current) {
       setRejectSampleReasons(res);
     }
   };
 
-  const handleRemoveSample = (e, sample) => {
+  const handleRemoveSample = (e: MouseEvent, sample: NewSample) => {
     e.preventDefault();
     let filtered = samples.filter(function (element) {
       return element !== sample;
@@ -244,10 +292,13 @@ const EditSample = (props) => {
     };
   }, []);
 
-  const renderCell = (cell, row) => {
+  const renderCell = (
+    cell: DataTableCell<CellValue>,
+    row: DataTableRow<CellValue[]>,
+  ) => {
     var accession = row.cells.find(
       (e) => e.info.header === "accessionNumber",
-    ).value;
+    )!.value;
     if (cell.info.header === "accessionNumber") {
       return <TableCell key={cell.id}>{cell.value}</TableCell>;
     } else if (cell.info.header === "sampleType") {
@@ -258,10 +309,10 @@ const EditSample = (props) => {
           <CustomDatePicker
             id={cell.id + cell.info.header}
             labelText=""
-            value={cell.value}
+            value={cell.value as string}
             updateStateValue={true}
             disallowFutureDate={true}
-            onChange={(date) =>
+            onChange={(date: string) =>
               handleCollectionChange(row.id, "collectionDate", date)
             }
           />
@@ -274,7 +325,7 @@ const EditSample = (props) => {
             id={cell.id + cell.info.header}
             labelText=""
             value={cell.value}
-            onChange={(time) =>
+            onChange={(time: string) =>
               handleCollectionChange(row.id, "collectionTime", time)
             }
           />
@@ -287,7 +338,7 @@ const EditSample = (props) => {
             id={cell.id + cell.info.header}
             labelText=""
             name="removeSample"
-            checked={cell.value}
+            checked={cell.value as boolean}
             onChange={(e) => handleChecked(e, row.id)}
           ></Checkbox>
         </TableCell>
@@ -302,7 +353,7 @@ const EditSample = (props) => {
           <Checkbox
             id={cell.id + cell.info.header}
             labelText=""
-            checked={cell.value}
+            checked={cell.value as boolean}
           ></Checkbox>
         </TableCell>
       );
@@ -313,7 +364,7 @@ const EditSample = (props) => {
             id={cell.id + cell.info.header}
             labelText=""
             name="canceled"
-            checked={cell.value}
+            checked={cell.value as boolean}
             onChange={(e) => handleChecked(e, row.id)}
           ></Checkbox>
         </TableCell>
@@ -345,10 +396,7 @@ const EditSample = (props) => {
                   <TableHead>
                     <TableRow>
                       {headers.map((header) => (
-                        <TableHeader
-                          key={header.key}
-                          {...getHeaderProps({ header })}
-                        >
+                        <TableHeader {...getHeaderProps({ header })}>
                           {header.header}
                         </TableHeader>
                       ))}
@@ -456,7 +504,7 @@ const EditSample = (props) => {
                   index={i}
                   rejectSampleReasons={rejectSampleReasons}
                   sample={sample}
-                  setSample={(newSample) => {
+                  setSample={(newSample: NewSample) => {
                     let newSamples = [...samples];
                     newSamples[i] = newSample;
                     setSamples(newSamples);

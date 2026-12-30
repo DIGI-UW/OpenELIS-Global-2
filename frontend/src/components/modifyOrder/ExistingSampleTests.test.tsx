@@ -4,8 +4,8 @@
  * the sample type's panels on offer, instead of a five-row paged checkbox
  * table.
  */
-import React from "react";
-import { vi } from "vitest";
+import React, { type ComponentProps } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -14,17 +14,25 @@ import ExistingSampleTests, {
   panelTestIdsOn,
   sortedByName,
 } from "./ExistingSampleTests";
+import type { OrderTest } from "./types";
+
+type SampleProps = ComponentProps<typeof ExistingSampleTests>;
 
 const { getFromOpenElisServer } = vi.hoisted(() => ({
-  getFromOpenElisServer: vi.fn(),
+  getFromOpenElisServer:
+    vi.fn<(url: string, callback: (response?: any) => void) => void>(),
 }));
 
 vi.mock("../utils/Utils", async (importOriginal) => {
-  const actual = await importOriginal();
+  const actual = await importOriginal<typeof import("../utils/Utils")>();
   return { ...actual, getFromOpenElisServer };
 });
 
-const available = (testId, testName, add = false) => ({
+const available = (
+  testId: string,
+  testName: string,
+  add = false,
+): OrderTest => ({
   testId,
   testName,
   sampleItemId: "291",
@@ -41,9 +49,13 @@ const SERUM_TESTS = [
  * Holds the form rows the way EditSample does: every onAddChange marks the
  * rows, and the component reads its tags and ticks back from them.
  */
-const FormRows = ({ tests, onAddChange, ...props }) => {
+const FormRows = ({
+  tests,
+  onAddChange,
+  ...props
+}: SampleProps & Required<Pick<SampleProps, "tests" | "onAddChange">>) => {
   const [rows, setRows] = React.useState(tests);
-  const markRows = (testIds, add) => {
+  const markRows = (testIds: string[], add: boolean) => {
     onAddChange(testIds, add);
     setRows((current) =>
       current.map((row) =>
@@ -54,7 +66,7 @@ const FormRows = ({ tests, onAddChange, ...props }) => {
   return <ExistingSampleTests tests={rows} onAddChange={markRows} {...props} />;
 };
 
-const renderSample = (props = {}) => {
+const renderSample = (props: Partial<SampleProps> = {}) => {
   const onAddChange = vi.fn();
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -150,7 +162,9 @@ describe("ExistingSampleTests search", () => {
       screen.getAllByRole("menuitem").map((item) => item.textContent),
     ).toEqual(["Zinc (Zn)"]);
 
-    fireEvent.click(within(tag.closest(".cds--tag")).getByRole("button"));
+    fireEvent.click(
+      within(tag.closest<HTMLElement>(".cds--tag")!).getByRole("button"),
+    );
 
     expect(onAddChange).toHaveBeenCalledWith(["2"], false);
   });
@@ -205,7 +219,9 @@ describe("ExistingSampleTests panels", () => {
     expect(screen.getByLabelText("Metals")).toBeChecked();
 
     const tag = screen.getByText("Metals", { selector: ".cds--tag span" });
-    fireEvent.click(within(tag.closest(".cds--tag")).getByRole("button"));
+    fireEvent.click(
+      within(tag.closest<HTMLElement>(".cds--tag")!).getByRole("button"),
+    );
 
     expect(onAddChange).toHaveBeenLastCalledWith(["2", "3"], false);
     expect(screen.getByLabelText("Metals")).not.toBeChecked();

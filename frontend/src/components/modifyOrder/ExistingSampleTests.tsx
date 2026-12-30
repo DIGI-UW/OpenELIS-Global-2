@@ -10,26 +10,50 @@ import {
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../utils/Utils";
+import type { OrderTest } from "./types";
+
+interface SamplePanel {
+  id: string;
+  name: string;
+  /** Comma-separated test ids. */
+  testIds?: string;
+}
+
+interface ExistingSampleTestsProps {
+  sampleItemId?: string | null;
+  accessionNumber?: string;
+  sampleType?: string;
+  sampleTypeId?: string;
+  tests?: OrderTest[];
+  onAddChange?: (testIds: string[], add: boolean) => void;
+}
 
 /** The entries whose name contains the term, ignoring case. */
-const matchingByName = (entries, term, nameOf) => {
+const matchingByName = <T,>(
+  entries: T[],
+  term: string,
+  nameOf: (entry: T) => string,
+): T[] => {
   const query = (term || "").toLowerCase();
   return (entries || []).filter((entry) =>
     (nameOf(entry) || "").toLowerCase().includes(query),
   );
 };
 
-const testName = (test) => test.testName;
-const panelName = (panel) => panel.name;
+const testName = (test: OrderTest) => test.testName;
+const panelName = (panel: SamplePanel) => panel.name;
 
 /** The sample's available tests in alphabetical order. */
-export const sortedByName = (tests) =>
+export const sortedByName = (tests?: OrderTest[]) =>
   [...(tests || [])].sort((a, b) =>
     (a.testName || "").localeCompare(b.testName || ""),
   );
 
 /** The ids of the panel's tests that this sample can still take. */
-export const panelTestIdsOn = (panel, tests) => {
+export const panelTestIdsOn = (
+  panel: Pick<SamplePanel, "testIds">,
+  tests?: OrderTest[],
+) => {
   const available = new Set((tests || []).map((test) => test.testId));
   return String(panel?.testIds || "")
     .split(",")
@@ -46,7 +70,7 @@ export const panelTestIdsOn = (panel, tests) => {
  * `tests` are the order form's possibleTests rows for this sample item;
  * `onAddChange(testIds, add)` marks those rows on the form.
  */
-const ExistingSampleTests = (props) => {
+const ExistingSampleTests = (props: ExistingSampleTestsProps) => {
   const { sampleItemId, accessionNumber, sampleType, sampleTypeId, tests } =
     props;
   const onAddChange = props.onAddChange || (() => {});
@@ -56,7 +80,7 @@ const ExistingSampleTests = (props) => {
 
   const [testSearchTerm, setTestSearchTerm] = useState("");
   const [panelSearchTerm, setPanelSearchTerm] = useState("");
-  const [panels, setPanels] = useState([]);
+  const [panels, setPanels] = useState<SamplePanel[]>([]);
   const [panelsLoading, setPanelsLoading] = useState(false);
 
   useEffect(() => {
@@ -68,7 +92,7 @@ const ExistingSampleTests = (props) => {
       };
     }
     setPanelsLoading(true);
-    getFromOpenElisServer(
+    getFromOpenElisServer<{ panels?: SamplePanel[] }>(
       `/rest/sample-type-tests?sampleType=${sampleTypeId}`,
       (res) => {
         if (!componentMounted.current) {
@@ -118,25 +142,25 @@ const ExistingSampleTests = (props) => {
    * is ticked. The choice is read from the form rows rather than kept here,
    * so it survives Back and Next, which remount this component.
    */
-  const panelTestIds = (panel) => panelTestIdsOn(panel, tests);
-  const panelIsSelected = (panel) => {
+  const panelTestIds = (panel: SamplePanel) => panelTestIdsOn(panel, tests);
+  const panelIsSelected = (panel: SamplePanel) => {
     const ids = panelTestIds(panel);
     return ids.length > 0 && ids.every((id) => addedIds.has(id));
   };
   const selectedPanels = panels.filter(panelIsSelected);
 
-  const addTest = (test) => {
+  const addTest = (test: OrderTest) => {
     setTestSearchTerm("");
     if (!test.add) {
       onAddChange([test.testId], true);
     }
   };
 
-  const removeTest = (test) => {
+  const removeTest = (test: OrderTest) => {
     onAddChange([test.testId], false);
   };
 
-  const addPanel = (panel) => {
+  const addPanel = (panel: SamplePanel) => {
     setPanelSearchTerm("");
     const ids = panelTestIds(panel).filter((id) => !addedIds.has(id));
     if (ids.length) {
@@ -144,12 +168,12 @@ const ExistingSampleTests = (props) => {
     }
   };
 
-  const removePanel = (panel) => {
+  const removePanel = (panel: SamplePanel) => {
     onAddChange(panelTestIds(panel), false);
   };
 
   const idSuffix = String(sampleItemId);
-  const removeLabel = (name) =>
+  const removeLabel = (name: string) =>
     intl.formatMessage(
       { id: "common.removeSelection", defaultMessage: "Remove {name}" },
       { name },

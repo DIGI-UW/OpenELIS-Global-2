@@ -1,5 +1,6 @@
 const { getFromOpenElisServer } = vi.hoisted(() => ({
-  getFromOpenElisServer: vi.fn(),
+  getFromOpenElisServer:
+    vi.fn<(url: string, callback: (response: any) => void) => void>(),
 }));
 
 vi.mock("../utils/Utils", () => ({ getFromOpenElisServer }));
@@ -13,6 +14,11 @@ import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../languages/en.json";
 import EditOrderEntryAdditionalQuestions from "./EditOrderEntryAdditionalQuestions";
+import type { ModifyOrderForm, ProgramQuestionnaireResponse } from "./types";
+
+interface ProgramStepProps {
+  additionalQuestions: ProgramQuestionnaireResponse | null;
+}
 
 const SOURCE = "fb8a36f1-d95d-419d-8817-73d14fc9029d";
 const REASON = "c799c981-e109-4109-bdcb-4c545c8cff1c";
@@ -82,11 +88,12 @@ const storedAnswers = {
   ],
 };
 
-let latest;
+let latest: ModifyOrderForm;
 
 /** Modify Order's own state around the program step, as ModifyOrder holds it. */
-const ModifyOrderProgramStep = ({ additionalQuestions }) => {
-  const [orderFormValues, setOrderFormValues] = useState({
+const ModifyOrderProgramStep = ({ additionalQuestions }: ProgramStepProps) => {
+  const [orderFormValues, setOrderFormValues] = useState<ModifyOrderForm>({
+    existingTests: [],
     sampleOrderItems: {
       labNo: "DEV01260000000000413",
       programId: "5",
@@ -104,21 +111,23 @@ const ModifyOrderProgramStep = ({ additionalQuestions }) => {
   );
 };
 
-const renderStep = (additionalQuestions) =>
+const renderStep = (
+  additionalQuestions: ProgramStepProps["additionalQuestions"],
+) =>
   render(
     <IntlProvider locale="en" messages={messages}>
       <ModifyOrderProgramStep additionalQuestions={additionalQuestions} />
     </IntlProvider>,
   );
 
-const answerOf = (linkId) =>
+const answerOf = (linkId: string) =>
   latest.sampleOrderItems.additionalQuestions?.item?.find(
     (item) => item.linkId === linkId,
   )?.answer;
 
 describe("Modify Order program answers (OGC-1239)", () => {
   beforeEach(() => {
-    latest = undefined;
+    latest = { existingTests: [], sampleOrderItems: {} };
     getFromOpenElisServer.mockReset();
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url === "/rest/program/5/questionnaire") {
@@ -143,7 +152,7 @@ describe("Modify Order program answers (OGC-1239)", () => {
     await waitFor(() =>
       expect(answerOf(SOURCE)).toEqual([{ valueString: "Vault" }]),
     );
-    expect(latest.sampleOrderItems.additionalQuestions.id).toBe(
+    expect(latest.sampleOrderItems.additionalQuestions!.id).toBe(
       storedAnswers.id,
     );
     expect(screen.getByLabelText("Source of Smear")).toHaveValue("Vault");
@@ -176,7 +185,7 @@ describe("Modify Order program answers (OGC-1239)", () => {
     await waitFor(() =>
       expect(answerOf(SOURCE)).toEqual([{ valueString: "Vault" }]),
     );
-    expect(latest.sampleOrderItems.additionalQuestions.questionnaire).toBe(
+    expect(latest.sampleOrderItems.additionalQuestions!.questionnaire).toBe(
       "Questionnaire/1dd212a2",
     );
   });

@@ -1,4 +1,11 @@
-import React, { useContext, useEffect, useState, useRef } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useState,
+  useRef,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
 import {
   Button,
   ProgressIndicator,
@@ -13,12 +20,18 @@ import EditSample from "./EditSample";
 import AddOrder from "../addOrder/AddOrder";
 import "../addOrder/add-order.scss";
 import { ModifyOrderFormValues } from "../formModel/innitialValues/OrderEntryFormValues";
-import { ConfigurationContext, NotificationContext } from "../layout/Layout";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type Notification,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import {
   postToOpenElisServerFullResponse,
   getFromOpenElisServer,
   resolveApiErrorMessage,
+  type ApiMessagePayload,
 } from "../utils/Utils";
 import EditOrderEntryAdditionalQuestions from "./EditOrderEntryAdditionalQuestions";
 import OrderSuccessMessage from "../addOrder/OrderSuccessMessage";
@@ -38,13 +51,37 @@ import {
   choicesForSave,
   testsOfModifiedOrder,
 } from "../order/patientMessageChoices";
+import type {
+  ElementError,
+  ModifyOrderForm,
+  NewSample,
+  OrderSearchResult,
+} from "./types";
+
+/** The parts of a yup ValidationError this page reads. */
+interface OrderValidationErrors {
+  errors?: string[];
+  inner?: Array<{ path?: string; message: string }>;
+}
+
+interface PatientHeaderInfo {
+  patientName: string;
+  gender: string;
+  dob: string;
+  nationalId: string;
+  patientId: string;
+  subjectNumber: string;
+  accessionNumber: string;
+  noPatient: { reasonCode?: string | null; reason?: string | null } | null;
+}
+
 /**
  * The edit page of the workflow an order was entered in, when that is not the
  * clinical one. Environmental and vector orders have no patient, so the
  * clinical wizard can only show them as "No Patient Information Available";
  * they are edited on their own workflow's Enter Order page instead.
  */
-export const nonClinicalEditPath = (order) => {
+export const nonClinicalEditPath = (order?: OrderSearchResult) => {
   const workflowType =
     order?.sampleOrderItems?.environmentalFields?.workflowType;
   if (
@@ -61,7 +98,7 @@ export const nonClinicalEditPath = (order) => {
  * because the validation effect depends on it: a fresh default on every render
  * re-ran that effect without end.
  */
-const NO_CONFIGURATION = {};
+const NO_CONFIGURATION: Record<string, unknown> = {};
 
 let breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -72,8 +109,11 @@ const ModifyOrder = () => {
   const componentMounted = useRef(false);
 
   const intl = useIntl();
-  const { configurationProperties = NO_CONFIGURATION } =
-    useContext(ConfigurationContext);
+  const { configurationProperties = NO_CONFIGURATION } = useContext(
+    ConfigurationContext,
+  ) as {
+    configurationProperties?: Record<string, unknown>;
+  };
 
   const firstPageNumber = 0;
   const lastPageNumber = 3;
@@ -83,24 +123,30 @@ const ModifyOrder = () => {
   const successMsgPageNumber = lastPageNumber;
 
   const [page, setPage] = useState(firstPageNumber);
-  const [orderFormValues, setOrderFormValues] = useState(ModifyOrderFormValues);
-  const [staleSave, setStaleSave] = useState(null);
-  const [samples, setSamples] = useState([sampleObject]);
-  const [errors, setErrors] = useState([]);
+  const [orderFormValues, setOrderFormValues] = useState<ModifyOrderForm>(
+    ModifyOrderFormValues,
+  );
+  const [staleSave, setStaleSave] = useState<string | null>(null);
+  const [samples, setSamples] = useState<NewSample[]>([sampleObject]);
+  const [errors, setErrors] = useState<OrderValidationErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [patientId, setPatientId] = useState("");
   const [orderNotFound, setOrderNotFound] = useState(false);
-  const [orderLoad, setOrderLoad] = useState("loading");
-  const [patientHeaderInfo, setPatientHeaderInfo] = useState({
-    patientName: "",
-    gender: "",
-    dob: "",
-    nationalId: "",
-    patientId: "",
-    subjectNumber: "",
-    accessionNumber: "",
-    noPatient: null,
-  });
+  const [orderLoad, setOrderLoad] = useState<"loading" | "loaded" | "failed">(
+    "loading",
+  );
+  const [patientHeaderInfo, setPatientHeaderInfo] = useState<PatientHeaderInfo>(
+    {
+      patientName: "",
+      gender: "",
+      dob: "",
+      nationalId: "",
+      patientId: "",
+      subjectNumber: "",
+      accessionNumber: "",
+      noPatient: null,
+    },
+  );
   const [changed, setChanged] = useState({
     "sampleOrderItems.providerFirstName": false,
     "sampleOrderItems.providerLastName": false,
@@ -122,14 +168,14 @@ const ModifyOrder = () => {
      * An order taken without a patient has no patient to look up by its lab
      * number (OGC-1239).
      */
-    const loadForModify = (order) => {
+    const loadForModify = (order?: OrderSearchResult) => {
       // If searching by accession number and no patientId, fetch patient from accession number
       if (
         !patientIdParam &&
         accessionNumber &&
         !order?.sampleOrderItems?.noPatientOverride
       ) {
-        getFromOpenElisServer(
+        getFromOpenElisServer<{ id?: string }>(
           "/rest/patientByLabNumer?accessionNumber=" + accessionNumber,
           (response) => {
             if (componentMounted.current && response && response.id) {
@@ -151,7 +197,7 @@ const ModifyOrder = () => {
     };
 
     if (!patientIdParam && accessionNumber) {
-      getFromOpenElisServer(
+      getFromOpenElisServer<OrderSearchResult>(
         "/rest/order/search?labNumber=" + encodeURIComponent(accessionNumber),
         (order) => {
           if (!componentMounted.current) return;
@@ -176,11 +222,11 @@ const ModifyOrder = () => {
       .validate(orderFormValues, {
         abortEarly: false,
       })
-      .then((validData) => {
-        setErrors([]);
+      .then((validData: unknown) => {
+        setErrors({});
         console.debug("Valid Data:", validData);
       })
-      .catch((errors) => {
+      .catch((errors: OrderValidationErrors) => {
         setErrors(errors);
         console.debug("Validation Errors:", errors.errors);
       });
@@ -192,7 +238,7 @@ const ModifyOrder = () => {
    * The loaded state is set last, so the wizard's first render already holds
    * the order; its steps copy the form they mount with.
    */
-  const loadOrderValues = (data) => {
+  const loadOrderValues = (data?: ModifyOrderForm) => {
     if (componentMounted.current) {
       if (!data) {
         setOrderLoad("failed");
@@ -230,9 +276,9 @@ const ModifyOrder = () => {
   };
 
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
 
-  const showAlertMessage = (msg, kind) => {
+  const showAlertMessage = (msg: ReactNode, kind: Notification["kind"]) => {
     setNotificationVisible(true);
     addNotification({
       kind: kind,
@@ -268,7 +314,7 @@ const ModifyOrder = () => {
   // surface the actual reason from the response body (a translatable
   // messageKey, or {"message":"..."} on errors like "Position B12 is already
   // occupied") instead of the generic server.error.msg.
-  const handlePost = async (response) => {
+  const handlePost = async (response?: Response) => {
     setIsSubmitting(false);
     if (response && response.ok) {
       reflectReassignmentOnSuccess();
@@ -279,7 +325,7 @@ const ModifyOrder = () => {
       setPage(page + 1);
       return;
     }
-    let body;
+    let body: ApiMessagePayload | undefined;
     if (response) {
       try {
         body = await response.json();
@@ -299,7 +345,7 @@ const ModifyOrder = () => {
       NotificationKinds.error,
     );
   };
-  const handleSubmitOrderForm = (e) => {
+  const handleSubmitOrderForm = (e: SyntheticEvent) => {
     e.preventDefault();
     if (isSubmitting) {
       return;
@@ -328,8 +374,8 @@ const ModifyOrder = () => {
     );
   };
 
-  const elementError = (path) => {
-    if (errors?.errors?.length > 0) {
+  const elementError: ElementError = (path) => {
+    if ((errors?.errors?.length ?? 0) > 0) {
       let error = errors.inner?.find((e) => e.path === path);
       if (error) {
         return error.message;
@@ -348,7 +394,7 @@ const ModifyOrder = () => {
     orderLoad === "loaded" &&
     !orderNotFound &&
     orderFormValues?.sampleOrderItems;
-  const missingTestSamples = samplesMissingTests(samples);
+  const missingTestSamples: number[] = samplesMissingTests(samples);
   const sampleTypeNames = useSampleTypeNames();
 
   const attacheSamplesToFormValues = () => {
@@ -362,7 +408,7 @@ const ModifyOrder = () => {
           if (sampleItem.tests.length > 0) {
             tests = Object.keys(sampleItem.tests)
               .map(function (i) {
-                return sampleItem.tests[i].id;
+                return sampleItem.tests[Number(i)].id;
               })
               .join(",");
 
@@ -373,7 +419,7 @@ const ModifyOrder = () => {
             const storagePositionCoordinate =
               storageLocation?.positionCoordinate || "";
 
-            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML.collectionDate}' time='${sampleItem.sampleXML.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML.collector)}' quantity='${xmlAttribute(sampleItem.sampleXML.quantity)}' uom='${xmlAttribute(sampleItem.sampleXML.uom)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML.rejected}' rejectReasonId='${sampleItem.sampleXML.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' />`;
+            sampleXmlString += `<sample sampleID='${sampleItem.sampleTypeId}' date='${sampleItem.sampleXML!.collectionDate}' time='${sampleItem.sampleXML!.collectionTime}' collector='${xmlAttribute(sampleItem.sampleXML!.collector)}' quantity='${xmlAttribute(sampleItem.sampleXML!.quantity)}' uom='${xmlAttribute(sampleItem.sampleXML!.uom)}' tests='${tests}' testSectionMap='' testSampleTypeMap='' panels='' rejected='${sampleItem.sampleXML!.rejected}' rejectReasonId='${sampleItem.sampleXML!.rejectionReason}' initialConditionIds='' storageLocationId='${storageLocationId}' storageLocationType='${storageLocationType}' storagePositionCoordinate='${xmlAttribute(storagePositionCoordinate)}' />`;
           }
         });
         sampleXmlString += "</samples>";
@@ -396,7 +442,7 @@ const ModifyOrder = () => {
       setPage(page + -1);
     }
   };
-  const handleTabClickHandler = (e) => {
+  const handleTabClickHandler = (e: number) => {
     setPage(e);
   };
 
@@ -425,9 +471,7 @@ const ModifyOrder = () => {
           className="patient-header2"
           isOrderPage={true}
           noPatient={patientHeaderInfo.noPatient}
-        >
-          {" "}
-        </PatientHeader>
+        />
       )}
       <Grid>
         <Column lg={16} md={8} sm={4}>
@@ -518,8 +562,8 @@ const ModifyOrder = () => {
                       permanently disabled with nothing on screen explaining
                       why. Surface each gating error so the block is legible. */}
                   {page === orderPageNumber &&
-                    errors?.errors?.length > 0 &&
-                    errors.errors.map((message, index) => (
+                    (errors?.errors?.length ?? 0) > 0 &&
+                    errors.errors?.map((message, index) => (
                       <InlineNotification
                         key={index}
                         kind="error"
@@ -595,7 +639,7 @@ const ModifyOrder = () => {
                           isSubmitting ||
                           Boolean(staleSave) ||
                           missingTestSamples.length > 0 ||
-                          errors?.errors?.length > 0
+                          (errors?.errors?.length ?? 0) > 0
                             ? true
                             : false
                         }

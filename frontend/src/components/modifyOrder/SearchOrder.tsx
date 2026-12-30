@@ -1,18 +1,21 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, type FormEvent } from "react";
 import SearchPatientForm from "../patient/SearchPatientForm";
 import { Button, Column, Grid, Form } from "@carbon/react";
 import { FormattedMessage } from "react-intl";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import useInAppNavigation from "../common/useInAppNavigation";
 import { labNumberForSearch } from "../utils/Utils";
+import type { PatientRecord } from "../patient/types";
 
 function SearchOrder() {
   const navigate = useInAppNavigation();
-  const [selectedPatient, setSelectedPatient] = useState({});
+  const [selectedPatient, setSelectedPatient] = useState<
+    Partial<PatientRecord>
+  >({});
   const componentMounted = useRef(false);
   const [accessionNumber, setAccessionNumber] = useState("");
 
-  const getSelectedPatient = (patient) => {
+  const getSelectedPatient = (patient: PatientRecord) => {
     setSelectedPatient(patient);
     console.debug("selectedPatient:" + selectedPatient);
   };
@@ -26,13 +29,13 @@ function SearchOrder() {
     };
   }, [selectedPatient]);
 
-  const openPatientResults = (patientId) => {
+  const openPatientResults = (patientId?: string) => {
     if (patientId) {
       navigate("/ModifyOrder?patientId=" + patientId)();
     }
   };
 
-  const handleSearch = (e) => {
+  const handleSearch = (e: FormEvent) => {
     e.preventDefault();
     var labNumber = labNumberForSearch(accessionNumber);
     navigate("/ModifyOrder?accessionNumber=" + labNumber)();
