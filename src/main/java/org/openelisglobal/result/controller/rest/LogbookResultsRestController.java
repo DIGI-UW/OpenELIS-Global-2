@@ -24,7 +24,6 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.paging.PagingUtility;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.registration.ResultUpdateRegister;
@@ -479,9 +478,9 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             return ResponseEntity.badRequest().body(validationErrorBody(result));
         }
 
-        List<Result> checkPagedResults = new PagingUtility<Result>().getLoadedPages(request.getSession());
-        List<Result> checkResults = (List<Result>) checkPagedResults.get(0);
-        if (checkResults.size() == 0 && form.getTestResult() != null && !form.getTestResult().isEmpty()) {
+        ResultsPaging paging = new ResultsPaging();
+        if (paging.getLoadedPages(request).get(0).isEmpty() && form.getTestResult() != null
+                && !form.getTestResult().isEmpty()) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "LogbookResults()", "Attempted save of stale page.");
 
             List<TestResultItem> resultList = form.getTestResult();
@@ -501,7 +500,6 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
 
         List<IResultUpdate> updaters = ResultUpdateRegister.getRegisteredUpdaters();
 
-        ResultsPaging paging = new ResultsPaging();
         paging.updatePagedResults(request, form);
         List<TestResultItem> tests = paging.getResults(request);
 

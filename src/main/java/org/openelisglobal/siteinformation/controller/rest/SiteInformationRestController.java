@@ -140,6 +140,10 @@ public class SiteInformationRestController extends BaseController {
             newForm.setTag(siteInformation.getTag());
             newForm.setLastupdated(
                     siteInformation.getLastupdated() == null ? null : siteInformation.getLastupdated().getTime());
+            // saving a translation leaves the setting's own row untouched
+            if ("localization".equals(siteInformation.getTag())) {
+                newForm.setLastupdated(localizationService.lastChanged(newForm.getLocalization()));
+            }
 
             if ("dictionary".equals(siteInformation.getValueType())) {
                 List<String> dictionaryValues = new ArrayList<>();
@@ -311,8 +315,13 @@ public class SiteInformationRestController extends BaseController {
      * checked.
      */
     private boolean isStale(String id, SiteInformationForm form) {
-        if (id == null || "0".equals(id) || "localization".equals(form.getTag())) {
+        if (id == null || "0".equals(id)) {
             return false;
+        }
+        if ("localization".equals(form.getTag())) {
+            Long loaded = form.getLastupdated();
+            return loaded != null
+                    && !loaded.equals(localizationService.lastChanged(localizationService.get(form.getValue())));
         }
         return siteInformationService.changedSince(id, form.getLastupdated());
     }

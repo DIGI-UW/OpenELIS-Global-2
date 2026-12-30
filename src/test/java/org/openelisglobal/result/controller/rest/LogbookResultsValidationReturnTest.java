@@ -25,6 +25,7 @@ import org.openelisglobal.common.util.DefaultConfigurationProperties;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.referral.service.ReferralTypeService;
+import org.openelisglobal.result.action.util.ResultsPaging;
 import org.openelisglobal.result.action.util.ResultsValidation;
 import org.openelisglobal.result.form.LogbookResultsForm;
 import org.openelisglobal.result.service.LogbookResultsPersistService;
@@ -126,7 +127,7 @@ public class LogbookResultsValidationReturnTest {
         ReflectionTestUtils.setField(controller, "request", request);
         List<List<TestResultItem>> emptyPages = new ArrayList<>();
         emptyPages.add(new ArrayList<>());
-        request.getSession().setAttribute(IActionConstants.RESULTS_SESSION_CACHE, emptyPages);
+        request.getSession().setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, emptyPages);
 
         TestResultItem staleRow = new TestResultItem();
         staleRow.setIsModified(true);
@@ -161,7 +162,7 @@ public class LogbookResultsValidationReturnTest {
         sessionRow.setResultType("N");
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(Collections.singletonList(sessionRow)));
-        request.getSession().setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        request.getSession().setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
 
         TestResultItem invalidModifiedRow = new TestResultItem();
         invalidModifiedRow.setAccessionNumber("ACC-900");

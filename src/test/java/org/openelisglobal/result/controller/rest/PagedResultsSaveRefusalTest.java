@@ -2,6 +2,7 @@ package org.openelisglobal.result.controller.rest;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
@@ -10,7 +11,10 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.result.action.util.ResultsPaging;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -61,7 +65,7 @@ public class PagedResultsSaveRefusalTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void aValidationSaveNamingAPageThatWasNotLoadedIsRefusedNamingIt() throws Exception {
-        loadOnePageHolding(new AnalysisItem());
+        loadOnePageHolding(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE, new AnalysisItem());
 
         mockMvc.perform(post("/rest/AccessionValidation").session(session).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"resultList\":[],\"paging\":{\"currentPage\":\"9\",\"totalPages\":\"1\"}}"))
@@ -77,14 +81,34 @@ public class PagedResultsSaveRefusalTest extends BaseWebContextSensitiveTest {
                 .andExpect(status().isOk());
     }
 
-    private void loadOneEmptyPage() {
-        loadOnePageHolding();
+    @Test
+    public void aResultsSaveOfRowsAnotherUserAlreadySavedIsAConflictSayingSo() throws Exception {
+        loadOneEmptyPage();
+
+        mockMvc.perform(post("/rest/LogbookResults").session(session).contentType(MediaType.APPLICATION_JSON).content(
+                "{\"testResult\":[{\"isModified\":true,\"accessionNumber\":\"12345\",\"resultType\":\"N\",\"resultValue\":\"12.5\"}],"
+                        + "\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("error.results.staleSave")));
     }
 
-    private void loadOnePageHolding(Object... rows) {
+    @Test
+    public void aResultsSaveWithAnInvalidFieldIsRefusedWithTheReason() throws Exception {
+        loadOneEmptyPage();
+
+        mockMvc.perform(post("/rest/LogbookResults").session(session).contentType(MediaType.APPLICATION_JSON).content(
+                "{\"testSectionId\":\"not an id\",\"testResult\":[],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isNotEmpty());
+    }
+
+    private void loadOneEmptyPage() {
+        loadOnePageHolding(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE);
+    }
+
+    private void loadOnePageHolding(String cacheKey, Object... rows) {
         List<List<Object>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(rows)));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(cacheKey, pages);
     }
 
     private MockHttpSession authenticatedSession() {

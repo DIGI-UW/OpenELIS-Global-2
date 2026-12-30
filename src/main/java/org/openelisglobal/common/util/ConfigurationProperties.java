@@ -279,6 +279,7 @@ public abstract class ConfigurationProperties {
         USE_ALT_ACCESSION_PREFIX("prePrintUseAltAccession", "text"), //
         USE_ALPHANUM_ACCESSION_PREFIX("useAlphanumAccessionPrefix", "text"), //
         ALPHANUM_ACCESSION_PREFIX("alphanumAccessionPrefix", "text"), //
+        LAB_NUMBER_TEMPLATE("labNumberTemplate", "text"), // template for the CUSTOM lab number format
         LAB_DIRECTOR_NAME("labDirectorName", "text"), //
         LAB_DIRECTOR_TITLE("labDirectorTitle", "text"), //
         INFO_HIGHWAY_USERNAME("infoHighway.username", "text"), //

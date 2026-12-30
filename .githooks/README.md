@@ -5,9 +5,15 @@
 A pre-commit hook that formats and lints **staged files only** before commits to
 prevent CI failures.
 
-### Setup (One-Time)
+### Setup (Automatic)
 
-Run once per clone (or worktree) so commits use these hooks:
+Any Maven build of the root project (for example `mvn compile`) sets
+`core.hooksPath` to `.githooks` if it is not already set. Worktrees share the
+setting, and each one runs its own copy of the hooks. A `core.hooksPath` you
+have set yourself is left alone, and a checkout without `.git` is skipped.
+
+Running a plugin goal on its own, such as `mvn spotless:apply`, does not set it.
+To set it without a build:
 
 ```bash
 ./.githooks/setup.sh
@@ -60,7 +66,8 @@ git commit --no-verify
 git config core.hooksPath
 
 # Should show: .githooks
-# If not, run setup command above
+# If it is empty, run mvn compile or the setup command above
+# If it is another path, that setting was kept; run the setup command to replace it
 ```
 
 **Required runtime or formatter not found?**

@@ -45,12 +45,17 @@ import {
 } from "@carbon/react";
 import { Add, TrashCan } from "@carbon/react/icons";
 import { FormattedMessage, useIntl } from "react-intl";
-import { NotificationContext } from "../../layout/Layout";
+import {
+  NotificationContext,
+  type Notification,
+  type NotificationContextValue,
+} from "../../layout/contexts";
 import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import type { BreadcrumbEntry } from "../../common/PageBreadCrumb";
 import useDomains from "../../common/useDomains";
 import {
   getFromOpenElisServer,
@@ -58,7 +63,163 @@ import {
 } from "../../utils/Utils";
 import "../../Style.css";
 
-const breadcrumbs = [
+/** A domain from GET /rest/domains (useDomains), e.g. { id: "CLINICAL", labelKey: "label.domain.CLINICAL" }. */
+interface Domain {
+  id: string;
+  labelKey: string;
+}
+
+/** A row of GET /rest/program-list. */
+interface ProgramListRow {
+  id: string | number;
+  name?: string;
+  code?: string;
+  domain?: string;
+  labUnitIds?: Array<string | number>;
+  active?: boolean;
+}
+
+/** A program as the list table shows it. */
+interface ProgramSummary {
+  id: string;
+  name: string;
+  code: string;
+  domain: string;
+  labUnitIds: string[];
+  active: boolean;
+}
+
+/** A lab unit (test section) from GET /rest/lab-units-management. */
+interface LabUnitRow {
+  id: string | number;
+  name: string;
+  domain?: string;
+  isActive?: boolean;
+}
+
+interface LabUnit {
+  id: string;
+  name: string;
+  domain: string;
+  active: boolean;
+}
+
+/** An answer option of a FHIR Questionnaire item; kept whole so coded options round-trip. */
+interface FhirAnswerOption {
+  valueString?: string;
+  valueCoding?: { display?: string; code?: string };
+  [key: string]: unknown;
+}
+
+/** An item of a FHIR Questionnaire; properties the editor does not show are carried through. */
+interface FhirQuestionnaireItem {
+  linkId?: string;
+  text?: string;
+  type?: string;
+  repeats?: boolean;
+  answerOption?: (FhirAnswerOption | null | undefined)[];
+  [key: string]: unknown;
+}
+
+interface FhirQuestionnaire {
+  resourceType?: string;
+  item?: FhirQuestionnaireItem[];
+  [key: string]: unknown;
+}
+
+/** An answer option as the Visual Builder holds it. */
+interface EditorOption {
+  value: string;
+  coded: boolean;
+  raw: FhirAnswerOption | null | undefined;
+}
+
+/** A question as the Visual Builder holds it. */
+interface EditorQuestion {
+  key: string;
+  linkId: string;
+  text: string;
+  type: string;
+  readOnly?: boolean;
+  options: EditorOption[];
+}
+
+/** The program identity fields the detail response and the save payload share. */
+interface ProgramFields {
+  id?: string;
+  programName?: string;
+  code?: string;
+  questionnaireUUID?: string;
+}
+
+interface ReportingTrack {
+  id: string;
+  value: string;
+}
+
+/** Response of GET /rest/program/{id}. */
+interface ProgramDetailResponse {
+  program?: ProgramFields;
+  labUnitIds?: Array<string | number>;
+  testSectionId?: string | number;
+  domain?: string;
+  active?: boolean;
+  showOnMicroCase?: boolean;
+  reportingTrackId?: string;
+  reportingTracks?: ReportingTrack[];
+  additionalOrderEntryQuestions?: string | FhirQuestionnaire | null;
+}
+
+/** A loaded program detail, as the editor receives it. */
+interface ProgramDetail {
+  program: ProgramFields;
+  labUnitIds: string[];
+  domain: string;
+  active: boolean;
+  showOnMicroCase: boolean;
+  reportingTrackId?: string;
+  reportingTracks: ReportingTrack[];
+  questions: EditorQuestion[];
+  rawQuestionnaire: string;
+}
+
+/** Body posted to /rest/program. */
+interface ProgramSavePayload {
+  program: ProgramFields;
+  domain?: string | number;
+  active: boolean;
+  showOnMicroCase?: boolean;
+  reportingTrackId?: string;
+  labUnitIds?: string[];
+  testSectionId?: string;
+  additionalOrderEntryQuestions?: FhirQuestionnaire;
+}
+
+/** What the editor reports back about the saved program, so its cached detail can be dropped. */
+interface SavedProgramSummary {
+  id?: string;
+  domain: string | number;
+  labUnitIds: string[];
+}
+
+/** An item of the lab unit FilterableMultiSelect. */
+interface LabUnitItem {
+  id: string;
+  label: string;
+  isSelectAll?: boolean;
+}
+
+/** An item of the Domain filter Dropdown. */
+interface DomainFilterItem {
+  id: string;
+  label: string;
+}
+
+/** Message of a caught error, for the JSON editor's error notification. */
+const errorMessage = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
+
+const breadcrumbs: BreadcrumbEntry[] = [
   { label: "home.label", link: "/" },
   { label: "breadcrums.admin.managment", link: "/MasterListsPage" },
   {
@@ -74,16 +235,18 @@ const breadcrumbs = [
 // FR-4 tag colours. The domain list itself is served by /rest/domains
 // (useDomains) and labelled through the shared label.domain.* keys, so the
 // Programs screen speaks the same Domain vocabulary as Tests and Lab Units.
-const DOMAIN_TAG_COLOR = {
+const DOMAIN_TAG_COLOR: Record<string, "blue" | "green" | "purple"> = {
   CLINICAL: "blue",
   ENVIRONMENTAL: "green",
   VECTOR: "purple",
 };
-const FALLBACK_DOMAINS = ["CLINICAL", "ENVIRONMENTAL", "VECTOR"].map((id) => ({
-  id,
-  labelKey: `label.domain.${id}`,
-}));
-const DOMAIN_GUIDANCE_IDS = {
+const FALLBACK_DOMAINS: Domain[] = ["CLINICAL", "ENVIRONMENTAL", "VECTOR"].map(
+  (id) => ({
+    id,
+    labelKey: `label.domain.${id}`,
+  }),
+);
+const DOMAIN_GUIDANCE_IDS: Record<string, string> = {
   CLINICAL: "admin.programs.guidance.domain.clinical",
   ENVIRONMENTAL: "admin.programs.guidance.domain.environmental",
   VECTOR: "admin.programs.guidance.domain.vector",
@@ -107,7 +270,7 @@ const QUESTION_TYPES = [
  * what the questionnaire parser accepts, so the two are mapped on the way in
  * and out rather than stored verbatim.
  */
-const toEditorType = (item) =>
+const toEditorType = (item: FhirQuestionnaireItem) =>
   item.type === "choice" && item.repeats === true ? "checkbox" : item.type;
 
 /**
@@ -134,8 +297,8 @@ const FHIR_ITEM_TYPES = new Set([
   "quantity",
 ]);
 
-const isEditableType = (type) => QUESTION_TYPES.includes(type);
-const TYPE_EXAMPLE_IDS = {
+const isEditableType = (type: string) => QUESTION_TYPES.includes(type);
+const TYPE_EXAMPLE_IDS: Record<string, string> = {
   boolean: "admin.programs.questionnaire.question.typeExample.boolean",
   choice: "admin.programs.questionnaire.question.typeExample.choice",
   checkbox: "admin.programs.questionnaire.question.typeExample.checkbox",
@@ -156,7 +319,7 @@ const SELECT_ALL_ID = "__select_all__";
 const NAME_MAX_LENGTH = 50;
 const CODE_MAX_LENGTH = 20;
 
-function toSummary(row) {
+function toSummary(row: ProgramListRow): ProgramSummary {
   return {
     id: String(row.id),
     name: row.name || "",
@@ -167,12 +330,14 @@ function toSummary(row) {
   };
 }
 
-function parseQuestionnaire(raw) {
+function parseQuestionnaire(raw: unknown): FhirQuestionnaire | null {
   if (!raw) {
     return null;
   }
   try {
-    return typeof raw === "string" ? JSON.parse(raw) : raw;
+    return typeof raw === "string"
+      ? JSON.parse(raw)
+      : (raw as FhirQuestionnaire);
   } catch {
     return null;
   }
@@ -185,7 +350,7 @@ function parseQuestionnaire(raw) {
  * value — is shown read-only and written back exactly as it came in, so editing
  * a neighbouring option can never rewrite it.
  */
-function toOption(raw) {
+function toOption(raw: FhirAnswerOption | null | undefined): EditorOption {
   if (raw && typeof raw.valueString === "string") {
     return { value: raw.valueString, coded: false, raw };
   }
@@ -200,11 +365,14 @@ function toOption(raw) {
   return { value: label, coded: true, raw };
 }
 
-function fromOption(option) {
+function fromOption(option: EditorOption): FhirAnswerOption | null | undefined {
   return option.coded ? option.raw : { valueString: option.value };
 }
 
-function questionsFromParsed(parsed, keyPrefix) {
+function questionsFromParsed(
+  parsed: FhirQuestionnaire | null,
+  keyPrefix: string,
+): EditorQuestion[] {
   if (!Array.isArray(parsed?.item)) {
     return [];
   }
@@ -225,13 +393,13 @@ function questionsFromParsed(parsed, keyPrefix) {
 
 function ProgramManagement() {
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
   const intl = useIntl();
   const componentMounted = useRef(false);
-  const fetchedDomains = useDomains();
+  const fetchedDomains: Domain[] = useDomains();
   const domains = fetchedDomains.length > 0 ? fetchedDomains : FALLBACK_DOMAINS;
   const domainLabel = useCallback(
-    (id) => {
+    (id: string | number) => {
       const match = domains.find((d) => d.id === id);
       return intl.formatMessage({
         id: match ? match.labelKey : `label.domain.${id}`,
@@ -240,19 +408,26 @@ function ProgramManagement() {
     [domains, intl],
   );
 
-  const [programSummaries, setProgramSummaries] = useState([]);
-  const [programDetails, setProgramDetails] = useState({});
-  const [labUnits, setLabUnits] = useState([]);
+  const [programSummaries, setProgramSummaries] = useState<ProgramSummary[]>(
+    [],
+  );
+  const [programDetails, setProgramDetails] = useState<
+    Record<string, ProgramDetail>
+  >({});
+  const [labUnits, setLabUnits] = useState<LabUnit[]>([]);
   const [query, setQuery] = useState("");
   const [domainFilter, setDomainFilter] = useState("all");
   const [showDeactivated, setShowDeactivated] = useState(false);
-  const [expandedId, setExpandedId] = useState(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [confirmDeactivate, setConfirmDeactivate] = useState(null);
-  const [deactivateOrderCount, setDeactivateOrderCount] = useState(null);
+  const [confirmDeactivate, setConfirmDeactivate] =
+    useState<ProgramSummary | null>(null);
+  const [deactivateOrderCount, setDeactivateOrderCount] = useState<
+    number | null
+  >(null);
 
   const loadPrograms = useCallback(() => {
-    getFromOpenElisServer("/rest/program-list", (list) => {
+    getFromOpenElisServer<ProgramListRow[]>("/rest/program-list", (list) => {
       if (!componentMounted.current) return;
       setProgramSummaries((Array.isArray(list) ? list : []).map(toSummary));
     });
@@ -261,29 +436,33 @@ function ProgramManagement() {
   useEffect(() => {
     componentMounted.current = true;
     loadPrograms();
-    getFromOpenElisServer("/rest/lab-units-management", (response) => {
-      if (!componentMounted.current) return;
-      const rows = Array.isArray(response?.data)
-        ? response.data
-        : Array.isArray(response)
+    getFromOpenElisServer<LabUnitRow[] | { data?: LabUnitRow[] }>(
+      "/rest/lab-units-management",
+      (response) => {
+        if (!componentMounted.current) return;
+        const rows: LabUnitRow[] = Array.isArray(response)
           ? response
-          : [];
-      setLabUnits(
-        rows.map((s) => ({
-          id: String(s.id),
-          name: s.name,
-          domain: s.domain || "",
-          active: s.isActive !== false,
-        })),
-      );
-    });
+          : Array.isArray(response?.data)
+            ? response.data
+            : [];
+        setLabUnits(
+          rows.map((s) => ({
+            id: String(s.id),
+            name: s.name,
+            domain: s.domain || "",
+            active: s.isActive !== false,
+          })),
+        );
+      },
+    );
     return () => {
       componentMounted.current = false;
     };
   }, [loadPrograms]);
 
   const labUnitName = useCallback(
-    (id) => labUnits.find((s) => s.id === String(id))?.name || String(id),
+    (id: string) =>
+      labUnits.find((s) => s.id === String(id))?.name || String(id),
     [labUnits],
   );
 
@@ -300,35 +479,38 @@ function ProgramManagement() {
     [programSummaries, showDeactivated, query, domainFilter],
   );
 
-  const loadProgramDetail = (id) => {
+  const loadProgramDetail = (id: string) => {
     if (programDetails[id]) return;
-    getFromOpenElisServer(`/rest/program/${id}`, (res) => {
-      if (!componentMounted.current || !res) return;
-      const parsed = parseQuestionnaire(res.additionalOrderEntryQuestions);
-      setProgramDetails((prev) => ({
-        ...prev,
-        [id]: {
-          program: res.program || {},
-          labUnitIds: Array.isArray(res.labUnitIds)
-            ? res.labUnitIds.map(String)
-            : res.testSectionId
-              ? [String(res.testSectionId)]
-              : [],
-          domain: res.domain || "",
-          active: res.active !== false,
-          showOnMicroCase: res.showOnMicroCase === true,
-          reportingTrackId: res.reportingTrackId,
-          reportingTracks: res.reportingTracks || [],
-          questions: questionsFromParsed(parsed, id),
-          rawQuestionnaire: parsed
-            ? JSON.stringify(parsed, null, 2)
-            : EMPTY_QUESTIONNAIRE_JSON,
-        },
-      }));
-    });
+    getFromOpenElisServer<ProgramDetailResponse>(
+      `/rest/program/${id}`,
+      (res) => {
+        if (!componentMounted.current || !res) return;
+        const parsed = parseQuestionnaire(res.additionalOrderEntryQuestions);
+        setProgramDetails((prev) => ({
+          ...prev,
+          [id]: {
+            program: res.program || {},
+            labUnitIds: Array.isArray(res.labUnitIds)
+              ? res.labUnitIds.map(String)
+              : res.testSectionId
+                ? [String(res.testSectionId)]
+                : [],
+            domain: res.domain || "",
+            active: res.active !== false,
+            showOnMicroCase: res.showOnMicroCase === true,
+            reportingTrackId: res.reportingTrackId,
+            reportingTracks: res.reportingTracks || [],
+            questions: questionsFromParsed(parsed, id),
+            rawQuestionnaire: parsed
+              ? JSON.stringify(parsed, null, 2)
+              : EMPTY_QUESTIONNAIRE_JSON,
+          },
+        }));
+      },
+    );
   };
 
-  const forgetDetail = (id) =>
+  const forgetDetail = (id: string) =>
     setProgramDetails((prev) => {
       if (!prev[id]) return prev;
       const next = { ...prev };
@@ -336,7 +518,7 @@ function ProgramManagement() {
       return next;
     });
 
-  const handleExpand = (row) => {
+  const handleExpand = (row: ProgramSummary) => {
     const next = expandedId === row.id ? null : row.id;
     setExpandedId(next);
     if (next) {
@@ -345,7 +527,11 @@ function ProgramManagement() {
     }
   };
 
-  const notify = (kind, messageId, values) => {
+  const notify = (
+    kind: Notification["kind"],
+    messageId: string,
+    values?: Record<string, string | number>,
+  ) => {
     setNotificationVisible(true);
     addNotification({
       kind,
@@ -354,9 +540,12 @@ function ProgramManagement() {
     });
   };
 
-  const handleSaveResponse = (res, summary) => {
+  const handleSaveResponse = (
+    res: Response | undefined,
+    summary: SavedProgramSummary,
+  ) => {
     if (!componentMounted.current) return;
-    if (res && (res.status === 200 || res.status === "200")) {
+    if (res && String(res.status) === "200") {
       notify(NotificationKinds.success, "success.add.edited.msg");
       loadPrograms();
       if (summary?.id) forgetDetail(summary.id);
@@ -367,7 +556,10 @@ function ProgramManagement() {
     }
   };
 
-  const saveProgram = (payload, summary) =>
+  const saveProgram = (
+    payload: ProgramSavePayload,
+    summary: SavedProgramSummary,
+  ) =>
     postToOpenElisServerFullResponse(
       "/rest/program",
       JSON.stringify(payload),
@@ -377,7 +569,7 @@ function ProgramManagement() {
   // Lifecycle is a field update on the existing save endpoint (FR-18). The
   // server keeps every field the payload does not name, so the flip only has
   // to carry the identity fields Program requires plus the new flag.
-  const persistActiveFlag = (row, nextActive) => {
+  const persistActiveFlag = (row: ProgramSummary, nextActive: boolean) => {
     const payload = {
       program: { id: row.id, programName: row.name, code: row.code },
       active: nextActive,
@@ -387,7 +579,7 @@ function ProgramManagement() {
       JSON.stringify(payload),
       (res) => {
         if (!componentMounted.current) return;
-        if (res && (res.status === 200 || res.status === "200")) {
+        if (res && String(res.status) === "200") {
           setProgramSummaries((prev) =>
             prev.map((p) =>
               p.id === row.id ? { ...p, active: nextActive } : p,
@@ -407,17 +599,20 @@ function ProgramManagement() {
     );
   };
 
-  const openDeactivate = (row) => {
+  const openDeactivate = (row: ProgramSummary) => {
     setConfirmDeactivate(row);
     setDeactivateOrderCount(null);
-    getFromOpenElisServer(`/rest/program/${row.id}/orderCount`, (res) => {
-      if (!componentMounted.current) return;
-      if (typeof res === "number") {
-        setDeactivateOrderCount(res);
-      } else if (res && typeof res.count === "number") {
-        setDeactivateOrderCount(res.count);
-      }
-    });
+    getFromOpenElisServer<number | { count?: number }>(
+      `/rest/program/${row.id}/orderCount`,
+      (res) => {
+        if (!componentMounted.current) return;
+        if (typeof res === "number") {
+          setDeactivateOrderCount(res);
+        } else if (res && typeof res.count === "number") {
+          setDeactivateOrderCount(res.count);
+        }
+      },
+    );
   };
 
   const closeDeactivate = () => {
@@ -433,9 +628,10 @@ function ProgramManagement() {
     if (expandedId === target.id) setExpandedId(null);
   };
 
-  const handleReactivate = (row) => persistActiveFlag(row, true);
+  const handleReactivate = (row: ProgramSummary) =>
+    persistActiveFlag(row, true);
 
-  const domainFilterItems = [
+  const domainFilterItems: DomainFilterItem[] = [
     {
       id: "all",
       label: intl.formatMessage({
@@ -475,7 +671,11 @@ function ProgramManagement() {
                     placeholder={intl.formatMessage({
                       id: "admin.programs.search",
                     })}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => {
+                      if (typeof e !== "string") {
+                        setQuery(e.target.value);
+                      }
+                    }}
                   />
                   <Dropdown
                     id="domain-filter"
@@ -569,6 +769,7 @@ function ProgramManagement() {
                     const detail = programDetails[row.id];
                     return (
                       <React.Fragment key={row.id}>
+                        {/* @ts-expect-error Carbon types require aria-label, but this page has always passed the deprecated ariaLabel; kept as is so the migration does not change behavior. */}
                         <TableExpandRow
                           isExpanded={expandedId === row.id}
                           onExpand={() => handleExpand(row)}
@@ -691,7 +892,7 @@ function ProgramManagement() {
   );
 }
 
-function StatusTag({ active }) {
+function StatusTag({ active }: { active: boolean }) {
   return active ? (
     <Tag type="green">
       <FormattedMessage id="admin.programs.list.status.active" />
@@ -701,6 +902,19 @@ function StatusTag({ active }) {
       <FormattedMessage id="admin.programs.list.status.inactive" />
     </Tag>
   );
+}
+
+interface ProgramEditorProps {
+  row?: ProgramSummary;
+  detail?: ProgramDetail;
+  isNew?: boolean;
+  labUnits: LabUnit[];
+  domains: Domain[];
+  domainLabel: (id: string | number) => string;
+  onClose: () => void;
+  onSave: (payload: ProgramSavePayload, summary: SavedProgramSummary) => void;
+  onDeactivate: (row: ProgramSummary) => void;
+  onReactivate: (row: ProgramSummary) => void;
 }
 
 function ProgramEditor({
@@ -714,7 +928,7 @@ function ProgramEditor({
   onSave,
   onDeactivate,
   onReactivate,
-}) {
+}: ProgramEditorProps) {
   const intl = useIntl();
   const initialProgram = detail?.program || {};
   const persistedDomain = row?.domain || "";
@@ -725,7 +939,7 @@ function ProgramEditor({
   );
   const [code, setCode] = useState(initialProgram.code || "");
   const [labUnitIds, setLabUnitIds] = useState(detail?.labUnitIds || []);
-  const [domain, setDomain] = useState(persistedDomain);
+  const [domain, setDomain] = useState<string | number>(persistedDomain);
   const [reportingTrackId, setReportingTrackId] = useState(
     detail?.reportingTrackId || "",
   );
@@ -734,7 +948,9 @@ function ProgramEditor({
   );
   // FR-3: changing the Domain of a persisted program is staged behind a
   // confirmation. Bumping the radio key on cancel snaps the checked radio back.
-  const [pendingDomain, setPendingDomain] = useState(null);
+  const [pendingDomain, setPendingDomain] = useState<string | number | null>(
+    null,
+  );
   const [domainRadioKey, setDomainRadioKey] = useState(0);
   const [showDomainGuidance, setShowDomainGuidance] = useState(false);
 
@@ -744,16 +960,18 @@ function ProgramEditor({
   // snapped back, which a remount keyed on this counter does.
   const [switcherKey, setSwitcherKey] = useState(0);
   const initialRawJson = detail?.rawQuestionnaire || EMPTY_QUESTIONNAIRE_JSON;
-  const parseBaseline = (json) =>
+  const parseBaseline = (json: string): FhirQuestionnaire =>
     parseQuestionnaire(json) || { resourceType: "Questionnaire", item: [] };
-  const [questions, setQuestions] = useState(detail?.questions || []);
+  const [questions, setQuestions] = useState<EditorQuestion[]>(
+    detail?.questions || [],
+  );
   const [rawJson, setRawJson] = useState(initialRawJson);
   // Baseline preserves FHIR properties the Visual Builder does not expose
   // (extensions, enableWhen, definition, code) so a Visual-mode save does not
   // strip them from the persisted Questionnaire.
   const [baseline, setBaseline] = useState(() => parseBaseline(initialRawJson));
-  const [jsonError, setJsonError] = useState(null);
-  const [jsonValid, setJsonValid] = useState(null);
+  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [jsonValid, setJsonValid] = useState<number | null>(null);
 
   const codePattern = /^[a-z0-9_ ]*$/i;
   const codeInvalid =
@@ -765,7 +983,7 @@ function ProgramEditor({
     !nameInvalid &&
     !codeInvalid;
 
-  const labUnitItems = useMemo(
+  const labUnitItems: LabUnitItem[] = useMemo(
     () => [
       {
         id: SELECT_ALL_ID,
@@ -791,14 +1009,14 @@ function ProgramEditor({
     ],
     [labUnits, domainLabel, intl],
   );
-  const selectedLabUnitItems = labUnitItems.filter((item) =>
+  const selectedLabUnitItems: LabUnitItem[] = labUnitItems.filter((item) =>
     labUnitIds.includes(item.id),
   );
   const unofferedLabUnitIds = labUnitIds.filter(
     (id) => !labUnitItems.some((item) => item.id === id),
   );
 
-  const handleDomainChange = (nextDomain) => {
+  const handleDomainChange = (nextDomain: string | number | undefined) => {
     if (!nextDomain || nextDomain === domain) return;
     if (!isNew && persistedDomain && nextDomain !== persistedDomain) {
       setPendingDomain(nextDomain);
@@ -807,7 +1025,9 @@ function ProgramEditor({
     setDomain(nextDomain);
   };
   const confirmDomainChange = () => {
-    setDomain(pendingDomain);
+    if (pendingDomain !== null) {
+      setDomain(pendingDomain);
+    }
     setPendingDomain(null);
   };
   const cancelDomainChange = () => {
@@ -815,12 +1035,14 @@ function ProgramEditor({
     setDomainRadioKey((k) => k + 1);
   };
 
-  const patchQuestion = (key, patch) =>
+  const patchQuestion = (key: string, patch: Partial<EditorQuestion>) =>
     setQuestions((qs) =>
       qs.map((q) => (q.key === key ? { ...q, ...patch } : q)),
     );
 
-  const validateQuestionnaire = (parsed) => {
+  const validateQuestionnaire = (
+    parsed: FhirQuestionnaire | null | undefined,
+  ) => {
     if (parsed?.resourceType !== "Questionnaire") {
       throw new Error(
         intl.formatMessage({
@@ -835,13 +1057,13 @@ function ProgramEditor({
         }),
       );
     }
-    const seen = new Set();
+    const seen = new Set<string>();
     for (const it of parsed.item) {
       const needsText = it.type !== "display" && it.type !== "group";
       if (
         !it.linkId ||
         (needsText && !it.text) ||
-        !FHIR_ITEM_TYPES.has(it.type)
+        !(typeof it.type === "string" && FHIR_ITEM_TYPES.has(it.type))
       ) {
         throw new Error(
           intl.formatMessage(
@@ -871,7 +1093,7 @@ function ProgramEditor({
       resourceType: "Questionnaire",
       item: questions.map((q, i) => {
         const linkId = q.linkId || `q${i + 1}`;
-        const base = baseItemsByLink.get(linkId) || {};
+        const base: FhirQuestionnaireItem = baseItemsByLink.get(linkId) || {};
         if (q.readOnly) {
           return base;
         }
@@ -899,19 +1121,21 @@ function ProgramEditor({
     };
   };
 
-  const syncFromParsed = (parsed) => {
+  const syncFromParsed = (parsed: FhirQuestionnaire) => {
     setQuestions(questionsFromParsed(parsed, `sync-${Date.now()}`));
     setBaseline(parsed);
   };
 
   const handleSave = () => {
-    let additionalOrderEntryQuestions;
+    let additionalOrderEntryQuestions: FhirQuestionnaire;
     try {
       additionalOrderEntryQuestions =
-        mode === 1 ? JSON.parse(rawJson) : buildFromQuestions();
+        mode === 1
+          ? (JSON.parse(rawJson) as FhirQuestionnaire)
+          : buildFromQuestions();
       validateQuestionnaire(additionalOrderEntryQuestions);
     } catch (e) {
-      setJsonError(e.message);
+      setJsonError(errorMessage(e));
       setJsonValid(null);
       if (mode === 0) {
         try {
@@ -936,7 +1160,7 @@ function ProgramEditor({
           : {}),
       },
       domain,
-      active: isNew ? true : row.active !== false,
+      active: isNew ? true : row?.active !== false,
       showOnMicroCase,
       reportingTrackId,
       labUnitIds,
@@ -955,7 +1179,7 @@ function ProgramEditor({
       syncFromParsed(parsed);
     } catch (e) {
       setJsonValid(null);
-      setJsonError(e.message);
+      setJsonError(errorMessage(e));
     }
   };
 
@@ -964,7 +1188,7 @@ function ProgramEditor({
       setRawJson(JSON.stringify(JSON.parse(rawJson), null, 2));
       setJsonError(null);
     } catch (e) {
-      setJsonError(e.message);
+      setJsonError(errorMessage(e));
       setJsonValid(null);
     }
   };
@@ -972,7 +1196,7 @@ function ProgramEditor({
   // Visual -> JSON always succeeds (serialize questions over the baseline).
   // JSON -> Visual only proceeds when the JSON parses and passes the shape
   // check; otherwise the error stays on screen and the JSON pane stays put.
-  const handleModeChange = (nextIndex) => {
+  const handleModeChange = (nextIndex: number | undefined) => {
     if (nextIndex === mode) return;
     if (nextIndex === 1) {
       try {
@@ -993,7 +1217,7 @@ function ProgramEditor({
       setJsonValid(parsed.item.length);
       setMode(0);
     } catch (e) {
-      setJsonError(e.message);
+      setJsonError(errorMessage(e));
       setJsonValid(null);
       setSwitcherKey((k) => k + 1);
     }
@@ -1201,12 +1425,12 @@ function ProgramEditor({
             <span style={{ fontSize: 12 }}>
               <FormattedMessage id="admin.programs.editor.status.label" />
             </span>
-            <StatusTag active={row.active} />
-            {row.active ? (
+            <StatusTag active={row?.active !== false} />
+            {row?.active ? (
               <Button
                 kind="danger--tertiary"
                 size="sm"
-                onClick={() => onDeactivate(row)}
+                onClick={() => row && onDeactivate(row)}
               >
                 <FormattedMessage id="admin.programs.action.deactivate" />
               </Button>
@@ -1214,7 +1438,7 @@ function ProgramEditor({
               <Button
                 kind="tertiary"
                 size="sm"
-                onClick={() => onReactivate(row)}
+                onClick={() => row && onReactivate(row)}
               >
                 <FormattedMessage id="admin.programs.action.reactivate" />
               </Button>

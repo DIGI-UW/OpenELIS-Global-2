@@ -246,8 +246,8 @@ const GrossingSection = ({
             value=""
             text={intl.formatMessage({ id: "common.select" })}
           />
-          {technicianUsers.map((user, index) => (
-            <SelectItem key={index} text={user.value} value={user.id} />
+          {technicianUsers.map((user) => (
+            <SelectItem key={user.id} text={user.value} value={user.id} />
           ))}
         </Select>
       </div>

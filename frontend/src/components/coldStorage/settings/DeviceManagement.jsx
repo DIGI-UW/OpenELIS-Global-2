@@ -570,9 +570,10 @@ function DeviceManagement() {
                     },
                   ]}
                   itemToString={(item) => (item ? item.label : "")}
-                  onChange={({ selectedItem }) =>
-                    setFilterStatus(selectedItem?.id || "all")
-                  }
+                  onChange={({ selectedItem }) => {
+                    setFilterStatus(selectedItem?.id || "all");
+                    setCurrentPage(1);
+                  }}
                   size="md"
                 />
                 {canManageDevices && (
