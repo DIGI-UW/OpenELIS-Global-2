@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2120-OGC-1205-stamp-seeded-rows-lastupdated" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="20261230T2120-OGC-1205-stamp-seeded-rows-lastupdated" author="mozzy11">
+        <comment>OGC-1205: lastupdated is the optimistic-lock version of the entities, so Hibernate updates a row only "where lastupdated = ?". Rows that seed changesets inserted without it (the TB sample types, the vector sample domain, the sampling-site organization type, the shipment referral type, reference_tables entries, some dictionary rows) could never be saved: the Sample Type Editor's Display Order failed with a 500 for every sample type. Every such row, in any table, gets the time of this upgrade, and each lastupdated column defaults to now() so a later seed that leaves it out cannot bring the failure back. No rollback: many of these columns already had that default, and dropping it would change them too.</comment>
+        <sql splitStatements="false"><![CDATA[
+DO $$
+DECLARE
+    versioned record;
+BEGIN
+    FOR versioned IN
+        SELECT c.table_name FROM information_schema.columns c
+        JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = 'clinlims' AND c.column_name = 'lastupdated' AND t.table_type = 'BASE TABLE'
+            AND c.data_type IN ('timestamp without time zone', 'timestamp with time zone', 'date')
+        ORDER BY c.table_name
+    LOOP
+        EXECUTE format('UPDATE clinlims.%I SET lastupdated = now() WHERE lastupdated IS NULL', versioned.table_name);
+        EXECUTE format('ALTER TABLE clinlims.%I ALTER COLUMN lastupdated SET DEFAULT now()', versioned.table_name);
+    END LOOP;
+END $$;
+]]></sql>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>
