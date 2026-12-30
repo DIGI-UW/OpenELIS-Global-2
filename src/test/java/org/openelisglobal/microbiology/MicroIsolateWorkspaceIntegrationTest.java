@@ -425,6 +425,25 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aRunAtAReferenceLaboratoryCannotWaitForThisLaboratorysAnalyzer() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String instrument = analyzer();
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, instrument, "CARD-1", null,
+                        lab.getId(), "QM-1"), writer));
+
+        assertEquals("AST_REFERRED_RUN_ANALYZER", refused.getMessage());
+        assertTrue(ast.getRunsForIsolate(id).isEmpty());
+    }
+
+    @Test
     public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
         String id = pick();
         var lab = laboratory("QMRL");
