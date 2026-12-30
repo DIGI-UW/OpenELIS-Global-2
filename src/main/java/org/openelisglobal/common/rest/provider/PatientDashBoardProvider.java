@@ -377,8 +377,7 @@ public class PatientDashBoardProvider {
             Set<String> statusIdSet;
             switch (type) {
             case ORDERS_IN_PROGRESS:
-                statusIdList = new ArrayList<>();
-                statusIdList.add(iStatusService.getStatusID(AnalysisStatus.NotStarted));
+                statusIdList = inProgressStatusIds();
                 // Counts the same set as the ORDERS_IN_PROGRESS list (excluding QC and not
                 // gated on collection date) so the tile count matches the list.
                 metrics.setOrdersInProgress(restricted
@@ -454,6 +453,13 @@ public class PatientDashBoardProvider {
         LogEvent.logInfo(this.getClass().getSimpleName(), "getDasBoardTiles", "metrics=" + metrics);
 
         return metrics;
+    }
+
+    private List<String> inProgressStatusIds() {
+        // Validation sends both explicit retests and quality-event rejections back
+        // to the bench with BiologistRejected.
+        return List.of(iStatusService.getStatusID(AnalysisStatus.NotStarted),
+                iStatusService.getStatusID(AnalysisStatus.BiologistRejected));
     }
 
     /**
@@ -645,8 +651,7 @@ public class PatientDashBoardProvider {
         List<Analysis> analyses;
         switch (listType) {
         case ORDERS_IN_PROGRESS:
-            analyses = analysisService
-                    .getCollectedAnalysesForStatusIdExcludingQc(iStatusService.getStatusID(AnalysisStatus.NotStarted));
+            analyses = analysisService.getCollectedAnalysesForStatusIdsExcludingQc(inProgressStatusIds());
             return convertAnalysesToOrderBean(restrictToSections(analyses, sectionIds));
         case ORDERS_READY_FOR_VALIDATION:
             analyses = analysisService

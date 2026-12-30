@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.util.HashSet;
 import java.util.List;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -15,12 +16,14 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testanalyte.service.TestAnalyteService;
 import org.openelisglobal.testreflex.action.bean.ReflexRule;
+import org.openelisglobal.testreflex.action.bean.ReflexRuleAction;
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions;
 import org.openelisglobal.testreflex.dao.TestReflexDAO;
 import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 
 public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
@@ -43,10 +46,19 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     private AnalyteService analyteService;
 
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
+
     @Before
     public void setUp() throws Exception {
 
         executeDataSetWithStateManagement("testdata/test-reflex.xml");
+        typeOfSampleService.clearCache();
+    }
+
+    @After
+    public void tearDown() {
+        typeOfSampleService.clearCache();
     }
 
     @Test
@@ -196,7 +208,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldReturnFalseWhenNoDuplicate() {
-        // Use test_id=2 with analyte "Cholesterol" from test_analyte_id=1 — no such
+        // Use test_id=2 with analyte "Cholesterol" from test_analyte_id=1 - no such
         // combination exists
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -210,7 +222,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldExcludeCurrentRecord() {
-        // Use same data as record 1001 but with ID "1001" — should not match itself
+        // Use same data as record 1001 but with ID "1001" - should not match itself
         TestReflex testReflex = new TestReflex();
         testReflex.setId("1001");
         testReflex.setTest(testService.get("1"));
@@ -223,7 +235,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldHandleNullAddedTest() {
-        // When addedTest is null, the query uses "-1" as placeholder — no match
+        // When addedTest is null, the query uses "-1" as placeholder - no match
         // expected
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -236,7 +248,7 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void duplicateTestReflexExists_shouldBeCaseInsensitiveOnAnalyteName() {
-        // Existing record 1001 has analyte "Cholesterol" — use eagerly loaded
+        // Existing record 1001 has analyte "Cholesterol" - use eagerly loaded
         // entities to avoid lazy initialization issues
         TestReflex testReflex = new TestReflex();
         testReflex.setId("9999");
@@ -247,5 +259,46 @@ public class TestReflexServiceTest extends BaseWebContextSensitiveTest {
 
         // This exercises the case-insensitive trim(lower()) comparison in the HQL
         assertTrue(testReflexDAO.duplicateTestReflexExists(testReflex));
+    }
+
+    @Test
+    public void saveOrUpdateReflexRule_shouldRecreateTestReflexRowsWhenRuleIsActive() {
+        ReflexRule rule = ruleThatAddsUrinalysis();
+
+        testReflexService.saveOrUpdateReflexRule(rule);
+
+        List<TestReflex> reflexes = testReflexService.getTestReflexsByTestAnalyteId("1");
+        assertEquals(1, reflexes.size());
+        assertFalse("1001".equals(reflexes.get(0).getId()));
+        assertEquals("2", reflexes.get(0).getAddedTest().getId());
+    }
+
+    @Test
+    public void saveOrUpdateReflexRule_shouldNotRecreateTestReflexRowsWhenRuleIsInactive() {
+        ReflexRule rule = ruleThatAddsUrinalysis();
+        assertFalse(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
+
+        rule.setActive(false);
+        testReflexService.saveOrUpdateReflexRule(rule);
+
+        assertFalse(testReflexService.getReflexRuleByAnalyteId("1").getActive());
+        assertTrue(testReflexService.getTestReflexsByTestAnalyteId("1").isEmpty());
+    }
+
+    /**
+     * Rule 100 as the rule editor would post it: its condition on Complete Blood
+     * Count from a blood sample, and an action adding Urinalysis on urine. Both
+     * tests are linked to their sample types in the fixture, so saving the rule
+     * rebuilds its test_reflex row unless the rule is inactive.
+     */
+    private ReflexRule ruleThatAddsUrinalysis() {
+        ReflexRule rule = testReflexService.getReflexRuleByAnalyteId("1");
+        ReflexRuleAction action = new ReflexRuleAction();
+        action.setReflexTestId("2");
+        action.setReflexTestName("Urinalysis");
+        action.setSampleId("2");
+        action.setInternalNote("Reflex Internal A");
+        rule.setActions(new HashSet<>(List.of(action)));
+        return rule;
     }
 }

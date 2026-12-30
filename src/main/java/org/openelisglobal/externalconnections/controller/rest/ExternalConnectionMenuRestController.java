@@ -44,6 +44,9 @@ public class ExternalConnectionMenuRestController extends BaseMenuController<Ext
     @GetMapping(value = { "/ExternalConnectionMenu", "/SearchExternalConnectionMenu" })
     public ResponseEntity<Object> showExternalConnectionMenu(HttpServletRequest request)
             throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
+        if (hasInvalidIntegerParameter(request, "paging") || hasInvalidIntegerParameter(request, "startingRecNo")) {
+            return ResponseEntity.badRequest().body("Invalid menu parameter.");
+        }
         ExternalConnectionMenuForm form = new ExternalConnectionMenuForm();
         String forward = performMenuAction(form, request);
         if (FWD_FAIL.equals(forward)) {
@@ -59,13 +62,25 @@ public class ExternalConnectionMenuRestController extends BaseMenuController<Ext
     @PostMapping(value = "/DeactivateExternalConnection")
     public ResponseEntity<Object> deactivateExternalConnection(HttpServletRequest request,
             @RequestParam(value = ID, required = false) String id) {
-        if (id == null || id.isEmpty()) {
+        if (id == null || id.isBlank()) {
             return ResponseEntity.badRequest().body("No ID provided.");
         }
-        String[] IDs = id.split(",");
+        String[] IDs = id.split(",", -1);
+        List<Integer> connectionIds = new ArrayList<>();
         try {
             for (String connId : IDs) {
-                ExternalConnection connection = externalConnectionService.get(Integer.valueOf(connId.trim()));
+                if (connId.isBlank()) {
+                    return ResponseEntity.badRequest().body("Invalid ID provided.");
+                }
+                connectionIds.add(Integer.valueOf(connId.trim()));
+            }
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().body("Invalid ID provided.");
+        }
+
+        try {
+            for (Integer connId : connectionIds) {
+                ExternalConnection connection = externalConnectionService.get(connId);
                 if (connection != null) {
                     connection.setActive(false);
                     connection.setSysUserId(getSysUserId(request));
@@ -77,6 +92,22 @@ public class ExternalConnectionMenuRestController extends BaseMenuController<Ext
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Failed to deactivate external connection(s).");
+        }
+    }
+
+    private boolean hasInvalidIntegerParameter(HttpServletRequest request, String parameterName) {
+        String value = request.getParameter(parameterName);
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        if (value.isBlank()) {
+            return true;
+        }
+        try {
+            Integer.parseInt(value);
+            return false;
+        } catch (NumberFormatException e) {
+            return true;
         }
     }
 

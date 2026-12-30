@@ -203,14 +203,14 @@ public class InventoryLotDAOImpl extends BaseDAOImpl<InventoryLot, Long> impleme
 
     @Override
     @Transactional(readOnly = true)
-    public Integer getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException {
+    public Double getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException {
         try {
             String sql = "SELECT COALESCE(SUM(current_quantity), 0.0) FROM clinlims.inventory_lot "
                     + "WHERE inventory_item_id = ?1 " + "AND status IN ('ACTIVE', 'IN_USE')";
 
             Number result = (Number) entityManager.createNativeQuery(sql).setParameter(1, itemId).getSingleResult();
 
-            return result != null ? result.intValue() : 0;
+            return result != null ? result.doubleValue() : 0.0;
         } catch (Exception e) {
             throw new LIMSRuntimeException("Error getting total current quantity", e);
         }
@@ -238,6 +238,41 @@ public class InventoryLotDAOImpl extends BaseDAOImpl<InventoryLot, Long> impleme
             return quantities;
         } catch (Exception e) {
             throw new LIMSRuntimeException("Error getting available quantity by item", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InventoryLot> getLotsByItemFIFO(Long itemId) throws LIMSRuntimeException {
+        try {
+            String hql = "FROM InventoryLot l JOIN FETCH l.inventoryItem " + "WHERE l.inventoryItem.id = :itemId "
+                    + "AND l.status IN (:statuses) " + "ORDER BY l.receiptDate ASC NULLS LAST, l.id ASC";
+            Query<InventoryLot> query = entityManager.unwrap(Session.class).createQuery(hql, InventoryLot.class);
+            query.setParameter("itemId", itemId);
+            query.setParameterList("statuses", List.of(LotStatus.ACTIVE, LotStatus.IN_USE, LotStatus.EXPIRED));
+            return query.list();
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting lots by item (FIFO)", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InventoryLot> searchLotsByLotNumber(String searchTerm, int limit) throws LIMSRuntimeException {
+        if (searchTerm == null || searchTerm.isBlank() || limit <= 0) {
+            return List.of();
+        }
+        try {
+            String hql = "FROM InventoryLot l JOIN FETCH l.inventoryItem i " + "WHERE i.isActive = 'Y' "
+                    + "AND l.status IN (:statuses) " + "AND LOWER(l.lotNumber) LIKE LOWER(:pattern) "
+                    + "ORDER BY l.receiptDate ASC NULLS LAST, l.id ASC";
+            Query<InventoryLot> query = entityManager.unwrap(Session.class).createQuery(hql, InventoryLot.class);
+            query.setParameterList("statuses", List.of(LotStatus.ACTIVE, LotStatus.IN_USE, LotStatus.EXPIRED));
+            query.setParameter("pattern", "%" + searchTerm.trim() + "%");
+            query.setMaxResults(limit);
+            return query.list();
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error searching lots by lot number", e);
         }
     }
 
