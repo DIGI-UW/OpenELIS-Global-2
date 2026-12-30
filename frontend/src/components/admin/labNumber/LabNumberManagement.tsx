@@ -144,8 +144,13 @@ function LabNumberManagement() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsSubmitting(true);
+    // Send the prefix trimmed as the check above sees it: the server's trim
+    // keeps characters such as a non-breaking space, which it then refuses.
     // eslint-disable-next-line no-var -- preserve the original JavaScript declaration
-    var submitValues = { ...labNumberValues };
+    var submitValues = {
+      ...labNumberValues,
+      alphanumPrefix: (labNumberValues.alphanumPrefix || "").trim(),
+    };
     postToOpenElisServerFullResponse(
       "/rest/labnumbermanagement",
       JSON.stringify(submitValues),

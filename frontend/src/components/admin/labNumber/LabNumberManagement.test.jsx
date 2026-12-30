@@ -8,13 +8,17 @@ import {
   ConfigurationContext,
   NotificationContext,
 } from "../../layout/contexts";
-import { getFromOpenElisServer } from "../../utils/Utils";
+import {
+  getFromOpenElisServer,
+  postToOpenElisServerFullResponse,
+} from "../../utils/Utils";
 import LabNumberManagement from "./LabNumberManagement";
 
 vi.mock("../../layout/Layout", () => import("../../layout/contexts"));
 vi.mock("../../utils/Utils", async () => ({
   ...(await vi.importActual("../../utils/Utils")),
   getFromOpenElisServer: vi.fn(),
+  postToOpenElisServerFullResponse: vi.fn(),
 }));
 
 const currentPreviewUrl =
@@ -285,5 +289,23 @@ describe("Lab number prefix characters (#5737)", () => {
       screen.getByText("The prefix may hold only letters and digits"),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+  });
+
+  // catchesInversion: posting the prefix untrimmed sends "LAB\u00A0", which
+  // the page accepts but the server refuses, as its trim keeps that space.
+  it("posts the prefix trimmed, as the page checks it", () => {
+    vi.mocked(postToOpenElisServerFullResponse).mockReset();
+    renderWithStored({ usePrefix: true, alphanumPrefix: "LAB" });
+    fireEvent.change(screen.getByRole("textbox", { name: "Prefix" }), {
+      target: { value: "LAB\u00A0" },
+    });
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    const [url, body] = vi.mocked(postToOpenElisServerFullResponse).mock
+      .calls[0];
+    expect(url).toBe("/rest/labnumbermanagement");
+    expect(JSON.parse(body).alphanumPrefix).toBe("LAB");
   });
 });
