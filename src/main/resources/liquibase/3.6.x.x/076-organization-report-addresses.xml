@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet author="mozzy11" id="076-organization-report-addresses">
+        <preConditions onFail="MARK_RAN">
+            <not>
+                <columnExists schemaName="clinlims" tableName="organization" columnName="report_email"/>
+            </not>
+        </preConditions>
+        <comment>OGC-1506 FR-B1: an organization's Result delivery addresses, separate from its general email and phone. report_email holds one or more addresses separated by ";" (a ward's are added to its facility's); report_phone is the number told by SMS or WhatsApp that reports are ready. Each facility starts with its general email as its report email when that holds an address (L&amp;O FR-N7); wards, sampling sites and geographic areas start with none.</comment>
+        <addColumn schemaName="clinlims" tableName="organization">
+            <column name="report_email" type="TEXT"/>
+            <column name="report_phone" type="VARCHAR(20)"/>
+        </addColumn>
+        <sql>
+            UPDATE clinlims.organization o SET report_email = trim(o.email)
+            WHERE o.email IS NOT NULL AND trim(o.email) LIKE '%@%'
+              AND NOT EXISTS (
+                SELECT 1 FROM clinlims.organization_organization_type oot
+                JOIN clinlims.organization_type t ON t.id = oot.org_type_id
+                WHERE oot.org_id = o.id
+                  AND (coalesce(t.hierarchy_level, 0) &gt; 0
+                       OR lower(trim(t.short_name)) IN ('dept', 'sampling site')))
+        </sql>
+        <rollback>
+            <dropColumn schemaName="clinlims" tableName="organization" columnName="report_phone"/>
+            <dropColumn schemaName="clinlims" tableName="organization" columnName="report_email"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

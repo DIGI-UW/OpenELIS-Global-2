@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { DataTableSkeleton, Dropdown, Link, Tag } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import useSiteDateFormat from "../../common/useSiteDateFormat";
 import { formatTimestamp } from "./qcDashboardUtils";
 import QAEmptyState from "../../qa/common/QAEmptyState";
 import QASimpleTable from "../../qa/common/QASimpleTable";
@@ -34,6 +35,7 @@ const HEADERS = [
 
 const BenchQcTab = () => {
   const intl = useIntl();
+  const { pattern } = useSiteDateFormat();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [source, setSource] = useState(SOURCES[0]);
@@ -63,7 +65,7 @@ const BenchQcTab = () => {
       ) : (
         row.failedRuns
       ),
-    lastRun: formatTimestamp(row.lastRun),
+    lastRun: formatTimestamp(row.lastRun, pattern),
     resultRun: row.lastRunId ? (
       <Link
         href={`/Results?run=${row.lastRunId}`}

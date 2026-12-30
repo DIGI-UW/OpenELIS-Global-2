@@ -381,7 +381,11 @@ function PathologyDashboard() {
   return (
     <>
       {notificationVisible === true ? <AlertDialog /> : ""}
-      {loading && <Loading description="Loading Dashboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
 
       <Grid fullWidth={true}>
@@ -454,9 +458,9 @@ function PathologyDashboard() {
                   text={intl.formatMessage({ id: "common.inProgress" })}
                   value="IN_PROGRESS"
                 />
-                {statuses.map((status, index) => (
+                {statuses.map((status) => (
                   <SelectItem
-                    key={index}
+                    key={status.id}
                     text={stageLabel(intl, status.id, status.value)}
                     value={status.id}
                   />

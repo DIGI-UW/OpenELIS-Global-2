@@ -15414,7 +15414,7 @@ COPY clinlims.result_limits (id, test_id, test_result_type_id, min_age, max_age,
 15	13	4	12	48	 	4.5	13	0	100	2012-10-24 11:58:25.588497	\N	f
 16	13	4	48	120	 	4	10	0	100	2012-10-24 11:58:25.588497	\N	f
 17	14	4	12	Infinity	M	4.5	6	0	10	2012-10-24 11:58:25.588497	\N	f
-18	14	4	12	Infinity	F	4.79999999999999982	5.5	0	10	2012-10-24 11:58:25.588497	\N	f
+18	14	4	12	Infinity	F	3.93000000000000016	5.21999999999999975	0	10	2012-10-24 11:58:25.588497	\N	f
 19	14	4	0	3	 	5	6.20000000000000018	0	10	2012-10-24 11:58:25.588497	\N	f
 20	14	4	3	12	 	3.60000000000000009	5	0	10	2012-10-24 11:58:25.588497	\N	f
 21	15	4	12	Infinity	F	12	16	0	30	2012-10-24 11:58:25.588497	\N	f
@@ -15480,7 +15480,7 @@ COPY clinlims.result_limits (id, test_id, test_result_type_id, min_age, max_age,
 82	179	4	0	Infinity	M	1.78000000000000003	5.37999999999999989	0	100	2020-01-22 21:46:41.983534	\N	f
 83	178	4	0	Infinity	M	163	337	0	1500	2020-01-22 21:46:41.983534	\N	f
 84	185	4	0	Infinity	M	32.2999999999999972	36.5	0	50	2020-01-22 21:46:41.983534	\N	f
-85	189	4	0	Infinity	M	0.0500000000000000028	0.200000000000000011	0	100	2020-01-22 21:46:41.983534	\N	f
+85	189	4	0	Infinity	M	25.6000000000000014	32.2000000000000028	0	100	2020-01-22 21:46:41.983534	\N	f
 86	186	4	0	Infinity	M	4.62999999999999989	6.08000000000000007	0	10	2020-01-22 21:46:41.983534	\N	f
 87	186	4	0	Infinity	F	3.93000000000000016	5.21999999999999975	0	10	2020-01-22 21:46:41.983534	\N	f
 88	187	4	0	Infinity	F	11.1999999999999993	15.6999999999999993	0	30	2020-01-22 21:46:41.983534	\N	f
@@ -15831,8 +15831,8 @@ SELECT pg_catalog.setval('clinlims.scriptlet_seq', 3, true);
 --
 
 COPY clinlims.site_information (id, name, lastupdated, description, value, encrypted, domain_id, value_type, instruction_key, "group", schedule_id, tag, dictionary_category_id, description_key, name_key) FROM stdin;
-100	firstNameCharset	\N	allowed characters in first name fields	.'a-zàâçéèêëîïôûùüÿñæœ -	f	18	text	instructions.validationconfig.firstname	0	\N	\N	\N	siteInfo.validationConfig.firstname	\N
-101	lastNameCharset	\N	allowed characters in last name fields	.'a-zàâçéèêëîïôûùüÿñæœ -	f	18	text	instructions.validationconfig.lastname	0	\N	\N	\N	siteInfo.validationConfig.lastname	\N
+100	firstNameCharset	\N	allowed characters in first name fields		f	18	text	instructions.validationconfig.firstname	0	\N	\N	\N	siteInfo.validationConfig.firstname	\N
+101	lastNameCharset	\N	allowed characters in last name fields		f	18	text	instructions.validationconfig.lastname	0	\N	\N	\N	siteInfo.validationConfig.lastname	\N
 102	userNameCharset	\N	allowed characters in username fields	a-zàâçéèêëîïôûùüÿñæœ ._@-	f	18	text	instructions.validationconfig.username	0	\N	\N	\N	siteInfo.validationConfig.username	\N
 103	patientIdCharset	\N	allowed characters in patient identifier fields	a-z0-9/àâçéèêëîïôûùüÿñæœ	f	18	text	instructions.validationconfig.patientid	0	\N	\N	\N	siteInfo.validationConfig.patientid	\N
 104	reportsDirectory	2020-01-22 21:46:59.769137-08	the directory for the reports	/reports	f	11	text	\N	0	\N	\N	\N	siteInfo.reportConfig.reportDirectory	\N

@@ -142,6 +142,8 @@ public class MicroAstResponseService {
                 orderedForm.ruleNote = rule == null ? null : rule.noteFor(interpretation);
             }
             orderedForm.reported = ordered.isReported();
+            orderedForm.notTestedReason = ordered.getNotTestedReason();
+            orderedForm.notTestedNote = ordered.getNotTestedNote();
             orderedForm.reportManual = ordered.isReportManual();
             form.orderedAntibiotics.add(orderedForm);
         }

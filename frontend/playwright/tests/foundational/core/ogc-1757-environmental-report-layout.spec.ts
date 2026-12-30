@@ -9,6 +9,7 @@ import {
 } from "../../../fixtures/esig-admin";
 import { API_PREFIX } from "../../../helpers/admin-ui";
 import { seedNumericTests } from "../../../helpers/analyzer-catalog-api";
+import { psql, SCHEMA } from "../../../helpers/db-container";
 import { test, expect } from "../../../helpers/test-base";
 import { enterResults } from "../../../helpers/seed-tat-data";
 import { serverDateFormatter } from "../../../helpers/seed-vector-data";
@@ -88,8 +89,83 @@ async function releaseSigned(page: Page, labNo: string) {
   await reread;
 }
 
-/** An environmental order with one sample and one numeric test, released. */
-async function seedReleasedOrder(page: Page): Promise<Seeded> {
+/** Enters the order's one result on the Results page and signs the save. */
+async function enterResultSigned(page: Page, labNo: string, value: string) {
+  await page.goto(`/Results?accessionNumber=${encodeURIComponent(labNo)}`, {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const main = page.getByRole("main");
+  const field = main.locator('input[id^="unifiedResultValue-"]');
+  await expect(field).toHaveCount(1, { timeout: NAV_TIMEOUT });
+  await field.fill(value);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rest/results-entry/analysis/") &&
+      response.request().method() === "POST",
+    { timeout: LONG_TIMEOUT },
+  );
+  await main
+    .getByRole("button", { name: /^save$/i })
+    .first()
+    .click();
+  await sign(page);
+  expect((await saved).status(), "the result is saved").toBe(200);
+  await expect(field).toHaveCount(0, { timeout: LONG_TIMEOUT });
+}
+
+/**
+ * Opens the order's Results page in a second tab first, enters the result
+ * under signature in the first, then signs and saves a correction from the
+ * second tab, which the server refuses as stale.
+ */
+async function enterThenCorrectFromAStalePage(
+  page: Page,
+  labNo: string,
+  value: string,
+  correction: string,
+) {
+  const stale = await page.context().newPage();
+  try {
+    await stale.goto(`/Results?accessionNumber=${encodeURIComponent(labNo)}`, {
+      waitUntil: "domcontentloaded",
+      timeout: NAV_TIMEOUT,
+    });
+    const staleMain = stale.getByRole("main");
+    const staleField = staleMain.locator('input[id^="unifiedResultValue-"]');
+    await expect(staleField).toHaveCount(1, { timeout: NAV_TIMEOUT });
+
+    await enterResultSigned(page, labNo, value);
+
+    await staleField.fill(correction);
+    const refused = stale.waitForResponse(
+      (response) =>
+        response.url().includes("/rest/results-entry/analysis/") &&
+        response.request().method() === "POST",
+      { timeout: LONG_TIMEOUT },
+    );
+    await staleMain
+      .getByRole("button", { name: /^save$/i })
+      .first()
+      .click();
+    await sign(stale);
+    expect((await refused).status(), "the stale correction is refused").toBe(
+      409,
+    );
+  } finally {
+    await stale.close();
+  }
+}
+
+/**
+ * An environmental order with one sample and one numeric test, released. Its
+ * result is entered through the API, or on the Results page under signature,
+ * optionally followed by a signed correction refused as stale.
+ */
+async function seedReleasedOrder(
+  page: Page,
+  { signedEntry = false, staleCorrection = false } = {},
+): Promise<Seeded> {
   await page.goto("/", { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT });
   const run = suffix();
   const [seeded] = await seedNumericTests(
@@ -112,7 +188,7 @@ async function seedReleasedOrder(page: Page): Promise<Seeded> {
   expect(sampleType, "the fixture's environmental sample type").toBeTruthy();
 
   const fmt = await serverDateFormatter(page);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = fmt.todayIso;
   const token = await csrf(page);
   const generated = await page.request.get(
     `${API_PREFIX}/rest/SampleEntryGenerateScanProvider`,
@@ -172,7 +248,13 @@ async function seedReleasedOrder(page: Page): Promise<Seeded> {
     saved.ok(),
     `order saved: ${saved.status()} ${(await saved.text()).slice(0, 250)}`,
   ).toBeTruthy();
-  await enterResults(page, labNo, "7.25");
+  if (staleCorrection) {
+    await enterThenCorrectFromAStalePage(page, labNo, "7.25", "8.40");
+  } else if (signedEntry) {
+    await enterResultSigned(page, labNo, "7.25");
+  } else {
+    await enterResults(page, labNo, "7.25");
+  }
   await releaseSigned(page, labNo);
   return { labNo, testName: seeded.name, run };
 }
@@ -323,6 +405,83 @@ test.describe("OGC-1757 environmental test results report", () => {
         "the release is signed, so e-signatures are on",
       ).toBe(true);
       await printAndReissue(page, testInfo);
+    } finally {
+      if (!esigWasOn) {
+        await setSetting(page, ESIG, false);
+      }
+    }
+  });
+
+  /**
+   * OGC-1754: Results entry signs each result as its author, so the report
+   * names that person as the Lab Analyst beside the validator who released it.
+   */
+  test("names the analyst who entered the result under signature", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const esigWasOn = await isSettingOn(page, ESIG);
+    if (!esigWasOn) {
+      await setSetting(page, ESIG, true);
+    }
+    try {
+      const order = await seedReleasedOrder(page, { signedEntry: true });
+      const row = await findOrder(page, order.labNo);
+      await row
+        .getByRole("button", { name: /expand/i })
+        .first()
+        .click();
+      const manager = page.locator(".cds--tile", { hasText: "Lab Manager" });
+      await expect(manager).toBeVisible({ timeout: LONG_TIMEOUT });
+      const validator = (await manager.locator("p").nth(1).textContent()) ?? "";
+      expect(validator.trim(), "the validator is named").not.toMatch(/^–?$/);
+      const analyst = page.locator(".cds--tile", { hasText: "Lab Analyst" });
+      await expect(
+        analyst.locator("p").nth(1),
+        "the same user entered the result",
+      ).toHaveText(validator.trim());
+    } finally {
+      if (!esigWasOn) {
+        await setSetting(page, ESIG, false);
+      }
+    }
+  });
+
+  test("records only the signature whose save landed, not a stale correction's", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const esigWasOn = await isSettingOn(page, ESIG);
+    if (!esigWasOn) {
+      await setSetting(page, ESIG, true);
+    }
+    try {
+      const order = await seedReleasedOrder(page, { staleCorrection: true });
+      expect(order.labNo).toMatch(/^[A-Za-z0-9-]+$/);
+      const entries = psql(
+        `SELECT CASE WHEN r.id IS NULL THEN 'refused' ELSE 'saved' END` +
+          ` FROM ${SCHEMA}.electronic_signature e` +
+          ` JOIN ${SCHEMA}.analysis a ON a.id = e.record_id` +
+          ` JOIN ${SCHEMA}.sample_item si ON si.id = a.sampitem_id` +
+          ` JOIN ${SCHEMA}.sample s ON s.id = si.samp_id` +
+          ` LEFT JOIN ${SCHEMA}.electronic_signature_result r` +
+          ` ON r.electronic_signature_id = e.id AND r.analysis_id = a.id` +
+          ` WHERE e.record_type = 'RESULT' AND s.accession_number = '${order.labNo}'` +
+          ` ORDER BY e.signed_at, e.id;`,
+      ).split("\n");
+      expect(
+        entries,
+        "the entry's signature is recorded by its save; the refused correction records none",
+      ).toEqual(["saved"]);
+
+      const row = await findOrder(page, order.labNo);
+      await row
+        .getByRole("button", { name: /expand/i })
+        .first()
+        .click();
+      const analyst = page.locator(".cds--tile", { hasText: "Lab Analyst" });
+      await expect(analyst).toBeVisible({ timeout: LONG_TIMEOUT });
+      await expect(analyst.locator("p").nth(1)).not.toHaveText(/^–?$/);
     } finally {
       if (!esigWasOn) {
         await setSetting(page, ESIG, false);

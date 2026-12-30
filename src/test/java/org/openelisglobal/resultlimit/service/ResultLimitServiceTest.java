@@ -11,6 +11,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.siteinformation.service.SiteInformationDomainService;
 import org.openelisglobal.siteinformation.service.SiteInformationService;
@@ -285,5 +286,34 @@ public class ResultLimitServiceTest extends BaseWebContextSensitiveTest {
         Assert.assertEquals(11.0, inserted.getHighNormal(), 0.001);
         Assert.assertEquals(2.5, inserted.getLowValid(), 0.001);
         Assert.assertEquals(16.0, inserted.getHighValid(), 0.001);
+    }
+
+    @Test
+    public void getDisplayAgeRange_shouldNotShowTwelveMonthsOrExtraDays() {
+        ResultLimit limit = new ResultLimit();
+        limit.setMinAge(11 * 365 / 12.0);
+        limit.setMaxAge(360);
+
+        String day = MessageUtil.getContextualMessage("abbreviation.day.single");
+        String month = MessageUtil.getContextualMessage("abbreviation.month.single");
+        String year = MessageUtil.getContextualMessage("abbreviation.year.single");
+        String expected = "0" + day + "/11" + month + "/0" + year + " to 25" + day + "/11" + month + "/0" + year;
+
+        Assert.assertEquals(expected, resultLimitService.getDisplayAgeRange(limit, " to "));
+    }
+
+    @Test
+    public void getDisplayAgeRange_shouldHandleRoundedMonthBoundaries() {
+        String day = MessageUtil.getContextualMessage("abbreviation.day.single");
+        String month = MessageUtil.getContextualMessage("abbreviation.month.single");
+        String year = MessageUtil.getContextualMessage("abbreviation.year.single");
+        String expected = "0" + day + "/11" + month + "/0" + year + " to 25" + day + "/11" + month + "/0" + year;
+
+        for (double minAge : new double[] { 334.58, 334.58333 }) {
+            ResultLimit limit = new ResultLimit();
+            limit.setMinAge(minAge);
+            limit.setMaxAge(360);
+            Assert.assertEquals(expected, resultLimitService.getDisplayAgeRange(limit, " to "));
+        }
     }
 }

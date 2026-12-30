@@ -244,6 +244,35 @@ public class AnalyzerMappingPersistenceIntegrationTest extends BaseWebContextSen
     }
 
     @Test
+    public void savingAnObservedCodeRepeatedlyPreservesItsLiteralSuffixAndRecordIdentities() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            String profileId = "site.codes." + UUID.randomUUID();
+            AnalyzerMappingService service = mappingService(mock(TestService.class), mock(TestResultService.class),
+                    mock(AnalyzerMappingCatalogService.class), auditTrail(), profileId);
+            Analyzer analyzer = insertAnalyzer("Observed code test", Analyzer.AnalyzerStatus.SETUP);
+            var initial = service.assignProfile(analyzer, profileId, 1, TEST_SYS_USER_ID);
+            String code = "HIV-1_VL 2 2 2";
+            var draft = AnalyzerMappingDraft.of(initial);
+            var parts = List.of("", "&LOG", "HIV-1&Ct");
+            for (int i = 0; i < parts.size(); i++) {
+                var rows = new java.util.ArrayList<>(draft.tests());
+                rows.add(new AnalyzerMappingTestDraft(code, AnalyzerMappingState.UNRESOLVED, null, null, null, null,
+                        parts.get(i), null));
+                service.appendRevision(analyzer, new AnalyzerMappingDraft(rows, draft.results()), TEST_SYS_USER_ID);
+                entityManager.flush();
+                entityManager.clear();
+                var saved = service.findLatestByAnalyzerId(analyzer.getId()).orElseThrow();
+                assertEquals(i + 2, saved.mapping().getRevisionNumber());
+                draft = AnalyzerMappingDraft.of(saved);
+                assertEquals(parts.subList(0, i + 1),
+                        draft.tests().stream().filter(row -> code.equals(row.sourceRowKey()))
+                                .map(AnalyzerMappingTestDraft::subIdentity).sorted().toList());
+            }
+            status.setRollbackOnly();
+        });
+    }
+
+    @Test
     public void anAssayTurnedOffIsKeptByTheRevision() {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         transaction.executeWithoutResult(status -> {

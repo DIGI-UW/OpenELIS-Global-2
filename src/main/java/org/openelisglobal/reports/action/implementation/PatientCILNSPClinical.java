@@ -136,6 +136,11 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         data.setAnalysisStatus(MessageUtil.getMessage("report.test.status.inProgress"));
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return hasSeveralComponents(test);
+    }
+
     // addReferredTests method in both PatientClinical and PatientCILNSPClinical are
     // nearly identical and
     // should be refactored to use the same code.
@@ -144,6 +149,14 @@ public class PatientCILNSPClinical extends PatientReport implements IReportCreat
         NoteService noteService = SpringContext.getBean(NoteService.class);
         String note = noteService.getNotesAsString(currentAnalysis, false, true, "<br/>", FILTER, true);
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setNote(noteWithReferralAttribution(parentData.getNote(), referral));
+            }
+            reportItems.add(parentData);
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
 
         if (!referralResults.isEmpty()) {
             boolean referralTestAssigned = false;

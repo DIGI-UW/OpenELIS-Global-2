@@ -239,10 +239,13 @@ public class ResultUtil {
         return null;
     }
 
-    /*
-     * The logic behind this code is that there are some other matching analytes for
-     * a specific result other than the Analyte fetched by getTestAnalyteForResult
-     * which is set to a Result
+    /**
+     * The test's reflex analytes other than the one the result is stored on
+     * ({@link #getTestAnalyteForResult}), so that every rule on the test is
+     * evaluated against the result, whether the test was ordered directly or added
+     * by another test's reflex. A repeat of a test that already ran up its reflex
+     * chain gets none: it is limited to the rule at its depth, which keeps it from
+     * adding the same test again on every result.
      */
     @SuppressWarnings("unchecked")
     public static List<Analyte> getOtherAnalyteForResult(Result result) {
@@ -265,9 +268,7 @@ public class ResultUtil {
 
             if (testAnalyteList.size() > 1) {
 
-                Analysis parentAnalysis = result.getAnalysis().getParentAnalysis();
-
-                if (parentAnalysis == null) {
+                if (!repeatsTestUpItsChain(result.getAnalysis(), result.getTestResult().getTest())) {
                     testAnalyteList.forEach(ta -> {
                         if (!ta.getAnalyte().getId().equals(defaultAnalyte.getId())) {
                             othertestAnalyteList.add(ta);
@@ -282,6 +283,24 @@ public class ResultUtil {
             }
         }
         return otherAnalyte;
+    }
+
+    /**
+     * True when an analysis up the reflex chain of {@code analysis} ran
+     * {@code test}, so that this analysis is a repeat of it.
+     */
+    private static boolean repeatsTestUpItsChain(Analysis analysis, org.openelisglobal.test.valueholder.Test test) {
+        if (analysis == null || test == null || test.getId() == null) {
+            return false;
+        }
+        Analysis ancestor = analysis.getParentAnalysis();
+        while (ancestor != null) {
+            if (ancestor.getTest() != null && test.getId().equals(ancestor.getTest().getId())) {
+                return true;
+            }
+            ancestor = ancestor.getParentAnalysis();
+        }
+        return false;
     }
 
     public static boolean areNotes(TestResultItem item) {
@@ -374,7 +393,8 @@ public class ResultUtil {
         for (TestResultItem testResultItem : actionDataSet.getModifiedItems()) {
 
             Analysis analysis = resolveModifiedAnalysis(actionDataSet, testResultItem.getAnalysisId());
-            analysis.setStatusId(getStatusForTestResult(testResultItem, alwaysValidate, analysis));
+            analysis.setStatusId(
+                    getStatusForTestResult(testResultItem, alwaysValidate, analysis, actionDataSet.getModifiedItems()));
             actionDataSet.statusDecidedAtEntry(analysis,
                     SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
             analysis.setSysUserId(actionDataSet.getCurrentUserId());
@@ -600,26 +620,37 @@ public class ResultUtil {
         referralSet.getExistingReferralResults().add(referralResult);
         actionDataSet.getSavableReferralSets().add(referralSet);
 
-        String originalResultNote = MessageUtil.getMessage("referral.original.result") + ": ";
+        String originalResultNote = originalResultNote(testResultItem);
+        if (originalResultNote != null) {
+            actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
+                    originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        }
+    }
+
+    /**
+     * The internal note a referral leaves with the value entered before the test
+     * was referred, or null when nothing was entered: an empty "Original Result:"
+     * note, listed under Past Notes in Validation, told the validator nothing
+     * (OGC-1750).
+     */
+    public static String originalResultNote(TestResultItem testResultItem) {
+        String value = testResultItem.getResultValue();
+        if (StringUtils.isBlank(value)) {
+            return null;
+        }
+        String shown = value;
         if (TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(testResultItem.getResultType())
                 || TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(testResultItem.getResultType())) {
-            if ("0".equals(testResultItem.getResultValue()) || StringUtils.isBlank(testResultItem.getResultValue())) {
-                originalResultNote = originalResultNote + "";
-            } else {
-                Dictionary dictionary = dictionaryService.get(testResultItem.getResultValue());
-                if (dictionary.getLocalizedDictionaryName() == null) {
-                    originalResultNote = originalResultNote + dictionary.getDictEntry();
-                } else {
-                    originalResultNote = originalResultNote
-                            + dictionary.getLocalizedDictionaryName().getLocalizedValue();
-                }
+            if ("0".equals(value)) {
+                return null;
             }
-        } else {
-            originalResultNote = originalResultNote + testResultItem.getResultValue();
+            Dictionary dictionary = dictionaryService.get(value);
+            if (dictionary != null) {
+                shown = dictionary.getLocalizedDictionaryName() == null ? dictionary.getDictEntry()
+                        : dictionary.getLocalizedDictionaryName().getLocalizedValue();
+            }
         }
-
-        actionDataSet.addToNoteList(scopedToComponent(noteService.createSavableNote(analysis, NoteType.INTERNAL,
-                originalResultNote, RESULT_SUBJECT, ControllerUtills.getSysUserId(request)), testResultItem));
+        return MessageUtil.getMessage("referral.original.result") + ": " + shown;
     }
 
     public static boolean analysisShouldBeUpdated(TestResultItem testResultItem, Result result,
@@ -713,7 +744,11 @@ public class ResultUtil {
      * (OGC-1226 FR-7, one predicate for the lane and for automation): the lab has
      * not asked to validate everything, the test's limit does not insist on it, and
      * {@link ValidationSignals#isClearAtEntry} says clear. Everything else waits
-     * for a validator.
+     * for a validator. A save that carries no result (a note on its own) leaves the
+     * test not started even where every result is validated: there is nothing for a
+     * validator to release, unless the technician accepts it as it stands. On a
+     * test with several parts it leaves the test where its other parts' results put
+     * it.
      *
      * <p>
      * With useMultiLevelValidation on, the validation policy (OGC-1364) replaces
@@ -722,6 +757,16 @@ public class ResultUtil {
      * entry unless the test's limit or blocked self-validation insists on review.
      */
     public static String getStatusForTestResult(TestResultItem testResult, boolean alwaysValidate, Analysis analysis) {
+        return getStatusForTestResult(testResult, alwaysValidate, analysis, List.of());
+    }
+
+    /**
+     * As {@link #getStatusForTestResult(TestResultItem, boolean, Analysis)}, with
+     * the other items of the same save, whose values count for the test's other
+     * parts.
+     */
+    public static String getStatusForTestResult(TestResultItem testResult, boolean alwaysValidate, Analysis analysis,
+            List<TestResultItem> sameSave) {
         Optional<ReviewTrigger> policy = SpringContext.getBean(ValidationPolicyService.class)
                 .entryReviewTrigger(labUnitIdOf(testResult, analysis));
         boolean releaseWithoutReview = policy.isPresent() && policy.get() == ReviewTrigger.NONE;
@@ -737,11 +782,14 @@ public class ResultUtil {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalRejected);
         } else if (testResult.isShadowRejected()) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
-        } else if (alwaysValidate || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
+        }
+        boolean noResult = noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
+                testResult.getResultType());
+        if ((alwaysValidate && !noResult) || !testResult.isValid() || ResultUtil.isForcedToAcceptance(testResult)) {
             return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.TechnicalAcceptance);
-        } else if (noResults(testResult.getShadowResultValue(), testResult.getMultiSelectResultValues(),
-                testResult.getResultType())) {
-            return SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
+        } else if (noResult) {
+            return anotherPartHoldsAResult(testResult, analysis, sameSave) ? analysis.getStatusId()
+                    : SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NotStarted);
         } else {
             ResultLimit resultLimit = GenericValidator.isBlankOrNull(testResult.getResultLimitId()) ? null
                     : resultLimitService.get(testResult.getResultLimitId());
@@ -812,10 +860,56 @@ public class ResultUtil {
                 qcStatus, nceOpen, modified, testResult.isNonconforming());
     }
 
+    /**
+     * True when a part of the analysis other than the item's own holds a result:
+     * carried by another item of the same save, or stored for a part this save does
+     * not empty.
+     */
+    private static boolean anotherPartHoldsAResult(TestResultItem item, Analysis analysis,
+            List<TestResultItem> sameSave) {
+        if (analysis == null || GenericValidator.isBlankOrNull(analysis.getId())
+                || GenericValidator.isBlankOrNull(analysis.getStatusId())) {
+            return false;
+        }
+        RuleResultScope scope = SpringContext.getBean(RuleResultScope.class);
+        String primaryComponentId = scope.primaryComponentId(analysisService.getTest(analysis).getId());
+        Set<String> partsThisSaveWrites = new HashSet<>();
+        partsThisSaveWrites.add(partOf(item, primaryComponentId));
+        for (TestResultItem other : sameSave) {
+            if (other == item || !analysis.getId().equals(other.getAnalysisId())) {
+                continue;
+            }
+            if (!noResults(other.getShadowResultValue(), other.getMultiSelectResultValues(), other.getResultType())) {
+                return true;
+            }
+            partsThisSaveWrites.add(partOf(other, primaryComponentId));
+        }
+        for (Result stored : SpringContext.getBean(ResultService.class).getResultsByAnalysis(analysis)) {
+            if (stored.getParentResult() == null && !GenericValidator.isBlankOrNull(stored.getValue())
+                    && !partsThisSaveWrites.contains(scope.componentIdOf(stored))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String partOf(TestResultItem item, String primaryComponentId) {
+        return GenericValidator.isBlankOrNull(item.getTestResultComponentId()) ? primaryComponentId
+                : item.getTestResultComponentId();
+    }
+
+    /**
+     * True when neither the value nor the selections hold anything. The Results
+     * page sends an empty selection as {@code "{}"} with every row.
+     */
     public static boolean noResults(String value, String multiSelectValue, String type) {
 
-        return (GenericValidator.isBlankOrNull(value) && GenericValidator.isBlankOrNull(multiSelectValue))
+        return (GenericValidator.isBlankOrNull(value) && noSelections(multiSelectValue))
                 || (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(type) && "0".equals(value));
+    }
+
+    private static boolean noSelections(String multiSelectValue) {
+        return GenericValidator.isBlankOrNull(multiSelectValue) || "{}".equals(multiSelectValue.replaceAll("\\s", ""));
     }
 
     public static ResultInventory createTestKitLinkIfNeeded(TestResultItem testResult, String testKitName,

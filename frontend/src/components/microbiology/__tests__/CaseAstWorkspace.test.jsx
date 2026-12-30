@@ -27,6 +27,7 @@ const astActionFormFields = [
   "antibioticId",
   "interpretation",
   "reason",
+  "note",
   "analyzerCardId",
   "analyzerInstrumentId",
   "clinicalContext",
@@ -1423,6 +1424,26 @@ it("words an expert rule override from the rule, not from the stored audit reaso
     screen.queryByText("Expert rule: Klebsiella, Ampicillin always R"),
   ).not.toBeInTheDocument();
 });
+it("names a susceptible-dose dependent reading and keeps the override choices to S, I and R", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].runs[0].readings[0].interpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  data.isolates[0].runs[0].readings[0].instrumentInterpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  show(data);
+  expect(
+    (await screen.findAllByText(/Susceptible-dose dependent/)).length,
+  ).toBeGreaterThan(0);
+  expect(document.body).not.toHaveTextContent(/SUSCEPTIBLE_DOSE_DEPENDENT/);
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: t("action.override") }))[0],
+  );
+  expect(
+    within(within(screen.getByRole("dialog")).getByLabelText(/^Interpretation/))
+      .getAllByRole("option")
+      .map((option) => option.value),
+  ).toEqual(["", "SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]);
+});
 
 it("marks a manual reading entered in error with a required reason", async () => {
   const data = workspace("IN_PROGRESS");
@@ -1569,4 +1590,135 @@ it("shows a reading entered in error at its entry time before the time it was ma
     entry.indexOf(t("enteredInError")),
   );
   expect(times[0] < times[1]).toBe(true);
+});
+
+it("names the attempt that is reported on a validated repeat's row", async () => {
+  const data = workspace();
+  const isolate = data.isolates[0];
+  isolate.choices = [{ antibioticId: "a", readingId: "r-a" }];
+  isolate.runs.push({
+    ...isolate.runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+    orderedAntibiotics: [{ antibioticId: "a", antibioticName: "Ampicillin" }],
+    readings: [reading("r-a2", "a", 64)],
+  });
+  show(data);
+
+  const repeat = await screen.findByTestId("ast-run-repeat");
+  expect(
+    within(repeat).getByRole("row", { name: /Ampicillin/ }),
+  ).toHaveTextContent("Attempt 1");
+});
+
+const withCycloserine = (agent = {}) => {
+  const data = workspace("IN_PROGRESS");
+  const run = data.isolates[0].runs[0];
+  run.readings[0].source = "MANUAL_ENTRY";
+  run.orderedAntibiotics.push({
+    antibioticId: "c",
+    antibioticName: "Cycloserine",
+    ...agent,
+  });
+  return data;
+};
+const row = async (name) => (await screen.findByText(name)).closest("tr");
+it("marks an agent with no reading as not tested, and Other needs a note", async () => {
+  const service = show(withCycloserine());
+  fireEvent.click(
+    within(await row("Cycloserine")).getByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  );
+  const modal = screen.getByRole("dialog");
+  const save = within(modal).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    {
+      target: { value: "OTHER" },
+    },
+  );
+  expect(save).toBeDisabled();
+  fireEvent.change(
+    within(modal).getByLabelText(t("notTestedNote"), { exact: false }),
+    { target: { value: "Drug out of stock" } },
+  );
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "not-tested",
+        runId: "run",
+        antibioticId: "c",
+        reason: "OTHER",
+        note: "Drug out of stock",
+      }),
+      false,
+    ),
+  );
+});
+it("says why an agent with a reading cannot be marked not tested and offers entered in error", async () => {
+  const service = show(withCycloserine());
+  fireEvent.click(
+    within(await row("Ampicillin")).getByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  );
+  const modal = screen.getByRole("dialog");
+  expect(within(modal).getByText(t("notTestedHasReading"))).toBeVisible();
+  expect(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  ).toBeDisabled();
+
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("action.entered-in-error") }),
+  );
+
+  expect(
+    screen.getByRole("heading", { name: t("action.entered-in-error") }),
+  ).toBeVisible();
+  expect(service.astAction).not.toHaveBeenCalled();
+});
+it("shows a not-tested agent with its reason on the run and the DST list", async () => {
+  const data = withCycloserine({
+    notTestedReason: "CONTAMINATED",
+    notTestedNote: "Mixed growth",
+  });
+  data.dst = {
+    classification: "INCOMPLETE",
+    drugs: [
+      {
+        antibioticId: "c",
+        label: "Cycloserine",
+        interpretation: "INDETERMINATE",
+        notTestedReason: "CONTAMINATED",
+        notTestedNote: "Mixed growth",
+        evidence: [],
+      },
+    ],
+  };
+  show(data);
+  const cycloserine = await row("Cycloserine");
+
+  expect(within(cycloserine).getByText(t("notTested"))).toBeVisible();
+  expect(
+    within(cycloserine).getByText(
+      `${t("notTestedReason.CONTAMINATED")}: Mixed growth`,
+    ),
+  ).toBeVisible();
+  expect(
+    within(cycloserine).queryByRole("button", {
+      name: t("action.not-tested"),
+    }),
+  ).toBeNull();
+  expect(
+    screen.getByText(
+      `Cycloserine: ${t("notTested")} (${t("notTestedReason.CONTAMINATED")}: Mixed growth)`,
+    ),
+  ).toBeVisible();
 });

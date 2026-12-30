@@ -103,6 +103,24 @@ it("downloads a released environmental case's test results under its lab number"
   );
 });
 
+it("states why an isolate released without susceptibility has none, with no table and no rule tag", async () => {
+  const statement =
+    "Susceptibility testing not performed in this laboratory: not requested.";
+  const data = report();
+  data.isolates = [{ ...data.isolates[0], tested: 0, susceptibilities: [] }];
+  data.notes = [
+    { text: statement, targetType: "AST", targetId: "i1", fromRule: true },
+  ];
+  show(undefined, {}, data);
+  expect(await screen.findByText(statement)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("table", { name: "ISO-1: E. coli" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("columnheader", { name: t("agent") }),
+  ).not.toBeInTheDocument();
+  expect(screen.getAllByText("ISO-1: E. coli")).toHaveLength(2);
+});
 it("shows four ordered sections and the chosen raw drug reading with its standard", async () => {
   show();
   await screen.findByText("Microbiology unit");
@@ -142,6 +160,15 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
+it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
+  show(undefined, undefined, {
+    ...report(),
+    classification: "FIRST_LINE_SUSCEPTIBLE",
+  });
+  expect(
+    await screen.findByText("Susceptible to first-line drugs tested"),
+  ).toBeInTheDocument();
+});
 it("allows partial release by a results technician without final-release rights", async () => {
   const service = show({ canWrite: true, canValidate: false });
   service.releaseReport.mockResolvedValue({});
@@ -158,7 +185,13 @@ it("allows partial release by a results technician without final-release rights"
     await screen.findByRole("button", { name: t("partialRelease") }),
   );
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "preliminary", []),
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "preliminary",
+      [],
+      [],
+      [],
+    ),
   );
   expect(
     screen.queryByRole("button", { name: t("finalRelease") }),
@@ -208,7 +241,7 @@ it("identifies the program and missing question when final release is blocked", 
 });
 
 const unavailable =
-  "No Program is available for microbiology cases. An administrator can turn on 'Show on Microbiology case' for a Program in Admin > Program.";
+  "No Program for this order's domain is shown on microbiology cases. In Admin > Program, give a Program this domain and turn on 'Show on Microbiology case'.";
 it("links an administrator to Admin > Program when no Program is available", async () => {
   show(undefined, { blockers: ["PROGRAM_UNAVAILABLE"] }, undefined, [
     "Global Administrator",
@@ -263,9 +296,13 @@ it("asks to confirm the exact waiting incoming results in the final release dial
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
-    expect(service.releaseReport).toHaveBeenCalledWith("c1", "final", [
-      "incoming-1",
-    ]),
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "final",
+      ["incoming-1"],
+      [],
+      [],
+    ),
   );
 });
 
@@ -342,8 +379,8 @@ it("prints each count under its own isolate's heading, not the previous isolate'
     await screen.findByRole("table", { name: "ISO-7: K. pneumoniae" }),
   ).toHaveAccessibleDescription("3 of 3 antibiotics reported");
   expect(
-    screen.getByRole("table", { name: "ISO-6: E. coli" }),
-  ).toHaveAccessibleDescription("");
+    screen.queryByRole("table", { name: "ISO-6: E. coli" }),
+  ).not.toBeInTheDocument();
 });
 it("prints a rule note under its drug without an author", async () => {
   const data = report();
@@ -400,6 +437,16 @@ it("offers no partial release before any result is validated", async () => {
     await screen.findByRole("button", { name: t("partialRelease") }),
   ).toBeDisabled();
 });
+it("names a susceptible-dose dependent result on the report", async () => {
+  const data = report();
+  data.isolates[0].susceptibilities[0].interpretation =
+    "SUSCEPTIBLE_DOSE_DEPENDENT";
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(rows[1]).toHaveTextContent("Susceptible-dose dependent");
+});
 it("marks a manual interpretation, leaves out its breakpoint standard and adds the footnote", async () => {
   const data = report();
   const [ampicillin] = data.isolates[0].susceptibilities;
@@ -426,4 +473,16 @@ it("adds no footnote when no interpretation was set by hand", async () => {
   show();
   await screen.findByRole("table", { name: "ISO-1: E. coli" });
   expect(screen.queryByText(/Interpreted by the laboratory/)).toBeNull();
+});
+it("names the laboratory that performed a test, and nothing for a test done here", async () => {
+  const data = report();
+  data.initial.push({
+    analysisId: "a2",
+    name: "Xpert MTB/RIF",
+    performingLab: "QMRL",
+    values: [{ component: "MTB", value: "Detected" }],
+  });
+  show(undefined, undefined, data);
+  expect(await screen.findByText("Performed at QMRL")).toBeVisible();
+  expect(screen.getAllByText(/^Performed at/)).toHaveLength(1);
 });

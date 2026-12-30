@@ -234,31 +234,28 @@ public class AnalyzerMappingDefaultsTest {
     }
 
     @Test
-    public void ignoresTheRetiredSpecimenAndResultValueHints() throws Exception {
-        when(catalog.searchActiveTests(null)).thenReturn(List.of(
-                new AnalyzerMappingCatalogService.TestOption("1", "Test 1", null, List.of(Coding.loinc(LOINC)), List.of("Serum")),
-                new AnalyzerMappingCatalogService.TestOption("2", "Test 2", null, List.of(Coding.loinc(LOINC)), List.of("Plasma"))));
-        for (String id : List.of("1", "2")) {
-            when(catalog.getActiveResultOptions(id)).thenReturn(List.of(
-                    new AnalyzerMappingCatalogService.ResultOption("2" + id, "99" + id, "Target RNA detected")));
-        }
-        var document = profile("qualitative", codes(), "POSITIVE").document();
-        var mapping = (ObjectNode) document.path("default_test_mappings").get(0);
-        mapping.put("specimen_type_hint", "Plasma");
-        mapping.putObject("result_value_hints").put("POSITIVE", "Target RNA detected");
-        var draft = defaults.resolve(BridgeAnalyzerProfile.from(document));
-        assertNull(draft.tests().get(0).testId());
-        assertEquals(AnalyzerUnresolvedReason.AMBIGUOUS, draft.tests().get(0).unresolvedReason());
-        assertNull(draft.results().get(0).testResultId());
-    }
-
-    @Test
     public void resolvesATestWithoutCodingsAsNoMatch() throws Exception {
         var definition = new BridgeAnalyzerProfile.TestDefinition("OBSERVED", List.of(), null, List.of(), null, null,
                 List.of(), Map.of());
         var row = defaults.resolveTest(definition, List.of(test("1")));
         assertEquals(AnalyzerMappingState.UNRESOLVED, row.mappingState());
         assertEquals(AnalyzerUnresolvedReason.NO_MATCH, row.unresolvedReason());
+    }
+
+    @Test
+    public void aProfileTestShippedWithNoCodingStartsOnForTheLabToMap() throws Exception {
+        when(catalog.searchActiveTests(null)).thenReturn(List.of(test("1")));
+        var document = profile("qualitative", codes("DETECTED", DETECTED)).document();
+        ((ObjectNode) document.path("default_test_mappings").get(0)).remove("loinc");
+
+        var draft = defaults.resolve(BridgeAnalyzerProfile.from(document));
+
+        var row = draft.tests().get(0);
+        assertEquals(AnalyzerMappingState.UNRESOLVED, row.mappingState());
+        assertNull(row.testId());
+        assertEquals(AnalyzerUnresolvedReason.NO_MATCH, row.unresolvedReason());
+        assertTrue("the profile leaves its test to the lab, so Verify asks for it", row.isEnabled());
+        assertEquals(AnalyzerMappingState.UNRESOLVED, draft.results().get(0).mappingState());
     }
 
     @Test

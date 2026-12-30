@@ -1,6 +1,9 @@
 package org.openelisglobal.reports.action.implementation;
 
+import java.math.BigDecimal;
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.resultvalidation.util.ValidationSignals;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
@@ -22,26 +25,60 @@ public final class ResultAlertFlags {
     private ResultAlertFlags() {
     }
 
-    /**
-     * BB, EE, or an empty string when the value is not critical or cannot be
-     * judged.
-     */
+    /** B or E against the normal range recorded with the result. */
+    public static String normalLetter(Result result) {
+        Double low = result.getMinNormal();
+        Double high = result.getMaxNormal();
+        if (low == null || high == null || (low == 0.0 && high == 0.0)) {
+            return "";
+        }
+        return rangeLetter(result.getValue(), low, high, BELOW, ABOVE);
+    }
+
+    /** BB or EE only when the value is definitely beyond a critical bound. */
     public static String criticalLetter(ResultLimit limit, String value) {
-        if (limit == null || GenericValidator.isBlankOrNull(value)) {
+        return limit == null ? ""
+                : rangeLetter(value, limit.getLowCritical(), limit.getHighCritical(), CRITICALLY_BELOW,
+                        CRITICALLY_ABOVE);
+    }
+
+    /**
+     * A directional letter requires the entire interval to lie beyond the bound.
+     * For a range of 10 to 20, &lt;10 is below, but &lt;=10 can include 10 and
+     * &gt;9 can include normal values too.
+     */
+    private static String rangeLetter(String value, double low, double high, String below, String above) {
+        if (GenericValidator.isBlankOrNull(value)) {
             return "";
         }
-        try {
-            double numeric = Double.parseDouble(value.trim());
-            if (Double.isFinite(limit.getLowCritical()) && numeric < limit.getLowCritical()) {
-                return CRITICALLY_BELOW;
+        String entered = value.trim();
+        String numeric = StringUtil.getActualNumericValue(entered);
+        if (entered.startsWith("<") || entered.startsWith(">")) {
+            boolean less = entered.startsWith("<");
+            double bound = less ? low : high;
+            if (!Double.isFinite(bound)) {
+                return "";
             }
-            if (Double.isFinite(limit.getHighCritical()) && numeric > limit.getHighCritical()) {
-                return CRITICALLY_ABOVE;
+            // Rounding the endpoint onto the bound can change whether the
+            // interval includes a normal value.
+            try {
+                int comparison = new BigDecimal(numeric).compareTo(BigDecimal.valueOf(bound));
+                if (comparison == 0 && entered.startsWith("=", 1)) {
+                    return "";
+                }
+                if (less) {
+                    return comparison <= 0 ? below : "";
+                }
+                return comparison >= 0 ? above : "";
+            } catch (NumberFormatException e) {
+                return "";
             }
-            return "";
-        } catch (NumberFormatException e) {
-            return "";
         }
+        double exact = Double.parseDouble(numeric);
+        if (Double.isFinite(low) && exact < low) {
+            return below;
+        }
+        return Double.isFinite(high) && exact > high ? above : "";
     }
 
     /**
@@ -63,20 +100,7 @@ public final class ResultAlertFlags {
             return "";
         }
         String critical = criticalLetter(limit, value);
-        if (!critical.isEmpty()) {
-            return critical;
-        }
-        try {
-            double numeric = Double.parseDouble(value.trim());
-            if (Double.isFinite(limit.getLowNormal()) && numeric < limit.getLowNormal()) {
-                return BELOW;
-            }
-            if (Double.isFinite(limit.getHighNormal()) && numeric > limit.getHighNormal()) {
-                return ABOVE;
-            }
-            return "";
-        } catch (NumberFormatException e) {
-            return "";
-        }
+        return critical.isEmpty() ? rangeLetter(value, limit.getLowNormal(), limit.getHighNormal(), BELOW, ABOVE)
+                : critical;
     }
 }

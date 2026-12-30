@@ -378,6 +378,7 @@ public class TestResultItem implements ResultItem, Serializable {
     private String siblingReflexKey;
     private String thisReflexKey;
     private boolean readOnly = false;
+    private String microbiologyCaseId;
     private boolean referredOut = false;
     private boolean referralCanceled = false;
 
@@ -1124,6 +1125,14 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public boolean isReadOnly() {
         return readOnly;
+    }
+
+    public String getMicrobiologyCaseId() {
+        return microbiologyCaseId;
+    }
+
+    public void setMicrobiologyCaseId(String microbiologyCaseId) {
+        this.microbiologyCaseId = microbiologyCaseId;
     }
 
     public void setReferralId(String referralId) {

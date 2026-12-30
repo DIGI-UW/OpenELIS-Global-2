@@ -160,12 +160,13 @@ public class TaskWorkerRefusedOrderTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void anOrderAlreadyHeldForATestNotOfferedIsNotRefusedAgain() {
+    public void anOrderAlreadyHeldForATestNotOfferedIsRefusedAsADuplicate() {
         TaskWorker worker = worker(serumGlucose(), CheckResult.ORDER_FOUND_QUEUED,
                 InterpreterResults.UNSUPPORTED_TESTS);
 
         assertEquals(TaskResult.DUPLICATE_ORDER, worker.handleOrderRequest());
-        assertNull(worker.getRejectionReason());
+        assertEquals("The order was refused: order " + ORDER_NUMBER + " has already been received",
+                worker.getRejectionReason());
     }
 
     @Test

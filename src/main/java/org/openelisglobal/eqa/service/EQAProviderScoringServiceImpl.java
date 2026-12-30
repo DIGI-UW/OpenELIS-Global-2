@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -452,12 +453,38 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
                 continue;
             }
             IntakeRow row = matches.get(0);
+            if (value.sampleCode() != null && namesAnotherAnalyte(rows, row, value.analyteName())) {
+                // The code and the name point at two analytes on this panel (a code cell
+                // copied from another row): filing the value under either is a guess.
+                unmapped.add(label);
+                problem = "sample '" + label + "' is " + row.analyteName() + ", but the row names "
+                        + value.analyteName().trim();
+                rejected.add(value.line() > 0 ? "Row " + value.line() + ": " + problem : problem);
+                continue;
+            }
             reported.add(new EQAIntakeValue(row.testId(), row.panelSampleId(), value.value()));
         }
         Map<String, Object> grid = takeIn(cycle.getId(), organizationId, reported, method, sysUserId);
         grid.put("unmapped", unmapped);
         grid.put("rejected", rejected);
         return grid;
+    }
+
+    /**
+     * Whether a row's analyte name is another analyte on this panel than the one
+     * its sample code resolved to. A name that matches nothing here is how another
+     * instance spells the analyte, so it does not overrule the code.
+     */
+    private static boolean namesAnotherAnalyte(List<IntakeRow> rows, IntakeRow matched, String analyteName) {
+        if (analyteName == null || analyteName.isBlank()) {
+            return false;
+        }
+        String name = analyteName.trim();
+        if (matched.analyteName() != null && matched.analyteName().trim().equalsIgnoreCase(name)) {
+            return false;
+        }
+        return rows.stream().anyMatch(row -> !Objects.equals(row.analyteId(), matched.analyteId())
+                && row.analyteName() != null && row.analyteName().trim().equalsIgnoreCase(name));
     }
 
     @Override

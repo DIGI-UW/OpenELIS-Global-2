@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Tag, TextArea } from "@carbon/react";
+import { Tag } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ReferenceSection from "./ReferenceSection";
+import MacroTextArea from "../../common/textMacro/MacroTextArea";
 import { DictionaryOption } from "./PolymorphicResultCell";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import {
@@ -38,6 +39,8 @@ interface InterpretationSectionProps {
   editable: boolean;
   openOverride: boolean | undefined;
   onToggle: (open: boolean) => void;
+  /** Called with true while a phrase code in the text waits for the phrases, then false. */
+  onPendingChange?: (pending: boolean) => void;
 }
 
 const InterpretationSection: React.FC<InterpretationSectionProps> = ({
@@ -51,6 +54,7 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
   editable,
   openOverride,
   onToggle,
+  onPendingChange,
 }) => {
   const intl = useIntl();
   const [buckets, setBuckets] = useState<InterpretationBucket[]>([]);
@@ -162,8 +166,9 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
           </div>
         )}
         <div className="unifiedInterpretationText">
-          <TextArea
+          <MacroTextArea
             id={`interpretation-${testId}-${componentId || "primary"}`}
+            context="RESULT_INTERPRETATION"
             labelText={intl.formatMessage({
               id: "label.results.interpretation.freeText",
             })}
@@ -173,6 +178,7 @@ const InterpretationSection: React.FC<InterpretationSectionProps> = ({
             onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
               onDraftChange(e.target.value)
             }
+            onPendingChange={onPendingChange}
           />
         </div>
       </div>

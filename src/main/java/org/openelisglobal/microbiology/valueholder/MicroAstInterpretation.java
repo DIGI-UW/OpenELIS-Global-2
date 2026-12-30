@@ -1,5 +1,5 @@
 package org.openelisglobal.microbiology.valueholder;
 
 public enum MicroAstInterpretation {
-    SUSCEPTIBLE, INTERMEDIATE, RESISTANT, NO_BREAKPOINT
+    SUSCEPTIBLE, SUSCEPTIBLE_DOSE_DEPENDENT, INTERMEDIATE, RESISTANT, NO_BREAKPOINT
 }

@@ -20,9 +20,15 @@ import {
 } from "../../../../layout/Layout";
 import ConfigMenuDisplay from "../ConfigMenuDisplay";
 
+/**
+ * The settings save reads the whole answer, so a refusal can name its reason;
+ * tests answer it through postToOpenElisServer with a status and, for a
+ * refusal, the body.
+ */
 vi.mock("../../../../utils/Utils", async () => {
   const actual = await vi.importActual("../../../../utils/Utils");
   const getFromOpenElisServer = vi.fn();
+  const postToOpenElisServer = vi.fn();
   return {
     ...actual,
     getFromOpenElisServer,
@@ -36,7 +42,21 @@ vi.mock("../../../../utils/Utils", async () => {
           ),
         ),
     ),
-    postToOpenElisServer: vi.fn(),
+    postToOpenElisServer,
+    postToOpenElisServerFullResponse: vi.fn(
+      (
+        url: string,
+        body: string,
+        callback: (response: Response | undefined) => void,
+      ) =>
+        postToOpenElisServer(url, body, (status: number, answer?: unknown) =>
+          callback(
+            new Response(answer === undefined ? null : JSON.stringify(answer), {
+              status,
+            }),
+          ),
+        ),
+    ),
     postToOpenElisServerFormData: vi.fn(),
   };
 });
@@ -376,6 +396,39 @@ describe("ConfigMenuDisplay", () => {
     expect(
       screen.getByRole("heading", { name: "Edit Record" }),
     ).toBeInTheDocument();
+  });
+
+  /**
+   * OGC-1786: a refused save answered 200 and the page said Saved; it now
+   * answers 400 naming why, and the page shows that reason.
+   */
+  it("shows the reason the server gives for refusing a save", async () => {
+    await openTheEditor();
+    const reason =
+      'The allowed characters "z-a" can not be read. List the characters, write each range low to high (a-z, 0-9) and put a hyphen last, for example a-z0-9 ._@-';
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (
+        url: string,
+        body: string,
+        callback: (status: number, answer?: unknown) => void,
+      ) =>
+        callback(400, {
+          errorKey: "error.SiteInformation.charset.unreadable",
+          error: reason,
+        }),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "error", message: reason }),
+      ),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Edit Record" }),
+    ).toBeInTheDocument();
+    expect(reloadConfiguration).not.toHaveBeenCalled();
   });
 
   it("shows the latest value when someone else changed the setting since it was opened", async () => {

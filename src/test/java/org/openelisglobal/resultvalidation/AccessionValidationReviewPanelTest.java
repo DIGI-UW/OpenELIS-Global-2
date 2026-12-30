@@ -26,6 +26,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
 import org.openelisglobal.resultvalidation.controller.rest.AccessionValidationRestController;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -321,9 +322,8 @@ public class AccessionValidationReviewPanelTest extends BaseWebContextSensitiveT
                 + " ON CONFLICT (id) DO NOTHING");
         mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", "VAL-RP-001").session(session))
                 .andExpect(status().isOk());
-        // the batch save's stale-page check reads the result-entry page cache, which
-        // a session that has opened Results Entry carries
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, new java.util.ArrayList<>(
+        // Seed the result-validation page cache for the batch save's stale-page check.
+        session.setAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE, new java.util.ArrayList<>(
                 List.of(new java.util.ArrayList<>(List.of(new org.openelisglobal.result.valueholder.Result())))));
 
         String row = rowBody("75", "", "I", "VALIDATION").replace("\"isAccepted\":false", "\"isAccepted\":true");

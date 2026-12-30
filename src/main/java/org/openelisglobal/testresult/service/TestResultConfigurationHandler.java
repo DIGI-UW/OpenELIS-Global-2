@@ -121,7 +121,7 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
             throw new IllegalArgumentException("Test result configuration file " + fileName + " is empty");
         }
 
-        String[] headers = parseCsvLine(headerLine);
+        String[] headers = CsvParsingUtil.parseCsvLine(headerLine);
         validateHeaders(headers, fileName);
 
         // Get column indices
@@ -167,7 +167,7 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
                 int decimalPlacesIndex = reportingDecimalPlacesIndex;
                 LoadedRow<String> result;
                 try {
-                    String[] values = parseCsvLine(line);
+                    String[] values = CsvParsingUtil.parseCsvLine(line);
                     result = rowTransaction.run(() -> processCsvLine(values, testNameIndex, resultTypeIndex,
                             resultValueIndex, dictionaryCategoryIndex, sortOrderIndex, isQuantifiableIndex,
                             isActiveIndex, isNormalIndex, isCriticalIndex, decimalPlacesIndex, flagsIndex,
@@ -204,28 +204,6 @@ public class TestResultConfigurationHandler implements DomainConfigurationHandle
 
         summary.log(getClass().getSimpleName());
         lastSummary = summary;
-    }
-
-    private String[] parseCsvLine(String line) {
-        List<String> values = new ArrayList<>();
-        StringBuilder currentValue = new StringBuilder();
-        boolean inQuotes = false;
-
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-
-            if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (c == ',' && !inQuotes) {
-                values.add(currentValue.toString().trim());
-                currentValue = new StringBuilder();
-            } else {
-                currentValue.append(c);
-            }
-        }
-        values.add(currentValue.toString().trim());
-
-        return values.toArray(new String[0]);
     }
 
     private void validateHeaders(String[] headers, String fileName) {

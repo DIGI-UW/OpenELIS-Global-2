@@ -7,6 +7,7 @@ import org.openelisglobal.microbiology.form.MicroPatientOriginOptionForm;
 import org.openelisglobal.microbiology.form.MicroPatientOriginOptionsForm;
 import org.openelisglobal.microbiology.form.MicroReferenceOptionForm;
 import org.openelisglobal.microbiology.service.MicroBreakpointService;
+import org.openelisglobal.microbiology.service.MicroQcRangeService;
 import org.openelisglobal.microbiology.service.MicrobiologyReferenceService;
 import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
@@ -29,11 +30,13 @@ public class MicrobiologyReferenceRestController extends BaseRestController {
 
     private final MicrobiologyReferenceService referenceService;
     private final MicroBreakpointService breakpointService;
+    private final MicroQcRangeService qcRangeService;
 
     public MicrobiologyReferenceRestController(MicrobiologyReferenceService referenceService,
-            MicroBreakpointService breakpointService) {
+            MicroBreakpointService breakpointService, MicroQcRangeService qcRangeService) {
         this.referenceService = referenceService;
         this.breakpointService = breakpointService;
+        this.qcRangeService = qcRangeService;
     }
 
     @GetMapping("/ast-panels")
@@ -44,6 +47,11 @@ public class MicrobiologyReferenceRestController extends BaseRestController {
             forms.add(toPanelForm(panel));
         }
         return ResponseEntity.ok(forms);
+    }
+
+    @GetMapping("/qc-strains")
+    public ResponseEntity<List<String>> getQcStrains() {
+        return ResponseEntity.ok(qcRangeService.strains());
     }
 
     @GetMapping("/antibiotics")

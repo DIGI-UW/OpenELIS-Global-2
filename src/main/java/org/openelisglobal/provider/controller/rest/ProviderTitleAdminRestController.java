@@ -85,7 +85,7 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     @PutMapping("/{id}")
     public ResponseEntity<?> update(@PathVariable String id, @RequestBody ProviderTitleForm body,
             HttpServletRequest request) {
-        Dictionary entry = dictionaryService.get(id);
+        Dictionary entry = findTitle(id);
         if (entry == null) {
             return ResponseEntity.notFound().build();
         }
@@ -101,7 +101,7 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     @PatchMapping("/{id}/active")
     public ResponseEntity<?> setActive(@PathVariable String id, @RequestParam boolean active,
             HttpServletRequest request) {
-        Dictionary entry = dictionaryService.get(id);
+        Dictionary entry = findTitle(id);
         if (entry == null) {
             return ResponseEntity.notFound().build();
         }
@@ -109,6 +109,19 @@ public class ProviderTitleAdminRestController extends BaseRestController {
         entry.setSysUserId(getSysUserId(request));
         dictionaryService.update(entry);
         return ResponseEntity.ok(toForm(entry));
+    }
+
+    /**
+     * The provider title with this id, or null when the id is unknown or names an
+     * entry in another dictionary category, which these endpoints must not edit.
+     */
+    private Dictionary findTitle(String id) {
+        Dictionary entry = dictionaryService.getDictionaryById(id);
+        if (entry == null || entry.getDictionaryCategory() == null
+                || !ProviderTitleService.CATEGORY_NAME.equals(entry.getDictionaryCategory().getCategoryName())) {
+            return null;
+        }
+        return entry;
     }
 
     private void apply(ProviderTitleForm body, Dictionary entry, HttpServletRequest request) {
@@ -120,8 +133,10 @@ public class ProviderTitleAdminRestController extends BaseRestController {
     }
 
     /**
-     * Title and abbreviation are each required and each unique among the active
-     * titles, compared without case so "dr" cannot join "Dr".
+     * Title and abbreviation are each required and each unique among all titles,
+     * compared without case so "dr" cannot join "Dr". Inactive titles count too:
+     * the dictionary refuses to save their duplicates, and the page hides them by
+     * default, so the reason says that the match is inactive.
      */
     private String validate(ProviderTitleForm body, String editingId) {
         if (body == null || body.title == null || body.title.isBlank()) {
@@ -137,17 +152,31 @@ public class ProviderTitleAdminRestController extends BaseRestController {
             return "an abbreviation is at most 10 characters";
         }
         for (Dictionary existing : providerTitleService.getAllTitles()) {
-            if (existing.getId().equals(editingId) || !"Y".equals(existing.getIsActive())) {
+            if (existing.getId().equals(editingId)) {
                 continue;
             }
-            if (body.title.trim().equalsIgnoreCase(existing.getDictEntry())) {
-                return "\"" + body.title.trim() + "\" is already in the list";
+            boolean active = "Y".equals(existing.getIsActive());
+            if (isSameText(body.title, existing.getDictEntry())) {
+                return active ? "\"" + body.title.trim() + "\" is already in the list"
+                        : "\"" + existing.getDictEntry().trim() + "\" is already in the list as an inactive title. "
+                                + "Set the list's Status filter to Inactive or All and activate it instead.";
             }
-            if (body.abbreviation.trim().equalsIgnoreCase(existing.getLocalAbbreviation())) {
-                return "\"" + body.abbreviation.trim() + "\" is already in the list";
+            if (isSameText(body.abbreviation, existing.getLocalAbbreviation())) {
+                return active ? "\"" + body.abbreviation.trim() + "\" is already in the list"
+                        : "\"" + body.abbreviation.trim() + "\" is already used by the inactive title \""
+                                + existing.getDictEntry() + "\". Choose another abbreviation, or set the list's Status "
+                                + "filter to Inactive or All and activate that title.";
             }
         }
         return null;
+    }
+
+    /**
+     * Compares as the dictionary's own duplicate check does: no case, no outer
+     * spaces.
+     */
+    private static boolean isSameText(String entered, String stored) {
+        return stored != null && entered.trim().equalsIgnoreCase(stored.trim());
     }
 
     private ProviderTitleForm toForm(Dictionary entry) {

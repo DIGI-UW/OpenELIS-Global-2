@@ -3,8 +3,10 @@ package org.openelisglobal.microbiology.service;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.domain.Domain;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.form.MicroCaseContextRequestForm;
@@ -12,8 +14,6 @@ import org.openelisglobal.microbiology.form.MicroCaseShellForm;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivity;
 import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
-import org.openelisglobal.observationhistory.service.ObservationHistoryService;
-import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.vector.service.VectorSamplingSiteService;
@@ -34,20 +34,20 @@ public class MicroCaseContextService {
     private final MicroCaseActivityDAO activities;
     private final SampleService samples;
     private final VectorSamplingSiteService sites;
-    private final ObservationHistoryService observations;
+    private final TableIdService tableIds;
     private final TestSectionService units;
     private final org.openelisglobal.program.service.ProgramService programs;
 
     public MicroCaseContextService(MicroCaseDAO cases, MicroCaseAuthorizationService authorization,
             MicroCaseActivityDAO activities, SampleService samples, VectorSamplingSiteService sites,
-            ObservationHistoryService observations, TestSectionService units,
+            TableIdService tableIds, TestSectionService units,
             org.openelisglobal.program.service.ProgramService programs) {
         this.cases = cases;
         this.authorization = authorization;
         this.activities = activities;
         this.samples = samples;
         this.sites = sites;
-        this.observations = observations;
+        this.tableIds = tableIds;
         this.units = units;
         this.programs = programs;
     }
@@ -58,7 +58,9 @@ public class MicroCaseContextService {
         form.domain = environmental ? "ENVIRONMENTAL" : "CLINICAL";
         form.orderId = c.getSampleId();
         form.programId = c.getProgramId();
-        form.programs = MicroCaseFinalRequirementsService.programChoices(programs.getAll(), form.domain).stream()
+        var all = programs.getAll();
+        var choices = MicroCaseFinalRequirementsService.programChoices(all, form.domain);
+        form.programs = all.stream().filter(p -> p.getId().equals(c.getProgramId()) || choices.contains(p))
                 .map(p -> new org.openelisglobal.common.util.IdValuePair(p.getId(), p.getProgramName())).toList();
         if (c.getProgramId() != null) {
             var program = programs.get(c.getProgramId());
@@ -101,8 +103,46 @@ public class MicroCaseContextService {
         form.latitude = site.getGpsLatitude();
         form.longitude = site.getGpsLongitude();
         form.replicateCount = order.getMicrobiologyReplicateCount();
-        form.requesterName = observations.getRawValueForSample(ObservationType.ENV_CONTACT_PERSON, order.getId());
-        form.requesterPhone = observations.getRawValueForSample(ObservationType.ENV_CONTACT_PHONE, order.getId());
+        var requester = requester(order.getId());
+        form.requesterName = requester.name();
+        form.requesterOrganization = requester.organization();
+        form.requesterPhone = requester.phone();
+    }
+
+    public record Requester(String name, String organization, String phone) {
+    }
+
+    public Requester requester(String sampleId) {
+        var order = samples.get(sampleId);
+        var person = samples.getPersonRequester(order, tableIds.REQUESTOR_CONTACT_REQUESTER_TYPE_ID);
+        if (person == null)
+            person = samples.getPersonRequester(order);
+        String siteType = tableIds.REFERRING_ORG_TYPE_ID;
+        var organization = samples.getOrganizationRequester(order, siteType);
+        if (organization == null) {
+            siteType = tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID;
+            organization = samples.getOrganizationRequester(order, siteType);
+        }
+        String name = person == null ? ""
+                : java.util.stream.Stream.of(person.getFirstName(), person.getLastName())
+                        .filter(part -> !GenericValidator.isBlankOrNull(part)).map(String::trim)
+                        .collect(java.util.stream.Collectors.joining(" "));
+        String phone = person == null || GenericValidator.isBlankOrNull(person.getWorkPhone())
+                ? (organization == null ? null : sitePhoneForOrder(order, siteType, organization.getPhone()))
+                : person.getWorkPhone();
+        return new Requester(name.isEmpty() ? null : name,
+                organization == null ? null : organization.getOrganizationName(), phone);
+    }
+
+    /**
+     * The phone typed for the site on this order alone at order entry (OGC-1506
+     * FR-B8), otherwise the site's own.
+     */
+    private String sitePhoneForOrder(org.openelisglobal.sample.valueholder.Sample order, String siteType,
+            String sitesOwn) {
+        var siteLink = samples.getOrganizationSampleRequester(order, siteType);
+        return siteLink == null || GenericValidator.isBlankOrNull(siteLink.getContactPhone()) ? sitesOwn
+                : siteLink.getContactPhone();
     }
 
     @Transactional

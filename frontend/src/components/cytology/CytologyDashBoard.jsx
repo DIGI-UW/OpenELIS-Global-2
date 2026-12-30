@@ -347,7 +347,11 @@ function CytologyDashboard() {
   return (
     <>
       {notificationVisible === true ? <AlertDialog /> : ""}
-      {loading && <Loading description="Loading Dashboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
 
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
 
@@ -409,9 +413,9 @@ function CytologyDashboard() {
                 <SelectItem disabled value="placeholder" text="Status" />
                 <SelectItem text="All" value="All" />
                 <SelectItem text="In Progress" value="IN_PROGRESS" />
-                {statuses.map((status, index) => (
+                {statuses.map((status) => (
                   <SelectItem
-                    key={index}
+                    key={status.id}
                     text={programStatusLabel(
                       intl,
                       "cytology.status.",

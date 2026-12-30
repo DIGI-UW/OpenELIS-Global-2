@@ -46,20 +46,20 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
     private final MicroIsolateDAO isolateDAO;
     private final ResultService resultService;
     private final AlertService alertService;
-    @org.springframework.beans.factory.annotation.Autowired
-    private org.openelisglobal.observationhistory.service.ObservationHistoryService observations;
+    private final MicroCaseContextService context;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
 
     public MicroCriticalCommunicationServiceImpl(MicroCriticalCommunicationDAO communicationDAO, MicroCaseDAO caseDAO,
             MicroCaseActivityDAO activityDAO, MicroIsolateDAO isolateDAO, ResultService resultService,
-            AlertService alertService) {
+            AlertService alertService, MicroCaseContextService context) {
         this.communicationDAO = communicationDAO;
         this.caseDAO = caseDAO;
         this.activityDAO = activityDAO;
         this.isolateDAO = isolateDAO;
         this.resultService = resultService;
         this.alertService = alertService;
+        this.context = context;
     }
 
     @Override
@@ -80,12 +80,9 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
         MicroCase microCase = caseDAO.get(caseId)
                 .orElseThrow(() -> new IllegalArgumentException("Microbiology case not found"));
         if (microCase.getSiteId() != null) {
-            recipient = observations.getRawValueForSample(
-                    org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType.ENV_CONTACT_PERSON,
-                    microCase.getSampleId());
-            recipientContact = observations.getRawValueForSample(
-                    org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType.ENV_CONTACT_PHONE,
-                    microCase.getSampleId());
+            var requester = context.requester(microCase.getSampleId());
+            recipient = requester.name() == null ? requester.organization() : requester.name();
+            recipientContact = requester.phone();
             MicroCaseServiceImpl.requireText(recipientContact, "MICROBIOLOGY_REQUESTER_CONTACT_REQUIRED");
         }
         MicroCaseServiceImpl.requireText(recipient, "recipient");

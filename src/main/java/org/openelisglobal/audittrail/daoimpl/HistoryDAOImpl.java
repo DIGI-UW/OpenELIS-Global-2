@@ -1,8 +1,10 @@
 package org.openelisglobal.audittrail.daoimpl;
 
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.HibernateException;
 import org.hibernate.Session;
@@ -96,6 +98,110 @@ public class HistoryDAOImpl extends BaseDAOImpl<History, String> implements Hist
         } catch (HibernateException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in HistoryDAOImpl getSystemEventHistoryCount()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<History> getSystemEventHistory(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search, int page, int pageSize)
+            throws LIMSRuntimeException {
+        if (sysUserId != null && !sysUserId.isEmpty() && !GenericValidator.isInt(sysUserId)) {
+            return Collections.emptyList();
+        }
+        List<Map.Entry<String, String>> validTargets = sanitizeTargets(referenceTargets);
+        if (validTargets.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int safePage = Math.max(1, page);
+        int safePageSize = Math.max(1, pageSize);
+        long firstResult = (long) (safePage - 1) * safePageSize;
+        if (firstResult > Integer.MAX_VALUE) {
+            return Collections.emptyList();
+        }
+        try {
+            StringBuilder hql = new StringBuilder("from History h where 1=1");
+            appendTargetFilters(hql, validTargets);
+            appendFilters(hql, startDate, endDate, sysUserId, null, activity, search, null);
+            hql.append(" order by h.timestamp desc, h.id desc");
+
+            Query<History> query = entityManager.unwrap(Session.class).createQuery(hql.toString(), History.class);
+            setTargetParameters(query, validTargets);
+            setFilterParameters(query, startDate, endDate, sysUserId, null, activity, search, null);
+            query.setFirstResult((int) firstResult);
+            query.setMaxResults(safePageSize);
+            return query.list();
+        } catch (HibernateException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in HistoryDAOImpl getSystemEventHistory(targets)", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long getSystemEventHistoryCount(Timestamp startDate, Timestamp endDate, String sysUserId,
+            Map<String, String> referenceTargets, String activity, String search) throws LIMSRuntimeException {
+        if (sysUserId != null && !sysUserId.isEmpty() && !GenericValidator.isInt(sysUserId)) {
+            return 0L;
+        }
+        List<Map.Entry<String, String>> validTargets = sanitizeTargets(referenceTargets);
+        if (validTargets.isEmpty()) {
+            return 0L;
+        }
+        try {
+            StringBuilder hql = new StringBuilder("select count(*) from History h where 1=1");
+            appendTargetFilters(hql, validTargets);
+            appendFilters(hql, startDate, endDate, sysUserId, null, activity, search, null);
+
+            Query<Long> query = entityManager.unwrap(Session.class).createQuery(hql.toString(), Long.class);
+            setTargetParameters(query, validTargets);
+            setFilterParameters(query, startDate, endDate, sysUserId, null, activity, search, null);
+            Long count = query.uniqueResult();
+            return count != null ? count : 0L;
+        } catch (HibernateException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in HistoryDAOImpl getSystemEventHistoryCount(targets)", e);
+        }
+    }
+
+    private List<Map.Entry<String, String>> sanitizeTargets(Map<String, String> referenceTargets) {
+        if (referenceTargets == null || referenceTargets.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Map.Entry<String, String>> valid = new ArrayList<>();
+        for (Map.Entry<String, String> entry : referenceTargets.entrySet()) {
+            String refTableId = entry.getKey();
+            String refId = entry.getValue();
+            if (refTableId == null || refTableId.isEmpty() || !GenericValidator.isInt(refTableId)) {
+                continue;
+            }
+            if (refId == null || refId.isEmpty()) {
+                continue;
+            }
+            if ("h.referenceId".equals(referenceProperty(refId)) && !GenericValidator.isInt(refId)) {
+                continue;
+            }
+            valid.add(Map.entry(refTableId, refId));
+        }
+        return valid;
+    }
+
+    private void appendTargetFilters(StringBuilder hql, List<Map.Entry<String, String>> targets) {
+        hql.append(" and (");
+        for (int i = 0; i < targets.size(); i++) {
+            if (i > 0) {
+                hql.append(" or ");
+            }
+            hql.append("(h.referenceTable = :targetTable").append(i).append(" and ")
+                    .append(referenceProperty(targets.get(i).getValue())).append(" = :targetId").append(i).append(")");
+        }
+        hql.append(")");
+    }
+
+    private void setTargetParameters(Query<?> query, List<Map.Entry<String, String>> targets) {
+        for (int i = 0; i < targets.size(); i++) {
+            query.setParameter("targetTable" + i, targets.get(i).getKey());
+            query.setParameter("targetId" + i, targets.get(i).getValue());
         }
     }
 
