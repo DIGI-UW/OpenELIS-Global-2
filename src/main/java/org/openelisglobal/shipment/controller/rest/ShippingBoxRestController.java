@@ -567,6 +567,16 @@ public class ShippingBoxRestController extends BaseRestController {
         }
     }
 
+    @PutMapping("/{id}/confirm-delivery")
+    public ResponseEntity<?> confirmDelivery(@PathVariable Integer id, HttpServletRequest request) {
+        try {
+            ShippingBox box = shippingBoxService.confirmDelivery(id, Integer.valueOf(getSysUserId(request)));
+            return ResponseEntity.ok(convertToForm(box));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
+
     /**
      * Delete/Archive a box
      */

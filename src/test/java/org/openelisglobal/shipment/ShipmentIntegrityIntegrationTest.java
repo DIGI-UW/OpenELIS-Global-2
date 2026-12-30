@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.Before;
@@ -21,12 +22,14 @@ import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralStatus;
 import org.openelisglobal.shipment.dao.BoxSampleItemDAO;
 import org.openelisglobal.shipment.dao.ShippingBoxDAO;
+import org.openelisglobal.shipment.dto.ReferralTestDTO;
 import org.openelisglobal.shipment.service.BoxSampleItemService;
 import org.openelisglobal.shipment.service.ShipmentRefusal;
 import org.openelisglobal.shipment.service.ShippingBoxService;
 import org.openelisglobal.shipment.valueholder.BoxState;
 import org.openelisglobal.shipment.valueholder.ShippingBox;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
@@ -132,6 +135,52 @@ public class ShipmentIntegrityIntegrationTest extends BaseWebContextSensitiveTes
                 .andExpect(jsonPath("$.messageArgs.boxId").value(box.getBoxId()));
 
         assertEquals(BoxState.SENT, shippingBoxDAO.get(box.getId()).orElseThrow().getState());
+    }
+
+    @Test
+    public void aSampleReferredToTwoLabsShipsToTheBoxLabAndLeavesTheOtherReferralWaiting() {
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
+                + " referral_reason_id, referral_type_id, requester_name, status, canceled, referral_request_date,"
+                + " lastupdated, fhir_uuid) VALUES (90, 1, 2, 'Health Corporations Ltd', 1, 1, 'Doctor', 'DRAFT',"
+                + " false, now(), now(), '90909090-9090-4090-8090-909090909090')");
+        ShippingBox box = box(BoxState.DRAFT, false);
+
+        boxSampleItems.addSampleItemToBox(box.getId(), ITEM_REFERRED_TO_AFRICAN_HEALTH, ACTOR);
+        boxes.changeBoxState(box.getId(), BoxState.READY_TO_SEND, ACTOR);
+        boxes.changeBoxState(box.getId(), BoxState.SENT, ACTOR);
+
+        assertEquals(box.getId(), referrals.getReferralById("1").getAssignedBox().getId());
+        assertEquals(ReferralStatus.REQUESTED, referrals.getReferralById("1").getStatus());
+        assertNull(referrals.getReferralById("90").getAssignedBox());
+        assertEquals(ReferralStatus.DRAFT, referrals.getReferralById("90").getStatus());
+        assertEquals("the box lists only the referral it carries", List.of("1"),
+                boxSampleItems.getBoxSampleItemDTOsByShippingBoxId(box.getId()).get(0).getReferralTests().stream()
+                        .map(ReferralTestDTO::getReferralId).toList());
+    }
+
+    @Test
+    public void theSenderConfirmsDeliveryOfABoxItsDestinationNeverAcknowledged() throws Exception {
+        ShippingBox box = box(BoxState.SENT, false);
+
+        confirmDelivery(box).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("RECEIVED"));
+
+        assertEquals(BoxState.RECEIVED, shippingBoxDAO.get(box.getId()).orElseThrow().getState());
+    }
+
+    @Test
+    public void anInboundBoxIsNotConfirmedAsDelivered() throws Exception {
+        ShippingBox box = box(BoxState.IN_TRANSIT, true);
+
+        confirmDelivery(box).andExpect(status().isBadRequest());
+
+        assertEquals(BoxState.IN_TRANSIT, shippingBoxDAO.get(box.getId()).orElseThrow().getState());
+    }
+
+    private ResultActions confirmDelivery(ShippingBox box) throws Exception {
+        UserSessionData user = new UserSessionData();
+        user.setSytemUserId(ACTOR);
+        return mockMvc.perform(put("/rest/shipping-box/" + box.getId() + "/confirm-delivery")
+                .sessionAttr(IActionConstants.USER_SESSION_DATA, user));
     }
 
     @Test

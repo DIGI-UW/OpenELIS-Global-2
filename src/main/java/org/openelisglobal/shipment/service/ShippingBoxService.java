@@ -126,6 +126,8 @@ public interface ShippingBoxService {
 
     ShippingBox receiveBox(Integer id, Integer systemUserId);
 
+    ShippingBox confirmDelivery(Integer id, Integer systemUserId);
+
     /**
      * Mark box as ready to send (validates the box holds at least one item of
      * contents — a patient sample item or EQA panel material)

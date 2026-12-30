@@ -369,6 +369,16 @@ public class ShippingBoxServiceImpl implements ShippingBoxService {
         return changeBoxState(id, BoxState.RECEIVED, systemUserId);
     }
 
+    @Override
+    public ShippingBox confirmDelivery(Integer id, Integer systemUserId) {
+        ShippingBox box = shippingBoxDAO.get(id)
+                .orElseThrow(() -> new IllegalArgumentException("Box not found with ID: " + id));
+        if (Boolean.TRUE.equals(box.getInbound()) || box.getEqaCycleId() != null) {
+            throw new IllegalStateException("Only a referral box this laboratory sent is confirmed as delivered");
+        }
+        return changeBoxState(id, BoxState.RECEIVED, systemUserId);
+    }
+
     // Sending the box dispatches its DRAFT referrals (DRAFT -> REQUESTED) using the
     // send time as handoff. Filter to DRAFT so the transition guard never throws
     // and

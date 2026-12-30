@@ -42,6 +42,17 @@ import BoxDetails from "../BoxDetails";
 
 const BOX = { id: 11, boxId: "BOX-2026-0002", state: "READY_TO_SEND" };
 
+const openBox = (box) => {
+  getFromOpenElisServerV2.mockImplementation((url) =>
+    Promise.resolve(url === `/rest/shipping-box/${BOX.id}` ? box : []),
+  );
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <BoxDetails />
+    </IntlProvider>,
+  );
+};
+
 describe("BoxDetails: a box the server will not send", () => {
   beforeEach(() => {
     getFromOpenElisServerV2.mockReset();
@@ -87,5 +98,52 @@ describe("BoxDetails: a box the server will not send", () => {
         }),
       ),
     );
+  });
+
+  it("goes back to draft, where its samples can be taken out", async () => {
+    openBox(BOX);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Back to Draft" }),
+    );
+
+    expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/shipping-box/11/state?newState=DRAFT",
+      null,
+      expect.any(Function),
+    );
+  });
+});
+
+describe("BoxDetails: a sent box whose destination never answers", () => {
+  beforeEach(() => {
+    getFromOpenElisServerV2.mockReset();
+    putToOpenElisServerFullResponse.mockReset();
+  });
+
+  it("lets the sender confirm the delivery", async () => {
+    openBox({ ...BOX, state: "SENT", inbound: false });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Confirm Delivery" }),
+    );
+    const dialog = screen.getByRole("dialog", { name: "Confirm Delivery" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+
+    expect(putToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/shipping-box/11/confirm-delivery",
+      null,
+      expect.any(Function),
+    );
+  });
+
+  it.each([
+    ["an inbound box", { inbound: true }],
+    ["an EQA box", { inbound: false, eqaCycleId: 5 }],
+  ])("does not offer it for %s", async (_, fields) => {
+    openBox({ ...BOX, state: "SENT", ...fields });
+    await screen.findByRole("button", { name: /Resend Manifest/ });
+
+    expect(
+      screen.queryByRole("button", { name: "Confirm Delivery" }),
+    ).not.toBeInTheDocument();
   });
 });
