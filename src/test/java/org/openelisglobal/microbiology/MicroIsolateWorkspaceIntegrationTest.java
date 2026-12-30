@@ -795,19 +795,45 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         sampleItems.update(source);
         receivedService.receive(c.getId(), source, writer);
         String picked = pick();
+        String strain = UUID.randomUUID().toString();
         var origin = senderDetails();
         origin.reportedOrganismId = null;
-        origin.reportedOrganismText = "E.coli";
+        origin.reportedOrganismText = "E.coli " + strain;
         workspace.act(c.getId(), picked, "received-origin", origin, writer);
         reload();
         workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
         assertTrue(reload().isolates.getFirst().mismatch());
 
-        String ecoli = fixtures.createOrganism("Escherichia coli " + UUID.randomUUID(), "Enterobacterales", null)
-                .getId();
+        String ecoli = fixtures.createOrganism("Escherichia coli " + strain, "Enterobacterales", null).getId();
         workspace.act(c.getId(), picked, "reidentify", identification(picked, ecoli), validator);
 
         assertFalse(reload().isolates.getFirst().mismatch());
+    }
+
+    @Test
+    public void aSenderWhoReportedAnotherSerovarIsAMismatchUntilAValidatorAcknowledgesIt() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
+        String strain = UUID.randomUUID().toString();
+        var origin = senderDetails();
+        origin.reportedOrganismId = null;
+        origin.reportedOrganismText = "Salmonella enterica serovar Paratyphi A " + strain;
+        workspace.act(c.getId(), picked, "received-origin", origin, writer);
+        reload();
+        String typhi = fixtures.createOrganism("Salmonella enterica serovar Typhi " + strain, "Enterobacterales", null)
+                .getId();
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, typhi), writer);
+
+        assertTrue(reload().isolates.getFirst().mismatch());
+        assertTrue(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
+        var ack = identification(picked, typhi);
+        ack.reason = "Sender result reviewed";
+        workspace.act(c.getId(), picked, "acknowledge", ack, validator);
+        assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
     }
 
     @Test

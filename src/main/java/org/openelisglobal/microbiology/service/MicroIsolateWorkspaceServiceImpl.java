@@ -541,7 +541,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             return false;
         if (i.getReportedOrganismId() != null)
             return !i.getReportedOrganismId().equals(i.getOrganismId());
-        return trim(i.getReportedOrganismText()) != null && discrepancies.organism(i) != null;
+        return trim(i.getReportedOrganismText()) != null && discrepancies.differs(i);
     }
 
     private String reportedName(MicroIsolate i) {
