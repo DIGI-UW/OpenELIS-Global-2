@@ -26,7 +26,7 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
 
     public enum AccessionFormat {
         MAIN, GENERAL, SITEYEARNUM, PROGRAMNUM, YEARNUM_SIX, YEARNUM_DASH_SEVEN, YEARNUM_SEVEN, UNFORMATTED, ALT_YEAR,
-        ALPHANUM
+        ALPHANUM, CUSTOM
     }
 
     private AccessionFormat mainAccessionFormat;
@@ -45,6 +45,11 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
                 if (!mainGeneratorSet) {
                     mainGenerator = getAlphanumValidator();
                     mainAccessionFormat = AccessionFormat.ALPHANUM;
+                }
+            } else if (accessionFormat.equals(AccessionFormat.CUSTOM.name())) {
+                if (!mainGeneratorSet) {
+                    mainGenerator = getTemplateValidator();
+                    mainAccessionFormat = AccessionFormat.CUSTOM;
                 }
             } else if (accessionFormat.equals(AccessionFormat.SITEYEARNUM.name())) {
                 if (!mainGeneratorSet) {
@@ -95,6 +100,8 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
             return getAllActiveValidator();
         case ALPHANUM:
             return getAlphanumValidator();
+        case CUSTOM:
+            return getTemplateValidator();
         case SITEYEARNUM:
             return getSiteYearValidator();
         case PROGRAMNUM:
@@ -124,6 +131,8 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
             return getConfiguredMainGenerator();
         case ALPHANUM:
             return getAlphanumValidator();
+        case CUSTOM:
+            return getTemplateValidator();
         case SITEYEARNUM:
             return getSiteYearValidator();
         case PROGRAMNUM:
@@ -156,6 +165,20 @@ public class AccessionNumberValidatorFactory implements ConfigurationListener {
 
     private IAccessionNumberGenerator getAlphanumValidator() {
         return new AlphanumAccessionValidator();
+    }
+
+    /**
+     * @throws LIMSInvalidConfigurationException when the stored template is not
+     *                                           valid
+     */
+    private IAccessionNumberGenerator getTemplateValidator() throws LIMSInvalidConfigurationException {
+        String template = ConfigurationProperties.getInstance().getPropertyValue(Property.LAB_NUMBER_TEMPLATE);
+        String error = LabNumberTemplateEngine.validateTemplate(template);
+        if (error != null) {
+            throw new LIMSInvalidConfigurationException(
+                    "AccessionNumberValidatorFactory: CUSTOM lab number template is invalid: " + error);
+        }
+        return new TemplateAccessionValidator();
     }
 
     private IAccessionNumberGenerator getSiteYearValidator() {

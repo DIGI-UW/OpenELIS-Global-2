@@ -30,7 +30,11 @@ import org.openelisglobal.resultvalidation.form.ValidationPagingForm;
 import org.openelisglobal.spring.util.SpringContext;
 
 public class ResultValidationPaging {
-    private PagingUtility<List<AnalysisItem>> paging = new PagingUtility<>();
+
+    public static final String RESULT_VALIDATION_SESSION_CACHE = "ResultValidationSessionCache";
+    static final String RESULT_VALIDATION_MAPPING_SESSION_CACHE = "ResultValidationPageMappingSessionCache";
+    private PagingUtility<List<AnalysisItem>> paging = new PagingUtility<>(RESULT_VALIDATION_SESSION_CACHE,
+            RESULT_VALIDATION_MAPPING_SESSION_CACHE);
     private static AnalysisItemPageHelper pagingHelper = new AnalysisItemPageHelper();
 
     public void setDatabaseResults(HttpServletRequest request, ValidationPagingForm form,
@@ -75,6 +79,10 @@ public class ResultValidationPaging {
         PagingBean bean = form.getPaging();
 
         paging.updatePagedResults(request.getSession(), clientAnalysis, bean, pagingHelper);
+    }
+
+    public List<List<AnalysisItem>> getLoadedPages(HttpServletRequest request) {
+        return paging.getLoadedPages(request.getSession());
     }
 
     public List<AnalysisItem> getResults(HttpServletRequest request) {

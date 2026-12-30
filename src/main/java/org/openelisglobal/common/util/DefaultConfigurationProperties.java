@@ -389,6 +389,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.CONTACT_TRACING, "false");
         properties.setPropertyValue(Property.ALPHANUM_ACCESSION_PREFIX, "");
         properties.setPropertyValue(Property.USE_ALPHANUM_ACCESSION_PREFIX, "false");
+        properties.setPropertyValue(Property.LAB_NUMBER_TEMPLATE, "");
         properties.setPropertyValue(Property.REQUIRE_LAB_UNIT_AT_LOGIN, "false");
         properties.setPropertyValue(Property.ENABLE_CLIENT_REGISTRY, "false");
         properties.setPropertyValue(Property.BAR_CODE_TYPE, "BARCODE");
