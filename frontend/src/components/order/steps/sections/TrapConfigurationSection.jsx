@@ -77,12 +77,16 @@ const TrapConfigurationSection = ({
         getFromOpenElisServer(
           `/rest/admin/vector/trap-types?sampleTypeId=${sampleTypeId}`,
           (response) => {
-            if (mounted.current) {
-              setTrapTypesBySampleType((known) => ({
-                ...known,
-                [sampleTypeId]: Array.isArray(response) ? response : [],
-              }));
+            if (!mounted.current) {
+              return;
             }
+            if (!Array.isArray(response)) {
+              requested.current.delete(sampleTypeId);
+            }
+            setTrapTypesBySampleType((known) => ({
+              ...known,
+              [sampleTypeId]: Array.isArray(response) ? response : null,
+            }));
           },
         );
       });
@@ -118,12 +122,19 @@ const TrapConfigurationSection = ({
   const listsLoaded = sampleTypeIds.every(
     (sampleTypeId) => trapTypesBySampleType[sampleTypeId] !== undefined,
   );
-  const offered = trapTypes.some(
-    (trapType) => String(trapType.id) === storedTrapTypeId,
+  const listsFailed = sampleTypeIds.some(
+    (sampleTypeId) => trapTypesBySampleType[sampleTypeId] === null,
   );
+  const offeredBy = (ids) =>
+    ids.some((sampleTypeId) =>
+      (trapTypesBySampleType[sampleTypeId] || []).some(
+        (trapType) => String(trapType.id) === storedTrapTypeId,
+      ),
+    );
+  const offered = offeredBy(sampleTypeIds);
   const [storedTrapType, setStoredTrapType] = useState(null);
   const lastSampleTypeIds = useRef([]);
-  const recheckTrapType = useRef(false);
+  const recheckFrom = useRef(null);
 
   useEffect(() => {
     if (sampleTypeIds.length === 0) {
@@ -131,27 +142,32 @@ const TrapConfigurationSection = ({
     }
     const before = lastSampleTypeIds.current;
     lastSampleTypeIds.current = sampleTypeIds;
-    if (before.length > 0 && before.join() !== sampleTypeIds.join()) {
-      recheckTrapType.current = true;
+    if (
+      before.length > 0 &&
+      before.join() !== sampleTypeIds.join() &&
+      recheckFrom.current === null
+    ) {
+      recheckFrom.current = before;
     }
   }, [sampleTypeIds]);
 
   useEffect(() => {
-    if (!recheckTrapType.current || !listsLoaded) {
+    if (recheckFrom.current === null || !listsLoaded) {
       return;
     }
-    recheckTrapType.current = false;
-    if (storedTrapTypeId && !offered) {
+    const before = recheckFrom.current;
+    recheckFrom.current = null;
+    if (storedTrapTypeId && !listsFailed && !offered && offeredBy(before)) {
       setField("vecTrapTypeId", "");
     }
-  }, [sampleTypeIds, listsLoaded, offered, storedTrapTypeId]);
+  }, [sampleTypeIds, listsLoaded, listsFailed, offered, storedTrapTypeId]);
 
   useEffect(() => {
     if (
       !storedTrapTypeId ||
       !listsLoaded ||
       offered ||
-      recheckTrapType.current ||
+      recheckFrom.current !== null ||
       String(storedTrapType?.id) === storedTrapTypeId
     ) {
       return;
@@ -238,16 +254,24 @@ const TrapConfigurationSection = ({
             })}
             value={fields.vecTrapTypeId || ""}
             disabled={isReadOnly || sampleTypeIds.length === 0}
+            warn={listsFailed}
+            warnText={intl.formatMessage({
+              id: "vector.collectionLot.trapType.loadFailed",
+            })}
             onChange={(event) => setField("vecTrapTypeId", event.target.value)}
           >
             <SelectItem value="" text="" />
             {notOfferedTrapType && (
               <SelectItem
                 value={storedTrapTypeId}
-                text={intl.formatMessage(
-                  { id: "vector.collectionLot.trapType.notOffered" },
-                  { name: notOfferedTrapType.name },
-                )}
+                text={
+                  listsFailed
+                    ? notOfferedTrapType.name
+                    : intl.formatMessage(
+                        { id: "vector.collectionLot.trapType.notOffered" },
+                        { name: notOfferedTrapType.name },
+                      )
+                }
               />
             )}
             {trapTypes.map((trapType) => (

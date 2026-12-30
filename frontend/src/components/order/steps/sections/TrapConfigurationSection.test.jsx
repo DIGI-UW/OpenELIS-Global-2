@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
@@ -32,7 +32,9 @@ const Harness = ({ samples, fields = {}, isReadOnly = false }) => {
   const [orderData, setOrderData] = useState({
     sampleOrderItems: { environmentalFields: fields },
   });
-  latest = orderData.sampleOrderItems.environmentalFields;
+  useEffect(() => {
+    latest = orderData.sampleOrderItems.environmentalFields;
+  });
   return (
     <TrapConfigurationSection
       orderData={orderData}
@@ -133,6 +135,97 @@ describe("TrapConfigurationSection (OGC-777)", () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText("Trap Type")).toHaveValue("7");
     expect(latest.vecTrapTypeId).toBe("7");
+  });
+
+  it("keeps a recorded trap type the earlier sample types did not offer either", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/admin/vector/trap-types/7") {
+        callback({ id: 7, name: "Old CDC trap", active: false });
+        return;
+      }
+      const sampleTypeId = new URL(url, "http://x").searchParams.get(
+        "sampleTypeId",
+      );
+      callback(TRAP_TYPES[sampleTypeId] || []);
+    });
+    const fields = { vecTrapTypeId: "7" };
+    const { rerender } = renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields,
+    });
+    expect(
+      await screen.findByText("Old CDC trap (no longer offered)"),
+    ).toBeInTheDocument();
+
+    rerender(
+      sectionTree({
+        samples: [{ sampleTypeId: "M" }, { sampleTypeId: "L" }],
+        fields,
+      }),
+    );
+    expect(await screen.findByText("Ovitrap")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(latest.vecTrapTypeId).toBe("7");
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("7");
+    expect(
+      screen.getByText("Old CDC trap (no longer offered)"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the recorded trap type, named plainly, when the trap list cannot load", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/admin/vector/trap-types/1") {
+        callback({ id: 1, name: "BG-Sentinel", active: true });
+        return;
+      }
+      callback(undefined);
+    });
+
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecTrapTypeId: "1" },
+    });
+
+    expect(
+      await screen.findByText(
+        "The trap type list could not be loaded. The recorded trap type is kept.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("BG-Sentinel")).toBeInTheDocument();
+    expect(screen.queryByText(/no longer offered/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("1");
+    expect(latest.vecTrapTypeId).toBe("1");
+  });
+
+  it("keeps the recorded trap type when the new sample type's list cannot load", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/admin/vector/trap-types/1") {
+        callback({ id: 1, name: "BG-Sentinel", active: true });
+        return;
+      }
+      const sampleTypeId = new URL(url, "http://x").searchParams.get(
+        "sampleTypeId",
+      );
+      callback(sampleTypeId === "M" ? TRAP_TYPES.M : undefined);
+    });
+    const fields = { vecTrapTypeId: "1" };
+    const { rerender } = renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields,
+    });
+    expect(await screen.findByText("BG-Sentinel")).toBeInTheDocument();
+
+    rerender(sectionTree({ samples: [{ sampleTypeId: "L" }], fields }));
+    expect(
+      await screen.findByText(
+        "The trap type list could not be loaded. The recorded trap type is kept.",
+      ),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(latest.vecTrapTypeId).toBe("1");
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("1");
   });
 
   it("asks the trap type only once a sample type is chosen", () => {
