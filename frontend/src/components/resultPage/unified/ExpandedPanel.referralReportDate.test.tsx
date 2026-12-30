@@ -13,7 +13,6 @@ vi.mock("../../nonconform/common/InlineNceForm", () => ({
   default: () => <div data-testid="inline-nce-form" />,
 }));
 
-// eslint-disable-next-line import/first
 import ExpandedPanel from "./ExpandedPanel";
 
 /**

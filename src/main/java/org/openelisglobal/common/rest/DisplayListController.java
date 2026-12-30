@@ -349,15 +349,8 @@ public class DisplayListController extends BaseRestController {
     @GetMapping(value = "configuration-properties", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     private Map<String, Object> getConfigurationProperties() {
-        SiteInformation DEFAULT_SITE_INFORATION = new SiteInformation();
-        String DEFAULT_REGEX = "0-9a-z .'_@-";
-        DEFAULT_SITE_INFORATION.setValue(DEFAULT_REGEX);
-        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "firstNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
-        String LAST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "lastNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
+        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.FIRST_NAME)) + "]*$";
+        String LAST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.LAST_NAME)) + "]*$";
         Map<String, Object> configs = getOpenConfigurationProperties();
 
         configs.put(Property.allowResultRejection.toString(),
@@ -522,6 +515,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.GPS_ENABLED));
         configs.put(Property.PATIENT_GPS_CAPTURE_ENABLED.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_GPS_CAPTURE_ENABLED));
+        configs.put(Property.PATIENT_IMAGE_UPLOAD_ENABLED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_IMAGE_UPLOAD_ENABLED));
         configs.put(Property.GPS_ACCURACY_METERS.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.GPS_ACCURACY_METERS));
         configs.put(Property.GPS_TIMEOUT_SECONDS.toString(),

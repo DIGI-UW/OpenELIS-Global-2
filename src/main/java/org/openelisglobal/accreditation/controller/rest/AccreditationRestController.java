@@ -5,6 +5,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URLConnection;
 import java.util.List;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.accreditation.dto.AccreditationSummary;
 import org.openelisglobal.accreditation.dto.AccreditingBodyView;
 import org.openelisglobal.accreditation.dto.EqaCoverageView;
@@ -117,7 +118,12 @@ public class AccreditationRestController extends BaseRestController {
     @GetMapping(value = "/logo/{imageId}")
     @PreAuthorize(QaPermissions.VIEW_QMS)
     public ResponseEntity<byte[]> logo(@PathVariable String imageId) {
-        Image image = imageService.get(imageId);
+        Image image;
+        try {
+            image = imageService.get(imageId);
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
         if (image == null || image.getImage() == null) {
             return ResponseEntity.notFound().build();
         }
