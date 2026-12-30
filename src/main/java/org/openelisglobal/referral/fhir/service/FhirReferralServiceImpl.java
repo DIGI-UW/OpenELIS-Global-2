@@ -1,5 +1,6 @@
 package org.openelisglobal.referral.fhir.service;
 
+import ca.uhn.fhir.rest.client.exceptions.FhirClientConnectionException;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -10,6 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.Annotation;
@@ -69,6 +74,7 @@ import org.openelisglobal.referral.service.ReferralSetService;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
 import org.openelisglobal.referral.valueholder.ReferralSet;
+import org.openelisglobal.referral.valueholder.ReferralStatus;
 import org.openelisglobal.reports.service.DocumentTrackService;
 import org.openelisglobal.reports.service.DocumentTypeService;
 import org.openelisglobal.reports.valueholder.DocumentTrack;
@@ -96,6 +102,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class FhirReferralServiceImpl implements FhirReferralService {
+
+    private static final long ORDER_REPLAY_TIMEOUT_SECONDS = 60;
 
     @Autowired
     private ReferenceTablesService referenceTablesService;
@@ -186,6 +194,96 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     @Override
     @Transactional
     public Bundle referAnalysisesToOrganization(Referral referral) throws FhirLocalPersistingException {
+        return deliver(referral).orElseGet(Bundle::new);
+    }
+
+    @Override
+    @Transactional
+    public boolean sendReferral(Referral referral) {
+        boolean delivered;
+        try {
+            delivered = deliver(referral).isPresent();
+        } catch (FhirLocalPersistingException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "sendReferral",
+                    "the FHIR store did not take referral " + referral.getId() + ": it is kept as not sent");
+            LogEvent.logError(e);
+            delivered = false;
+        }
+        if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
+            return true;
+        }
+        referralService.markFhirSendPending(referral.getId(), !delivered);
+        referral.setFhirSendPending(!delivered);
+        return delivered;
+    }
+
+    @Override
+    @Transactional
+    public boolean resendReferral(String referralId) {
+        Referral referral = referralService.getReferralById(referralId);
+        if (referral == null) {
+            throw new IllegalArgumentException("Referral not found: " + referralId);
+        }
+        if (referral.getStatus() != ReferralStatus.REQUESTED || !Boolean.TRUE.equals(referral.getFhirSendPending())) {
+            throw new IllegalStateException("Referral " + referralId + " is not waiting to be sent");
+        }
+        writeOrderAgainIfMissing(referral);
+        return sendReferral(referral);
+    }
+
+    /**
+     * A clinical referral's Task names the order's patient even when the store's
+     * patient search found none: a store may answer from a search cached before the
+     * patient was written (HAPI keeps identical searches for a minute, and a
+     * re-send writes the order just before). The patient is the one the order
+     * writes, under its own id; a store that truly lacks it refuses the bundle, and
+     * the referral stays not sent.
+     */
+    private void nameThePatientTheStoreDidNotFind(Task task,
+            org.openelisglobal.patient.valueholder.Patient localPatient) {
+        if (task.hasFor() || localPatient == null || localPatient.getFhirUuid() == null) {
+            return;
+        }
+        task.setFor(fhirTransformService.createReferenceFor(ResourceType.Patient, localPatient.getFhirUuidAsString()));
+    }
+
+    /**
+     * An order entered while the FHIR store could not be reached never got there,
+     * and the store refuses a referral that points at its patient, specimen and
+     * requests. When the store does not hold the referred analysis's
+     * ServiceRequest, the order's resources are written again first (the same
+     * replay as the administrator's FHIR replay). A store that cannot be reached,
+     * or a replay that fails, is logged and left to the send that follows.
+     */
+    private void writeOrderAgainIfMissing(Referral referral) {
+        Analysis analysis = referral.getAnalysis();
+        if (analysis == null || analysis.getFhirUuid() == null || analysis.getSampleItem() == null
+                || analysis.getSampleItem().getSample() == null) {
+            return;
+        }
+        String sampleId = analysis.getSampleItem().getSample().getId();
+        try {
+            if (fhirPersistanceService.getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString()).isPresent()) {
+                return;
+            }
+            Future<Bundle> replay = fhirTransformService.transformPersistObjectsUnderSamples(List.of(sampleId));
+            if (replay != null) {
+                replay.get(ORDER_REPLAY_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException | FhirLocalPersistingException | ExecutionException | TimeoutException e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "resendReferral", "the order of referral "
+                    + referral.getId() + " could not be written to the FHIR store again: " + e.getMessage());
+        }
+    }
+
+    /**
+     * The referral's Task and the resources it points at, written to the FHIR
+     * store; empty when they were not written because the reference laboratory
+     * could not be resolved there (no store, or one that could not be reached).
+     */
+    private Optional<Bundle> deliver(Referral referral) throws FhirLocalPersistingException {
         String referralOrganizationId = referral.getOrganization().getId();
         String sampleId = referral.getAnalysis().getSampleItem().getSample().getId();
         String analysisId = referral.getAnalysis().getId();
@@ -194,10 +292,17 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                 .get(referralOrganizationId);
         Organization fhirOrg = getFhirOrganization(referralOrganization);
         if (fhirOrg == null) {
-            LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
-                    "no fhir organization provided");
-            // organization doesn't exist as fhir organization, cannot refer automatically
-            return new Bundle();
+            if (StringUtils.isBlank(fhirConfig.getLocalFhirStorePath())) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR store is configured: referral " + referral.getId() + " to "
+                                + referralOrganization.getOrganizationName() + " is saved but not sent electronically");
+            } else {
+                LogEvent.logError(this.getClass().getSimpleName(), "referAnalysisesToOrganization",
+                        "no FHIR Organization for reference laboratory " + referralOrganization.getOrganizationName()
+                                + " (not in the FHIR store, or the store could not be reached): referral "
+                                + referral.getId() + " is saved but not sent electronically");
+            }
+            return Optional.empty();
         }
         Map<String, Resource> updateResources = new HashMap<>();
         Sample sample = sampleService.get(sampleId);
@@ -238,6 +343,7 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         Task task = createReferralTask(fhirOrg, fhirPatient, serviceRequest, requester, sample);
         task.setId(referral.getFhirUuidAsString());
+        nameThePatientTheStoreDidNotFind(task, localPatient);
         if (requester.isPresent()) {
             updateResources.put(requester.get().getIdElement().getIdPart(), requester.get());
         }
@@ -250,7 +356,7 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             updateResources.put(specimen.getIdElement().getIdPart(), specimen);
         }
 
-        return fhirPersistanceService.updateFhirResourcesInFhirStore(updateResources);
+        return Optional.of(fhirPersistanceService.updateFhirResourcesInFhirStore(updateResources));
     }
 
     @Override
@@ -473,11 +579,23 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         resources.put(resource.getResourceType().name() + "/" + resource.getIdElement().getIdPart(), resource);
     }
 
+    /**
+     * The reference laboratory's FHIR Organization. It is resolved on the
+     * organization's own uuid first: the receiving lab polls for Tasks owned by
+     * that uuid, so a resource found by name alone, an older one created under some
+     * other id, would address the referral to a lab that is not listening
+     * (OGC-1188). When neither lookup finds it, it is created and read back.
+     *
+     * <p>
+     * Best-effort: a missing or unreachable Organization is answered with null, not
+     * an error, and the Task build tolerates a null owner. A create that failed
+     * because the store could not be reached is not followed by more lookups: they
+     * could only fail the same way, and against a store that does not answer each
+     * one waits for its timeout (OGC-1750). Any other failed create is still read
+     * back, as the store may hold the Organization after all: written before a
+     * gateway answered with an error, or created by a concurrent save.
+     */
     private Organization getFhirOrganization(org.openelisglobal.organization.valueholder.Organization organization) {
-        // Resolve on the organization's own uuid first. The receiving lab polls for
-        // Tasks owned by that uuid, so a resource found by name alone — an older one
-        // created under some other id — would address the referral to a lab that is
-        // not listening (OGC-1188).
         Optional<Organization> fhiOrganization = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         if (fhiOrganization.isEmpty()) {
@@ -485,26 +603,37 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
         if (fhiOrganization.isPresent()) {
             return fhiOrganization.get();
-        } else {
-            try {
-                Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
-                fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
-            } catch (FhirTransformationException e) {
-                // TODO Auto-generated catch block
-                LogEvent.logError(e.getMessage(), e);
-            } catch (FhirPersistanceException e) {
-                // TODO Auto-generated catch block
-                LogEvent.logError(e.getMessage(), e);
+        }
+        try {
+            Organization fhirOrg = fhirTransformService.transformToFhirOrganization(organization);
+            fhirPersistanceService.createFhirResourceInFhirStore(fhirOrg);
+        } catch (FhirTransformationException e) {
+            LogEvent.logError(e.getMessage(), e);
+        } catch (FhirPersistanceException e) {
+            LogEvent.logError(e.getMessage(), e);
+            if (storeUnreachable(e)) {
+                return null;
             }
         }
 
-        // Best-effort: a missing/unreachable FHIR Organization degrades to a null
-        // owner reference rather than throwing — the Task/SR build tolerates a null
-        // org.
         Optional<Organization> created = organization.getFhirUuid() == null ? Optional.empty()
                 : fhirPersistanceService.getFhirOrganizationByUuid(organization.getFhirUuidAsString());
         return created.orElseGet(() -> fhirPersistanceService
                 .getFhirOrganizationByName(organization.getOrganizationName()).orElse(null));
+    }
+
+    /**
+     * Whether a store call failed because the store could not be reached (refused,
+     * unknown host, timed out), which HAPI reports as a
+     * {@link FhirClientConnectionException}, rather than answered with an error.
+     */
+    private static boolean storeUnreachable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof FhirClientConnectionException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -17,7 +17,7 @@ import { serverOrderDates } from "../../../helpers/seed-tat-data";
  *
  * UI behavior of the consent component (Accordion render, Tag visibility,
  * checkbox toggle reveals reference field) is covered by:
- *   - Component-level visual verification on /SamplePatientEntry below
+ *   - The Prepare Samples check below, which shows a saved consent
  *   - Backend unit test SampleOrderItemValidationTest (already shipped) for
  *     the @Pattern + @Size annotations driving these messages
  *
@@ -187,8 +187,9 @@ async function postOrder(
     consentRecordedBy?: string;
   },
 ): Promise<PostResult> {
-  // Navigate so the browser context has a CSRF token + JSESSIONID for SamplePatientEntry.
-  await page.goto("/SamplePatientEntry", {
+  // Open the app so the browser context has a CSRF token + JSESSIONID. The
+  // home page, not an order form: an order form generates a lab number.
+  await page.goto("/", {
     waitUntil: "domcontentloaded",
     timeout: 15_000,
   });
@@ -388,61 +389,44 @@ test.describe("OGC-557 — informed consent (API-driven)", () => {
   });
 });
 
-// ─── UI smoke test ──────────────────────────────────────────────────────────
+// ─── UI check ───────────────────────────────────────────────────────────────
 
-test.describe("OGC-557 — UI smoke", () => {
-  test("SamplePatientEntry page loads and consent component imports resolve", async ({
+test.describe("OGC-557: UI", () => {
+  test("Prepare Samples shows the consent saved with the order", async ({
     page,
   }) => {
-    // Smoke test: just verify the page loads without errors. Catches regressions
-    // where renamed imports or dropped components break the bundle.
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
-
-    await page.goto("/SamplePatientEntry", {
-      waitUntil: "domcontentloaded",
-      timeout: 15_000,
+    const result = await postOrder(page, {
+      consentGiven: true,
+      consentFormReference: "CF-2026-00557",
     });
+    expect(result.ok, formatErr("UI", result)).toBe(true);
+    const labNo = (result.parsed as { sampleOrderItems?: { labNo?: string } })
+      ?.sampleOrderItems?.labNo;
+    expect(labNo, "saved lab number").toBeTruthy();
 
-    // Wait for the patient search tab — proves React rendered the page.
-    await expect(
-      page.locator('[data-cy="searchPatientTabButton"]'),
-    ).toBeVisible({ timeout: LONG_TIMEOUT });
-
-    // No JS errors during render
+    await page.goto(
+      `/order/clinical/collect?labNumber=${encodeURIComponent(labNo!)}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const consent = page.locator("#consent-section");
+    await expect(consent).toContainText(/Informed Consent/i, {
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(consent.locator("#consentGiven")).toBeChecked({
+      timeout: UI_TIMEOUT,
+    });
+    await expect(consent.locator("#consentFormReference")).toHaveValue(
+      "CF-2026-00557",
+    );
     expect(
       errors,
-      `Page errors during SamplePatientEntry load:\n${errors.join("\n")}`,
+      `Page errors on Prepare Samples:\n${errors.join("\n")}`,
     ).toHaveLength(0);
-  });
-
-  test("OrderCollect route renders ConsentAccordionSection if reachable", async ({
-    page,
-  }) => {
-    // The newer order-workflow may not be reachable from the main menu in all
-    // deployments. Skip gracefully if so. When reachable, assert the Accordion
-    // renders.
-    const response = await page.goto("/order/collect", {
-      waitUntil: "domcontentloaded",
-    });
-    if (!response || response.status() >= 400) {
-      test.skip(true, "OrderCollect route unavailable in this deployment");
-      return;
-    }
-
-    const accordionTitle = page.getByText(/informed consent/i).first();
-    if ((await accordionTitle.count()) === 0) {
-      test.skip(
-        true,
-        "ConsentAccordionSection not rendered without an active order context",
-      );
-      return;
-    }
-    await expect(accordionTitle).toBeVisible({ timeout: UI_TIMEOUT });
   });
 });
 
 // Reference unused timeout symbols to keep the import surface small but
 // available for follow-up specs.
 void SHORT_TIMEOUT;
-void UI_TIMEOUT;

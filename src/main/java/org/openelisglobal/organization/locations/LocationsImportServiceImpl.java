@@ -58,6 +58,7 @@ import org.openelisglobal.organization.locations.LocationsImportApi.Plan;
 import org.openelisglobal.organization.locations.LocationsImportApi.PlanRow;
 import org.openelisglobal.organization.locations.LocationsImportApi.RecentRun;
 import org.openelisglobal.organization.locations.LocationsImportApi.Scope;
+import org.openelisglobal.organization.locations.LocationsImportContext.PendingAreas;
 import org.openelisglobal.organization.service.OrganizationChangeService;
 import org.openelisglobal.organization.service.OrganizationChangeService.FieldChange;
 import org.openelisglobal.organization.service.OrganizationIdentifierService;
@@ -83,11 +84,12 @@ public class LocationsImportServiceImpl implements LocationsImportService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ADDRESS_DOMAIN = "address-hierarchy";
+    private static final String SUPERVISING = LocationsImportApi.COLUMN_SUPERVISING_FACILITY;
     private static final String[] BASE_COLUMNS = { "type", "code", "name", "shortName", "parentCode", "parentName",
-            "parentType", "active", "streetAddress", "city", "state", "zipCode", "gpsLatitude", "gpsLongitude",
-            "contactName", "phone", "email", "internetAddress", "category", "ownership", "serviceType", "siteType",
-            "subtype", "environmentalZone", "description", "approvalStatus", "accreditationBody", "accreditationNumber",
-            "accreditationExpiry", "lastReviewDate", "nextReviewDue", "fhirId" };
+            "parentType", SUPERVISING, "active", "streetAddress", "city", "state", "zipCode", "gpsLatitude",
+            "gpsLongitude", "contactName", "phone", "email", "internetAddress", "category", "ownership", "serviceType",
+            "siteType", "subtype", "environmentalZone", "description", "approvalStatus", "accreditationBody",
+            "accreditationNumber", "accreditationExpiry", "lastReviewDate", "nextReviewDue", "fhirId" };
     private static final String IDENTIFIER_PREFIX = "identifier:";
 
     @Value("${org.openelisglobal.configuration.dir:/var/lib/openelis-global/configuration/backend}")
@@ -135,8 +137,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         boolean failed = false;
         try {
             LocationsImportContext.set(options);
+            PendingAreas pendingAreas = new PendingAreas();
+            LocationsImportContext.setPendingAreas(pendingAreas);
             for (Upload upload : uploads) {
-                plans.add(previewUpload(upload, options));
+                plans.add(previewUpload(upload, options, pendingAreas));
             }
             failed = plans.stream().anyMatch(plan -> !plan.errors().isEmpty());
         } finally {
@@ -157,7 +161,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             LocationsImportContext.set(options);
             List<Upload> areaUploads = uploads.stream().filter(u -> !u.organizations()).collect(Collectors.toList());
             for (Upload upload : areaUploads) {
-                plans.add(previewUpload(upload, options));
+                plans.add(previewUpload(upload, options, new PendingAreas()));
             }
             if (!areaUploads.isEmpty()) {
                 Set<String> names = areaUploads.stream().map(Upload::storedName).collect(Collectors.toSet());
@@ -298,7 +302,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         }
     }
 
-    private Plan previewUpload(Upload upload, Options options) {
+    private Plan previewUpload(Upload upload, Options options, PendingAreas pendingAreas) {
         try (InputStream in = upload.file().getInputStream()) {
             if (upload.organizations()) {
                 organizationsHandler.processConfiguration(in, upload.fileName(), true);
@@ -308,7 +312,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             if (LocationsImportApi.AREA_LEVELS.equals(upload.area())) {
                 return previewLevels(in, upload.fileName());
             }
-            return previewValues(in, upload.fileName());
+            return previewValues(in, upload.fileName(), pendingAreas);
         } catch (Exception e) {
             return errorPlan(upload.fileName(), CsvLoadSummary.reason(e));
         }
@@ -379,7 +383,8 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             line.put("type", row.type());
             line.put("code", row.code());
             line.put("name", row.name());
-            line.put("reason", row.reason());
+            line.put("reason", row.reason() != null || row.warnings() == null || row.warnings().isEmpty() ? row.reason()
+                    : String.join("; ", row.warnings()));
             rows.add(line);
         }
         for (Deactivation deactivation : plan.deactivations()) {
@@ -444,7 +449,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             }
             counts.merge(outcome, 1, Integer::sum);
             rows.add(new PlanRow(fileName, lineNumber, outcome, "level " + levelText, null, name, null, reason,
-                    List.of(), List.of(), null, false, null));
+                    List.of(), List.of(), null, false, null, List.of()));
         }
         List<String> ignoredColumns = new ArrayList<>();
         for (int i = 0; i < headers.length; i++) {
@@ -456,7 +461,11 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return new Plan(null, null, null, counts, rows, List.of(), 0, List.of(), ignoredColumns);
     }
 
-    private Plan previewValues(InputStream in, String fileName) throws IOException {
+    /**
+     * Each line's outcome, and every area it adds recorded in {@code pendingAreas},
+     * so the organizations file of the same preview finds them (OGC-1753).
+     */
+    private Plan previewValues(InputStream in, String fileName, PendingAreas pendingAreas) throws IOException {
         BufferedReader reader = CsvParsingUtil.openCsvReader(in);
         String headerLine = reader.readLine();
         if (headerLine == null) {
@@ -495,15 +504,19 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 deepestCode = parts.length > 1 ? parts[1].trim() : null;
                 key.append('/').append(name.toLowerCase(Locale.ROOT));
                 String nodeKey = key.toString();
-                if (!areasByPath.containsKey(nodeKey) && seen.add(nodeKey)) {
-                    created++;
+                if (!areasByPath.containsKey(nodeKey)) {
+                    pendingAreas.add(deepestCode, name);
+                    if (seen.add(nodeKey)) {
+                        created++;
+                    }
                 }
             }
             String outcome = deepest == null ? LocationsImportApi.OUTCOME_REJECTED
                     : created > 0 ? LocationsImportApi.OUTCOME_NEW : LocationsImportApi.OUTCOME_UNCHANGED;
             counts.merge(outcome, 1, Integer::sum);
             rows.add(new PlanRow(fileName, lineNumber, outcome, "area", deepestCode, deepest, null,
-                    deepest == null ? "the row has no area" : null, List.of(), List.of(), null, false, null));
+                    deepest == null ? "the row has no area" : null, List.of(), List.of(), null, false, null,
+                    List.of()));
         }
         return new Plan(null, null, null, counts, rows, List.of(), 0, List.of(), List.of());
     }
@@ -576,6 +589,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         Map<String, String> identifiers = new LinkedHashMap<>();
         Organization parent;
         ParsedRow pendingParent;
+        String pendingArea;
         String parentText;
         String reject;
         Organization matched;
@@ -585,6 +599,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         Candidate pair;
         Organization pairOrganization;
         String createdId;
+        String supervisorText;
+        Organization supervisor;
+        ParsedRow pendingSupervisor;
+        List<String> warnings = new ArrayList<>();
     }
 
     private final class Catalogue {
@@ -595,7 +613,9 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         final Map<String, List<Organization>> byKindName = new HashMap<>();
         final Map<String, NameWords> nameWords = new HashMap<>();
         final Map<Integer, List<String>> formerNames;
+        final Map<String, List<Organization>> byFormerName = new HashMap<>();
         final Set<String> closed;
+        private Map<String, List<RenameCandidate>> renameCandidates;
 
         Catalogue() {
             for (OrganizationType type : organizationTypeService.getAllOrganizationTypes()) {
@@ -628,11 +648,45 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 }
             }
             formerNames = changeService.formerNames();
+            for (Organization organization : all) {
+                Integer numericId = organization.getId().matches("\\d+") ? Integer.valueOf(organization.getId()) : null;
+                for (String former : formerNames.getOrDefault(numericId, List.of())) {
+                    List<Organization> owners = byFormerName.computeIfAbsent(norm(former), k -> new ArrayList<>());
+                    if (!owners.contains(organization)) {
+                        owners.add(organization);
+                    }
+                }
+            }
             closed = new HashSet<>();
         }
 
         OrganizationType type(String name) {
             return typesByName.get(norm(name));
+        }
+
+        /**
+         * OGC-1805: the active records of a kind under a place, in catalogue order,
+         * each with its name worked out once for the file rather than once for every
+         * new row compared with it.
+         */
+        List<RenameCandidate> renameCandidates(String kind, String parentId) {
+            if (renameCandidates == null) {
+                renameCandidates = new HashMap<>();
+                for (Organization organization : all) {
+                    if (!"Y".equals(organization.getIsActive())) {
+                        continue;
+                    }
+                    Organization parent = realParent(organization);
+                    String name = norm(organization.getOrganizationName());
+                    renameCandidates
+                            .computeIfAbsent(LocationsServiceImpl.kindOf(organization) + "|"
+                                    + (parent == null ? "" : parent.getId()), k -> new ArrayList<>())
+                            .add(new RenameCandidate(organization, name, nameWords.computeIfAbsent(name, NameWords::of),
+                                    organization.getOrganizationTypes().stream().map(OrganizationType::getId)
+                                            .collect(Collectors.toSet())));
+                }
+            }
+            return renameCandidates.getOrDefault(kind + "|" + parentId, List.of());
         }
 
         List<Organization> byIdentifier(String label, String value) {
@@ -641,13 +695,8 @@ public class LocationsImportServiceImpl implements LocationsImportService {
 
         List<Organization> byName(String kind, String name) {
             List<Organization> found = new ArrayList<>(byKindName.getOrDefault(kind + "|" + norm(name), List.of()));
-            String wanted = norm(name);
-            for (Organization organization : all) {
-                if (!kind.equals(LocationsServiceImpl.kindOf(organization)) || found.contains(organization)) {
-                    continue;
-                }
-                Integer numericId = organization.getId().matches("\\d+") ? Integer.valueOf(organization.getId()) : null;
-                if (formerNames.getOrDefault(numericId, List.of()).stream().anyMatch(f -> norm(f).equals(wanted))) {
+            for (Organization organization : byFormerName.getOrDefault(norm(name), List.of())) {
+                if (kind.equals(LocationsServiceImpl.kindOf(organization)) && !found.contains(organization)) {
                     found.add(organization);
                 }
             }
@@ -699,6 +748,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 continue;
             }
             match(row, catalogue, options, matchedIds);
+            if (row.types.isEmpty() && LocationsImportApi.OUTCOME_NEW.equals(row.outcome)) {
+                row.reject = "missing type, which a new record needs";
+                continue;
+            }
             String repeated = repeatedIdentifier(row, identifiersSeen);
             if (repeated == null) {
                 repeated = fhirIdProblem(row, fhirIdsSeen);
@@ -724,48 +777,48 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         for (ParsedRow row : parsed) {
             if (row.reject == null && LocationsImportApi.OUTCOME_NEW.equals(row.outcome)) {
                 checkRename(row, catalogue, options, matchedIds);
+                requireServiceTypeOfNewWard(row);
             }
         }
+        for (ParsedRow row : parsed) {
+            checkAsSaved(row);
+        }
+        List<ParsedRow> inFileOrder = new ArrayList<>(parsed);
+        inFileOrder.sort((a, b) -> Integer.compare(a.csv.lineNumber(), b.csv.lineNumber()));
+        resolveSupervisors(inFileOrder, catalogue, pendingByCode, pendingByName);
         List<Deactivation> deactivations = options.replace()
                 ? replaceDeactivations(parsed, catalogue, matchedIds, wardParents, typeNames)
                 : List.of();
 
         boolean apply = !transaction.isDryRun();
         if (apply) {
-            for (ParsedRow row : parsed) {
-                if (row.reject != null || LocationsImportApi.OUTCOME_DECISION.equals(row.outcome)
-                        || LocationsImportApi.OUTCOME_RENAME.equals(row.outcome)
-                        || LocationsImportApi.OUTCOME_SKIPPED.equals(row.outcome)
-                        || LocationsImportApi.OUTCOME_UNCHANGED.equals(row.outcome)) {
-                    continue;
-                }
-                try {
-                    transaction.run(() -> {
-                        write(row, options, actor);
-                        return null;
-                    });
-                } catch (RuntimeException e) {
-                    row.reject = rejectReason(e);
-                    row.outcome = LocationsImportApi.OUTCOME_REJECTED;
-                }
-            }
+            LocationsImportContext.writingRows(() -> {
+                writeRows(parsed, transaction, options, actor);
+                linkSupervisors(inFileOrder, transaction, actor);
+                rememberDecisions(parsed, options, transaction);
+                return null;
+            });
+            LocationsServiceImpl.refreshDisplayLists();
         }
-        if (apply) {
-            rememberDecisions(parsed, options, transaction);
-        }
-        List<ParsedRow> inFileOrder = new ArrayList<>(parsed);
-        inFileOrder.sort((a, b) -> Integer.compare(a.csv.lineNumber(), b.csv.lineNumber()));
         List<PlanRow> planRows = new ArrayList<>();
         Map<String, Integer> counts = new LinkedHashMap<>();
         for (ParsedRow row : inFileOrder) {
             String outcome = row.reject != null ? LocationsImportApi.OUTCOME_REJECTED : row.outcome;
             counts.merge(outcome, 1, Integer::sum);
+            List<String> warnings = row.reject != null ? List.of() : row.warnings;
+            if (!warnings.isEmpty()) {
+                counts.merge(LocationsImportApi.COUNT_SUPERVISING_FACILITY_SKIPPED, 1, Integer::sum);
+            }
             recordSummary(summary, row, outcome, fileName);
+            for (String warning : warnings) {
+                summary.valueSkipped(SUPERVISING, LocationsImportServiceImpl.class.getSimpleName(),
+                        row.csv.lineNumber(), warning);
+            }
             planRows.add(new PlanRow(fileName, row.csv.lineNumber(), outcome,
                     row.types.stream().map(OrganizationType::getName).collect(Collectors.joining(";")), row.code,
                     row.name, row.parentText, row.reject, row.diffs, row.candidates, row.pair,
                     row.matched != null && LocationsApi.SOURCE_REGISTRY.equals(row.matched.getSource()),
-                    row.matched == null ? row.createdId : row.matched.getId()));
+                    row.matched == null ? row.createdId : row.matched.getId(), List.copyOf(warnings)));
         }
         if (apply && !deactivations.isEmpty()) {
             List<String> ids = deactivations.stream().map(Deactivation::id).collect(Collectors.toList());
@@ -777,6 +830,23 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         counts.put("deactivated", deactivations.size());
         return new Plan(ImportRunContext.getRunId(), options.mode(), scope(options, typeNames, wardParents, catalogue),
                 counts, planRows, deactivations, 0, List.of(), ignoredColumns(rows));
+    }
+
+    private void writeRows(List<ParsedRow> parsed, RowTransactionRunner transaction, Options options, String actor) {
+        for (ParsedRow row : parsed) {
+            if (!written(row)) {
+                continue;
+            }
+            try {
+                transaction.run(() -> {
+                    write(row, options, actor);
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                row.reject = rejectReason(e);
+                row.outcome = LocationsImportApi.OUTCOME_REJECTED;
+            }
+        }
     }
 
     private static String actorUser() {
@@ -807,8 +877,8 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         row.name = csv.get("name") == null ? "" : csv.get("name").trim();
         row.code = csv.has("code") ? csv.get("code").trim() : "";
         String typeText = csv.get("type") == null ? "" : csv.get("type").trim();
-        if (row.name.isEmpty() || typeText.isEmpty()) {
-            row.reject = "missing name or type";
+        if (row.name.isEmpty()) {
+            row.reject = "missing name";
             return row;
         }
         boolean level = false;
@@ -884,6 +954,49 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return row;
     }
 
+    /** A row the apply writes: not rejected, and neither waiting nor unchanged. */
+    private static boolean written(ParsedRow row) {
+        return row.reject == null && !LocationsImportApi.OUTCOME_DECISION.equals(row.outcome)
+                && !LocationsImportApi.OUTCOME_RENAME.equals(row.outcome)
+                && !LocationsImportApi.OUTCOME_SKIPPED.equals(row.outcome)
+                && !LocationsImportApi.OUTCOME_UNCHANGED.equals(row.outcome);
+    }
+
+    /**
+     * Runs the save's own checks on a row the apply writes, so the preview rejects
+     * the row the apply would reject, with the same reason. A ward under a facility
+     * of the same file is checked without that facility, which does not exist yet,
+     * and is rejected with it when the facility is.
+     */
+    private void checkAsSaved(ParsedRow row) {
+        if (!written(row)) {
+            return;
+        }
+        if (row.pendingParent != null && row.pendingParent.reject != null) {
+            row.reject = "parent '" + row.parentText + "' was not created";
+            return;
+        }
+        Map<String, String> errors = LocationsApi.KIND_WARD.equals(row.kind)
+                ? locationsService.checkWard(row.parent == null ? null : row.parent.getId(), wardRequest(row))
+                : locationsService.check(saveRequest(row, row.parent));
+        if (!errors.isEmpty()) {
+            row.reject = String.join("; ", errors.values());
+        }
+    }
+
+    /**
+     * A new ward / dept is saved only with a service type, so a new one without it
+     * is rejected here, in the preview, as the apply would reject it. A matched
+     * ward keeps its stored service type when the cell is blank.
+     */
+    private static void requireServiceTypeOfNewWard(ParsedRow row) {
+        if (row.reject == null && LocationsApi.KIND_WARD.equals(row.kind)
+                && LocationsImportApi.OUTCOME_NEW.equals(row.outcome)
+                && (!row.csv.has("serviceType") || row.csv.get("serviceType").trim().isEmpty())) {
+            row.reject = "a new ward / dept needs its serviceType";
+        }
+    }
+
     private void resolveParent(ParsedRow row, Catalogue catalogue, Map<String, ParsedRow> pendingByCode,
             Map<String, ParsedRow> pendingByName) {
         CsvRow csv = row.csv;
@@ -912,6 +1025,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 row.pendingParent = pendingByCode.get(norm(parentCode));
                 return;
             }
+            if (parent == null && !ward && LocationsImportContext.pendingAreas().byCode(parentCode) != null) {
+                row.pendingArea = LocationsImportContext.pendingAreas().byCode(parentCode);
+                return;
+            }
         }
         if (parent == null && !parentName.isEmpty()) {
             for (Organization candidate : catalogue.byName(wantedKind, parentName)) {
@@ -926,12 +1043,239 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 row.pendingParent = pendingByName.get(wantedKind + "|" + norm(parentName));
                 return;
             }
+            if (parent == null && !ward && LocationsImportContext.pendingAreas().byName(parentName) != null) {
+                row.pendingArea = LocationsImportContext.pendingAreas().byName(parentName);
+                return;
+            }
         }
         if (parent == null) {
             row.reject = "parent '" + row.parentText + "' not found";
             return;
         }
         row.parent = parent;
+    }
+
+    private static boolean loads(String outcome) {
+        return LocationsImportApi.OUTCOME_NEW.equals(outcome) || LocationsImportApi.OUTCOME_UPDATED.equals(outcome)
+                || LocationsImportApi.OUTCOME_UNCHANGED.equals(outcome)
+                || LocationsImportApi.OUTCOME_REACTIVATED.equals(outcome);
+    }
+
+    /**
+     * OGC-1753: whether a supervising facility value that names no facility names
+     * an area, a ward or a sampling site instead, stored or added by this file, by
+     * code or by name.
+     */
+    private static boolean namesAnotherKind(String text, Catalogue catalogue, Map<String, ParsedRow> pendingByCode,
+            Map<String, ParsedRow> pendingByName) {
+        ParsedRow pendingCode = pendingByCode.get(norm(text));
+        if (!catalogue.byIdentifier(OrganizationIdentifier.CODE_LABEL, text).isEmpty()
+                || (pendingCode != null && !LocationsApi.KIND_FACILITY.equals(pendingCode.kind))) {
+            return true;
+        }
+        for (String kind : List.of(LocationsApi.KIND_AREA, LocationsApi.KIND_WARD, LocationsApi.KIND_SITE)) {
+            if (!catalogue.byName(kind, text).isEmpty() || pendingByName.containsKey(kind + "|" + norm(text))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean rowSaysInactive(ParsedRow row) {
+        return row.csv.has("active") && "N".equalsIgnoreCase(row.csv.get("active").trim());
+    }
+
+    /**
+     * OGC-1753: whether a stored facility is active once this file is applied: the
+     * row that matches it, if any, may deactivate or reactivate it.
+     */
+    private static boolean activeAfterFile(Organization stored, ParsedRow row) {
+        if (row != null && rowSaysInactive(row)) {
+            return false;
+        }
+        if (row != null && LocationsImportApi.OUTCOME_REACTIVATED.equals(row.outcome)) {
+            return true;
+        }
+        return "Y".equals(stored.getIsActive());
+    }
+
+    private static List<Organization> facilities(List<Organization> candidates) {
+        return candidates.stream()
+                .filter(candidate -> LocationsApi.KIND_FACILITY.equals(LocationsServiceImpl.kindOf(candidate)))
+                .distinct().collect(Collectors.toList());
+    }
+
+    private static ParsedRow pendingFacility(ParsedRow row) {
+        return row != null && row.reject == null && LocationsApi.KIND_FACILITY.equals(row.kind) ? row : null;
+    }
+
+    private static String linkKey(ParsedRow row) {
+        return row.matched != null ? "id:" + row.matched.getId() : "row:" + row.csv.lineNumber();
+    }
+
+    private static boolean closesCycle(Map<String, String> links, String from, String to) {
+        Set<String> seen = new HashSet<>();
+        String current = to;
+        while (current != null && seen.add(current)) {
+            if (current.equals(from)) {
+                return true;
+            }
+            current = links.get(current);
+        }
+        return false;
+    }
+
+    /**
+     * OGC-1753: finds each facility row's supervising facility, by code and then by
+     * name, among the stored facilities and the rows of this file (which may come
+     * later in it), and plans the links in file order over the stored ones. A value
+     * that cannot be used (on a row that is not a facility, not found, naming an
+     * area, ward or sampling site, naming more than one facility, stored or new, an
+     * inactive facility, the facility itself, a link that would close a cycle) is
+     * left out with a warning on its row, which still loads. A blank cell keeps the
+     * stored link, and so does a value that resolves to it or, when it names more
+     * than one facility, takes it in: the record form, too, refuses only a changed
+     * link.
+     */
+    private void resolveSupervisors(List<ParsedRow> inFileOrder, Catalogue catalogue,
+            Map<String, ParsedRow> pendingByCode, Map<String, ParsedRow> pendingByName) {
+        Map<String, List<ParsedRow>> newByName = new HashMap<>();
+        for (ParsedRow row : inFileOrder) {
+            if (pendingFacility(row) != null && row.matched == null
+                    && LocationsImportApi.OUTCOME_NEW.equals(row.outcome)) {
+                newByName.computeIfAbsent(norm(row.name), name -> new ArrayList<>()).add(row);
+            }
+        }
+        Map<String, ParsedRow> loadingByMatchedId = new HashMap<>();
+        for (ParsedRow row : inFileOrder) {
+            if (row.matched != null && row.reject == null && loads(row.outcome)) {
+                loadingByMatchedId.put(row.matched.getId(), row);
+            }
+        }
+        Map<String, String> links = new HashMap<>();
+        for (Organization organization : catalogue.all) {
+            if (!GenericValidator.isBlankOrNull(organization.getSupervisingOrganizationId())) {
+                links.put("id:" + organization.getId(), "id:" + organization.getSupervisingOrganizationId().trim());
+            }
+        }
+        for (ParsedRow row : inFileOrder) {
+            String text = row.csv.has(SUPERVISING) && row.csv.get(SUPERVISING) != null ? row.csv.get(SUPERVISING).trim()
+                    : "";
+            if (text.isEmpty() || row.reject != null || !loads(row.outcome)) {
+                continue;
+            }
+            row.supervisorText = text;
+            if (!LocationsApi.KIND_FACILITY.equals(row.kind)) {
+                row.warnings.add("only a facility has a supervising facility, so '" + text + "' is left out");
+                continue;
+            }
+            String stored = row.matched == null
+                    || GenericValidator.isBlankOrNull(row.matched.getSupervisingOrganizationId()) ? null
+                            : row.matched.getSupervisingOrganizationId().trim();
+            Organization supervisor = null;
+            ParsedRow pending = null;
+            List<Organization> byCode = facilities(catalogue.byIdentifier(OrganizationIdentifier.CODE_LABEL, text));
+            List<Organization> byName = List.of();
+            int named = 0;
+            if (byCode.size() == 1) {
+                supervisor = byCode.get(0);
+            } else if (byCode.isEmpty()) {
+                pending = pendingFacility(pendingByCode.get(norm(text)));
+                if (pending == null) {
+                    byName = facilities(catalogue.byName(LocationsApi.KIND_FACILITY, text));
+                    List<ParsedRow> newNamed = newByName.getOrDefault(norm(text), List.of());
+                    named = byName.size() + newNamed.size();
+                    if (named == 1) {
+                        supervisor = byName.isEmpty() ? null : byName.get(0);
+                        pending = newNamed.isEmpty() ? null : newNamed.get(0);
+                    }
+                }
+            }
+            if (byCode.size() > 1 || named > 1) {
+                if (stored != null && (byCode.stream().anyMatch(candidate -> stored.equals(candidate.getId()))
+                        || byName.stream().anyMatch(candidate -> stored.equals(candidate.getId())))) {
+                    continue;
+                }
+                row.warnings.add("supervising facility '" + text
+                        + "' names more than one facility, so the facility loads without it");
+                continue;
+            }
+            if (supervisor == null && pending == null) {
+                row.warnings.add("supervising facility '" + text
+                        + (namesAnotherKind(text, catalogue, pendingByCode, pendingByName)
+                                ? "' must be a facility, not a geographic area, ward / dept or sampling site,"
+                                        + " so the facility loads without it"
+                                : "' not found, so the facility loads without it"));
+                continue;
+            }
+            String self = linkKey(row);
+            String target = supervisor != null ? "id:" + supervisor.getId() : linkKey(pending);
+            if (self.equals(target)) {
+                row.warnings.add("a facility cannot supervise itself, so '" + text + "' is left out");
+                continue;
+            }
+            boolean keepsStored = supervisor != null && supervisor.getId().equals(stored);
+            if (!keepsStored
+                    && (supervisor != null ? !activeAfterFile(supervisor, loadingByMatchedId.get(supervisor.getId()))
+                            : rowSaysInactive(pending))) {
+                row.warnings.add("supervising facility '" + text + "' is inactive, so the facility loads without it");
+                continue;
+            }
+            if (closesCycle(links, self, target)) {
+                row.warnings.add("'" + text + "' is already supervised, directly or not, by " + row.name
+                        + ", so the link would close a cycle and is left out");
+                continue;
+            }
+            links.put(self, target);
+            if (row.matched != null) {
+                if (keepsStored) {
+                    continue;
+                }
+                Organization storedSupervisor = stored == null ? null : catalogue.byId.get(stored);
+                row.diffs = append(row.diffs,
+                        new FieldChange(SUPERVISING,
+                                storedSupervisor == null ? null : storedSupervisor.getOrganizationName(),
+                                supervisor != null ? supervisor.getOrganizationName() : pending.name));
+                if (LocationsImportApi.OUTCOME_UNCHANGED.equals(row.outcome)) {
+                    row.outcome = LocationsImportApi.OUTCOME_UPDATED;
+                }
+            }
+            row.supervisor = supervisor;
+            row.pendingSupervisor = pending;
+        }
+    }
+
+    /**
+     * OGC-1753: once every row is written, links each loaded facility to its
+     * supervising facility, a row of this file included. A link the save refuses is
+     * left out with a warning; the facility stays loaded.
+     */
+    private void linkSupervisors(List<ParsedRow> inFileOrder, RowTransactionRunner transaction, String actor) {
+        for (ParsedRow row : inFileOrder) {
+            if (row.reject != null || (row.supervisor == null && row.pendingSupervisor == null)) {
+                continue;
+            }
+            String targetId = row.matched != null ? row.matched.getId() : row.createdId;
+            if (targetId == null) {
+                continue;
+            }
+            ParsedRow pending = row.pendingSupervisor;
+            String supervisorId = row.supervisor != null ? row.supervisor.getId()
+                    : pending.reject == null ? pending.createdId : null;
+            if (supervisorId == null) {
+                row.warnings.add("supervising facility '" + row.supervisorText
+                        + "' was not loaded, so the facility loads without it");
+                continue;
+            }
+            try {
+                transaction.run(() -> {
+                    locationsService.setSupervisingFacility(targetId, supervisorId, actorUser(), actor);
+                    return null;
+                });
+            } catch (RuntimeException e) {
+                row.warnings.add("supervising facility '" + row.supervisorText + "' was left out: " + rejectReason(e));
+            }
+        }
     }
 
     private void match(ParsedRow row, Catalogue catalogue, Options options, Set<String> matchedIds) {
@@ -992,7 +1336,14 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         }
     }
 
+    /**
+     * A row with a blank type keeps the stored record's types, so it shares a type
+     * with any record of its kind.
+     */
     private static boolean sharesAType(Organization candidate, ParsedRow row) {
+        if (row.types.isEmpty()) {
+            return true;
+        }
         Set<String> wanted = row.types.stream().map(OrganizationType::getId).collect(Collectors.toSet());
         return candidate.getOrganizationTypes().stream().anyMatch(type -> wanted.contains(type.getId()));
     }
@@ -1015,7 +1366,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         row.matched = matched;
         row.diffs = diffs(row, matched);
         boolean inactive = !"Y".equals(matched.getIsActive());
-        boolean rowSaysInactive = row.csv.has("active") && "N".equalsIgnoreCase(row.csv.get("active").trim());
+        boolean rowSaysInactive = rowSaysInactive(row);
         if (rowSaysInactive && !inactive) {
             row.diffs = append(row.diffs, new FieldChange("active", "Y", "N"));
             row.outcome = LocationsImportApi.OUTCOME_UPDATED;
@@ -1034,38 +1385,36 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return out;
     }
 
+    /**
+     * Offers a new row whose name is close to a stored record's as a possible
+     * rename. A row answered "Add as new" is left new: the preview asked about it
+     * as an ambiguous match, never as a rename, so Apply follows that answer
+     * (OGC-1805).
+     */
     private void checkRename(ParsedRow row, Catalogue catalogue, Options options, Set<String> matchedIds) {
         String rename = options.renameFor(row.csv.lineNumber());
-        if (LocationsImportApi.RENAME_DIFFERENT.equals(rename)) {
+        Decision decision = options.decisionFor(row.csv.lineNumber());
+        if (LocationsImportApi.RENAME_DIFFERENT.equals(rename)
+                || decision != null && LocationsImportApi.CHOICE_NEW.equals(decision.choice())) {
             return;
         }
         String wanted = norm(row.name);
         NameWords wantedWords = catalogue.nameWords.computeIfAbsent(wanted, NameWords::of);
+        String rowParentId = row.parent != null ? row.parent.getId() : row.pendingArea != null ? "pending" : "";
+        boolean anyType = row.types.isEmpty() || LocationsApi.KIND_WARD.equals(row.kind)
+                || LocationsApi.KIND_SITE.equals(row.kind);
+        Set<String> wantedTypes = row.types.stream().map(OrganizationType::getId).collect(Collectors.toSet());
         Organization best = null;
         double bestScore = 0;
-        for (Organization candidate : catalogue.all) {
-            if (!row.kind.equals(LocationsServiceImpl.kindOf(candidate)) || matchedIds.contains(candidate.getId())
-                    || !"Y".equals(candidate.getIsActive())) {
+        for (RenameCandidate candidate : catalogue.renameCandidates(row.kind, rowParentId)) {
+            if (matchedIds.contains(candidate.organization().getId())
+                    || (!anyType && candidate.typeIds().stream().noneMatch(wantedTypes::contains))
+                    || candidate.name().equals(wanted)) {
                 continue;
             }
-            if (!sharesAType(candidate, row) && !LocationsApi.KIND_WARD.equals(row.kind)
-                    && !LocationsApi.KIND_SITE.equals(row.kind)) {
-                continue;
-            }
-            Organization parent = realParent(candidate);
-            String parentId = parent == null ? "" : parent.getId();
-            String rowParentId = row.parent == null ? "" : row.parent.getId();
-            if (!parentId.equals(rowParentId)) {
-                continue;
-            }
-            String other = norm(candidate.getOrganizationName());
-            if (other.equals(wanted)) {
-                continue;
-            }
-            double score = renameScore(wanted, wantedWords, other,
-                    catalogue.nameWords.computeIfAbsent(other, NameWords::of));
+            double score = renameScore(wanted, wantedWords, candidate.name(), candidate.words());
             if (score > bestScore) {
-                best = candidate;
+                best = candidate.organization();
                 bestScore = score;
             }
         }
@@ -1087,6 +1436,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             "laboratory", "lab", "hc", "aid", "post", "sub", "district", "provincial", "general", "medical", "the",
             "of", "and", "de", "du", "des", "la", "le", "sante", "santé", "poste", "dispensary", "dispensaire",
             "centro", "salud", "hôpital", "hopital", "clinique");
+
+    /** A stored record a new row may rename, with its normalized name and words. */
+    private record RenameCandidate(Organization organization, String name, NameWords words, Set<String> typeIds) {
+    }
 
     /** A name's words, split into the distinctive ones and the generic ones. */
     record NameWords(Set<String> distinctive, Set<String> generic) {
@@ -1113,8 +1466,12 @@ public class LocationsImportServiceImpl implements LocationsImportService {
      */
     static double renameScore(String a, NameWords wordsA, String b, NameWords wordsB) {
         int longer = Math.max(1, Math.max(a.length(), b.length()));
-        double spelling = (double) Math.abs(a.length() - b.length()) / longer > 0.15 ? 0
-                : 1 - (double) levenshtein(a, b) / longer;
+        double spelling = 0;
+        if ((double) Math.abs(a.length() - b.length()) / longer <= 0.15) {
+            int limit = (int) Math.ceil(0.15 * longer) + 1;
+            int distance = levenshtein(a, b, limit);
+            spelling = distance > limit ? 0 : 1 - (double) distance / longer;
+        }
         Set<String> distinctiveA = wordsA.distinctive();
         Set<String> distinctiveB = wordsB.distinctive();
         if (!distinctiveA.isEmpty() && distinctiveA.equals(distinctiveB)) {
@@ -1127,17 +1484,43 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         return spelling >= 0.85 ? spelling : 0;
     }
 
-    private static int levenshtein(String a, String b) {
+    /**
+     * The edit distance between two names when it is at most {@code limit}, else
+     * {@code limit + 1}. Only the cells within {@code limit} of the diagonal can
+     * stay at or under it, so only those are worked out, and the work stops once a
+     * whole row is over it (OGC-1805: a preview compares each new row with every
+     * stored record of its kind and place). A name further off than the limit
+     * scores under the spelling threshold whatever its exact distance.
+     */
+    private static int levenshtein(String a, String b, int limit) {
+        int over = limit + 1;
+        if (Math.abs(a.length() - b.length()) > limit) {
+            return over;
+        }
         int[] previous = new int[b.length() + 1];
         int[] current = new int[b.length() + 1];
         for (int j = 0; j <= b.length(); j++) {
-            previous[j] = j;
+            previous[j] = Math.min(j, over);
         }
         for (int i = 1; i <= a.length(); i++) {
-            current[0] = i;
-            for (int j = 1; j <= b.length(); j++) {
+            int from = Math.max(1, i - limit);
+            int to = Math.min(b.length(), i + limit);
+            current[0] = Math.min(i, over);
+            if (from > 1) {
+                current[from - 1] = over;
+            }
+            int rowLeast = from == 1 ? current[0] : over;
+            for (int j = from; j <= to; j++) {
                 int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+                int cell = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+                current[j] = Math.min(cell, over);
+                rowLeast = Math.min(rowLeast, current[j]);
+            }
+            if (to < b.length()) {
+                current[to + 1] = over;
+            }
+            if (rowLeast > limit) {
+                return over;
             }
             int[] swap = previous;
             previous = current;
@@ -1287,7 +1670,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         Map<String, String> stored = storedValues(matched);
         for (String column : BASE_COLUMNS) {
             if ("type".equals(column) || "code".equals(column) || column.startsWith("parent") || "active".equals(column)
-                    || !csv.has(column)) {
+                    || SUPERVISING.equals(column) || !csv.has(column)) {
                 continue;
             }
             String value = csv.get(column) == null ? "" : csv.get(column).trim();
@@ -1305,6 +1688,10 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 changes.add(new FieldChange("location", parent == null ? null : parent.getOrganizationName(),
                         row.parent.getOrganizationName()));
             }
+        } else if (row.pendingArea != null) {
+            Organization parent = realParent(matched);
+            changes.add(
+                    new FieldChange("location", parent == null ? null : parent.getOrganizationName(), row.pendingArea));
         }
         for (Map.Entry<String, String> identifier : row.identifiers.entrySet()) {
             String current = identifierValue(matched, identifier.getKey());
@@ -1315,7 +1702,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         Set<String> newTypes = row.types.stream().map(type -> norm(type.getName())).collect(Collectors.toSet());
         Set<String> oldTypes = matched.getOrganizationTypes().stream().map(type -> norm(type.getName()))
                 .collect(Collectors.toSet());
-        if (!newTypes.equals(oldTypes) && !LocationsApi.KIND_WARD.equals(row.kind)
+        if (!row.types.isEmpty() && !newTypes.equals(oldTypes) && !LocationsApi.KIND_WARD.equals(row.kind)
                 && !LocationsApi.KIND_SITE.equals(row.kind)) {
             changes.add(new FieldChange("types", String.join(", ", oldTypes), String.join(", ", newTypes)));
         }
@@ -1404,7 +1791,6 @@ public class LocationsImportServiceImpl implements LocationsImportService {
     // row
 
     private void write(ParsedRow row, Options options, String actor) {
-        CsvRow csv = row.csv;
         String sysUserId = actorUser();
         Organization parent = row.parent;
         if (parent == null && row.pendingParent != null && row.pendingParent.createdId != null) {
@@ -1414,19 +1800,34 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             throw new IllegalStateException("parent '" + row.parentText + "' was not created");
         }
         if (LocationsApi.KIND_WARD.equals(row.kind)) {
-            WardRequest request = new WardRequest(row.matched == null ? null : row.matched.getId(), row.name,
-                    value(csv, "code", row.matched == null ? null : row.matched.getCode()),
-                    value(csv, "serviceType", row.matched == null ? null : row.matched.getServiceType()),
-                    value(csv, "contactName", row.matched == null ? null : row.matched.getContactName()),
-                    value(csv, "phone", row.matched == null ? null : row.matched.getPhone()),
-                    value(csv, "email", row.matched == null ? null : row.matched.getEmail()),
-                    decimal(csv, "gpsLatitude", row.matched == null ? null : row.matched.getGpsLatitude()),
-                    decimal(csv, "gpsLongitude", row.matched == null ? null : row.matched.getGpsLongitude()), null);
-            Ward ward = locationsService.saveWard(parent.getId(), request, sysUserId, actor);
+            Ward ward = locationsService.saveWard(parent.getId(), wardRequest(row), sysUserId, actor);
             row.createdId = ward.id();
             applyActive(row, ward.id(), actor, options);
             return;
         }
+        Detail saved = locationsService.save(saveRequest(row, parent), sysUserId, actor).detail();
+        row.createdId = saved.row().id();
+        applyActive(row, saved.row().id(), actor, options);
+    }
+
+    private WardRequest wardRequest(ParsedRow row) {
+        CsvRow csv = row.csv;
+        return new WardRequest(row.matched == null ? null : row.matched.getId(), row.name,
+                value(csv, "code", row.matched == null ? null : row.matched.getCode()),
+                value(csv, "serviceType", row.matched == null ? null : row.matched.getServiceType()),
+                value(csv, "contactName", row.matched == null ? null : row.matched.getContactName()),
+                value(csv, "phone", row.matched == null ? null : row.matched.getPhone()),
+                value(csv, "email", row.matched == null ? null : row.matched.getEmail()),
+                decimal(csv, "gpsLatitude", row.matched == null ? null : row.matched.getGpsLatitude()),
+                decimal(csv, "gpsLongitude", row.matched == null ? null : row.matched.getGpsLongitude()), null, null);
+    }
+
+    /**
+     * The save request a row writes: the file's cells over the stored record's
+     * values, so a blank cell keeps what is stored.
+     */
+    private SaveRequest saveRequest(ParsedRow row, Organization parent) {
+        CsvRow csv = row.csv;
         Detail current = row.matched == null ? null : locationsService.get(row.matched.getId());
         List<Identifier> identifiers = new ArrayList<>();
         Map<String, Identifier> byLabel = new LinkedHashMap<>();
@@ -1459,7 +1860,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
         site = new Site(site.siteId(), value(csv, "siteType", site.siteType()), value(csv, "subtype", site.subtype()),
                 value(csv, "environmentalZone", site.environmentalZone()));
         Row currentRow = current == null ? null : current.row();
-        SaveRequest request = new SaveRequest(row.matched == null ? null : row.matched.getId(), row.kind, row.name,
+        return new SaveRequest(row.matched == null ? null : row.matched.getId(), row.kind, row.name,
                 value(csv, "shortName", currentRow == null ? null : currentRow.shortName()),
                 row.types.stream().map(OrganizationType::getId).collect(Collectors.toList()),
                 listId(csv, "category",
@@ -1479,10 +1880,7 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                 value(csv, "phone", current == null ? null : current.phone()), current == null ? null : current.fax(),
                 value(csv, "email", current == null ? null : current.email()),
                 value(csv, "internetAddress", current == null ? null : current.internetAddress()), identifiers,
-                referral, site, null, null);
-        Detail saved = locationsService.save(request, sysUserId, actor).detail();
-        row.createdId = saved.row().id();
-        applyActive(row, saved.row().id(), actor, options);
+                referral, site, null, null, null, null, null);
     }
 
     /**
@@ -1502,10 +1900,9 @@ public class LocationsImportServiceImpl implements LocationsImportService {
     }
 
     private void applyActive(ParsedRow row, String id, String actor, Options options) {
-        boolean rowSaysInactive = row.csv.has("active") && "N".equalsIgnoreCase(row.csv.get("active").trim());
         if (LocationsImportApi.OUTCOME_REACTIVATED.equals(row.outcome)) {
             locationsService.setActive(new ActiveRequest(List.of(id), true, false), actorUser(), actor);
-        } else if (rowSaysInactive) {
+        } else if (rowSaysInactive(row)) {
             locationsService.setActive(new ActiveRequest(List.of(id), false, false), actorUser(), actor);
         }
     }
@@ -1615,12 +2012,13 @@ public class LocationsImportServiceImpl implements LocationsImportService {
                     + " South%NCD-MS,\n";
         }
         String header = String.join(",", BASE_COLUMNS) + ",identifier:DHIS2 ID\n";
-        return header + "referring clinic;referralLab,PMGH,Port Moresby General Hospital,PMGH,,NCD-MS,,Y,Taurama"
+        return header + "referring clinic;referralLab,PMGH,Port Moresby General Hospital,PMGH,,NCD-MS,,,Y,Taurama"
                 + " Road,Port Moresby,,,-9.4705,147.1597,Dr. Anna Kila,+675 324 8200,lab@pmgh.gov.pg,,National"
                 + " referral hospital,Government,,,,,,Approved,,,,,,,Rp1k2mPqH3x\n"
-                + "dept,PMGH-OPD,Outpatient Department,,PMGH,,,Y,,,,,,,Sister Ruth Moi,+675 324 8210,,,,,"
+                + "referring clinic,KILA-AP,Kila Aid Post,,,NCD-MS,,PMGH,Y,,,,,,,,,,,,,,,,,,,,,,,,,\n"
+                + "dept,PMGH-OPD,Outpatient Department,,PMGH,,,,Y,,,,,,,Sister Ruth Moi,+675 324 8210,,,,,"
                 + "Outpatient,,,,,,,,,,,,\n"
-                + "sampling site,VT-LAE-03,Bumbu Settlement light trap,,,Lae Urban,LLG,Y,,,,,-6.7160,147.0010,John"
+                + "sampling site,VT-LAE-03,Bumbu Settlement light trap,,,Lae Urban,LLG,,Y,,,,,-6.7160,147.0010,John"
                 + " Wari,+675 7123 4567,,,,,,Vector trap,CDC light trap,Peri-urban settlement,Weekly collection,,,,,,,,"
                 + "\n";
     }
@@ -1680,6 +2078,12 @@ public class LocationsImportServiceImpl implements LocationsImportService {
             values.put("parentCode", area == null ? "" : area.getCode());
             values.put("parentName", row.location().name());
             values.put("parentType", row.location().levelName());
+        }
+        if (detail.supervisingFacility() != null) {
+            values.put(SUPERVISING,
+                    GenericValidator.isBlankOrNull(detail.supervisingFacility().code())
+                            ? detail.supervisingFacility().name()
+                            : detail.supervisingFacility().code());
         }
         values.put("active", row.active() ? "Y" : "N");
         values.put("streetAddress", detail.streetAddress());

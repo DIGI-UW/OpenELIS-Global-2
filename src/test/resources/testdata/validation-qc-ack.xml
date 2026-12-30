@@ -25,6 +25,9 @@
     <status_of_sample id="6" description="Finalized"
         code="6" status_type="ANALYSIS" name="Finalized"
         lastupdated="2025-01-01 12:00:00" />
+    <status_of_sample id="5" description="Test Canceled"
+        code="5" status_type="ANALYSIS" name="Test Canceled"
+        lastupdated="2025-01-01 12:00:00" />
 
     <localization id="1" description="Test Name" />
     <localization_value id="1" localization_id="1"
@@ -74,6 +77,11 @@
         analysis_type="MANUAL" is_reportable="Y" />
     <analysis id="101" sampitem_id="101" test_id="1"
         test_sect_id="1" revision="0" status_id="2"
+        started_date="2025-06-01 11:00:00" lastupdated="2025-06-01 12:00:00"
+        analysis_type="MANUAL" is_reportable="Y" />
+    <!-- 102 = a test cancelled on the BLANK (status_id=5), never resulted -->
+    <analysis id="102" sampitem_id="101" test_id="1"
+        test_sect_id="1" revision="0" status_id="5"
         started_date="2025-06-01 11:00:00" lastupdated="2025-06-01 12:00:00"
         analysis_type="MANUAL" is_reportable="Y" />
 

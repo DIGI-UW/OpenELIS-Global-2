@@ -22,6 +22,7 @@ import org.junit.Test;
 import org.openelisglobal.address.service.AddressPartService;
 import org.openelisglobal.address.service.PersonAddressService;
 import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.containertype.service.ContainerTypeService;
@@ -29,6 +30,7 @@ import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.panel.service.PanelService;
 import org.openelisglobal.panelitem.service.PanelItemService;
@@ -238,6 +240,11 @@ public class OrderSearchRestControllerSecurityTest extends SecuritySliceMockMvcT
         @Bean
         FhirTransformService fhirTransformService() {
             return mock(FhirTransformService.class);
+        }
+
+        @Bean
+        ClinicalFindingService clinicalFindingService() {
+            return mock(ClinicalFindingService.class);
         }
 
         @Bean
@@ -453,6 +460,11 @@ public class OrderSearchRestControllerSecurityTest extends SecuritySliceMockMvcT
             SampleOrderOverrideService service = mock(SampleOrderOverrideService.class);
             when(service.findBySampleIdAndType(anyLong(), any())).thenReturn(Optional.empty());
             return service;
+        }
+
+        @Bean
+        OrderPatientMessageService orderPatientMessageService() {
+            return mock(OrderPatientMessageService.class);
         }
 
         @Bean

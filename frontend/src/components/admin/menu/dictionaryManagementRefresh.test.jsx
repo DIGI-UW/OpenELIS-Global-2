@@ -87,7 +87,7 @@ describe("Dictionary menu refresh", () => {
     renderScreen();
     await screen.findByText("Entry A");
 
-    fireEvent.click(screen.getByLabelText("selectRow"));
+    fireEvent.click(screen.getByLabelText("Select row"));
     // Only the server knows Entry A is gone now.
     menuList = { menuList: [] };
     postToOpenElisServer.mockImplementation((url, body, callback) =>
@@ -112,7 +112,7 @@ describe("Dictionary menu refresh", () => {
     fireEvent.change(screen.getByRole("searchbox"), {
       target: { value: "Entry" },
     });
-    fireEvent.click(screen.getByLabelText("selectRow"));
+    fireEvent.click(screen.getByLabelText("Select row"));
     menuList = { menuList: [] };
     postToOpenElisServer.mockImplementation((url, body, callback) =>
       callback("200"),
@@ -193,7 +193,7 @@ describe("Dictionary menu deactivate gate", () => {
     document.querySelector('[data-cy="deactivateButton"]');
   const selectRowOf = (name) =>
     fireEvent.click(
-      within(screen.getByText(name).closest("tr")).getByLabelText("selectRow"),
+      within(screen.getByText(name).closest("tr")).getByLabelText("Select row"),
     );
 
   beforeEach(() => {

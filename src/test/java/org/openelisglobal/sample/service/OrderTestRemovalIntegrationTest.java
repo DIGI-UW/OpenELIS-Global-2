@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.sql.Date;
 import java.util.List;
 import org.junit.Before;
@@ -54,6 +56,8 @@ public class OrderTestRemovalIntegrationTest extends BaseWebContextSensitiveTest
     private TestService testService;
     @Autowired
     private SampleService sampleService;
+    @PersistenceContext
+    private EntityManager entityManager;
 
     private String userId;
     private Patient patient;
@@ -97,6 +101,26 @@ public class OrderTestRemovalIntegrationTest extends BaseWebContextSensitiveTest
         List<Note> notes = noteService.getNotes(analysisService.get(removedAnalysis.getId()));
         assertTrue("the reason is kept on the cancelled test",
                 notes.stream().anyMatch(note -> "Duplicate order".equals(note.getText())));
+    }
+
+    @org.junit.Test
+    public void aTestTakenOffIsCancelledInItsAuditTrailWithTheStatusItLeft() {
+        String statusBefore = analysisService.get(removedAnalysis.getId()).getStatusId();
+        jdbcTemplate.update(
+                "DELETE FROM clinlims.history WHERE reference_id = ? AND reference_table ="
+                        + " (SELECT id FROM clinlims.reference_tables WHERE upper(name) = 'ANALYSIS')",
+                Integer.valueOf(removedAnalysis.getId()));
+
+        save(requested(item.getId(), ids(kept)), "Duplicate order");
+        entityManager.flush();
+
+        List<String> updates = jdbcTemplate.queryForList(
+                "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h JOIN clinlims.reference_tables r"
+                        + " ON r.id = h.reference_table WHERE upper(r.name) = 'ANALYSIS' AND h.reference_id = ?"
+                        + " AND h.activity = 'U'",
+                String.class, Integer.valueOf(removedAnalysis.getId()));
+        assertTrue("the cancellation is in the audit trail with the status it left: " + updates,
+                updates.stream().anyMatch(changes -> changes.contains("<statusId>" + statusBefore + "</statusId>")));
     }
 
     @org.junit.Test

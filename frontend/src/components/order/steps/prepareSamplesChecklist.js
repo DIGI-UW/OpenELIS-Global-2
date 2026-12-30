@@ -95,14 +95,21 @@ export function prepareSamplesToContinue({
 }
 
 /**
+ * Whether the order has a person who can give consent. An EQA proficiency
+ * sample has none, so it is neither held for consent (OGC-1483) nor asked for
+ * it (OGC-1239).
+ */
+export function hasPersonToConsent(orderData = {}) {
+  return !orderData?.sampleOrderItems?.isEQASample;
+}
+
+/**
  * Whether the laboratory's consent rule applies to this order. A site whose
- * regulator requires consent turns CONSENT_REQUIRED_FOR_COLLECTION on; an EQA
- * proficiency sample has no person to consent, so it is never held for it
- * (OGC-1483).
+ * regulator requires consent turns CONSENT_REQUIRED_FOR_COLLECTION on.
  */
 export function consentApplies(configurationProperties = {}, orderData = {}) {
   return (
     configurationProperties.CONSENT_REQUIRED_FOR_COLLECTION === "true" &&
-    !orderData?.sampleOrderItems?.isEQASample
+    hasPersonToConsent(orderData)
   );
 }

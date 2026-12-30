@@ -124,6 +124,7 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
             // This allows different aliquots (SampleItems) of the same sample to have
             // results for the same test type, since each aliquot has its own Analysis
             if (resultSet.result.getId() == null) {
+                qcEvaluationService.evaluateQc(resultSet.result);
                 resultId = resultService.insert(resultSet.result);
             } else {
                 continue;
@@ -139,11 +140,6 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
                 resultInventoryService.insert(resultSet.testKit);
             }
             resultSet.result.setId(resultId);
-
-            qcEvaluationService.evaluateQc(resultSet.result);
-            if (resultSet.result.getQcEvaluation() != null) {
-                resultService.update(resultSet.result);
-            }
         }
 
         for (ReferralSet referralSet : actionDataSet.getSavableReferralSets()) {

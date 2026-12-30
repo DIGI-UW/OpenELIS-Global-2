@@ -3,6 +3,7 @@ package org.openelisglobal.result.service;
 import java.math.BigDecimal;
 import java.sql.Date;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -165,6 +166,21 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
     @Transactional(readOnly = true)
     public List<Result> getResultsByAnalysis(Analysis analysis) {
         return baseObjectDAO.getAllMatchingOrdered("analysis.id", analysis.getId(), "id", false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> getReplaceableInstrumentResultIds(String analysisId, Collection<Long> exceptRunIds) {
+        return baseObjectDAO.getReplaceableInstrumentResultIds(analysisId, exceptRunIds);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Result getStoredCopy(String resultId) {
+        Result storedState = new Result();
+        storedState.setId(resultId);
+        baseObjectDAO.getData(storedState);
+        return storedState;
     }
 
     @Transactional(readOnly = true)

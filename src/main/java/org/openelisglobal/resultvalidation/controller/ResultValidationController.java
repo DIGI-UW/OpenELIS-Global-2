@@ -16,7 +16,6 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.paging.PagingUtility;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.services.IResultSaveService;
@@ -231,9 +230,8 @@ public class ResultValidationController extends BaseResultValidationController {
 
         request.getSession().setAttribute(SAVE_DISABLED, "true");
 
-        List<Result> checkPagedResults = new PagingUtility<Result>().getLoadedPages(request.getSession());
-        List<Result> checkResults = (List<Result>) checkPagedResults.get(0);
-        if (checkResults.size() == 0) {
+        ResultValidationPaging paging = new ResultValidationPaging();
+        if (paging.getLoadedPages(request).get(0).isEmpty()) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "ResultValidation()", "Attempted save of stale page.");
             List<AnalysisItem> staleItemList = form.getResultList();
 
@@ -254,7 +252,6 @@ public class ResultValidationController extends BaseResultValidationController {
             return findForward(FWD_VALIDATION_ERROR, form);
         }
 
-        ResultValidationPaging paging = new ResultValidationPaging();
         paging.updatePagedResults(request, form);
         List<AnalysisItem> resultItemList = paging.getResults(request);
 

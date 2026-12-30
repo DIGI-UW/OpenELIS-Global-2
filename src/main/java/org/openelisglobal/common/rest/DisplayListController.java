@@ -65,6 +65,8 @@ import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
+import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ResolvableType;
@@ -81,6 +83,13 @@ import org.springframework.web.bind.annotation.ResponseBody;
 @Controller
 @RequestMapping(value = "/rest/")
 public class DisplayListController extends BaseRestController {
+    /**
+     * The characters the site allows in a login name (site information
+     * userNameCharset, a regular-expression character class), as the server checks
+     * it on save, so the user form states and checks the same rule (OGC-1786).
+     */
+    static final String USER_NAME_CHARSET = "USER_NAME_CHARSET";
+
     @Value("${org.itech.login.saml:false}")
     private Boolean useSAML;
 
@@ -308,9 +317,9 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Returns the active methods linked to the given test, A to Z, plus the default
-     * method id. Falls back to every active method, A to Z (no default), if the
-     * test has no active links.
+     * Returns the active methods linked to the given test and the manual method, A
+     * to Z, plus the default method id. Falls back to every active method, A to Z
+     * (no default), if the test has no active links.
      */
     @GetMapping(value = "methods-for-test/{testId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
@@ -340,15 +349,8 @@ public class DisplayListController extends BaseRestController {
     @GetMapping(value = "configuration-properties", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     private Map<String, Object> getConfigurationProperties() {
-        SiteInformation DEFAULT_SITE_INFORATION = new SiteInformation();
-        String DEFAULT_REGEX = "0-9a-z .'_@-";
-        DEFAULT_SITE_INFORATION.setValue(DEFAULT_REGEX);
-        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "firstNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
-        String LAST_NAME_REGEX = "^[" + escapeRegexChars(
-                siteInformationService.getMatch("name", "lastNameCharset").orElse(DEFAULT_SITE_INFORATION).getValue())
-                + "]*$";
+        String FIRST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.FIRST_NAME)) + "]*$";
+        String LAST_NAME_REGEX = "^[" + escapeRegexChars(NameValidator.allowedCharacters(NameType.LAST_NAME)) + "]*$";
         Map<String, Object> configs = getOpenConfigurationProperties();
 
         configs.put(Property.allowResultRejection.toString(),
@@ -386,6 +388,7 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
         configs.put("FIRST_NAME_REGEX", FIRST_NAME_REGEX);
         configs.put("LAST_NAME_REGEX", LAST_NAME_REGEX);
+        configs.put(USER_NAME_CHARSET, NameValidator.allowedCharacters(NameType.USERNAME));
         configs.put(Property.USE_NEW_ADDRESS_HIERARCHY.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.USE_NEW_ADDRESS_HIERARCHY));
         configs.put(Property.PATIENT_NATIONAL_ID_REQUIRED.toString(),

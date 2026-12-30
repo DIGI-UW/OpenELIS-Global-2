@@ -153,6 +153,7 @@ const OrderWorkflowLayout = ({
 }) => {
   const intl = useIntl();
   const location = useLocation();
+  const history = useHistory();
   const {
     isReadOnly,
     isEditMode,
@@ -162,6 +163,8 @@ const OrderWorkflowLayout = ({
     rangeNotApplied,
     sampleCheckEnabled,
     progress,
+    awaitingAddressedOrder,
+    addressedOrderMissing,
   } = useOrderContext();
   const currentLabNumber = labNumber || orderData?.sampleOrderItems?.labNo;
 
@@ -197,8 +200,17 @@ const OrderWorkflowLayout = ({
     },
   ];
 
-  const handleOrderLoaded = () => {
-    // Order loaded via barcode scan - context is already updated
+  /**
+   * An order scanned on a step becomes the order the address names, on the same
+   * step, so a refresh or a shared link opens the scanned order rather than the
+   * one the step was opened on (OGC-1239).
+   */
+  const handleOrderLoaded = (loaded) => {
+    if (!loaded?.labNumber) return;
+    history.replace({
+      pathname: location.pathname,
+      search: "?labNumber=" + encodeURIComponent(loaded.labNumber),
+    });
   };
 
   // A cancelled order opens read-only and stays that way (FR-A4).
@@ -289,10 +301,32 @@ const OrderWorkflowLayout = ({
             />
           )}
 
-          {/* Persistent Order Context Card */}
-          {(labNumber || orderData?.sampleOrderItems?.labNo) && (
-            <OrderContextCard className="order-context-section" />
+          {awaitingAddressedOrder && (
+            <InlineLoading
+              className="order-content-section"
+              description={intl.formatMessage(
+                { id: "order.loading.addressed" },
+                { labNumber: awaitingAddressedOrder },
+              )}
+            />
           )}
+
+          {addressedOrderMissing && (
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              className="order-content-section"
+              title={intl.formatMessage({ id: "order.load.error" })}
+              subtitle={addressedOrderMissing}
+            />
+          )}
+
+          {/* Persistent Order Context Card */}
+          {!awaitingAddressedOrder &&
+            (labNumber || orderData?.sampleOrderItems?.labNo) && (
+              <OrderContextCard className="order-context-section" />
+            )}
 
           {rangeNotApplied?.labNumber &&
             rangeNotApplied.labNumber === currentLabNumber && (
@@ -307,14 +341,16 @@ const OrderWorkflowLayout = ({
           <MicroCasesOpened />
 
           {/* Main Content Area */}
-          <div
-            className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
-          >
-            {children}
-          </div>
+          {!awaitingAddressedOrder && (
+            <div
+              className={`order-content-section ${isReadOnly && !isEditMode ? "readonly-mode" : ""}`}
+            >
+              {children}
+            </div>
+          )}
 
           {/* To continue checklist (FR-A9) and the footer (FR-A1) */}
-          {showSaveButtons && (
+          {showSaveButtons && !awaitingAddressedOrder && (
             <div className="order-navigation-section">
               {!(isReadOnly && !isEditMode) && (
                 <ToContinueChecklist

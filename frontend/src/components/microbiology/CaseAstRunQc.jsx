@@ -195,7 +195,13 @@ export default function CaseAstRunQc({
           kind="info"
           lowContrast
           hideCloseButton
-          title={t("microbiology.astQc.notConfigured")}
+          title={
+            view.qcStrains?.length
+              ? t("microbiology.astQc.noControlLot", {
+                  strains: view.qcStrains.join(", "),
+                })
+              : t("microbiology.astQc.noQcRanges")
+          }
         />
       ) : (
         view.canRecord && (

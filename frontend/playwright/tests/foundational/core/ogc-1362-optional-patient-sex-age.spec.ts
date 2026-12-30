@@ -142,10 +142,15 @@ test.describe("OGC-1362 optional patient sex", () => {
     if (!sexWasRequired) {
       await setSetting(page, SEX_SETTING, true);
     }
-    await page.goto("/SamplePatientEntry", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "New Patient" }).click();
+    await page.goto("/order/clinical/enter", { waitUntil: "domcontentloaded" });
+    await page
+      .getByTestId("patient-search-section")
+      .getByRole("button", { name: "New Patient" })
+      .click();
     await expect(
-      page.locator("fieldset legend").filter({ hasText: /^Sex/ }),
+      page
+        .locator(".new-patient-content fieldset legend")
+        .filter({ hasText: /^Sex/ }),
     ).toContainText("*", { timeout: NAV_TIMEOUT });
   });
 

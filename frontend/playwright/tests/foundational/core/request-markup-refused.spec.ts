@@ -2,6 +2,7 @@ import { test, expect, type Page } from "../../../helpers/test-base";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 import { chooseCarbonOption } from "../../../helpers/carbon-select";
 import { csrfToken } from "../../../helpers/api-session";
+import { createSampleOrder } from "../../../helpers/seed-tat-data";
 import {
   API_PREFIX,
   clickAndAwaitPost,
@@ -13,9 +14,10 @@ import {
 /**
  * Issue #2492: a request field holding script markup is refused before any
  * controller reads it, while ordinary laboratory notation in the same field is
- * saved exactly as typed. Add Order covers the sample XML a save carries
- * inside its JSON, the Dictionary Add modal a plain JSON save, and the API
- * checks pin the refusal contract the frontend relies on.
+ * saved exactly as typed. Prepare Samples covers the sample XML a save
+ * carries inside its JSON (the retired Add Order did until OGC-1239), the
+ * Dictionary Add modal a plain JSON save, and the API checks pin the refusal
+ * contract the frontend relies on.
  */
 
 const DICTIONARY_PAGE = "/MasterListsPage/DictionaryMenu";
@@ -78,166 +80,88 @@ async function categoryId(page: Page): Promise<string> {
   return category.id;
 }
 
-const letters = (length: number) =>
-  Array.from({ length }, () =>
-    String.fromCharCode(65 + Math.floor(Math.random() * 26)),
-  ).join("");
-
-async function seedPatient(page: Page): Promise<string> {
-  const lastName = `MARKUP${letters(8)}`;
-  const response = await page.request.post(
-    `${API_PREFIX}/rest/PatientManagement`,
-    {
-      data: {
-        patientPK: "",
-        lastName,
-        firstName: "Order",
-        gender: "F",
-        birthDateForDisplay: "01/02/1990",
-        nationalId: `MK${letters(8)}`,
-        patientUpdateStatus: "ADD",
-        patientContact: {
-          person: { firstName: "", lastName: "", primaryPhone: "", email: "" },
-        },
-      },
-      headers: { "X-CSRF-Token": await csrfToken(page) },
-    },
-  );
-  expect(response.status()).toBe(200);
-  return lastName;
-}
-
-/** A sample type with at least one test, and its first test. */
-async function sampleTypeWithTest(page: Page) {
-  const types = (await (
-    await page.request.get(`${API_PREFIX}/rest/user-sample-types`)
-  ).json()) as { id: string; value: string }[];
-  for (const type of types) {
-    const catalog = (await (
-      await page.request.get(
-        `${API_PREFIX}/rest/sample-type-tests?sampleType=${type.id}`,
-      )
-    ).json()) as { tests?: { id: string; name?: string }[] };
-    const found = (catalog.tests || []).find((t) => t.name);
-    if (found) return { typeId: String(type.id), testId: found.id };
-  }
-  throw new Error("No sample type with a test");
-}
-
 /**
- * Walks Add Order for a seeded patient up to Submit, with `sampleText` typed
- * into the sample's free-text fields. Returns the generated lab number.
+ * Opens Prepare Samples for a seeded order and types `collector` into its
+ * sample's Collector field, free text that the save carries inside the sample
+ * XML of its JSON body. Returns the lab number.
  */
-async function fillAddOrder(
+async function prepareSampleWithCollector(
   page: Page,
-  sampleText: { collector: string; collectionMethod: string; origin: string },
+  collector: string,
 ): Promise<string> {
-  const lastName = await seedPatient(page);
-  const { typeId, testId } = await sampleTypeWithTest(page);
-  await page.goto("/SamplePatientEntry", { timeout: NAV_TIMEOUT });
-  await page.getByRole("textbox", { name: "Last Name" }).fill(lastName);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "Search", exact: true })
-    .click();
-  const row = page.locator("main table tbody tr", { hasText: lastName });
-  await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
-  await row.locator("label.cds--radio-button__label").click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.locator("#sampleId_0")).toBeVisible({
-    timeout: UI_TIMEOUT,
-  });
-
-  const testsLoaded = page.waitForResponse((r) =>
-    r.url().includes(`sample-type-tests?sampleType=${typeId}`),
+  const labNumber = await createSampleOrder(page, {});
+  expect(labNumber, "seeded order").not.toBe("");
+  await page.goto(
+    `/order/clinical/collect?labNumber=${encodeURIComponent(labNumber)}`,
+    { timeout: NAV_TIMEOUT },
   );
-  await page.locator("#sampleId_0").selectOption(typeId);
-  await testsLoaded;
-  await page.locator(`label[for="test_0_${testId}"]`).click();
-  await page.locator("#collector_0").fill(sampleText.collector);
-  await page.locator("#collectionMethod_0").fill(sampleText.collectionMethod);
-  await page.locator("#specimenOrigin_0").fill(sampleText.origin);
-
-  const siteListLoaded = page.waitForResponse(
-    (r) =>
-      /rest\/SamplePatientEntry(\?|$)/.test(r.url()) &&
-      r.request().method() === "GET",
-  );
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await siteListLoaded;
-  await page.getByRole("link", { name: "Generate" }).click();
-  const labNumber = page.getByRole("textbox", {
-    name: "Lab Number",
-    exact: true,
-  });
-  await expect(labNumber).not.toHaveValue("", { timeout: UI_TIMEOUT });
-  const site = page.getByRole("textbox", {
-    name: "Search Site Name",
-    exact: true,
-  });
-  await site.click();
-  await site.pressSequentially("a");
-  const suggestion = page.locator("ul.suggestions li").first();
-  await expect(suggestion).toBeVisible({ timeout: UI_TIMEOUT });
-  await suggestion.click();
-  return labNumber.inputValue();
+  const field = page.locator("#collector-0");
+  await expect(field).toBeVisible({ timeout: NAV_TIMEOUT });
+  await field.fill(collector);
+  return labNumber;
 }
 
-async function submitOrder(page: Page) {
-  const submit = page.getByRole("button", { name: "Submit" });
-  await expect(submit).toBeEnabled();
+async function saveAndExit(page: Page): Promise<number> {
   const posted = page.waitForResponse(
     (r) =>
       /rest\/SamplePatientEntry$/.test(r.url()) &&
       r.request().method() === "POST",
   );
-  await submit.click();
-  await posted;
+  await page
+    .locator("main")
+    .getByRole("button", { name: "Save and exit", exact: true })
+    .click();
+  return (await posted).status();
 }
 
-test.describe("Add Order with free text in its sample fields (#2492)", () => {
+/** The collector stored on the order's first sample. */
+async function storedCollector(page: Page, labNumber: string) {
+  const response = await page.request.get(
+    `${API_PREFIX}/rest/order/search?labNumber=${encodeURIComponent(labNumber)}`,
+  );
+  expect(response.status()).toBe(200);
+  const { samples = [] } = (await response.json()) as {
+    samples?: { collectorId?: string }[];
+  };
+  return samples[0]?.collectorId ?? "";
+}
+
+test.describe("Prepare Samples with free text in a sample field (#2492)", () => {
   test.beforeEach(() => {
     test.setTimeout(180_000);
   });
 
-  test("an apostrophe, < and on...= text in sample fields are saved", async ({
+  test("an apostrophe, &, < and on...= text in the collector are saved as typed", async ({
     page,
   }) => {
-    await fillAddOrder(page, {
-      collector: "Dr N'Guessan onsite=yes",
-      collectionMethod: "venous & on ice=yes",
-      origin: "Ward 3 (onc) online=no, prior <5",
-    });
+    const collector = "Dr N'Guessan onsite=yes & on ice, prior <5";
+    const labNumber = await prepareSampleWithCollector(page, collector);
 
-    await submitOrder(page);
+    expect(await saveAndExit(page)).toBe(200);
 
-    await expect(page.getByText("Successfully saved")).toBeVisible({
-      timeout: NAV_TIMEOUT,
-    });
+    await expect.poll(() => storedCollector(page, labNumber)).toBe(collector);
   });
 
-  test("markup in a sample field is refused with a message and no order is saved", async ({
+  test("markup in the collector is refused with a message and nothing is saved", async ({
     page,
   }) => {
-    const labNumber = await fillAddOrder(page, {
-      collector: "Dr <img src=x onerror=alert(1)>",
-      collectionMethod: "venous",
-      origin: "Ward 3",
-    });
-
-    await submitOrder(page);
-
-    await expect(
-      page.getByText(
-        "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
-      ),
-    ).toBeVisible({ timeout: UI_TIMEOUT });
-    await expect(page.getByText("Successfully saved")).toHaveCount(0);
-    const lookup = await page.request.get(
-      `${API_PREFIX}/rest/order/search?labNumber=${encodeURIComponent(labNumber)}`,
+    const labNumber = await prepareSampleWithCollector(
+      page,
+      "Dr <img src=x onerror=alert(1)>",
     );
-    expect(lookup.status()).toBe(404);
+
+    expect(await saveAndExit(page)).toBe(400);
+
+    // The step raises a toast and keeps the same message inline above the
+    // form; the inline one stays while the user corrects the field.
+    await expect(
+      page
+        .locator(".cds--inline-notification")
+        .getByText(
+          "Nothing was saved: a field contains HTML or script markup, which is not allowed. Remove it and try again.",
+        ),
+    ).toBeVisible({ timeout: UI_TIMEOUT });
+    expect(await storedCollector(page, labNumber)).toBe("");
   });
 });
 

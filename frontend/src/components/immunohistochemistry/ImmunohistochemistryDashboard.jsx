@@ -348,7 +348,11 @@ function ImmunohistochemistryDashboard() {
   return (
     <>
       {notificationVisible === true ? <AlertDialog /> : ""}
-      {loading && <Loading description="Loading Dasboard..." />}
+      {loading && (
+        <Loading
+          description={intl.formatMessage({ id: "dashboard.loading" })}
+        />
+      )}
       <PageBreadCrumb breadcrumbs={breadcrumbs} />
       <Grid fullWidth={true}>
         <Column lg={16}>
@@ -420,10 +424,10 @@ function ImmunohistochemistryDashboard() {
                 >
                   <SelectItem disabled value="placeholder" text="Status" />
                   <SelectItem text="All" value="All" />
-                  {statuses.map((status, index) => {
+                  {statuses.map((status) => {
                     return (
                       <SelectItem
-                        key={index}
+                        key={status.id}
                         text={programStatusLabel(
                           intl,
                           "immunohistochemistry.status.",

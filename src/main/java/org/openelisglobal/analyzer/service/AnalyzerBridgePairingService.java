@@ -22,7 +22,7 @@ public interface AnalyzerBridgePairingService {
      */
     record Status(String bridgeUrl, boolean paired, String bridgeCertificateSha256, String clientCertificateSha256,
             @JsonFormat(shape = JsonFormat.Shape.STRING) Instant pairedAt, boolean pairsAutomatically,
-            PinCheck pinCheck, boolean clientKeyReadable) {
+            PinCheck pinCheck, boolean clientKeyReadable, boolean bundledCertificate) {
     }
 
     /** What the Bridge at the configured address says about the stored pin. */
@@ -40,6 +40,22 @@ public interface AnalyzerBridgePairingService {
     record PairedBridge(String bridgeCertificateSha256, SSLContext sslContext) {
     }
 
+    record Remote(String id, String name, String url, String fingerprint) {
+    }
+
+    record Destination(String url, PairedBridge credentials) {
+    }
+
+    java.util.List<Remote> remotes();
+
+    Remote pairRemote(String id, String name, String url, String code, String fingerprint, String actor);
+
+    Status remoteStatus(String id);
+
+    Destination destination(String id);
+
+    boolean ownsConnection(String bridgeId, String certificateSha256);
+
     Status getStatus();
 
     /**
@@ -48,7 +64,7 @@ public interface AnalyzerBridgePairingService {
      * @throws BridgePairingException with a message key when the Bridge refuses or
      *                                cannot be reached
      */
-    Status pair(String code, String sysUserId);
+    Status pair(String code, String fingerprint, String sysUserId);
 
     Optional<PairedBridge> getPairedBridge();
 
@@ -56,8 +72,8 @@ public interface AnalyzerBridgePairingService {
     boolean isPairedBridge(X509Certificate certificate);
 
     /**
-     * Pairs with the configured code while unpaired, or when the Bridge no longer
-     * matches the stored pin; does nothing otherwise.
+     * Pairs with the configured code while unpaired, or when the same Bridge has
+     * lost its pairing; does nothing otherwise.
      */
     void pairWithConfiguredCode();
 }

@@ -6,9 +6,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.CsvParsingUtil;
+import org.openelisglobal.configuration.service.CsvLoadSummary;
 import org.openelisglobal.configuration.service.DomainConfigurationHandler;
+import org.openelisglobal.configuration.service.LoadedRow;
+import org.openelisglobal.configuration.service.RowTransactionRunner;
 import org.openelisglobal.localization.ShippedLabels;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
@@ -16,7 +18,7 @@ import org.openelisglobal.qaevent.valueholder.NceCategory;
 import org.openelisglobal.qaevent.valueholder.NceType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /**
  * Configuration handler for NCE (Non-Conforming Event) types. Loads NCE types
@@ -44,6 +46,11 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
     @Autowired
     private LocalizationService localizationService;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager transactionManager;
+
+    private volatile CsvLoadSummary lastSummary;
+
     @Override
     public String getDomainName() {
         return "nce-types";
@@ -60,7 +67,16 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
     }
 
     @Override
-    @Transactional
+    public CsvLoadSummary getLastSummary() {
+        return lastSummary;
+    }
+
+    /**
+     * Loads each row in its own transaction, so a row the database refuses is
+     * skipped with its reason and the other rows of the file are kept; the file
+     * closes with a SUMMARY line (OGC-1751).
+     */
+    @Override
     public void processConfiguration(InputStream inputStream, String fileName) throws Exception {
         BufferedReader reader = CsvParsingUtil.openCsvReader(inputStream);
 
@@ -102,29 +118,35 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
             }
         }
 
-        int processedCount = 0;
+        CsvLoadSummary summary = new CsvLoadSummary(getDomainName(), fileName);
         String line;
         int lineNumber = 1;
 
-        while ((line = reader.readLine()) != null) {
-            lineNumber++;
-            if (line.trim().isEmpty() || line.trim().startsWith("#")) {
-                continue;
-            }
-
-            try {
-                String[] values = parseCsvLine(line);
-                boolean processed = processCsvLine(values, nameIndex, displayKeyIndex, categoryNameIndex, activeIndex,
-                        localeColumnIndexes, existingTypesByName, existingCategoriesByName);
-                if (processed) {
-                    processedCount++;
+        try (RowTransactionRunner rowTransaction = new RowTransactionRunner(transactionManager)) {
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                if (line.trim().isEmpty() || line.trim().startsWith("#")) {
+                    continue;
                 }
-            } catch (Exception e) {
-                LogEvent.logError(this.getClass().getSimpleName(), "processConfiguration",
-                        "Error processing line " + lineNumber + " in file " + fileName + ": " + e.getMessage());
+
+                String[] values = parseCsvLine(line);
+                LoadedRow<NceType> result;
+                try {
+                    result = rowTransaction
+                            .run(() -> processCsvLine(values, nameIndex, displayKeyIndex, categoryNameIndex,
+                                    activeIndex, localeColumnIndexes, existingTypesByName, existingCategoriesByName));
+                } catch (RuntimeException e) {
+                    result = LoadedRow.skipped(CsvLoadSummary.reason(e));
+                }
+                if (result.outcome() == CsvLoadSummary.Outcome.CREATED) {
+                    existingTypesByName.put(result.value().getName(), result.value());
+                }
+                summary.record(result, getClass().getSimpleName(), lineNumber);
             }
         }
 
+        summary.log(getClass().getSimpleName());
+        lastSummary = summary;
     }
 
     private String[] parseCsvLine(String line) {
@@ -164,16 +186,16 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
         return -1;
     }
 
-    private boolean processCsvLine(String[] values, int nameIndex, int displayKeyIndex, int categoryNameIndex,
-            int activeIndex, Map<String, Integer> localeColumnIndexes, Map<String, NceType> existingTypesByName,
-            Map<String, NceCategory> existingCategoriesByName) {
+    private LoadedRow<NceType> processCsvLine(String[] values, int nameIndex, int displayKeyIndex,
+            int categoryNameIndex, int activeIndex, Map<String, Integer> localeColumnIndexes,
+            Map<String, NceType> existingTypesByName, Map<String, NceCategory> existingCategoriesByName) {
         String name = getValueOrEmpty(values, nameIndex);
         String displayKey = getValueOrEmpty(values, displayKeyIndex);
         String categoryName = getValueOrEmpty(values, categoryNameIndex);
         String active = getValueOrEmpty(values, activeIndex);
 
         if (name.isEmpty()) {
-            return false;
+            return LoadedRow.skipped("missing name");
         }
 
         // Find the corresponding nce_category (O(1) lookup)
@@ -181,12 +203,14 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
         Integer categoryId = category != null ? category.getId() : null;
 
         // Check if type already exists by name (O(1) lookup)
-        NceType existing = existingTypesByName.get(name);
+        NceType cached = existingTypesByName.get(name);
+        NceType existing = cached == null ? null : nceTypeService.get(cached.getId());
 
         if (existing != null) {
             // Update existing type
             updateType(existing, displayKey, active, categoryId, values, localeColumnIndexes);
             nceTypeService.update(existing);
+            return LoadedRow.updated(existing);
         } else {
             // Create new NCE type with localization
             Localization localization = createLocalization(name, values, localeColumnIndexes);
@@ -199,12 +223,8 @@ public class NceTypeConfigurationHandler implements DomainConfigurationHandler {
             type.setNameLocalization(localization);
 
             nceTypeService.insert(type);
-
-            // Add to map for potential subsequent lookups within same import
-            existingTypesByName.put(name, type);
+            return LoadedRow.created(type);
         }
-
-        return true;
     }
 
     private void updateType(NceType type, String displayKey, String active, Integer categoryId, String[] values,

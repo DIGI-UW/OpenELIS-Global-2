@@ -32,8 +32,10 @@ public final class MicroPatientReportRows {
         boolean manual = false;
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
-            rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"), message("interpretation"),
-                    message("breakpoint"), true));
+            notes(rows, report.notes, "AST", isolate.id());
+            if (!isolate.susceptibilities().isEmpty())
+                rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"),
+                        message("interpretation"), message("breakpoint"), true));
             for (var row : isolate.susceptibilities()) {
                 String indication = row.clinicalContext() == null ? ""
                         : message("clinicalContext." + row.clinicalContext());
@@ -62,6 +64,8 @@ public final class MicroPatientReportRows {
             List<MicroPatientReportForm.Note> notes) {
         for (var test : tests) {
             text(rows, test.name());
+            if (test.performingLab() != null)
+                text(rows, MessageUtil.getMessage("microbiology.m6.performedAt", test.performingLab()));
             for (var value : test.values())
                 text(rows, value.component() + ": " + value.value());
             notes(rows, notes, "RESULT", test.analysisId());

@@ -343,6 +343,66 @@ public class OrderEntryLabelRequestServiceAggregationTest extends BaseWebContext
 
     // ── helpers ────────────────────────────────────────────────────────────────
 
+    // ── FR-014: each sample's cells come from the tests ordered on it ─────────
+
+    @Test
+    public void fr014_eachSampleUsesOnlyItsOwnTests() {
+        // CBC (on S1) links Specimen at 3, locked; the second test (on S2) links
+        // nothing, so S2 falls back to the preset default and stays editable.
+        linkTestToPreset(CBC_TEST_ID, specimenPreset, 3, 3, false);
+
+        OrderEntryLabelRequestPayload payload = new OrderEntryLabelRequestPayload();
+        payload.setTestIds(List.of(1L, 2L));
+        payload.setSamples(List.of(sampleRef("S1", 1L), sampleRef("S2", 2L)));
+        OrderEntryLabelRequestResponse response = orderEntryLabelRequestService.computeLabelRequest(payload);
+
+        LabelCell s1 = sampleCell(response, "S1", specimenPreset.getId());
+        assertEquals(3, s1.getDefaultQty());
+        assertTrue("S1's own test locks it", s1.getLocked());
+        assertEquals(SourceType.TEST, s1.getSource());
+
+        LabelCell s2 = sampleCell(response, "S2", specimenPreset.getId());
+        assertEquals("S2 takes the preset default, not CBC's link", 1, s2.getDefaultQty());
+        assertEquals(5, s2.getMax());
+        assertFalse("a link on another sample's test does not lock S2", s2.getLocked());
+        assertEquals(SourceType.PRESET_DEFAULT, s2.getSource());
+    }
+
+    @Test
+    public void fr014_sampleWithoutItsTests_keepsTheOrderWideResult() {
+        // A client that does not send per-sample tests gets the previous answer.
+        linkTestToPreset(CBC_TEST_ID, specimenPreset, 3, 3, false);
+
+        OrderEntryLabelRequestResponse response = orderEntryLabelRequestService
+                .computeLabelRequest(payload(List.of(1L, 2L), "S1"));
+
+        LabelCell s1 = sampleCell(response, "S1", specimenPreset.getId());
+        assertEquals(3, s1.getDefaultQty());
+        assertTrue(s1.getLocked());
+    }
+
+    @Test
+    public void fr014_aSampleTestMissingFromTheOrderList_stillCounts() {
+        linkTestToPreset(SECOND_TEST_ID, slidePreset, 4, 12, true);
+
+        OrderEntryLabelRequestPayload payload = new OrderEntryLabelRequestPayload();
+        payload.setTestIds(List.of());
+        payload.setSamples(List.of(sampleRef("S1", 2L)));
+        OrderEntryLabelRequestResponse response = orderEntryLabelRequestService.computeLabelRequest(payload);
+
+        LabelCell slide = sampleCell(response, "S1", slidePreset.getId());
+        assertEquals(4, slide.getDefaultQty());
+        assertEquals(SourceType.TEST, slide.getSource());
+    }
+
+    private OrderEntryLabelRequestPayload.SampleRef sampleRef(String localId, Long... testIds) {
+        OrderEntryLabelRequestPayload.SampleRef ref = new OrderEntryLabelRequestPayload.SampleRef();
+        ref.setSampleIdLocal(localId);
+        ref.setSampleType("BLOOD");
+        ref.setTestIds(List.of(testIds));
+        return ref;
+    }
+
     private OrderEntryLabelRequestPayload payload(List<Long> testIds, String sampleLocalId) {
         OrderEntryLabelRequestPayload payload = new OrderEntryLabelRequestPayload();
         payload.setTestIds(testIds);

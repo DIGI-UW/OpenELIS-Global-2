@@ -8,8 +8,10 @@ import java.util.stream.Collectors;
 import org.hl7.fhir.r4.model.Address;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.Identifier.IdentifierUse;
+import org.hl7.fhir.r4.model.Reference;
 import org.hl7.fhir.r4.model.ResourceType;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.log.LogEvent;
@@ -65,7 +67,29 @@ public class OrganizationTransformServiceImpl implements OrganizationTransformSe
             fhirOrganization.setPartOf(common.createReferenceFor(ResourceType.Organization,
                     organization.getOrganization().getFhirUuidAsString()));
         }
+        Extension supervising = supervisingFacilityExtension(organization);
+        if (supervising != null) {
+            fhirOrganization.addExtension(supervising);
+        }
         return fhirOrganization;
+    }
+
+    /**
+     * The supervising facility's Organization, by its FHIR id; null when there is
+     * none or it has no FHIR id yet.
+     */
+    private Extension supervisingFacilityExtension(Organization organization) {
+        String supervisorId = organization.getSupervisingOrganizationId();
+        if (GenericValidator.isBlankOrNull(supervisorId)) {
+            return null;
+        }
+        Organization supervisor = organizationService.getOrganizationById(supervisorId.trim());
+        if (supervisor == null || supervisor.getFhirUuid() == null) {
+            return null;
+        }
+        Reference reference = common.createReferenceFor(ResourceType.Organization, supervisor.getFhirUuidAsString());
+        reference.setDisplay(supervisor.getOrganizationName());
+        return new Extension(SUPERVISING_FACILITY_EXTENSION, reference);
     }
 
     @Override
@@ -85,6 +109,10 @@ public class OrganizationTransformServiceImpl implements OrganizationTransformSe
                 .addCoding(new Coding("http://terminology.hl7.org/CodeSystem/location-physical-type", "si", "Site")));
         location.setManagingOrganization(
                 common.createReferenceFor(ResourceType.Organization, organization.getFhirUuidAsString()));
+        Extension supervising = supervisingFacilityExtension(organization);
+        if (supervising != null) {
+            location.addExtension(supervising);
+        }
         return location;
     }
 

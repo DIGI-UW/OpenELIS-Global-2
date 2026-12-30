@@ -39,7 +39,9 @@ const rowText = (intl, row) => {
           id: `qa.overview.activity.meaning.${row.meaning}`,
           defaultMessage: row.meaning,
         }),
-        record: `${row.recordType || ""} #${row.recordId != null ? row.recordId : ""}`,
+        record:
+          row.subject ||
+          `${row.recordType || ""} #${row.recordId != null ? row.recordId : ""}`,
       },
     );
   }

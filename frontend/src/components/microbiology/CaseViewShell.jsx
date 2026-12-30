@@ -422,8 +422,13 @@ export default function CaseViewShell({
                         )}
                         <p>
                           {t("microbiology.case.requester")}:{" "}
-                          {detail.requesterName || t("not.available")}{" "}
-                          {detail.requesterPhone}
+                          {[
+                            detail.requesterName,
+                            detail.requesterOrganization,
+                            detail.requesterPhone,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || t("not.available")}
                         </p>
                         <Tag type="teal">
                           {t("microbiology.case.environmental")}

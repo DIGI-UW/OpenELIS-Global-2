@@ -1,62 +1,22 @@
 import { test, expect, Page } from "../../../helpers/test-base";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
-import { csrfToken } from "../../../helpers/api-session";
+import { createSampleOrder } from "../../../helpers/seed-tat-data";
 
 /**
  * OGC-1219 — the system label presets are seeded from the site's real
- * site_information keys, and the quantity they carry reaches an order entered
- * through Add Order even when nobody touches the labels section.
+ * site_information keys, and the quantity they carry reaches the order even
+ * when nobody touches the labels section.
  *
  * Every database carries numDefaultOrderLabels=2 from the 2.5.x.x seed, so the
  * Order Label preset must say 2 wherever the seed (or its repair) read the real
  * key; the old changeset read a namespace that never existed and left 1.
+ *
+ * The labels section is on Prepare Samples since the retired Add Order screen
+ * went (OGC-1239); ogc-1422 covers printing from it.
  */
 
 const API = "/api/OpenELIS-Global";
 const SEEDED_ORDER_LABEL_DEFAULT = 2;
-
-const letters = (length: number) =>
-  Array.from({ length }, () =>
-    String.fromCharCode(65 + Math.floor(Math.random() * 26)),
-  ).join("");
-
-async function seedPatient(page: Page): Promise<string> {
-  const lastName = `OSLQ${letters(8)}`;
-  const response = await page.request.post(`${API}/rest/PatientManagement`, {
-    data: {
-      patientPK: "",
-      lastName,
-      firstName: "Labels",
-      gender: "F",
-      birthDateForDisplay: "01/02/1990",
-      nationalId: `S9${letters(8)}`,
-      patientUpdateStatus: "ADD",
-      patientContact: {
-        person: { firstName: "", lastName: "", primaryPhone: "", email: "" },
-      },
-    },
-    headers: { "X-CSRF-Token": await csrfToken(page) },
-  });
-  expect(response.status()).toBe(200);
-  return lastName;
-}
-
-/** A sample type with at least one test, and its first test. */
-async function sampleTypeWithTest(page: Page) {
-  const types = await (
-    await page.request.get(`${API}/rest/user-sample-types`)
-  ).json();
-  for (const type of types) {
-    const catalog = await (
-      await page.request.get(
-        `${API}/rest/sample-type-tests?sampleType=${type.id}`,
-      )
-    ).json();
-    const found = (catalog.tests || []).find((t) => t.name);
-    if (found) return { typeId: String(type.id), test: found };
-  }
-  throw new Error("No sample type with a test");
-}
 
 async function orderLabelPreset(page: Page) {
   const presets = await (
@@ -68,52 +28,22 @@ async function orderLabelPreset(page: Page) {
   return preset;
 }
 
-async function openSampleStep(page: Page, lastName: string) {
-  await page.goto("/SamplePatientEntry", { timeout: NAV_TIMEOUT });
-  await page.getByRole("textbox", { name: "Last Name" }).fill(lastName);
-  await page
-    .locator("main")
-    .getByRole("button", { name: "Search", exact: true })
-    .click();
-  const row = page.locator("main table tbody tr", { hasText: lastName });
-  await expect(row).toBeVisible({ timeout: UI_TIMEOUT });
-  await row.locator("label.cds--radio-button__label").click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.locator("#sampleId_0")).toBeVisible({
-    timeout: UI_TIMEOUT,
-  });
-}
-
-async function chooseSampleType(page: Page, typeId: string) {
-  const loaded = page.waitForResponse((r) =>
-    r.url().includes(`sample-type-tests?sampleType=${typeId}`),
+async function storedOrderLabelQuantity(
+  page: Page,
+  accessionNumber: string,
+  presetId: string,
+) {
+  const stored = await (
+    await page.request.get(
+      `${API}/api/orders/by-accession/${encodeURIComponent(accessionNumber)}/labels`,
+    )
+  ).json();
+  const orderRow = (Array.isArray(stored) ? stored : []).find(
+    (row) =>
+      String(row.presetId ?? row.preset_id) === presetId &&
+      !(row.sampleItemId ?? row.sample_item_id),
   );
-  await page.locator("#sampleId_0").selectOption(typeId);
-  await loaded;
-}
-
-async function fillOrderStep(page: Page) {
-  const siteListLoaded = page.waitForResponse(
-    (r) =>
-      /rest\/SamplePatientEntry(\?|$)/.test(r.url()) &&
-      r.request().method() === "GET",
-  );
-  await page.getByRole("button", { name: "Next", exact: true }).click();
-  await siteListLoaded;
-  await page.getByRole("link", { name: "Generate" }).click();
-  const labNo = page.getByRole("textbox", { name: "Lab Number", exact: true });
-  await expect(labNo).not.toHaveValue("", { timeout: UI_TIMEOUT });
-  const site = page.getByRole("textbox", {
-    name: "Search Site Name",
-    exact: true,
-  });
-  await site.click();
-  await site.pressSequentially("a");
-  const suggestion = page.locator("ul.suggestions li").first();
-  await expect(suggestion).toBeVisible({ timeout: UI_TIMEOUT });
-  await suggestion.click();
-  return labNo.inputValue();
+  return orderRow?.qty;
 }
 
 test.describe("Site label quantities reach the order (OGC-1219)", () => {
@@ -124,20 +54,20 @@ test.describe("Site label quantities reach the order (OGC-1219)", () => {
     expect(preset.defaultPerOrder, "seeded from numDefaultOrderLabels").toBe(
       SEEDED_ORDER_LABEL_DEFAULT,
     );
+    const accessionNumber = await createSampleOrder(page, {});
+    expect(accessionNumber, "seeded order").not.toBe("");
 
-    const lastName = await seedPatient(page);
-    const { typeId, test: orderTest } = await sampleTypeWithTest(page);
-    await openSampleStep(page, lastName);
-    await chooseSampleType(page, typeId);
-    await page.locator(`label[for="test_0_${orderTest.id}"]`).click();
-    const accessionNumber = await fillOrderStep(page);
+    await page.goto(
+      `/order/clinical/collect?labNumber=${encodeURIComponent(accessionNumber)}`,
+      { timeout: NAV_TIMEOUT },
+    );
+    const section = page.getByTestId("prepare-labels-section");
 
     await test.step("the labels section proposes the preset's default", async () => {
-      const section = page.getByTestId("labels-section-root");
-      await expect(section).toBeVisible({ timeout: UI_TIMEOUT });
+      await expect(section).toBeVisible({ timeout: NAV_TIMEOUT });
       await expect(
         section.locator(`#order-label-order-${preset.id}`),
-      ).toHaveValue(String(preset.defaultPerOrder));
+      ).toHaveValue(String(preset.defaultPerOrder), { timeout: UI_TIMEOUT });
     });
 
     await test.step("an untouched section still saves that quantity", async () => {
@@ -146,22 +76,18 @@ test.describe("Site label quantities reach the order (OGC-1219)", () => {
           /rest\/SamplePatientEntry$/.test(r.url()) &&
           r.request().method() === "POST",
       );
-      await page.getByRole("button", { name: "Submit" }).click();
-      await saved;
-      await expect(page.getByText("Successfully saved")).toBeVisible({
-        timeout: NAV_TIMEOUT,
-      });
-
-      const stored = await (
-        await page.request.get(
-          `${API}/api/orders/by-accession/${encodeURIComponent(accessionNumber)}/labels`,
+      await page
+        .locator("main")
+        .getByRole("button", { name: "Save and exit", exact: true })
+        .click();
+      expect((await saved).status()).toBe(200);
+      await expect
+        .poll(
+          () =>
+            storedOrderLabelQuantity(page, accessionNumber, String(preset.id)),
+          { timeout: UI_TIMEOUT },
         )
-      ).json();
-      const orderRow = (Array.isArray(stored) ? stored : []).find(
-        (r) => String(r.presetId ?? r.preset_id) === String(preset.id),
-      );
-      expect(orderRow, "an order-label request row").toBeTruthy();
-      expect(orderRow.qty).toBe(preset.defaultPerOrder);
+        .toBe(preset.defaultPerOrder);
     });
   });
 });

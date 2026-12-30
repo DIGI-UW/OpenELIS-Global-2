@@ -701,6 +701,20 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
     }
 
     /**
+     * Like {@link #ensureSystemRole(String)}, but a missing role gets this id. Use
+     * it when the test grants the role to a user: the audit trail records a user's
+     * role under the user id and the role id joined into one number read as an int,
+     * and the role sequence can be far along by the time a test runs in the full
+     * suite, so a user id of four digits with a sequence id of six overflows it and
+     * the grant fails.
+     */
+    protected void ensureSystemRole(String name, int id) {
+        jdbcTemplate.update("INSERT INTO clinlims.system_role (id, name, description, active, editable) "
+                + "SELECT ?, ?, ?, true, false "
+                + "WHERE NOT EXISTS (SELECT 1 FROM clinlims.system_role WHERE name = ?)", id, name, name, name);
+    }
+
+    /**
      * Resync all tracked entity sequences to MAX(id)+1. Convenience method for
      * tests that insert multiple records programmatically across different
      * entities.

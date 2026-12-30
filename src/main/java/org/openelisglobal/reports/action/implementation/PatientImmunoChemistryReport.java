@@ -25,8 +25,8 @@ public class PatientImmunoChemistryReport extends PatientProgramReport {
 
     @Override
     protected void setAdditionalReportItems() {
-        List<Analysis> analyses = analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(sample),
-                analysisStatusIds);
+        List<Analysis> analyses = analysisService.withoutReorderedCancellations(
+                analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(sample), analysisStatusIds));
         List<ProgramSampleReportData.Result> resultsData = new ArrayList<>();
         analyses.forEach(analysis -> {
             ProgramSampleReportData.Result resultData = new ProgramSampleReportData.Result();

@@ -100,7 +100,8 @@ public abstract class PatientIndeterminateReport extends RetroCIPatientReport {
     protected void setTestInfo(IndeterminateReportData data) {
         boolean atLeastOneAnalysisNotValidated = false;
 
-        List<Analysis> analysisList = analysisService.getAnalysesBySampleId(reportSample.getId());
+        List<Analysis> analysisList = analysisService
+                .withoutReorderedCancellations(analysisService.getAnalysesBySampleId(reportSample.getId()));
         String invalidValue = MessageUtil.getMessage("report.test.status.inProgress");
 
         for (Analysis analysis : analysisList) {

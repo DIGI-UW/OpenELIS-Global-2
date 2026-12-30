@@ -85,6 +85,24 @@ public class QCControlLotDAOImpl extends BaseDAOImpl<QCControlLot, String> imple
     }
 
     @Override
+    public List<QCControlLot> getActiveBenchByProductNames(java.util.Collection<String> lowerNames)
+            throws LIMSRuntimeException {
+        if (lowerNames.isEmpty()) {
+            return List.of();
+        }
+        try {
+            CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+            CriteriaQuery<QCControlLot> cq = cb.createQuery(QCControlLot.class);
+            Root<QCControlLot> root = cq.from(QCControlLot.class);
+            cq.where(cb.lower(cb.trim(root.get("productName"))).in(lowerNames), cb.isNull(root.get("instrumentId")),
+                    activeAndUnexpired(cb, root));
+            return entityManager.createQuery(cq).getResultList();
+        } catch (RuntimeException e) {
+            throw new LIMSRuntimeException("Error retrieving active bench control lots by product name", e);
+        }
+    }
+
+    @Override
     public List<QCControlLot> getActiveByInstrument(String instrumentId) throws LIMSRuntimeException {
         try {
             CriteriaBuilder cb = entityManager.getCriteriaBuilder();

@@ -24,8 +24,11 @@ import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
+import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
 import org.openelisglobal.observationhistorytype.ObservationHistoryTypeMap;
+import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.referencetables.service.ReferenceTablesService;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -42,12 +45,37 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
     protected HistoryService historyService = SpringContext.getBean(HistoryService.class);
     protected SampleOrganizationService sampleOrganizationService = SpringContext
             .getBean(SampleOrganizationService.class);
+    protected OrganizationService organizationService = SpringContext.getBean(OrganizationService.class);
 
     private static String OBSERVATION_HISTORY_TABLE_ID;
     private static String SAMPLE_ORG_TABLE_ID;
 
     private static final String ORGANIZATION_ATTRIBUTE = "organization";
     private static final String REFERRING_PATIENT_ID_ATTRIBUTE = "referrersPatientId";
+
+    /**
+     * The label of each observation order entry and the TB page write, under the
+     * name the screens give the field; any other observation is shown by its type
+     * name.
+     */
+    private static final Map<ObservationType, String> OBSERVATION_LABEL_KEYS = Map.ofEntries(
+            Map.entry(ObservationType.REQUEST_DATE, "sample.entry.requestDate"),
+            Map.entry(ObservationType.NEXT_VISIT_DATE, "sample.entry.nextVisit.date"),
+            Map.entry(ObservationType.PAYMENT_STATUS, "sample.entry.patientPayment"),
+            Map.entry(ObservationType.PROGRAM, "label.program"),
+            Map.entry(ObservationType.PROVISIONAL_CLINICAL_DIAGNOSIS,
+                    "auditTrail.observation.provisionalClinicalDiagnosis"),
+            Map.entry(ObservationType.BILLING_REFERENCE_NUMBER, "auditTrail.observation.billingRefNumber"),
+            Map.entry(ObservationType.TEST_LOCATION_CODE, "auditTrail.observation.testLocationCode"),
+            Map.entry(ObservationType.TEST_LOCATION_CODE_OTHER, "auditTrail.observation.testLocationCodeOther"),
+            Map.entry(ObservationType.ENV_WORKFLOW_TYPE, "auditTrail.observation.envWorkflowType"),
+            Map.entry(ObservationType.TB_ORDER_REASON, "sample.tb.order.reasons"),
+            Map.entry(ObservationType.TB_DIAGNOSTIC_REASON, "sample.tb.diagnostic.reasons"),
+            Map.entry(ObservationType.TB_FOLLOWUP_REASON, "sample.tb.followup.reasons"),
+            Map.entry(ObservationType.TB_FOLLOWUP_PERIOD_LINE1, "report.tb.followup.period"),
+            Map.entry(ObservationType.TB_FOLLOWUP_PERIOD_LINE2, "report.tb.followup.period"),
+            Map.entry(ObservationType.TB_ANALYSIS_METHOD, "sample.tb.diagnostic.methods"),
+            Map.entry(ObservationType.TB_SAMPLE_ASPECT, "sample.tb.aspects"));
 
     public PatientHistoryHistoryService(Sample sample) {
         OBSERVATION_HISTORY_TABLE_ID = referenceTablesService.getReferenceTableByName("observation_history").getId();
@@ -61,6 +89,8 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
         attributeToIdentifierMap.put(ORGANIZATION_ATTRIBUTE, "Referring Organization");
         attributeToIdentifierMap.put(REFERRING_PATIENT_ID_ATTRIBUTE,
                 MessageUtil.getMessage("sample.referring.patientNumber"));
+        OBSERVATION_LABEL_KEYS.forEach(
+                (type, key) -> attributeToIdentifierMap.put(type.getDatabaseName(), MessageUtil.getMessage(key)));
 
         newValueMap = new HashMap<String, String>();
         historyList = new ArrayList<History>();
@@ -124,26 +154,52 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
 
         String orgString = extractSimple(changes, ORGANIZATION_ATTRIBUTE);
         if (orgString != null) {
-            String[] orgParts = orgString.split(", ");
-            for (String part : orgParts) {
-                if (part.startsWith("organizationName")) {
-                    changeMap.put(ORGANIZATION_ATTRIBUTE, part.split("=")[1]);
-                }
+            changeMap.put(ORGANIZATION_ATTRIBUTE, organizationName(orgString));
+        }
+    }
+
+    /**
+     * The site a history row names. Older rows stored the organization's
+     * {@code toString()} ({@code organizationName=...}); newer rows store its id,
+     * or its description when it has one.
+     */
+    private String organizationName(String stored) {
+        for (String part : stored.split(", ")) {
+            if (part.startsWith("organizationName=")) {
+                return part.substring("organizationName=".length());
             }
         }
+        if (stored.matches("\\d+")) {
+            Organization organization = organizationService.getOrganizationById(stored);
+            if (organization != null) {
+                return organization.getOrganizationName();
+            }
+        }
+        return stored;
     }
 
     private String getCorrectValueForHistory(History history, String value) {
         ObservationHistory obsHistory = new ObservationHistory();
         obsHistory.setId(history.getReferenceId());
         obsHistory = observationHistoryService.getById(obsHistory);
-        // LogEvent.logInfo(this.getClass().getSimpleName(), "method unkown",
-        // obsHistory.getObservationHistoryTypeId() + " : " + value);
         if ("D".equals(obsHistory.getValueType())) {
-            return dictionaryService.getDataForId(value).getDictEntry();
+            return dictionaryEntryOrValue(value);
         }
 
         return value;
+    }
+
+    /**
+     * The entry a stored dictionary id names, or the stored text itself when it is
+     * blank, not an id, or names no entry: a choice left empty, or an answer whose
+     * entry was removed, still shows instead of failing the whole audit trail.
+     */
+    private String dictionaryEntryOrValue(String value) {
+        if (GenericValidator.isBlankOrNull(value) || !value.matches("\\d+")) {
+            return value;
+        }
+        Dictionary dict = dictionaryService.getDataForId(value);
+        return dict != null ? dict.getDictEntry() : value;
     }
 
     @Override
@@ -153,7 +209,7 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
 
     protected void addItemsForKeys(List<AuditTrailItem> items, History history, Map<String, String> changeMaps) {
         for (String key : changeMaps.keySet()) {
-            if (key == VALUE_ATTRIBUTE) {
+            if (VALUE_ATTRIBUTE.equals(key)) {
                 setIdentifierForObservation(history);
             } else {
                 setIdentifierForKey(key);
@@ -164,7 +220,7 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
                 item.setAttribute(key);
             }
 
-            String observationKey = history.getReferenceId();
+            String observationKey = VALUE_ATTRIBUTE.equals(key) ? history.getReferenceId() : key;
 
             item.setOldValue(changeMaps.get(key));
             item.setNewValue(newValueMap.get(observationKey));
@@ -187,8 +243,7 @@ public class PatientHistoryHistoryService extends AbstractHistoryService {
 
     protected String getObservationValue(ObservationHistory observation) {
         if ("D".equals(observation.getValueType())) {
-            Dictionary dict = dictionaryService.getDataForId(observation.getValue());
-            return dict != null ? dict.getDictEntry() : observation.getValue();
+            return dictionaryEntryOrValue(observation.getValue());
         }
 
         return observation.getValue();

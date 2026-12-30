@@ -30,6 +30,7 @@ import org.openelisglobal.questionnaire.valueholder.QuestionnaireResponse.Questi
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
@@ -149,6 +150,20 @@ public class QuestionnaireStorageServiceImpl implements QuestionnaireStorageServ
             questionnaireResponseService.update(entity);
         }
         return response;
+    }
+
+    @Override
+    public void sendQuestionnaireResponseToFhirStoreAfterCommit(QuestionnaireResponse response) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            pushToFhirStore(response);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                pushToFhirStore(response);
+            }
+        });
     }
 
     @Override

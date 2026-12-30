@@ -158,7 +158,7 @@ it("a validator must provide a reason to acknowledge the sender mismatch", async
     exact: true,
   });
   expect(save).toBeDisabled();
-  fireEvent.change(within(dialog).getByLabelText(/Re-identification reason/), {
+  fireEvent.change(within(dialog).getByLabelText(/^Reason/), {
     target: { value: "Reviewed sending laboratory report" },
   });
   fireEvent.click(save);
@@ -250,12 +250,21 @@ const identify = async () => {
 it("a first identification during an amendment requires a reason", async () => {
   show(api(), true, true);
   const fields = await identify();
-  const reason = fields.getByLabelText(/Re-identification reason/);
+  const reason = fields.getByLabelText(/^Reason/);
   const save = fields.getByRole("button", { name: "Save", exact: true });
   expect(reason).toHaveAttribute("aria-required", "true");
   expect(save).toBeDisabled();
   fireEvent.change(reason, { target: { value: "Amended after sequencing" } });
   expect(save).toBeEnabled();
+});
+
+it("does not call a first identification's reason a re-identification reason", async () => {
+  show(api());
+  const fields = await identify();
+  expect(fields.getByLabelText(/^Reason/)).toBeVisible();
+  expect(
+    fields.queryByLabelText(/Re-identification reason/),
+  ).not.toBeInTheDocument();
 });
 
 it("shows why the server refused an identification", async () => {
@@ -265,13 +274,29 @@ it("shows why the server refused an identification", async () => {
   });
   show(service);
   const fields = await identify();
-  expect(fields.getByLabelText(/Re-identification reason/)).not.toHaveAttribute(
-    "aria-required",
-  );
+  expect(fields.getByLabelText(/^Reason/)).not.toHaveAttribute("aria-required");
   fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
   expect(
     await fields.findByText(
       "Give a reason for this identification. Re-identifying an isolate, or identifying one during an amendment, needs a reason.",
+    ),
+  ).toBeVisible();
+});
+
+it("says to record the sender identification when an isolate of a received tube is identified first", async () => {
+  const service = api();
+  service.isolateAction.mockRejectedValue({
+    response: {
+      status: 400,
+      message: "MICROBIOLOGY_ISOLATE_SENDER_REQUIRED",
+    },
+  });
+  show(service);
+  const fields = await identify();
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  expect(
+    await fields.findByText(
+      "Record sender identification on one isolate from this received tube before identifying its isolates.",
     ),
   ).toBeVisible();
 });

@@ -17,16 +17,17 @@ export const physicalSamples = (samples) =>
       !sample.sampleRejected,
   );
 
-export const hasReferral = (sample) => {
-  const referral = sample?.referralItems?.[0];
-  if (!referral) {
-    return false;
-  }
-  if (referral.pendingSave) {
-    return true;
-  }
-  return !OPEN_REFERRAL_STATUSES_EXCLUDED.includes(referral.referralStatus);
-};
+export const isOpenReferral = (referral) =>
+  Boolean(referral) &&
+  (Boolean(referral.pendingSave) ||
+    !OPEN_REFERRAL_STATUSES_EXCLUDED.includes(referral.referralStatus));
+
+/**
+ * A tube is referred while any of its referrals counts, so one cancelled
+ * beside another still in progress does not make it read in-house (OGC-1750).
+ */
+export const hasReferral = (sample) =>
+  (sample?.referralItems || []).some(isOpenReferral);
 
 /** Every tube that carries a test is referred out: nothing is left in-house. */
 export const isFullyReferred = (samples) => {
