@@ -117,8 +117,8 @@ public class ShipmentFhirImportService {
     private boolean importScheduled;
 
     /**
-     * The scheduled poll goes through the proxy so pollAndImportShipments keeps
-     * its @Async and @Transactional behaviour; a plain self-call would bypass both.
+     * Calls go through the proxy so @Async on the poll and @Transactional on each
+     * box's import take effect.
      */
     @Autowired
     @Lazy
@@ -139,8 +139,7 @@ public class ShipmentFhirImportService {
     }
 
     /**
-     * Synchronous variant of {@link #pollAndImportShipments()} returning the number
-     * of boxes imported.
+     * Synchronous variant of {@link #pollAndImportShipments()}.
      */
     public ShipmentImportReport importShipments() {
         // With no site organization configured the addressed-to-us filter falls back
@@ -410,9 +409,8 @@ public class ShipmentFhirImportService {
             persistSupplyDeliveryLocally(delivery, box);
 
             return true;
-        } catch (RuntimeException e) {
-            LogEvent.logError(this.getClass().getSimpleName(), "importSupplyDelivery",
-                    "Error importing SupplyDelivery: " + e.getMessage());
+        } catch (ShipmentRefusal e) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "importSupplyDelivery", e.getMessage());
             throw e;
         }
     }

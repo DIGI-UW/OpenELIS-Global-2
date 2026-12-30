@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -70,6 +71,47 @@ describe("Reception: importing consignments", () => {
         "Box BOX-DUP was not imported: this laboratory already has a box with that ID.",
       ),
     ).toBeInTheDocument();
+  });
+
+  test("clears the last import's refusals when the next import fails", async () => {
+    getFromOpenElisServerV2.mockResolvedValue([]);
+    postToOpenElisServerFullResponse
+      .mockImplementationOnce((url, body, cb) =>
+        cb({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              imported: 0,
+              failures: [
+                {
+                  boxId: "BOX-DUP",
+                  messageKey: "shipment.import.error.boxIdTaken",
+                  messageArgs: { boxId: "BOX-DUP" },
+                },
+              ],
+            }),
+        }),
+      )
+      .mockImplementationOnce((url, body, cb) => cb({ ok: false }));
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ReceptionWorkflow />
+      </IntlProvider>,
+    );
+    const importButton = screen.getByRole("button", {
+      name: /Import from FHIR/i,
+    });
+    fireEvent.click(importButton);
+    await screen.findByText(/^Box BOX-DUP was not imported/);
+
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/^Box BOX-DUP was not imported/),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   test("says when no Site Organization is set", async () => {

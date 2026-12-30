@@ -138,6 +138,7 @@ const ReceptionWorkflow = () => {
 
   const handleImportFromFhir = () => {
     setImporting(true);
+    setImportRefusals([]);
     postToOpenElisServerFullResponse(
       "/rest/shipping-box/import-from-fhir",
       JSON.stringify({}),
