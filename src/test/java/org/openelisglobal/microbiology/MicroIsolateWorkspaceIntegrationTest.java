@@ -519,7 +519,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         String lab1 = "{\"performingLabId\":\"" + lab.getId() + "\"," + named(lab)
                 + ",\"referenceLabNumber\":\"QM-2041\"}";
         String here = "{\"performingLabId\":null,\"performingLabName\":null,\"referenceLabNumber\":null}";
-        String change = "{\"isolateId\":\"" + id + "\",\"before\":%s,\"after\":%s}";
+        String change = "{\"isolateId\":\"" + id + "\",\"label\":\"" + isolates.get(id).orElseThrow().getIsolateLabel()
+                + "\",\"before\":%s,\"after\":%s}";
         assertEquals(Set.of(json.readTree(change.formatted(here, lab1)), json.readTree(change.formatted(lab1, here))),
                 new HashSet<>(recorded));
         assertTrue(MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()

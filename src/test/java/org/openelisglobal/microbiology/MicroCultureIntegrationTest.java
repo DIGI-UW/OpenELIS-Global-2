@@ -1336,11 +1336,11 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
             if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
                 recorded.add(json.readTree(activity.getStructuredData()));
         assertEquals(List.of(json.readTree("""
-                {"cultureId":"%s","data":{
+                {"cultureId":"%s","data":{"label":"%s",
                 "before":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"QM-1"},
                 "after":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"RF-2"}}}
-                """.formatted(row.id, first.getId(), first.getOrganizationName(), second.getId(),
-                second.getOrganizationName()))), recorded);
+                """.formatted(row.id, row.containerIdentifier, first.getId(), first.getOrganizationName(),
+                second.getId(), second.getOrganizationName()))), recorded);
     }
 
     @Test

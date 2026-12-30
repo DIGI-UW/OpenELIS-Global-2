@@ -96,7 +96,12 @@ describe("CaseHistory", () => {
     timeline(
       {
         activityType: "PERFORMING_LAB_CHANGED",
-        structuredData: { isolateId: "i1", before: here, after: qmrl },
+        structuredData: {
+          isolateId: "i1",
+          label: "ISO-1",
+          before: here,
+          after: qmrl,
+        },
       },
       {
         activityType: "PERFORMING_LAB_CHANGED",
@@ -115,7 +120,7 @@ describe("CaseHistory", () => {
     );
     expect(
       screen.getByText(
-        "Performing laboratory changed: This laboratory → Performed at QMRL, lab number QM-1",
+        "Performing laboratory changed: ISO-1: This laboratory → Performed at QMRL, lab number QM-1",
       ),
     ).toBeInTheDocument();
     expect(
