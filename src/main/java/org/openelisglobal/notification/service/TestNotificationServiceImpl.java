@@ -3,12 +3,15 @@ package org.openelisglobal.notification.service;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -52,11 +55,14 @@ import org.openelisglobal.resultvalidation.event.ResultsValidatedEvent;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.security.DaemonContextExecutor;
+import org.openelisglobal.testalertrule.service.PatientInstruction;
+import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testresultsview.service.ClientResultsViewInfoService;
 import org.openelisglobal.testresultsview.valueholder.ClientResultsViewBean;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -93,6 +99,13 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      */
     public static final String RESULT_MESSAGE_EVENT = "RESULT_MESSAGE";
 
+    /**
+     * The most characters a text message to the patient may hold: the Ozeki outbox,
+     * from which the SMS gateway sends, stores 1,600.
+     */
+    static final int SMS_LENGTH = 1600;
+
+    private static final int RULE_NAME_LENGTH = 255;
     private static final List<String> PER_RESULT_TOKENS = List.of("[testName]", "[testResult]", "[accessPassword]");
 
     @Autowired
@@ -127,6 +140,9 @@ public class TestNotificationServiceImpl implements TestNotificationService {
     private OrderPatientMessageService orderPatientMessageService;
     @Autowired
     private DeliverySettingsService deliverySettingsService;
+    @Lazy
+    @Autowired
+    private TestAlertEvaluationService alertEvaluationService;
 
     @Value("${org.openelisglobal.ozeki.active:false}")
     private Boolean ozekiActive;
@@ -158,6 +174,13 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * Runs after the save commits, on its own thread, so a slow or failing notice
      * never holds up or undoes the save. Each test and each order gets its own
      * transaction: one that fails is logged and the others still go out.
+     *
+     * <p>
+     * OGC-1506 FR-F6: once a test's transaction has ended, the alert rules send the
+     * patient, on their own, the instructions its result messages did not carry.
+     * When the transaction failed before the result message was prepared, that is
+     * every instruction on every channel that carries the result: the rules left
+     * those to the result message.
      */
     @Override
     @Async
@@ -166,13 +189,19 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         for (Long analysisId : event.analysisIds()) {
+            String id = String.valueOf(analysisId);
+            InstructionsOwed owed = new InstructionsOwed();
             try {
-                tx.executeWithoutResult(status -> notifyForTest(String.valueOf(analysisId)));
+                tx.executeWithoutResult(status -> notifyForTest(id, owed));
             } catch (RuntimeException e) {
                 LogEvent.logError(this.getClass().getSimpleName(), "notifyReleased",
                         "could not queue the notices of analysis " + analysisId);
                 LogEvent.logError(e);
+                if (!owed.prepared()) {
+                    owed.owe(resultChannelsAfterAFailure(id));
+                }
             }
+            sendOwedInstructions(id, owed);
         }
         for (Long sampleId : event.sampleIds()) {
             try {
@@ -215,6 +244,84 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         }
     }
 
+    /**
+     * The channels a release that failed before its result message left to the
+     * rules; none when they cannot be read either, a read that rolls its own
+     * transaction back included, so the release still goes on to its other tests
+     * and its ready notices.
+     */
+    private Set<NotificationChannel> resultChannelsAfterAFailure(String analysisId) {
+        try {
+            return patientResultChannels(analysisId);
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "notifyReleased",
+                    "could not read the result channels of analysis " + analysisId
+                            + "; its alert rules' instructions are not sent on them");
+            LogEvent.logError(e);
+            return Set.of();
+        }
+    }
+
+    /**
+     * The alert rules' instructions for the patient, or empty when they cannot be
+     * read: the read runs in its own transaction, so its failure undoes nothing the
+     * release already did.
+     */
+    private Optional<List<PatientInstruction>> patientInstructionsOf(String analysisId) {
+        try {
+            return alertEvaluationService.patientInstructions(analysisId);
+        } catch (RuntimeException e) {
+            LogEvent.logError(this.getClass().getSimpleName(), "sendPatientResult",
+                    "could not read the patient instructions of analysis " + analysisId);
+            LogEvent.logError(e);
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Joins the caller's transaction, such as the alert rules' dispatch, or starts
+     * its own. A read that fails is logged and answers none, and the alert rules
+     * then send their instruction as before.
+     */
+    @Override
+    public Set<NotificationChannel> patientResultChannels(String analysisId) {
+        Set<NotificationChannel> channels = new TransactionTemplate(transactionManager).execute(status -> {
+            try {
+                Analysis analysis = analysisService.getAnalysisById(analysisId);
+                return analysis == null ? Set.of() : patientResultChannels(analysis);
+            } catch (RuntimeException e) {
+                LogEvent.logError(this.getClass().getSimpleName(), "patientResultChannels",
+                        "could not read the result channels of analysis " + analysisId);
+                LogEvent.logError(e);
+                return Set.of();
+            }
+        });
+        return channels == null ? Set.of() : channels;
+    }
+
+    private Set<NotificationChannel> patientResultChannels(Analysis analysis) {
+        if (analysis.getTest() == null || analysis.getSampleItem() == null
+                || analysis.getSampleItem().getSample() == null) {
+            return Set.of();
+        }
+        String sampleId = analysis.getSampleItem().getSample().getId();
+        if (!orderPatientMessageService.followsBoxes(sampleId)) {
+            return Set.of();
+        }
+        String testId = analysis.getTest().getId();
+        PatientMessageChoice choice = orderPatientMessageService.storedChoices(sampleId).get(testId);
+        if (!includesResult(choice, testId)) {
+            return Set.of();
+        }
+        Set<NotificationChannel> channels = EnumSet.noneOf(NotificationChannel.class);
+        for (NotificationMethod method : NotificationMethod.values()) {
+            if (systemEnabledForMethod(method) && isTicked(choice, method)) {
+                channels.add(channelOf(method));
+            }
+        }
+        return channels;
+    }
+
     private Set<String> sampleIdsOf(Collection<String> analysisIds) {
         Set<String> sampleIds = new LinkedHashSet<>();
         for (String analysisId : analysisIds) {
@@ -235,9 +342,10 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * message, ready notice or not. A patient whose order has its own patient
      * message boxes gets no message per test from these options: the boxes send the
      * ready notice, and the test's result only where "Include the result" was
-     * ticked.
+     * ticked. {@code owed} learns which alert rule instructions the result messages
+     * could not carry.
      */
-    private void notifyForTest(String analysisId) {
+    private void notifyForTest(String analysisId, InstructionsOwed owed) {
         Analysis analysis = analysisService.get(analysisId);
         if (analysis == null || analysis.getTest() == null) {
             return;
@@ -249,7 +357,7 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         ReleasedTest released = new ReleasedTest(analysis, results);
         boolean patientFollowsOrderBoxes = orderPatientMessageService.followsBoxes(released.sample().getId());
         if (patientFollowsOrderBoxes) {
-            sendPatientResult(released);
+            sendPatientResult(released, owed);
         }
         Optional<? extends NotificationConfig<?>> config = configFor(analysis);
         if (config.isEmpty()) {
@@ -292,20 +400,29 @@ public class TestNotificationServiceImpl implements TestNotificationService {
      * result reaches the outbox on is recorded for that result (analysis), so the
      * ready notice can rely on it, and the same result sent again on that channel,
      * after a correction, says so. A Skipped row is not recorded.
+     *
+     * <p>
+     * FR-F6: the instruction of each alert rule that sends the patient one about
+     * this result on a channel goes inside the result message on that channel, in
+     * the rules' order, and the message carries the rules' names. The rules send
+     * the patient nothing there, so the patient gets one message, not two. A text
+     * message carries the instructions, in order, while they fit in
+     * {@link #SMS_LENGTH}; {@code owed} learns the rest, and all of them when they
+     * cannot be read, so their rules send them on their own.
      */
-    private void sendPatientResult(ReleasedTest released) {
+    private void sendPatientResult(ReleasedTest released, InstructionsOwed owed) {
         Sample sample = released.sample();
-        String testId = released.analysis().getTest().getId();
-        PatientMessageChoice choice = orderPatientMessageService.storedChoices(sample.getId()).get(testId);
-        if (!includesResult(choice, testId)) {
-            return;
-        }
-        OrderRecipient recipient = recipientOf(sample, NotificationRecipientType.PATIENT);
+        Set<NotificationChannel> channels = patientResultChannels(released.analysis());
+        OrderRecipient recipient = channels.isEmpty() ? null : recipientOf(sample, NotificationRecipientType.PATIENT);
         if (recipient == null) {
-            LogEvent.logWarn(this.getClass().getSimpleName(), "sendPatientResult",
-                    "can't send the result to the patient as the order names none");
+            owed.owe(Set.of());
+            if (!channels.isEmpty()) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "sendPatientResult",
+                        "can't send the result to the patient as the order names none");
+            }
             return;
         }
+        owed.owe(channels);
         PatientResultMessage message = new PatientResultMessage(labName(),
                 recipient.person() == null ? null : recipient.person().getFirstName(),
                 released.analysis().getTest().getName(), released.resultForPatient(), labContact(),
@@ -313,21 +430,117 @@ public class TestNotificationServiceImpl implements TestNotificationService {
         String analysisId = released.analysis().getId();
         Set<OrderPatientMessageEvent.Channel> sentBefore = orderPatientMessageService.resultChannelsSent(sample.getId())
                 .getOrDefault(analysisId, Set.of());
+        Optional<List<PatientInstruction>> instructions = patientInstructionsOf(analysisId);
         for (NotificationMethod method : NotificationMethod.values()) {
-            if (!systemEnabledForMethod(method) || !isTicked(choice, method)) {
+            NotificationChannel channel = channelOf(method);
+            if (!channels.contains(channel)) {
                 continue;
             }
-            NotificationChannel channel = channelOf(method);
             OrderPatientMessageEvent.Channel recorded = recordedChannelOf(method);
             PatientResultMessage sent = sentBefore.contains(recorded) ? message.asCorrection() : message;
+            List<PatientInstruction> onChannel = instructions.orElse(List.of()).stream()
+                    .filter(instruction -> instruction.channels().contains(channel)).toList();
+            List<PatientInstruction> carried = carried(sent, onChannel, channel);
+            if (!carried.isEmpty()) {
+                sent = sent.withInstruction(joined(carried));
+            }
             String text = NotificationChannel.SMS.equals(channel) ? sent.text() : sent.emailBody();
             String address = addressOf(recipient.person(), NotificationRecipientType.PATIENT, channel);
             queueTo(channel, RESULT_MESSAGE_EVENT, NotificationRecipientType.PATIENT, recipient, address,
-                    sent.emailSubject(), text, sample);
+                    sent.emailSubject(), text, sample,
+                    ruleNames(carried.stream().map(PatientInstruction::ruleName).toList()));
+            owed.queued(channel, carried.stream().map(PatientInstruction::ruleId).collect(Collectors.toSet()),
+                    instructions.isPresent() && carried.size() == onChannel.size());
             if (!GenericValidator.isBlankOrNull(address)) {
                 orderPatientMessageService.recordResultSent(analysisId, recorded);
             }
         }
+    }
+
+    /**
+     * The instructions the message on the channel carries: all of them in an email,
+     * and in a text message those that fit in {@link #SMS_LENGTH}, in order, up to
+     * the first that does not.
+     */
+    private static List<PatientInstruction> carried(PatientResultMessage message, List<PatientInstruction> onChannel,
+            NotificationChannel channel) {
+        if (!NotificationChannel.SMS.equals(channel)) {
+            return onChannel;
+        }
+        int fitting = 0;
+        while (fitting < onChannel.size()
+                && message.withInstruction(joined(onChannel.subList(0, fitting + 1))).text().length() <= SMS_LENGTH) {
+            fitting++;
+        }
+        return onChannel.subList(0, fitting);
+    }
+
+    private static String joined(List<PatientInstruction> instructions) {
+        return String.join(" ", instructions.stream().map(PatientInstruction::text).toList());
+    }
+
+    /**
+     * Once a test's transaction has ended, each alert rule sends the patient the
+     * instruction the result message on a channel did not carry. One that fails is
+     * logged and the others still go out.
+     */
+    private void sendOwedInstructions(String analysisId, InstructionsOwed owed) {
+        owed.carriedByChannel().forEach((channel, carriedRuleIds) -> {
+            try {
+                alertEvaluationService.sendPatientInstructions(analysisId, channel, carriedRuleIds);
+            } catch (RuntimeException e) {
+                LogEvent.logError(this.getClass().getSimpleName(), "sendOwedInstructions",
+                        "could not send the alert rules' instructions of analysis " + analysisId + " by " + channel);
+                LogEvent.logError(e);
+            }
+        });
+    }
+
+    /**
+     * OGC-1506 FR-F6: the alert rule instructions a release still owes the patient.
+     * For each channel that carries the result, the rules whose instruction the
+     * result message there carried; a channel whose message carried them all owes
+     * nothing. A channel owes every instruction until its message is queued, since
+     * the queue commits each message on its own. Before the result message is
+     * prepared nothing is known.
+     */
+    private static final class InstructionsOwed {
+        private Map<NotificationChannel, Set<String>> carriedByChannel;
+
+        private boolean prepared() {
+            return carriedByChannel != null;
+        }
+
+        /** Every instruction on each channel given, none carried yet. */
+        private void owe(Set<NotificationChannel> channels) {
+            carriedByChannel = new EnumMap<>(NotificationChannel.class);
+            channels.forEach(channel -> carriedByChannel.put(channel, Set.of()));
+        }
+
+        private void queued(NotificationChannel channel, Set<String> carriedRuleIds, boolean carriedAll) {
+            if (carriedAll) {
+                carriedByChannel.remove(channel);
+            } else {
+                carriedByChannel.put(channel, Set.copyOf(carriedRuleIds));
+            }
+        }
+
+        private Map<NotificationChannel, Set<String>> carriedByChannel() {
+            return carriedByChannel == null ? Map.of() : carriedByChannel;
+        }
+    }
+
+    /**
+     * The names of the alert rules whose instructions a message carries, as Sent
+     * Messages shows them; none for a message that carries no instruction. Names
+     * that would not fit the log's column are cut short with an ellipsis.
+     */
+    static String ruleNames(List<String> names) {
+        if (names.isEmpty()) {
+            return null;
+        }
+        String joined = String.join(", ", names);
+        return joined.length() <= RULE_NAME_LENGTH ? joined : joined.substring(0, RULE_NAME_LENGTH - 1) + "\u2026";
     }
 
     private static OrderPatientMessageEvent.Channel recordedChannelOf(NotificationMethod method) {
@@ -617,6 +830,11 @@ public class TestNotificationServiceImpl implements TestNotificationService {
 
     private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
             OrderRecipient receiver, String address, String subject, String message, Sample sample) {
+        queueTo(channel, eventCode, recipientType, receiver, address, subject, message, sample, null);
+    }
+
+    private void queueTo(NotificationChannel channel, String eventCode, NotificationRecipientType recipientType,
+            OrderRecipient receiver, String address, String subject, String message, Sample sample, String ruleName) {
         String displayName = receiver == null ? address : RecipientAddresses.displayName(receiver.person());
         DeliveryRequest request = new DeliveryRequest().setProduct(Product.NOTICE).setEventCode(eventCode)
                 .setRecipientType(recipientType).setRecipientDisplayName(displayName)
@@ -624,7 +842,8 @@ public class TestNotificationServiceImpl implements TestNotificationService {
                 .setSkipReason(receiver == null ? null : receiver.skipReason())
                 .setRecipientEmail(NotificationChannel.EMAIL.equals(channel) ? address : null)
                 .setRecipientPhone(NotificationChannel.SMS.equals(channel) ? address : null).setSubject(subject)
-                .setMessage(message).setReferenceAccession(sample.getAccessionNumber()).addChannel(channel);
+                .setMessage(message).setReferenceAccession(sample.getAccessionNumber()).setRuleName(ruleName)
+                .addChannel(channel);
         deliveryOutboxService.enqueue(request);
     }
 
