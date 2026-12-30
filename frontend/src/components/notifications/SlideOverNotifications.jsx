@@ -18,6 +18,7 @@ import { useContext, useEffect, useState } from "react";
 import { NotificationContext } from "../layout/Layout";
 import { AlertDialog } from "../common/CustomNotification";
 import NoNotificationSVG from "./NoNotificationSVG";
+import { waitForNotificationRequest } from "./waitForNotificationRequest";
 import { getServiceWorkerUrl } from "../../serviceWorkerRegistration";
 
 export default function SlideOverNotifications(props) {
@@ -32,41 +33,44 @@ export default function SlideOverNotifications(props) {
   const [subscriptionState, setSubscriptionState] = useState(null);
 
   useEffect(() => {
-    intialSubscriptionState();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const intialSubscriptionState = async () => {
-    try {
-      const res = await getFromOpenElisServerV2("/rest/notification/pnconfig");
-      const reg = await navigator.serviceWorker.getRegistration();
-      const subscription = reg ? await reg.pushManager.getSubscription() : null;
-      if (!subscription && !res?.pfEndpoint) {
+    const intialSubscriptionState = async () => {
+      try {
+        const res = await getFromOpenElisServerV2(
+          "/rest/notification/pnconfig",
+        );
+        const reg = await navigator.serviceWorker.getRegistration();
+        const subscription = reg
+          ? await reg.pushManager.getSubscription()
+          : null;
+        if (!subscription && !res?.pfEndpoint) {
+          setSubscriptionState("NotSubscribed");
+        } else if (subscription?.endpoint === res?.pfEndpoint) {
+          setSubscriptionState("SubscribedOnThisDevice");
+        } else {
+          setSubscriptionState("SubscribedOnAnotherDevice");
+        }
+      } catch (error) {
+        console.error("Error checking subscription status:", error);
         setSubscriptionState("NotSubscribed");
-      } else if (subscription?.endpoint === res?.pfEndpoint) {
-        setSubscriptionState("SubscribedOnThisDevice");
-      } else {
-        setSubscriptionState("SubscribedOnAnotherDevice");
       }
-    } catch (error) {
-      console.error("Error checking subscription status:", error);
-      setSubscriptionState("NotSubscribed");
-    }
-  };
+    };
+    void intialSubscriptionState();
+  }, []);
 
   async function unsubscribe() {
     try {
-      putToOpenElisServer("/rest/notification/unsubscribe", null, (_res) => {
-        addNotification({
-          kind: "success",
-          message: intl.formatMessage({
-            id: "notification.slideover.button.unsubscribe.success",
-          }),
-          title: intl.formatMessage({ id: "notification.title" }),
-        });
-        setNotificationVisible(true);
-        setSubscriptionState("NotSubscribed");
+      await waitForNotificationRequest((done) =>
+        putToOpenElisServer("/rest/notification/unsubscribe", null, done),
+      );
+      addNotification({
+        kind: "success",
+        message: intl.formatMessage({
+          id: "notification.slideover.button.unsubscribe.success",
+        }),
+        title: intl.formatMessage({ id: "notification.title" }),
       });
+      setNotificationVisible(true);
+      setSubscriptionState("NotSubscribed");
     } catch {
       addNotification({
         kind: "warning",
@@ -144,10 +148,12 @@ export default function SlideOverNotifications(props) {
       };
 
       // Send the subscription data to the server
-      postToOpenElisServer(
-        "/rest/notification/subscribe",
-        JSON.stringify(data),
-        () => {},
+      await waitForNotificationRequest((done) =>
+        postToOpenElisServer(
+          "/rest/notification/subscribe",
+          JSON.stringify(data),
+          done,
+        ),
       );
 
       // Set the loading state to false
