@@ -521,7 +521,7 @@ describe("stable list keys", () => {
         { id: "IN_PROGRESS", value: "In Progress" },
         { id: "READY_PATHOLOGIST", value: "Ready for Pathologist" },
       ],
-      "/rest/users": [
+      "/rest/users/Results/labUnit/Immunohistochemistry": [
         { id: "10", value: "Tech One" },
         { id: "20", value: "Tech Two" },
       ],
