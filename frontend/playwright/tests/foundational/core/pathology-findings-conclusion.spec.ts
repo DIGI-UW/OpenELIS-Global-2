@@ -10,6 +10,7 @@ import {
   createPathologyCase,
   discoverPathologyOrderTarget,
   ensureTissueType,
+  firstTechnicianId,
   moveCaseToStage,
   readCase,
   saveCaseThroughApi,
@@ -171,6 +172,7 @@ async function seedQueuedCase(page: Page): Promise<SeededPathologyCase> {
 
   await moveCaseToStage(page, seededCase, "GROSSING");
   await saveCaseThroughApi(page, caseId, await readCase(page, caseId), {
+    assignedTechnicianId: await firstTechnicianId(page),
     grossExam: GROSS_SEED,
     addCassette: true,
     cassetteTissueTypeId: tissue.id,
