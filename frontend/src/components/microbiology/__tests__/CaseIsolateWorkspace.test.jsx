@@ -321,6 +321,25 @@ it("does not save a referring lab AST without an antimicrobial", async () => {
     }),
   ).toBeDisabled();
 });
+it("an acknowledged sender mismatch names the validator, not the user id", async () => {
+  show(
+    api([
+      {
+        ...isolate,
+        received: true,
+        mismatch: true,
+        status: "FINAL",
+        mismatchAcknowledgedBy: "17",
+        mismatchAcknowledgedByDisplay: "Ada Validator",
+        mismatchAcknowledgedAt: "2026-12-30T09:00:00Z",
+      },
+    ]),
+    false,
+  );
+  expect(
+    await screen.findByText(/Mismatch acknowledged by Ada Validator/),
+  ).toBeInTheDocument();
+});
 it("a validator must provide a reason to acknowledge the sender mismatch", async () => {
   const service = api([
     {

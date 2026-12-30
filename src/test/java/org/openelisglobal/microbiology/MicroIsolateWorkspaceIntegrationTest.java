@@ -981,6 +981,9 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertThrows(AccessDeniedException.class, () -> workspace.act(c.getId(), id, "acknowledge", ack, writer));
         workspace.act(c.getId(), id, "acknowledge", ack, validator);
         assertEquals(validator, reload().isolates.getFirst().mismatchAcknowledgedBy());
+        var acknowledger = users.getUserById(validator);
+        assertEquals(acknowledger.getFirstName() + " " + acknowledger.getLastName(),
+                reload().isolates.getFirst().mismatchAcknowledgedByDisplay());
         assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         workspace.act(c.getId(), id, "reidentify", identification(id, organismB), validator);
         assertNull(reload().isolates.getFirst().mismatchAcknowledgedAt());
