@@ -290,6 +290,7 @@ const renderHeader = (options = {}) => {
     logout = vi.fn(),
     showSideNav = true,
     notifications = [],
+    onChangeLanguage = vi.fn(),
   } = options;
   const mockGetFromServer = getFromOpenElisServer;
   mockGetFromServer.mockImplementation((url, callback) => {
@@ -314,7 +315,7 @@ const renderHeader = (options = {}) => {
           <ConfigurationContext.Provider value={mockConfigurationContext}>
             <NotificationContext.Provider value={mockNotificationContext}>
               <OEHeader
-                onChangeLanguage={vi.fn()}
+                onChangeLanguage={onChangeLanguage}
                 navOpen={navOpen}
                 isDesktop={isDesktop}
                 toggleSideNav={mockToggle}
@@ -337,6 +338,17 @@ const renderHeader = (options = {}) => {
     </MemoryRouter>,
   );
   return { ...result, mockCloseSideNav, mockToggle };
+};
+
+const openUserPanel = async () => {
+  const userButton = await waitFor(() => {
+    const el = document.getElementById("user-Icon");
+    expect(el).toBeTruthy();
+    return el;
+  });
+  userButton.focus();
+  fireEvent.click(userButton);
+  return userButton;
 };
 
 describe("Header Component - M2b Enhancement Tests", () => {
@@ -909,26 +921,33 @@ describe("Header Component - M2b Enhancement Tests", () => {
       });
     });
 
-    test("authenticated panel orders locale, change password, then logout", async () => {
+    test("the user panel stays closed until the user icon is clicked", async () => {
       const { container } = renderHeader();
 
       await waitFor(() => {
-        expect(
-          container.querySelector('[data-cy="headerChangePassword"]'),
-        ).toBeTruthy();
+        expect(document.getElementById("user-Icon")).toBeTruthy();
       });
 
+      expect(container.querySelector('[data-cy="logOut"]')).toBeNull();
+      expect(document.querySelector(".slide-over-user")).toBeNull();
+      expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    });
+
+    test("authenticated panel orders locale, change password, then logout", async () => {
+      renderHeader();
+      await openUserPanel();
+
       const panelItems = [
-        ...container.querySelectorAll(".headerPanel ul > li"),
+        ...document.querySelectorAll(".headerPanel .slide-over-user__item"),
       ];
       const localeIndex = panelItems.findIndex((li) =>
         li.querySelector("#selector"),
       );
-      const changePasswordIndex = panelItems.findIndex(
-        (li) => li.dataset.cy === "headerChangePassword",
+      const changePasswordIndex = panelItems.findIndex((li) =>
+        li.querySelector('[data-cy="headerChangePassword"]'),
       );
-      const logoutIndex = panelItems.findIndex(
-        (li) => li.dataset.cy === "logOut",
+      const logoutIndex = panelItems.findIndex((li) =>
+        li.querySelector('[data-cy="logOut"]'),
       );
 
       expect(localeIndex).toBeGreaterThan(-1);
@@ -941,15 +960,11 @@ describe("Header Component - M2b Enhancement Tests", () => {
       delete window.location;
       window.location = { ...originalLocation, href: "" };
 
-      const { container } = renderHeader();
-      await waitFor(() => {
-        expect(
-          container.querySelector('[data-cy="headerChangePassword"]'),
-        ).toBeTruthy();
-      });
+      renderHeader();
+      await openUserPanel();
 
       fireEvent.click(
-        container.querySelector('[data-cy="headerChangePassword"]'),
+        document.querySelector('[data-cy="headerChangePassword"]'),
       );
       expect(window.location.href).toBe("/ChangePasswordLogin");
 
@@ -958,26 +973,45 @@ describe("Header Component - M2b Enhancement Tests", () => {
 
     test("logout item calls the session logout", async () => {
       const logout = vi.fn();
-      const { container } = renderHeader({ logout });
+      renderHeader({ logout });
+      await openUserPanel();
 
-      await waitFor(() => {
-        expect(container.querySelector('[data-cy="logOut"]')).toBeTruthy();
-      });
-
-      fireEvent.click(container.querySelector('[data-cy="logOut"]'));
+      fireEvent.click(document.querySelector('[data-cy="logOut"]'));
       expect(logout).toHaveBeenCalledTimes(1);
     });
 
     test("unauthenticated panel hides change password and logout but keeps locale", async () => {
-      const { container } = renderHeader({
+      renderHeader({
         sessionDetails: { authenticated: false },
       });
+      await openUserPanel();
 
-      expect(container.querySelector("#selector")).toBeTruthy();
+      expect(document.querySelector("#selector")).toBeTruthy();
       expect(
-        container.querySelector('[data-cy="headerChangePassword"]'),
+        document.querySelector('[data-cy="headerChangePassword"]'),
       ).toBeNull();
-      expect(container.querySelector('[data-cy="logOut"]')).toBeNull();
+      expect(document.querySelector('[data-cy="logOut"]')).toBeNull();
+    });
+
+    test("choosing a language in the panel reports it to the app", async () => {
+      const onChangeLanguage = vi.fn();
+      renderHeader({ onChangeLanguage });
+      await openUserPanel();
+
+      fireEvent.change(document.querySelector("#selector"), {
+        target: { value: "fr" },
+      });
+      expect(onChangeLanguage).toHaveBeenCalledWith("fr");
+    });
+
+    test("the panel shows the signed-in user, lab unit and release number", async () => {
+      renderHeader();
+      await openUserPanel();
+
+      const panel = document.querySelector(".slide-over-user");
+      expect(panel).toHaveTextContent("Test User");
+      expect(panel).toHaveTextContent("Test Lab");
+      expect(panel).toHaveTextContent("Version: 3.2.1");
     });
   });
 
@@ -1317,7 +1351,82 @@ describe("SlideOver keyboard focus and unique IDs", () => {
     });
   });
 
-  test("switching from Help to the user panel does not steal focus back to Help", async () => {
+  test("the user panel is a slide-over titled User with the shared close button", async () => {
+    renderHeader();
+    const userButton = await openUserPanel();
+
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["header.icon.user"],
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+    expect(userButton).toBeTruthy();
+  });
+
+  test("the signed-out panel is titled Language", async () => {
+    renderHeader({ sessionDetails: { authenticated: false } });
+    await openUserPanel();
+
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["header.icon.lang"],
+    );
+  });
+
+  test("closes the user panel with the close button and returns focus to the user icon", async () => {
+    renderHeader();
+    const userButton = await openUserPanel();
+
+    fireEvent.click(document.getElementById("close-slide-over"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(userButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  test("closes the user panel with Escape and returns focus to the user icon", async () => {
+    renderHeader();
+    const userButton = await openUserPanel();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(userButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  test("closes the user panel when the backdrop is clicked", async () => {
+    renderHeader();
+    const userButton = await openUserPanel();
+
+    fireEvent.click(document.querySelector(".slide-over-backdrop"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(userButton);
+  });
+
+  test("clicking the user icon again closes the panel", async () => {
+    renderHeader();
+    const userButton = await openUserPanel();
+
+    fireEvent.click(userButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+  });
+
+  test("the user panel and Notifications never open together", async () => {
+    renderHeader();
+    await openUserPanel();
+    const notificationButton = document.getElementById("notification-Icon");
+
+    notificationButton.focus();
+    fireEvent.click(notificationButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      "Notifications",
+    );
+    expect(document.querySelector(".slide-over-user")).toBeNull();
+  });
+
+  test("switching from Help to the user panel keeps one slide-over and focus on its close button", async () => {
     renderHeader();
 
     const helpButton = await waitFor(() => {
@@ -1335,8 +1444,16 @@ describe("SlideOver keyboard focus and unique IDs", () => {
 
     userButton.focus();
     fireEvent.click(userButton);
-    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["header.icon.user"],
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.keyDown(document, { key: "Escape" });
     expect(document.activeElement).toBe(userButton);
-    expect(document.body.style.overflow).not.toBe("hidden");
   });
 });
