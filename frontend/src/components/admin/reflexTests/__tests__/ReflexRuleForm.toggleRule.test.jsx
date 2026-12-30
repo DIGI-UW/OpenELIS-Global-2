@@ -9,6 +9,8 @@ import messages from "../../../../languages/en.json";
  * Covers ReflexRuleForm's `toggleRule` handler:
  * - Deactivating an active saved rule POSTs /rest/deactivate-reflexrule/{id}.
  * - Activating an inactive saved rule POSTs /rest/activate-reflexrule/{id}.
+ * - Each switch names the version the page read; on 200 the rule takes its
+ *   stored copy, which the mocked server keeps switched.
  * - Non-200 responses revert the toggle and Active checkbox and show an error
  *   notification.
  * - Unsaved rules (id == null) update local state without calling the backend.
@@ -25,7 +27,9 @@ const { postSpy, setNotificationVisibleSpy, addNotificationSpy, state } =
     },
   }));
 
-vi.mock("../../../utils/Utils", () => ({
+vi.mock("../../../utils/Utils", async () => ({
+  resolveApiErrorMessage: (await vi.importActual("../../../utils/Utils"))
+    .resolveApiErrorMessage,
   getFromOpenElisServer: vi.fn((url, callback) => {
     if (typeof callback !== "function") return;
     if (url.startsWith("/rest/reflexrules")) {
@@ -67,9 +71,23 @@ vi.mock("../../../utils/Utils", () => ({
     }
     callback([]);
   }),
-  postToOpenElisServer: vi.fn((url, body, callback) => {
-    postSpy(url, body);
-    if (typeof callback === "function") callback(state.postStatus);
+  postToOpenElisServerFullResponse: vi.fn((url, body, callback) => {
+    postSpy(url, JSON.parse(body));
+    if (state.postStatus === 200) {
+      const id = Number(url.split("/").pop());
+      const active = url.includes("/activate-reflexrule/");
+      state.rules = state.rules.map((rule) =>
+        rule.id === id ? { ...rule, active } : rule,
+      );
+    }
+    if (typeof callback === "function") {
+      callback(
+        new Response(JSON.stringify({}), {
+          status: state.postStatus,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    }
   }),
 }));
 
