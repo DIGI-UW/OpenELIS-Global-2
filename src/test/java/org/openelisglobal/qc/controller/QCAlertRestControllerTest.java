@@ -3,7 +3,7 @@ package org.openelisglobal.qc.controller;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyZeroInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -89,7 +89,7 @@ public class QCAlertRestControllerTest {
         mockMvc.perform(get("/rest/qc/alerts")).andExpect(status().isUnauthorized())
                 .andExpect(content().string("User not authenticated"));
 
-        verifyNoInteractions(alertService);
+        verifyZeroInteractions(alertService);
     }
 
     @Test
@@ -117,7 +117,7 @@ public class QCAlertRestControllerTest {
         mockMvc.perform(get("/rest/qc/alerts/count/unread")).andExpect(status().isUnauthorized())
                 .andExpect(content().string("User not authenticated"));
 
-        verifyNoInteractions(alertService);
+        verifyZeroInteractions(alertService);
     }
 
     @Test
