@@ -2377,6 +2377,14 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void save_unknownAnalysisReturnsNotFound() throws Exception {
+        String before = resultService.get("3").getValue();
+        mockMvc.perform(post("/rest/results-entry/analysis/999999/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("999999", "3", "1", "90.0", null)).session(session)).andExpect(status().isNotFound());
+        assertEquals(before, resultService.get("3").getValue());
+    }
+
+    @Test
     public void save_ofAFirstResultOnAStatOrder_tellsItsLabUnitsValidators_andACorrectionTellsNoOneAgain()
             throws Exception {
         String analysisId = statTestAwaitingAResult("STAT");
