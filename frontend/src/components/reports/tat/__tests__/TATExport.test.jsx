@@ -165,14 +165,15 @@ describe("TATExport", () => {
     ).toBeInTheDocument();
   });
 
-  test("hides validation notification when filters change", () => {
+  test("clears validation notification when filters change and keeps it cleared if reverted", () => {
+    const invalidFilters = {
+      ...mockFilters,
+      fromDate: "2026-04-01",
+      toDate: "2026-03-01",
+    };
     const { rerender } = renderWithIntl(
       <TATExport
-        filters={{
-          ...mockFilters,
-          fromDate: "2026-04-01",
-          toDate: "2026-03-01",
-        }}
+        filters={invalidFilters}
         buildQueryString={mockBuildQueryString}
       />,
     );
@@ -195,5 +196,24 @@ describe("TATExport", () => {
     expect(
       screen.queryByText(messages["reports.tat.error.fromAfterTo"]),
     ).not.toBeInTheDocument();
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <TATExport
+          filters={invalidFilters}
+          buildQueryString={mockBuildQueryString}
+        />
+      </IntlProvider>,
+    );
+
+    expect(
+      screen.queryByText(messages["reports.tat.error.fromAfterTo"]),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button"));
+    fireEvent.click(screen.getByText("Export CSV"));
+    expect(
+      screen.getByText(messages["reports.tat.error.fromAfterTo"]),
+    ).toBeInTheDocument();
   });
 });

@@ -11,26 +11,22 @@ import { validateTatDateRange } from "./tatUtils";
 
 function TATExport({ filters, buildQueryString }) {
   const intl = useIntl();
+  const fromDate = filters?.fromDate;
+  const toDate = filters?.toDate;
   const [error, setError] = useState(null);
+  const [prevDates, setPrevDates] = useState({ fromDate, toDate });
 
-  const visibleError =
-    error &&
-    error.fromDate === filters?.fromDate &&
-    error.toDate === filters?.toDate
-      ? error.messageId
-      : null;
+  if (prevDates.fromDate !== fromDate || prevDates.toDate !== toDate) {
+    setPrevDates({ fromDate, toDate });
+    if (error !== null) {
+      setError(null);
+    }
+  }
 
   const handleExport = (format) => {
-    const errorMessageId = validateTatDateRange(
-      filters?.fromDate,
-      filters?.toDate,
-    );
+    const errorMessageId = validateTatDateRange(fromDate, toDate);
     if (errorMessageId) {
-      setError({
-        fromDate: filters?.fromDate,
-        toDate: filters?.toDate,
-        messageId: errorMessageId,
-      });
+      setError(errorMessageId);
       return;
     }
 
@@ -55,11 +51,11 @@ function TATExport({ filters, buildQueryString }) {
           onClick={() => handleExport("CSV")}
         />
       </OverflowMenu>
-      {visibleError && (
+      {error && (
         <InlineNotification
           kind="error"
           lowContrast
-          title={intl.formatMessage({ id: visibleError })}
+          title={intl.formatMessage({ id: error })}
           onCloseButtonClick={() => setError(null)}
         />
       )}
