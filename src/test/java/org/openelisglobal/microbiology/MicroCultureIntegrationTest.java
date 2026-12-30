@@ -1336,9 +1336,28 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
             if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
                 recorded.add(json.readTree(activity.getStructuredData()));
         assertEquals(List.of(json.readTree("""
-                {"cultureId":"%s","data":{"before":{"performingLabId":"%s","referenceLabNumber":"QM-1"},
-                "after":{"performingLabId":"%s","referenceLabNumber":"RF-2"}}}
-                """.formatted(row.id, first.getId(), second.getId()))), recorded);
+                {"cultureId":"%s","data":{
+                "before":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"QM-1"},
+                "after":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"RF-2"}}}
+                """.formatted(row.id, first.getId(), first.getOrganizationName(), second.getId(),
+                second.getOrganizationName()))), recorded);
+    }
+
+    @Test
+    public void aCultureDoneAtAReferenceLaboratoryRecordsThatLaboratoryOnTheTimeline() throws Exception {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        service.inoculate(microCase.getId(), r, actor);
+        em.flush();
+
+        var inoculated = activities.getByCaseId(microCase.getId()).stream()
+                .filter(a -> "CULTURE_INOCULATED".equals(a.getActivityType())).findFirst().orElseThrow();
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(inoculated.getStructuredData())
+                .path("data");
+        assertEquals(lab.getOrganizationName(), data.path("performingLabName").asText());
+        assertEquals("QM-2041", data.path("referenceLabNumber").asText());
     }
 
     @Test
