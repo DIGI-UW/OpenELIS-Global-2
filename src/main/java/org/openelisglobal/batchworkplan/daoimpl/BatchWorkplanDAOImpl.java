@@ -3,9 +3,11 @@ package org.openelisglobal.batchworkplan.daoimpl;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.hibernate.Session;
@@ -86,6 +88,43 @@ public class BatchWorkplanDAOImpl extends BaseDAOImpl<BatchWorkplan, Long> imple
             return names;
         } catch (Exception e) {
             throw new LIMSRuntimeException("Error getting patient names for batch workplan samples", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> getSampleIdsWithQaEvents(Collection<String> sampleIds) {
+        if (sampleIds == null || sampleIds.isEmpty()) {
+            return new HashSet<>();
+        }
+        try {
+            Query<String> query = entityManager.unwrap(Session.class).createQuery(
+                    "SELECT DISTINCT sqe.sample.id FROM SampleQaEvent sqe WHERE sqe.sample.id IN (:sampleIds)",
+                    String.class);
+            query.setParameterList("sampleIds", sampleIds);
+            return new HashSet<>(query.list());
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting the QA events of batch workplan samples", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> getSampleItemIdsWithNce(Collection<String> sampleItemIds) {
+        Set<Integer> ids = sampleItemIds == null ? Set.of()
+                : sampleItemIds.stream().filter(id -> id != null && id.matches("\\d+")).map(Integer::valueOf)
+                        .collect(Collectors.toSet());
+        if (ids.isEmpty()) {
+            return new HashSet<>();
+        }
+        try {
+            Query<Integer> query = entityManager.unwrap(Session.class).createQuery(
+                    "SELECT DISTINCT ns.sampleItemId FROM NceSpecimen ns WHERE ns.sampleItemId IN (:ids)",
+                    Integer.class);
+            query.setParameterList("ids", ids);
+            return query.list().stream().map(String::valueOf).collect(Collectors.toSet());
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting the nonconformity events of batch workplan samples", e);
         }
     }
 
@@ -197,6 +236,9 @@ public class BatchWorkplanDAOImpl extends BaseDAOImpl<BatchWorkplan, Long> imple
         if (!isEmpty(pendingQuery.priorities())) {
             hql.append(" AND s.priority IN (:filterPriorities)");
         }
+        if (!isEmpty(pendingQuery.analysisIds())) {
+            hql.append(" AND a.id IN (:filterAnalysisIds)");
+        }
         if (pendingQuery.fromDate() != null) {
             hql.append(" AND s.enteredDate >= :fromDate");
         }
@@ -235,6 +277,9 @@ public class BatchWorkplanDAOImpl extends BaseDAOImpl<BatchWorkplan, Long> imple
         if (!isEmpty(pendingQuery.priorities())) {
             query.setParameterList("filterPriorities",
                     pendingQuery.priorities().stream().map(OrderPriority::valueOf).collect(Collectors.toList()));
+        }
+        if (!isEmpty(pendingQuery.analysisIds())) {
+            query.setParameterList("filterAnalysisIds", pendingQuery.analysisIds());
         }
         if (pendingQuery.fromDate() != null) {
             query.setParameter("fromDate", java.sql.Date.valueOf(pendingQuery.fromDate()));
