@@ -81,12 +81,13 @@ export default function CaseHistory({ activities, purposes, open = false }) {
     }
     const data = structured(activity);
     if (activity.activityType === "PERFORMING_LAB_CHANGED") {
-      const { before, after } = data.data ?? data;
+      const { label, before, after } = data.data ?? data;
       const here = t("label.locations.thisLab.title");
-      return t("microbiology.case.history.change", {
+      const change = t("microbiology.case.history.change", {
         before: performedAt(before) ?? here,
         after: performedAt(after) ?? here,
       });
+      return label ? `${label}: ${change}` : change;
     }
     const lab = performedAt(data.data ?? data);
     return lab
