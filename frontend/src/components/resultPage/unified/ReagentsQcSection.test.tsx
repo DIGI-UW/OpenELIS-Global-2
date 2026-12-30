@@ -8,7 +8,6 @@ vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
-// eslint-disable-next-line import/first
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
