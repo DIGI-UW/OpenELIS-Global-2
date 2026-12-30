@@ -40,7 +40,7 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
     private static final long NOT_ON_SWAB = 96514L;
     private static final long BLOOD = 96515L;
     private static final String LEGACY_ANALYTE = "SaveAgainIT legacy";
-    private static final String CHANGESET = "liquibase/3.5.x.x/163-reflex-rows-of-removed-conditions.xml";
+    private static final String CHANGESET = "liquibase/3.6.x.x/changes/20261230T2100-OGC-1821-reflex-rows-of-removed-conditions.xml";
 
     private final ObjectMapper json = new ObjectMapper();
 
@@ -383,15 +383,28 @@ public class TestReflexRuleSaveAgainIntegrationTest extends BaseWebContextSensit
         assertEquals(List.of(), reflexValues());
     }
 
+    /** A rule saved while switched off writes no rows; switching it on does. */
+    @Test
+    public void aRuleSavedWhileSwitchedOffKeepsNoRows() throws Exception {
+        saveWithTwoConditions();
+        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+
+        save(read(storedId()).toString()).andExpect(status().isOk());
+
+        assertEquals(List.of(), reflexValues());
+        switchRule("activate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
+        assertEquals(List.of("5.0", "800000.0"), reflexValues());
+    }
+
     /**
-     * A rule saved while switched off keeps its rows, so a condition removed then
-     * left one behind; switching the rule on writes only the conditions it has.
+     * A rule switched off on an earlier version could keep its rows, so a condition
+     * removed then left one behind; switching the rule on writes only the
+     * conditions it has.
      */
     @Test
     public void aRowARemovedConditionLeftBehindGoesWhenTheRuleIsSwitchedOn() throws Exception {
         saveWithTwoConditions();
-        switchRule("deactivate", read(storedId()).get("lastupdated").asLong()).andExpect(status().isOk());
-        save(read(storedId()).toString()).andExpect(status().isOk());
+        jdbcTemplate.update("UPDATE clinlims.reflex_rule SET active = false WHERE id = ?", storedId());
         detachTheConditionAbove5();
         assertEquals(List.of("5.0", "800000.0"), reflexValues());
 
