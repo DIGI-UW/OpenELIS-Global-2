@@ -23,14 +23,8 @@ import {
   Heading,
   Form,
   FormLabel,
-  TextInput,
-  TextArea,
   Button,
-  RadioButton,
-  RadioButtonGroup,
   Section,
-  Select,
-  SelectItem,
   Accordion,
   AccordionItem,
   Grid,
@@ -38,21 +32,21 @@ import {
   Toggle,
   InlineNotification,
 } from "@carbon/react";
-import AddressSearch from "./AddressSearch";
 
-import { Formik, Field } from "formik";
+import { Formik } from "formik";
 import CreatePatientFormValues from "../formModel/innitialValues/CreatePatientFormValues";
 import PatientFormObserver from "./PatientFormObserver";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { NotificationContext, ConfigurationContext } from "../layout/Layout";
 import { createPatientValidationSchema } from "../formModel/validationSchema/CreatePatientValidationShema";
-import CustomDatePicker from "../common/CustomDatePicker";
-import PatientImageSelector from "./photoManagement/uploadPhoto/PatientImageSelector";
-import IdentificationDocuments from "./IdentificationDocuments";
-import { getPhoneFormatHint } from "./phoneFormatHint";
 import type { AddressHierarchyLevel, PatientRecord, Nullable } from "./types";
 import { labNow } from "../utils/labClock";
-import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import { defaultPatientLayout } from "./layout/defaultLayout";
+import { SectionRenderer } from "./layout/PatientLayoutRenderer";
+import {
+  PatientFormContextProvider,
+  type PatientFormContextValue,
+} from "./layout/PatientFormContext";
 
 type ConfigurationItem = {
   id?: string;
@@ -89,8 +83,6 @@ interface InitialFormValuesOptions {
   orderFormValues?: CreatePatientFormProps["orderFormValues"];
   dateLocale?: string;
 }
-
-const configIsTrue = (value?: string) => value === "true";
 
 const configuredText = (value: unknown, fallback: string) =>
   typeof value === "string" && value.trim() ? value : fallback;
@@ -220,22 +212,9 @@ function CreatePatientForm(props: CreatePatientFormProps) {
     message && intl.messages?.[message]
       ? intl.formatMessage({ id: message })
       : message;
-  const nationalIdRequired =
-    configurationProperties.PATIENT_NATIONAL_ID_REQUIRED !== "false";
-  const patientSexRequired =
-    configurationProperties.PATIENT_SEX_REQUIRED !== "false";
-  const patientAgeRequired =
-    configurationProperties.PATIENT_AGE_REQUIRED !== "false";
-  const aliasEnabled = configIsTrue(
-    configurationProperties.PATIENT_ALIAS_ENABLED,
-  );
   const aliasLabel = configuredText(
     configurationProperties.PATIENT_ALIAS_LABEL,
     intl.formatMessage({ id: "patient.alias", defaultMessage: "Alias" }),
-  );
-  const idDocumentsLabel = configuredText(
-    configurationProperties.PATIENT_ID_DOCUMENTS_LABEL,
-    intl.formatMessage({ id: "patient.idDoc.title" }),
   );
   const validationSchema = createPatientValidationSchema(
     configurationProperties,
@@ -841,6 +820,47 @@ function CreatePatientForm(props: CreatePatientFormProps) {
   // here showed every message twice.
   const embeddedInOrder = Boolean(props.orderFormValues);
 
+  // OGC-1144 slice 1: the form shape is now data. Today's layout mirrors the
+  // former inline JSX bit-for-bit; later slices will persist admin edits of
+  // this same object. Pure derivation from config — safe to recompute every
+  // render (cheap, no state).
+  const layout = defaultPatientLayout(configurationProperties);
+  const sectionById = (id: string) => layout.sections.find((s) => s.id === id)!;
+  const identitySection = sectionById("identity");
+  const emergencyContactSection = sectionById("emergencyContact");
+  const additionalInfoSection = sectionById("additionalInfo");
+  const identificationDocumentsSection = sectionById("identificationDocuments");
+
+  const formContextValue: PatientFormContextValue = {
+    configurationProperties,
+    selectedPatient: props.selectedPatient,
+    parentDisabled: !!props.disabled,
+    isReadOnly,
+    propError: props.error as PatientFormContextValue["propError"],
+    validationText,
+    blockInvalidName,
+    aliasLabel,
+    handleSubjectNoValidation,
+    handlePhotoChange,
+    handleDatePickerChange,
+    handleAgePartChange,
+    phoneValidation,
+    handlePhoneValidation,
+    healthRegions,
+    healthDistricts,
+    handleRegionSelection,
+    addressHierarchyLevels,
+    addressHierarchyValues,
+    handleAddressHierarchySelection,
+    handleAddressSearchSelect,
+    getAddressLevelLabel,
+    getAddressLevelIndex,
+    getAddressRenderLevels,
+    educationList,
+    maritalStatuses,
+    defaultNationality,
+  };
+
   return (
     <>
       {notificationVisible === true &&
@@ -877,1247 +897,229 @@ function CreatePatientForm(props: CreatePatientFormProps) {
           }
         />
       )}
-      <Formik
-        initialValues={initialValues}
-        innerRef={formikRef}
-        validationSchema={validationSchema}
-        validateOnChange={saveAttempted}
-        validateOnBlur={true}
-        onSubmit={handleSubmit}
-      >
-        {({
-          values,
-          errors,
-          touched,
-          resetForm,
-          handleChange,
-          handleBlur,
-          setFieldValue,
-          submitForm,
-          validateForm,
-          isSubmitting,
-        }) => (
-          <Form
-            onSubmit={(e) => e.preventDefault()}
-            onChange={handleChange}
-            onBlur={handleBlur}
-          >
-            {props.orderFormValues && (
-              <PatientFormObserver
-                orderFormValues={props.orderFormValues}
-                setOrderFormValues={props.setOrderFormValues}
-                hydrateOrderFormValues={props.hydrateOrderFormValues}
-                formAction={formAction}
-                selectedPatient={props.selectedPatient}
-              />
-            )}
-            {/* Heading + Edit toggle live OUTSIDE the disabled fieldset so the
+      <PatientFormContextProvider value={formContextValue}>
+        <Formik
+          initialValues={initialValues}
+          innerRef={formikRef}
+          validationSchema={validationSchema}
+          validateOnChange={saveAttempted}
+          validateOnBlur={true}
+          onSubmit={handleSubmit}
+        >
+          {({
+            resetForm,
+            handleChange,
+            handleBlur,
+            submitForm,
+            isSubmitting,
+          }) => (
+            <Form
+              onSubmit={(e) => e.preventDefault()}
+              onChange={handleChange}
+              onBlur={handleBlur}
+            >
+              {props.orderFormValues && (
+                <PatientFormObserver
+                  orderFormValues={props.orderFormValues}
+                  setOrderFormValues={props.setOrderFormValues}
+                  hydrateOrderFormValues={props.hydrateOrderFormValues}
+                  formAction={formAction}
+                  selectedPatient={props.selectedPatient}
+                />
+              )}
+              {/* Heading + Edit toggle live OUTSIDE the disabled fieldset so the
                 toggle stays clickable when the form is read-only.
                 The Toggle must also be OUTSIDE FormLabel — FormLabel renders
                 as <label>, which captures clicks and redirects them to its
                 associated form control, preventing the Toggle from flipping. */}
-            <Grid>
-              <Column lg={16} md={8} sm={4}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "1rem",
-                  }}
-                >
-                  <FormLabel>
-                    <Section>
+              <Grid>
+                <Column lg={16} md={8} sm={4}>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "1rem",
+                    }}
+                  >
+                    <FormLabel>
                       <Section>
                         <Section>
-                          <Heading>
-                            <FormattedMessage id="patient.label.info" />
-                          </Heading>
+                          <Section>
+                            <Heading>
+                              <FormattedMessage id="patient.label.info" />
+                            </Heading>
+                          </Section>
                         </Section>
                       </Section>
-                    </Section>
-                  </FormLabel>
-                  {isExistingPatient && (
-                    <Toggle
-                      id="patient-edit-toggle"
-                      size="sm"
-                      labelText=""
-                      labelA={intl.formatMessage({
-                        id: "label.button.edit",
-                        defaultMessage: "Edit",
-                      })}
-                      labelB={intl.formatMessage({
-                        id: "label.editing",
-                        defaultMessage: "Editing",
-                      })}
-                      toggled={isEditing}
-                      onToggle={(checked) => setIsEditing(checked)}
-                    />
-                  )}
-                </div>
-              </Column>
-            </Grid>
-            {/* Outer fieldset handles only the explicit `props.disabled` case
+                    </FormLabel>
+                    {isExistingPatient && (
+                      <Toggle
+                        id="patient-edit-toggle"
+                        size="sm"
+                        labelText=""
+                        labelA={intl.formatMessage({
+                          id: "label.button.edit",
+                          defaultMessage: "Edit",
+                        })}
+                        labelB={intl.formatMessage({
+                          id: "label.editing",
+                          defaultMessage: "Editing",
+                        })}
+                        toggled={isEditing}
+                        onToggle={(checked) => setIsEditing(checked)}
+                      />
+                    )}
+                  </div>
+                </Column>
+              </Grid>
+              {/* Outer fieldset handles only the explicit `props.disabled` case
                 (parent locks the whole form, accordions included). Read-only
                 mode (toggle off for an existing patient) is applied via inner
                 fieldsets — placed inside each AccordionItem and around the
                 pre-accordion section — so the accordion headers themselves
                 remain clickable and users can still expand sections to view
                 the data. */}
-            <fieldset disabled={!!props.disabled} className="fieldset-reset">
-              <Grid>
-                {/* Read-only fieldset for pre-accordion fields. `display:
+              <fieldset disabled={!!props.disabled} className="fieldset-reset">
+                <Grid>
+                  {/* Read-only fieldset for pre-accordion fields. `display:
                     contents` keeps it out of the Grid layout while still
                     propagating the disabled attribute to its descendants. */}
-                <fieldset
-                  disabled={isReadOnly}
-                  className="fieldset-reset-contents"
-                >
+                  <fieldset
+                    disabled={isReadOnly}
+                    className="fieldset-reset-contents"
+                  >
+                    <SectionRenderer section={identitySection} />
+                  </fieldset>
                   <Column lg={16} md={8} sm={4}>
-                    {" "}
-                    <br></br>
-                  </Column>
-                  <Column lg={16} md={8} sm={4}>
-                    <PatientImageSelector
-                      value={values.photo}
-                      onChange={(photo) =>
-                        handlePhotoChange(photo, setFieldValue)
-                      }
-                      required={false}
-                      disabled={!!props.disabled || isReadOnly}
-                    />
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="subjectNumber">
-                      {({ field }) => (
-                        <>
-                          <TextInput
-                            value={values.subjectNumber || ""}
-                            name={field.name}
-                            labelText={intl.formatMessage({
-                              id: "patient.subject.number",
-                            })}
-                            id={field.name}
-                            invalid={
-                              errors.subjectNumber && touched.subjectNumber
-                            }
-                            invalidText={errors.subjectNumber}
-                            onMouseOut={() => {
-                              handleSubjectNoValidation(
-                                "subjectNumber",
-                                "subjectNumberID",
-                                values.subjectNumber,
-                              );
-                            }}
-                            placeholder={intl.formatMessage({
-                              id: "patient.information.healthid",
-                            })}
+                    <Accordion>
+                      <AccordionItem
+                        title={intl.formatMessage({
+                          id: emergencyContactSection.titleKey as string,
+                        })}
+                      >
+                        <fieldset
+                          disabled={isReadOnly}
+                          className="fieldset-reset"
+                        >
+                          <Grid>
+                            <SectionRenderer
+                              section={emergencyContactSection}
+                            />
+                          </Grid>
+                        </fieldset>
+                      </AccordionItem>
+                      <AccordionItem
+                        title={intl.formatMessage({
+                          id: additionalInfoSection.titleKey as string,
+                        })}
+                      >
+                        <fieldset
+                          disabled={isReadOnly}
+                          className="fieldset-reset"
+                        >
+                          <Grid>
+                            <SectionRenderer section={additionalInfoSection} />
+                          </Grid>
+                        </fieldset>
+                      </AccordionItem>
+                      <AccordionItem
+                        title={
+                          identificationDocumentsSection.titleOverride ??
+                          intl.formatMessage({
+                            id: identificationDocumentsSection.titleKey as string,
+                          })
+                        }
+                      >
+                        <fieldset
+                          disabled={isReadOnly}
+                          className="fieldset-reset"
+                        >
+                          <SectionRenderer
+                            section={identificationDocumentsSection}
+                            renderWrappers="none"
                           />
-                        </>
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="nationalId">
-                      {({ field }) => (
-                        <TextInput
-                          value={values.nationalId || ""}
-                          name={field.name}
-                          labelText={
-                            <>
-                              {intl.formatMessage({
-                                id: "patient.natioanalid",
-                              })}
-                              <RequiredMarker required={nationalIdRequired} />
-                            </>
-                          }
-                          {...requiredProps(nationalIdRequired)}
-                          id={field.name}
-                          invalid={Boolean(
-                            (errors.nationalId && touched.nationalId) ||
-                            props.error?.("patientProperties.nationalId"),
-                          )}
-                          invalidText={validationText(
-                            errors.nationalId ||
-                              props.error?.("patientProperties.nationalId"),
-                          )}
-                          onMouseOut={() => {
-                            handleSubjectNoValidation(
-                              "nationalId",
-                              "nationalID",
-                              values.nationalId,
-                            );
-                          }}
-                          placeholder={intl.formatMessage({
-                            id: "patient.information.nationalid",
-                          })}
-                        />
-                      )}
-                    </Field>
+                        </fieldset>
+                      </AccordionItem>
+                    </Accordion>
                   </Column>
                   <Column lg={16} md={8} sm={4}>
                     {" "}
                     <br></br>
                   </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="lastName">
-                      {({ field }) => (
-                        <TextInput
-                          value={values.lastName || ""}
-                          name={field.name}
-                          labelText={intl.formatMessage({
-                            id: "patient.last.name",
-                          })}
-                          id={field.name}
-                          invalid={errors.lastName && touched.lastName}
-                          invalidText={errors.lastName}
-                          placeholder={intl.formatMessage({
-                            id: "patient.information.lastname",
-                          })}
-                          onChange={blockInvalidName(
-                            configurationProperties.LAST_NAME_REGEX,
-                            values.lastName,
-                          )}
+                  {props.showActionsButton && !isReadOnly && staleSave && (
+                    <Column lg={16} md={8} sm={4}>
+                      <div data-testid="patient-stale-save">
+                        <InlineNotification
+                          kind="error"
+                          lowContrast
+                          hideCloseButton
+                          title={intl.formatMessage({ id: "error.title" })}
+                          subtitle={staleSave}
                         />
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="firstName">
-                      {({ field }) => (
-                        <TextInput
-                          value={values.firstName || ""}
-                          name={field.name}
-                          labelText={intl.formatMessage({
-                            id: "patient.first.name",
-                          })}
-                          id={field.name}
-                          invalid={errors.firstName && touched.firstName}
-                          invalidText={errors.firstName}
-                          placeholder={intl.formatMessage({
-                            id: "patient.information.firstname",
-                          })}
-                          onChange={blockInvalidName(
-                            configurationProperties.FIRST_NAME_REGEX,
-                            values.firstName,
-                          )}
-                        />
-                      )}
-                    </Field>
-                  </Column>
-                  {aliasEnabled && (
-                    <Column lg={8} md={4} sm={4}>
-                      <Field name="aka">
-                        {({ field }) => (
-                          <TextInput
-                            value={values.aka || ""}
-                            name={field.name}
-                            labelText={aliasLabel}
-                            id={field.name}
-                          />
-                        )}
-                      </Field>
+                        <Button
+                          kind="secondary"
+                          size="sm"
+                          onClick={() => window.location.reload()}
+                        >
+                          <FormattedMessage id="label.results.refresh" />
+                        </Button>
+                      </div>
                     </Column>
                   )}
-                  <Column lg={16} md={8} sm={4}>
-                    {" "}
-                    <br></br>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="primaryPhone">
-                      {({ field }) => (
-                        <TextInput
-                          value={values.primaryPhone || ""}
-                          name={field.name}
-                          onBlur={(e) => {
-                            handlePhoneValidation(e);
-                          }}
-                          id="primaryPhone"
-                          labelText={intl.formatMessage(
-                            {
-                              id: "patient.label.primaryphone",
-                              defaultMessage: "Phone: {PHONE_FORMAT}",
-                            },
-                            { PHONE_FORMAT: "" },
-                          )}
-                          helperText={getPhoneFormatHint(
-                            intl,
-                            configurationProperties,
-                          )}
-                          invalid={!phoneValidation.primaryPhone.status}
-                          invalidText={
-                            phoneValidation.primaryPhone.status
-                              ? ""
-                              : phoneValidation.primaryPhone.body
-                          }
-                          placeholder={intl.formatMessage({
-                            id: "patient.information.primaryphone",
-                          })}
-                        />
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <Field name="email">
-                      {({ field }) => (
-                        <TextInput
-                          value={values.email || ""}
-                          name={field.name}
-                          id="email"
-                          labelText={intl.formatMessage({
-                            id: "patient.label.email",
-                          })}
-                          placeholder={intl.formatMessage({
-                            id: "patient.information.email",
-                          })}
-                          invalid={Boolean(errors.email && touched.email)}
-                          invalidText={validationText(errors.email)}
-                        />
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={16} md={8} sm={4}>
-                    {" "}
-                    <br></br>
-                  </Column>
-                  <Column lg={4} md={4} sm={4}>
-                    <Field name="gender">
-                      {({ field }) => (
-                        <RadioButtonGroup
-                          valueSelected={values.gender}
-                          legendText={
-                            <>
-                              {intl.formatMessage({ id: "patient.gender" })}
-                              <RequiredMarker
-                                required={patientSexRequired}
-                                announce
-                              />
-                            </>
-                          }
-                          name={field.name}
-                          onChange={(value) => setFieldValue("gender", value)}
-                          invalid={Boolean(
-                            (errors.gender && touched.gender) ||
-                            props.error?.("patientProperties.gender"),
-                          )}
-                          invalidText={validationText(
-                            errors.gender ||
-                              props.error?.("patientProperties.gender"),
-                          )}
-                          id="create_patient_gender"
-                        >
-                          <RadioButton
-                            id="radio-1"
-                            labelText={intl.formatMessage({
-                              id: "patient.male",
-                            })}
-                            value="M"
-                          />
-                          <RadioButton
-                            id="radio-2"
-                            labelText={intl.formatMessage({
-                              id: "patient.female",
-                            })}
-                            value="F"
-                          />
-                        </RadioButtonGroup>
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={4} md={4} sm={4}>
-                    <Field name="birthDateForDisplay">
-                      {({ field }) => (
-                        <CustomDatePicker
-                          id={"date-picker-default-id"}
-                          labelText={
-                            <>
-                              {intl.formatMessage({
-                                id: "patient.dob",
-                              })}
-                              <RequiredMarker required={patientAgeRequired} />
-                            </>
-                          }
-                          {...requiredProps(patientAgeRequired)}
-                          autofillDate={true}
-                          value={values.birthDateForDisplay || ""}
-                          onChange={(date) =>
-                            handleDatePickerChange(
-                              setFieldValue,
-                              date,
-                              values,
-                              validateForm,
+                  {props.showActionsButton && !isReadOnly && (
+                    <>
+                      <Column lg={4} md={4} sm={4}>
+                        <Button
+                          type="button"
+                          id="submit"
+                          disabled={
+                            isSubmitting ||
+                            Boolean(staleSave) ||
+                            Object.values(phoneValidation).some(
+                              (item) => item.status === false,
                             )
                           }
-                          invalid={Boolean(
-                            (errors.birthDateForDisplay &&
-                              touched.birthDateForDisplay) ||
-                            props.error?.(
-                              "patientProperties.birthDateForDisplay",
-                            ),
-                          )}
-                          invalidText={validationText(
-                            errors.birthDateForDisplay ||
-                              props.error?.(
-                                "patientProperties.birthDateForDisplay",
-                              ),
-                          )}
-                          name={field.name}
-                          disallowFutureDate={true}
-                          futureDateText={intl.formatMessage({
-                            id: "patient.dob.future",
-                          })}
-                          updateStateValue={true}
-                        />
-                      )}
-                    </Field>
-                  </Column>
-                  <Column lg={3} md={2} sm={2}>
-                    <TextInput
-                      value={values.years ?? ""}
-                      name="years"
-                      labelText={intl.formatMessage({
-                        id: "patient.age.years",
-                      })}
-                      id="years"
-                      type="number"
-                      min="0"
-                      onChange={(e) =>
-                        handleAgePartChange(
-                          "years",
-                          e,
-                          values,
-                          setFieldValue,
-                          validateForm,
-                        )
-                      }
-                      placeholder={intl.formatMessage({
-                        id: "patient.information.age",
-                      })}
-                    />
-                  </Column>
-                  <Column lg={3} md={2} sm={2}>
-                    <TextInput
-                      value={values.months ?? ""}
-                      name="months"
-                      labelText={intl.formatMessage({
-                        id: "patient.age.months",
-                      })}
-                      type="number"
-                      min="0"
-                      onChange={(e) =>
-                        handleAgePartChange(
-                          "months",
-                          e,
-                          values,
-                          setFieldValue,
-                          validateForm,
-                        )
-                      }
-                      id="months"
-                      placeholder={intl.formatMessage({
-                        id: "patient.information.months",
-                      })}
-                    />
-                  </Column>
-                  <Column lg={2} md={2} sm={2}>
-                    <TextInput
-                      value={values.days ?? ""}
-                      name="days"
-                      type="number"
-                      min="0"
-                      onChange={(e) =>
-                        handleAgePartChange(
-                          "days",
-                          e,
-                          values,
-                          setFieldValue,
-                          validateForm,
-                        )
-                      }
-                      labelText={intl.formatMessage({ id: "patient.age.days" })}
-                      id="days"
-                      placeholder={intl.formatMessage({
-                        id: "patient.information.days",
-                      })}
-                    />
-                  </Column>
-                  <Column lg={16} md={8} sm={4}>
-                    {" "}
-                    <br></br>
-                  </Column>
-                </fieldset>
-                <Column lg={16} md={8} sm={4}>
-                  <Accordion>
-                    <AccordionItem
-                      title={intl.formatMessage({
-                        id: "emergencyContactInfo.title",
-                      })}
-                    >
-                      <fieldset
-                        disabled={isReadOnly}
-                        className="fieldset-reset"
-                      >
-                        <Grid>
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="patientContact.person.lastName">
-                              {({ field }) => (
-                                <TextInput
-                                  value={
-                                    values.patientContact?.person?.lastName ||
-                                    ""
+                          onClick={() => {
+                            setSaveAttempted(true);
+                            submitForm();
+                          }}
+                        >
+                          <FormattedMessage id="label.button.save" />
+                        </Button>
+                      </Column>
+                      <Column lg={4} md={4} sm={4}>
+                        <Button
+                          id="clear"
+                          kind="danger"
+                          disabled={isSubmitting}
+                          onClick={() => {
+                            // resetForm resets years/months/days alongside
+                            // birthDateForDisplay — they're real Formik fields
+                            // now, no parallel state to reset.
+                            setSaveAttempted(false);
+                            resetForm({
+                              values: defaultNationality
+                                ? {
+                                    ...CreatePatientFormValues,
+                                    nationality: defaultNationality,
                                   }
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patientcontact.person.lastname",
-                                  })}
-                                  id={field.name}
-                                  onChange={blockInvalidName(
-                                    configurationProperties.LAST_NAME_REGEX,
-                                    values.patientContact?.person?.lastName,
-                                  )}
-                                  placeholder={intl.formatMessage({
-                                    id: "patient.emergency.lastname",
-                                  })}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="patientContact.person.firstName">
-                              {({ field }) => (
-                                <TextInput
-                                  value={
-                                    values.patientContact?.person?.firstName ||
-                                    ""
-                                  }
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patientcontact.person.firstname",
-                                  })}
-                                  id={field.name}
-                                  onChange={(e) =>
-                                    blockInvalidName(
-                                      configurationProperties.FIRST_NAME_REGEX,
-                                      values.patientContact?.person?.firstName,
-                                    )(e)
-                                  }
-                                  placeholder={intl.formatMessage({
-                                    id: "patient.emergency.firstname",
-                                  })}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="patientContact.person.email">
-                              {({ field }) => (
-                                <TextInput
-                                  value={
-                                    values.patientContact?.person?.email || ""
-                                  }
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patientcontact.person.email",
-                                  })}
-                                  id={field.name}
-                                  placeholder={intl.formatMessage({
-                                    id: "patient.emergency.email",
-                                  })}
-                                  invalid={Boolean(
-                                    errors.patientContact?.person?.email &&
-                                    touched.patientContact?.person?.email,
-                                  )}
-                                  invalidText={validationText(
-                                    errors.patientContact?.person?.email,
-                                  )}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="patientContact.person.primaryPhone">
-                              {({ field }) => (
-                                <TextInput
-                                  value={
-                                    values.patientContact?.person
-                                      ?.primaryPhone || ""
-                                  }
-                                  name={field.name}
-                                  id="contactPhone"
-                                  onBlur={(e) => {
-                                    handlePhoneValidation(e);
-                                  }}
-                                  labelText={intl.formatMessage(
-                                    {
-                                      id: "patient.label.contactphone",
-                                      defaultMessage:
-                                        "Contact Phone: {PHONE_FORMAT}",
-                                    },
-                                    { PHONE_FORMAT: "" },
-                                  )}
-                                  helperText={getPhoneFormatHint(
-                                    intl,
-                                    configurationProperties,
-                                  )}
-                                  invalid={!phoneValidation.contactPhone.status}
-                                  invalidText={
-                                    phoneValidation.contactPhone.status
-                                      ? ""
-                                      : phoneValidation.contactPhone.body
-                                  }
-                                  placeholder={intl.formatMessage({
-                                    id: "patient.emergency.phone",
-                                  })}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                        </Grid>
-                      </fieldset>
-                    </AccordionItem>
-                    <AccordionItem
-                      title={intl.formatMessage({
-                        id: "patient.label.additionalInfo",
-                      })}
-                    >
-                      <fieldset
-                        disabled={isReadOnly}
-                        className="fieldset-reset"
-                      >
-                        <Grid>
-                          {/* Legacy address fields - Show ONLY if new hierarchy is disabled */}
-                          {configurationProperties.USE_NEW_ADDRESS_HIERARCHY ===
-                            "false" && (
-                            <>
-                              <Column lg={16} md={8} sm={4}>
-                                {" "}
-                                <br></br>
-                              </Column>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="city">
-                                  {({ field }) => (
-                                    <TextInput
-                                      value={values.city || ""}
-                                      name={field.name}
-                                      labelText={intl.formatMessage({
-                                        id: "patient.address.town",
-                                      })}
-                                      id={field.name}
-                                      placeholder={intl.formatMessage({
-                                        id: "patient.emergency.additional.town",
-                                      })}
-                                    />
-                                  )}
-                                </Field>
-                              </Column>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="streetAddress">
-                                  {({ field }) => (
-                                    <TextInput
-                                      value={values.streetAddress || ""}
-                                      name={field.name}
-                                      labelText={intl.formatMessage({
-                                        id: "patient.address.street",
-                                      })}
-                                      id={field.name}
-                                      placeholder={intl.formatMessage({
-                                        id: "patient.emergency.additional.street",
-                                      })}
-                                    />
-                                  )}
-                                </Field>
-                              </Column>
-                              <Column lg={16} md={8} sm={4}>
-                                {" "}
-                                <br></br>
-                              </Column>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="commune">
-                                  {({ field }) => (
-                                    <TextInput
-                                      value={values.commune || ""}
-                                      name={field.name}
-                                      labelText={intl.formatMessage({
-                                        id: "patient.address.camp",
-                                      })}
-                                      id={field.name}
-                                      placeholder={intl.formatMessage({
-                                        id: "patient.emergency.additional.camp",
-                                      })}
-                                    />
-                                  )}
-                                </Field>
-                              </Column>
-                            </>
-                          )}
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          {/* Address Hierarchy Section - Quick Search */}
-                          {configurationProperties.USE_NEW_ADDRESS_HIERARCHY ===
-                            "true" &&
-                            addressHierarchyLevels.length > 0 && (
-                              <Column lg={16} md={8} sm={4}>
-                                <AddressSearch
-                                  onAddressSelect={(levels) =>
-                                    handleAddressSearchSelect(
-                                      levels,
-                                      setFieldValue,
-                                    )
-                                  }
-                                  addressHierarchyLevels={
-                                    addressHierarchyLevels
-                                  }
-                                />
-                              </Column>
-                            )}
-                          {/* Dynamic Address Hierarchy fields — distro CSV
-                              metadata controls input type, label, binding, and
-                              render order. Dropdown cascade keys continue to
-                              use logical hierarchy order so address search and
-                              child loading stay stable. */}
-                          {configurationProperties.USE_NEW_ADDRESS_HIERARCHY ===
-                            "true" &&
-                            addressHierarchyLevels.length > 0 &&
-                            getAddressRenderLevels().map((level) => {
-                              const levelIndex = getAddressLevelIndex(level);
-                              const labelText = getAddressLevelLabel(level);
-                              if (level.inputType === "freetext") {
-                                const bindKey = level.bindKey;
-                                if (!bindKey) {
-                                  return null;
-                                }
-                                return (
-                                  <Column
-                                    lg={8}
-                                    md={4}
-                                    sm={4}
-                                    key={level.level}
-                                  >
-                                    <Field name={bindKey}>
-                                      {({ field }) => (
-                                        <TextInput
-                                          id={bindKey}
-                                          name={field.name}
-                                          value={values[bindKey] || ""}
-                                          onChange={(e) =>
-                                            setFieldValue(
-                                              bindKey,
-                                              e.target.value,
-                                            )
-                                          }
-                                          labelText={labelText}
-                                        />
-                                      )}
-                                    </Field>
-                                  </Column>
-                                );
-                              }
-                              // OGC-669: lg=5 so up to 3 dropdown levels fit one
-                              // row (5*3=15, 1 col gutter).
-                              return (
-                                <Column lg={5} md={4} sm={4} key={level.level}>
-                                  <Field
-                                    name={`addressHierarchy_${levelIndex}`}
-                                  >
-                                    {({ field }) => (
-                                      <Select
-                                        id={`address_hierarchy_${levelIndex}`}
-                                        value={
-                                          values[
-                                            `addressHierarchy_${levelIndex}`
-                                          ] || ""
-                                        }
-                                        name={field.name}
-                                        labelText={labelText}
-                                        // Cascade UX — dependent dropdowns
-                                        // disabled until parent selected.
-                                        disabled={
-                                          levelIndex > 0 &&
-                                          !values[
-                                            `addressHierarchy_${levelIndex - 1}`
-                                          ]
-                                        }
-                                        onChange={(e) => {
-                                          setFieldValue(
-                                            `addressHierarchy_${levelIndex}`,
-                                            e.target.value,
-                                          );
-                                          handleAddressHierarchySelection(
-                                            levelIndex,
-                                            e.target.value,
-                                            setFieldValue,
-                                          );
-                                          // Keep legacy Region/District fields
-                                          // in sync for existing consumers.
-                                          if (
-                                            level.typeName === "Health Region"
-                                          ) {
-                                            setFieldValue(
-                                              "healthRegion",
-                                              e.target.value,
-                                            );
-                                            handleRegionSelection(e, values);
-                                          } else if (
-                                            level.typeName === "Health District"
-                                          ) {
-                                            setFieldValue(
-                                              "healthDistrict",
-                                              e.target.value,
-                                            );
-                                          }
-                                        }}
-                                      >
-                                        <SelectItem text="" value="" />
-                                        {(
-                                          addressHierarchyValues[levelIndex] ||
-                                          []
-                                        ).map((item, index) => (
-                                          <SelectItem
-                                            text={item.value}
-                                            value={item.id}
-                                            key={index}
-                                          />
-                                        ))}
-                                      </Select>
-                                    )}
-                                  </Field>
-                                </Column>
-                              );
-                            })}
-                          {/* Legacy Health Region/District - Show ONLY if new hierarchy is explicitly disabled */}
-                          {configurationProperties.USE_NEW_ADDRESS_HIERARCHY ===
-                            "false" && (
-                            <>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="healthRegion">
-                                  {({ field }) => (
-                                    <Select
-                                      id="health_region"
-                                      value={values.healthRegion || ""}
-                                      name={field.name}
-                                      labelText={intl.formatMessage({
-                                        id: "patient.address.healthregion",
-                                      })}
-                                      onChange={(e) =>
-                                        handleRegionSelection(e, values)
-                                      }
-                                      helperText={intl.formatMessage({
-                                        id: "patient.emergency.additional.region",
-                                      })}
-                                    >
-                                      <SelectItem text="" value="" />
-                                      {healthRegions?.map((region, index) => (
-                                        <SelectItem
-                                          text={region.value}
-                                          value={region.id}
-                                          key={index}
-                                        />
-                                      ))}
-                                    </Select>
-                                  )}
-                                </Field>
-                              </Column>
-
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="healthDistrict">
-                                  {({ field }) => (
-                                    <Select
-                                      id="health_district"
-                                      value={values.healthDistrict || ""}
-                                      name={field.name}
-                                      labelText={intl.formatMessage({
-                                        id: "patient.address.healthdistrict",
-                                      })}
-                                      onChange={(e) =>
-                                        setFieldValue(
-                                          "healthDistrict",
-                                          e.target.value,
-                                        )
-                                      }
-                                      helperText={intl.formatMessage({
-                                        id: "patient.emergency.additional.district",
-                                      })}
-                                    >
-                                      <SelectItem text="" value="" />
-                                      {healthDistricts?.map(
-                                        (district, index) => (
-                                          <SelectItem
-                                            text={district.value}
-                                            value={district.value}
-                                            key={index}
-                                          />
-                                        ),
-                                      )}
-                                    </Select>
-                                  )}
-                                </Field>
-                              </Column>
-                            </>
-                          )}
-
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          {/* OGC-650 (LO-01-01): patient registration GPS lat/long.
-                              Toggle-gated by PATIENT_GPS_CAPTURE_ENABLED config.
-                              Default off in core OE2; on in Madagascar distro.
-                              Row break ensures Lat + Long pair on a fresh row
-                              instead of getting interleaved with the freetext
-                              row above. */}
-                          {configurationProperties.PATIENT_GPS_CAPTURE_ENABLED ===
-                            "true" && (
-                            <>
-                              <Column lg={16} md={8} sm={4}>
-                                {" "}
-                                <br></br>
-                              </Column>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="gpsLatitude">
-                                  {({ field }) => (
-                                    <TextInput
-                                      id="gpsLatitude"
-                                      name={field.name}
-                                      value={values.gpsLatitude || ""}
-                                      onChange={(e) =>
-                                        setFieldValue(
-                                          "gpsLatitude",
-                                          e.target.value,
-                                        )
-                                      }
-                                      labelText={intl.formatMessage({
-                                        id: "patient.gps.latitude",
-                                        defaultMessage: "GPS Latitude",
-                                      })}
-                                      placeholder={intl.formatMessage({
-                                        id: "patient.gps.latitude.placeholder",
-                                        defaultMessage:
-                                          "e.g., -18.879190 (range -90 to 90)",
-                                      })}
-                                    />
-                                  )}
-                                </Field>
-                              </Column>
-                              <Column lg={8} md={4} sm={4}>
-                                <Field name="gpsLongitude">
-                                  {({ field }) => (
-                                    <TextInput
-                                      id="gpsLongitude"
-                                      name={field.name}
-                                      value={values.gpsLongitude || ""}
-                                      onChange={(e) =>
-                                        setFieldValue(
-                                          "gpsLongitude",
-                                          e.target.value,
-                                        )
-                                      }
-                                      labelText={intl.formatMessage({
-                                        id: "patient.gps.longitude",
-                                        defaultMessage: "GPS Longitude",
-                                      })}
-                                      placeholder={intl.formatMessage({
-                                        id: "patient.gps.longitude.placeholder",
-                                        defaultMessage:
-                                          "e.g., 47.507905 (range -180 to 180)",
-                                      })}
-                                    />
-                                  )}
-                                </Field>
-                              </Column>
-                            </>
-                          )}
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="education">
-                              {({ field }) => (
-                                <Select
-                                  id="education"
-                                  value={values.education || ""}
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.eduction",
-                                  })}
-                                  onChange={(e) =>
-                                    setFieldValue("education", e.target.value)
-                                  }
-                                  helperText={intl.formatMessage({
-                                    id: "patient.emergency.additional.education",
-                                  })}
-                                >
-                                  <SelectItem text="" value="" />
-                                  {educationList.map((education, index) => (
-                                    <SelectItem
-                                      text={education.value}
-                                      value={education.value}
-                                      key={index}
-                                    />
-                                  ))}
-                                </Select>
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="maritialStatus">
-                              {({ field }) => (
-                                <Select
-                                  id="maritialStatus"
-                                  value={values.maritialStatus || ""}
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.maritalstatus",
-                                  })}
-                                  onChange={(e) =>
-                                    setFieldValue(
-                                      "maritialStatus",
-                                      e.target.value,
-                                    )
-                                  }
-                                  helperText={intl.formatMessage({
-                                    id: "patient.emergency.additional.maritalstatus",
-                                  })}
-                                >
-                                  <SelectItem text="" value="" />
-                                  {maritalStatuses.map((status, index) => (
-                                    <SelectItem
-                                      text={status.value}
-                                      value={status.value}
-                                      key={index}
-                                    />
-                                  ))}
-                                </Select>
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="nationality">
-                              {({ field }) => (
-                                <Select
-                                  id="nationality"
-                                  value={
-                                    values.nationality ||
-                                    defaultNationality ||
-                                    ""
-                                  }
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.nationality",
-                                  })}
-                                  onChange={(e) =>
-                                    setFieldValue("nationality", e.target.value)
-                                  }
-                                  helperText={intl.formatMessage({
-                                    id: "patient.emergency.additional.nationnality",
-                                  })}
-                                >
-                                  <SelectItem text="" value="" />
-                                  {nationalityList.map((nationality, index) => (
-                                    <SelectItem
-                                      text={nationality.label}
-                                      value={nationality.value}
-                                      key={index}
-                                    />
-                                  ))}
-                                </Select>
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="otherNationality">
-                              {({ field }) => (
-                                <TextInput
-                                  value={values.otherNationality || ""}
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.nationality.other",
-                                  })}
-                                  id={field.name}
-                                  placeholder={intl.formatMessage({
-                                    id: "patient.emergency.additional.othernationality",
-                                  })}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={16} md={8} sm={4}>
-                            {" "}
-                            <br></br>
-                          </Column>
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="occupation">
-                              {({ field }) => (
-                                <TextInput
-                                  value={values.occupation || ""}
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.label.occupation",
-                                  })}
-                                  id={field.name}
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          {/* OGC-669 (LO-01-01): Target type per Beth's spec
-                              read = freetext-with-counter, not the dropdown
-                              that previously rendered. Column kept as
-                              targetDiseaseProgramme (varchar) so existing data
-                              is preserved; only the input control changed. */}
-                          <Column lg={8} md={4} sm={4}>
-                            <Field name="targetDiseaseProgramme">
-                              {({ field }) => (
-                                <TextArea
-                                  id="targetDiseaseProgramme"
-                                  value={values.targetDiseaseProgramme || ""}
-                                  name={field.name}
-                                  onChange={(e) =>
-                                    setFieldValue(
-                                      "targetDiseaseProgramme",
-                                      e.target.value,
-                                    )
-                                  }
-                                  labelText={intl.formatMessage({
-                                    id: "patient.label.diseaseProgramme",
-                                  })}
-                                  rows={3}
-                                  maxCount={255}
-                                  enableCounter
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                          <Column lg={16} md={8} sm={4}>
-                            <Field name="customNotes">
-                              {({ field }) => (
-                                <TextArea
-                                  value={values.customNotes || ""}
-                                  name={field.name}
-                                  labelText={intl.formatMessage({
-                                    id: "patient.label.customNotes",
-                                  })}
-                                  id={field.name}
-                                  rows={3}
-                                  maxCount={255}
-                                  enableCounter
-                                />
-                              )}
-                            </Field>
-                          </Column>
-                        </Grid>
-                      </fieldset>
-                    </AccordionItem>
-                    <AccordionItem title={idDocumentsLabel}>
-                      <fieldset
-                        disabled={isReadOnly}
-                        className="fieldset-reset"
-                      >
-                        <IdentificationDocuments
-                          patientId={props.selectedPatient?.patientPK || null}
-                          pendingDocuments={values.idDocuments || []}
-                          onDocumentsChange={(docs) =>
-                            setFieldValue("idDocuments", docs)
-                          }
-                          disabled={!!props.disabled}
-                        />
-                      </fieldset>
-                    </AccordionItem>
-                  </Accordion>
-                </Column>
-                <Column lg={16} md={8} sm={4}>
-                  {" "}
-                  <br></br>
-                </Column>
-                {props.showActionsButton && !isReadOnly && staleSave && (
-                  <Column lg={16} md={8} sm={4}>
-                    <div data-testid="patient-stale-save">
-                      <InlineNotification
-                        kind="error"
-                        lowContrast
-                        hideCloseButton
-                        title={intl.formatMessage({ id: "error.title" })}
-                        subtitle={staleSave}
-                      />
-                      <Button
-                        kind="secondary"
-                        size="sm"
-                        onClick={() => window.location.reload()}
-                      >
-                        <FormattedMessage id="label.results.refresh" />
-                      </Button>
-                    </div>
-                  </Column>
-                )}
-                {props.showActionsButton && !isReadOnly && (
-                  <>
-                    <Column lg={4} md={4} sm={4}>
-                      <Button
-                        type="button"
-                        id="submit"
-                        disabled={
-                          isSubmitting ||
-                          Boolean(staleSave) ||
-                          Object.values(phoneValidation).some(
-                            (item) => item.status === false,
-                          )
-                        }
-                        onClick={() => {
-                          setSaveAttempted(true);
-                          submitForm();
-                        }}
-                      >
-                        <FormattedMessage id="label.button.save" />
-                      </Button>
-                    </Column>
-                    <Column lg={4} md={4} sm={4}>
-                      <Button
-                        id="clear"
-                        kind="danger"
-                        disabled={isSubmitting}
-                        onClick={() => {
-                          // resetForm resets years/months/days alongside
-                          // birthDateForDisplay — they're real Formik fields
-                          // now, no parallel state to reset.
-                          setSaveAttempted(false);
-                          resetForm({
-                            values: defaultNationality
-                              ? {
-                                  ...CreatePatientFormValues,
-                                  nationality: defaultNationality,
-                                }
-                              : CreatePatientFormValues,
-                          });
-                          setHealthDistricts([]);
-                          props.onClear?.();
-                        }}
-                      >
-                        <FormattedMessage id="label.button.clear" />
-                      </Button>
-                    </Column>
-                  </>
-                )}
-              </Grid>
-            </fieldset>
-          </Form>
-        )}
-      </Formik>
+                                : CreatePatientFormValues,
+                            });
+                            setHealthDistricts([]);
+                            props.onClear?.();
+                          }}
+                        >
+                          <FormattedMessage id="label.button.clear" />
+                        </Button>
+                      </Column>
+                    </>
+                  )}
+                </Grid>
+              </fieldset>
+            </Form>
+          )}
+        </Formik>
+      </PatientFormContextProvider>
     </>
   );
 }
