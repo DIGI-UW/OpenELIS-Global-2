@@ -260,7 +260,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         snapshotOrderedAntibiotics(run, orderedSelection.antibiotics);
         var created = JSON.createObjectNode().put("astRunId", run.getId());
         if (lab.performingLabId() != null)
-            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy, "AST run created",
                 created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
@@ -391,7 +391,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         snapshotRepeatOrder(source, run, scopedOrder);
         var created = JSON.createObjectNode().put("astRunId", run.getId()).put("sourceRunId", source.getId());
         if (lab.performingLabId() != null)
-            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy,
                 attemptType.name() + " AST run created", created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
@@ -741,8 +741,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         copyOrderedAntibiotics(source, repeat);
         var invalidated = JSON.createObjectNode().put("astRunId", runId).put("repeatRunId", repeat.getId());
         if (lab.performingLabId() != null)
-            invalidated.put("performingLabId", lab.performingLabId()).put("referenceLabNumber",
-                    lab.referenceLabNumber());
+            invalidated.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_INVALIDATED, performedBy,
                 "AST run invalidated and repeated", invalidated.toString());
         return repeat;
