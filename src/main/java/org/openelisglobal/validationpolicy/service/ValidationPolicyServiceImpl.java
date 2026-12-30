@@ -285,8 +285,11 @@ public class ValidationPolicyServiceImpl implements ValidationPolicyService {
     @Override
     @Transactional(readOnly = true)
     public List<LevelRoleOption> levelRoleOptions(String labUnitId) {
-        return signableRoles().stream().map(role -> new LevelRoleOption(role.id(), role.name(), role.labUnitRole(),
-                analysisReviewService.signerCount(labUnitId, role.id()))).toList();
+        List<LevelRoleOption> roles = signableRoles();
+        Map<Integer, Integer> signers = analysisReviewService.signerCounts(labUnitId,
+                roles.stream().map(LevelRoleOption::id).toList());
+        return roles.stream().map(role -> new LevelRoleOption(role.id(), role.name(), role.labUnitRole(),
+                signers.getOrDefault(role.id(), 0))).toList();
     }
 
     private List<LevelRoleOption> signableRoles() {
@@ -342,13 +345,17 @@ public class ValidationPolicyServiceImpl implements ValidationPolicyService {
 
     private List<ValidationPolicyView.Level> levels(ValidationPolicy policy) {
         String labUnitId = policy.getTestSectionId() == null ? null : policy.getTestSectionId().toString();
-        List<ValidationPolicyView.Level> levels = new ArrayList<>();
+        List<Integer> roleIds = new ArrayList<>();
         for (int level = 1; level <= policy.getReviewLevels(); level++) {
-            Integer roleId = policy.getLevelRoleIds().get(level);
+            roleIds.add(policy.getLevelRoleIds().get(level));
+        }
+        Map<Integer, Integer> signers = analysisReviewService.signerCounts(labUnitId, roleIds);
+        List<ValidationPolicyView.Level> levels = new ArrayList<>();
+        for (int level = 1; level <= roleIds.size(); level++) {
+            Integer roleId = roleIds.get(level - 1);
             Role role = roleId == null ? null : roleService.getRoleById(roleId.toString());
             levels.add(new ValidationPolicyView.Level(level, roleId,
-                    role == null ? null : StringUtils.trim(role.getName()),
-                    analysisReviewService.signerCount(labUnitId, roleId)));
+                    role == null ? null : StringUtils.trim(role.getName()), signers.getOrDefault(roleId, 0)));
         }
         return levels;
     }

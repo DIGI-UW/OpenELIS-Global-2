@@ -6,10 +6,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -173,19 +175,52 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
 
     @Override
     @Transactional(readOnly = true)
-    public int signerCount(String labUnitId, Integer roleId) {
+    public Map<Integer, Integer> signerCounts(String labUnitId, Collection<Integer> roleIds) {
         Lookups lookups = new Lookups();
-        Role role = lookups.role(roleId);
-        if (role == null) {
-            return 0;
-        }
-        int signers = 0;
-        for (SystemUser user : systemUserService.getAllSystemUsers()) {
-            if ("Y".equals(user.getIsActive()) && canSign(user.getId(), labUnitId, role, lookups)) {
-                signers++;
+        Map<Integer, Integer> counts = new HashMap<>();
+        List<Role> roles = new ArrayList<>();
+        for (Integer roleId : roleIds) {
+            counts.put(roleId, 0);
+            Role role = lookups.role(roleId);
+            if (role != null && !roles.contains(role)) {
+                roles.add(role);
             }
         }
-        return signers;
+        Role validation = lookups.role(lookups.validationRoleId());
+        if (roles.isEmpty() || validation == null) {
+            return counts;
+        }
+        List<String> labUnitRoleIds = new ArrayList<>(List.of(validation.getId()));
+        roles.stream().filter(role -> Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId()))
+                .map(Role::getId).filter(id -> !labUnitRoleIds.contains(id)).forEach(labUnitRoleIds::add);
+        for (SystemUser user : systemUserService.getAllSystemUsers()) {
+            if (!"Y".equals(user.getIsActive())) {
+                continue;
+            }
+            Map<String, Set<String>> permitted = labUnitAccess.permittedLabUnitIdsByRoleId(user.getId(),
+                    labUnitRoleIds);
+            if (!covers(permitted.get(validation.getId()), labUnitId)) {
+                continue;
+            }
+            Set<String> userRoleIds = null;
+            for (Role role : roles) {
+                boolean canSign;
+                if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
+                    canSign = true;
+                } else if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
+                    canSign = covers(permitted.get(role.getId()), labUnitId);
+                } else {
+                    if (userRoleIds == null) {
+                        userRoleIds = new HashSet<>(userRoleService.getRoleIdsForUser(user.getId()));
+                    }
+                    canSign = userRoleIds.contains(role.getId());
+                }
+                if (canSign) {
+                    counts.merge(Integer.valueOf(role.getId()), 1, Integer::sum);
+                }
+            }
+        }
+        return counts;
     }
 
     @Override
@@ -203,20 +238,7 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
         return signed;
     }
 
-    private boolean canSign(String userId, String labUnitId, Role role, Lookups lookups) {
-        if (!covers(labUnitAccess.permittedLabUnitIds(userId, Constants.ROLE_VALIDATION), labUnitId)) {
-            return false;
-        }
-        if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
-            return true;
-        }
-        if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
-            return covers(labUnitAccess.permittedLabUnitIds(userId, roleName(role)), labUnitId);
-        }
-        return userRoleService.userInRole(userId, roleName(role));
-    }
-
-    private static boolean covers(java.util.Set<String> labUnitIds, String labUnitId) {
+    private static boolean covers(Set<String> labUnitIds, String labUnitId) {
         if (labUnitIds == null) {
             return true;
         }
