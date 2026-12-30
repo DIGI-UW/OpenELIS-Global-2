@@ -240,6 +240,7 @@ public class ReportingCatalogService {
         var currentTests = samples.tests().stream()
                 .filter(t -> t.getTestSection() != null && permitted.contains(t.getTestSection().getId()))
                 .map(t -> t.getId()).collect(Collectors.toSet());
+        requirePermittedVariables(request.selectedVariables(), currentTests);
         if (!currentTests.containsAll(filter.testIds()))
             throw new ReportingException(422, "reporting.tests.stale");
         var selectedStatuses = normalizeStatuses(definition, filter.resultStatuses());
@@ -283,6 +284,7 @@ public class ReportingCatalogService {
         var currentTests = samples.tests().stream()
                 .filter(t -> t.getTestSection() != null && permitted.contains(t.getTestSection().getId()))
                 .map(t -> t.getId()).collect(Collectors.toSet());
+        requirePermittedVariables(request.selectedVariables(), currentTests);
         var requestedTests = request.filters().testIds().stream().distinct().sorted().toList();
         if (!currentTests.containsAll(requestedTests))
             throw new ReportingException(422, "reporting.tests.stale");
@@ -302,6 +304,19 @@ public class ReportingCatalogService {
         for (var field : snapshot.variables()) {
             if (!available.containsKey(field.id()) || !available.get(field.id()).type().equals(field.type())) {
                 throw new ReportingException(409, "reporting.columns.stale");
+            }
+        }
+    }
+
+    private void requirePermittedVariables(List<String> selectedVariables, java.util.Set<String> permittedTestIds) {
+        boolean checksComponents = selectedVariables.stream().anyMatch(id -> id.startsWith("component:"));
+        java.util.Set<String> permittedComponentIds = checksComponents
+                ? samples.components().stream().filter(c -> permittedTestIds.contains(c.getTestId()))
+                        .map(c -> c.getId()).collect(Collectors.toSet())
+                : java.util.Set.of();
+        for (String id : selectedVariables) {
+            if (!permitted(id, permittedTestIds, permittedComponentIds)) {
+                throw new ReportingException(403, "reporting.access.denied");
             }
         }
     }
