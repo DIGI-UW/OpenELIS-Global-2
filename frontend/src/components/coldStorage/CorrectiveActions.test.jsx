@@ -108,3 +108,47 @@ it("current month ends at the server clock even when the browser clock is wrong"
     clock.mockRestore();
   }
 });
+
+describe("CorrectiveActions time filter and pagination", () => {
+  const actionsNumbered = (count) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: i + 1,
+      status: "PENDING",
+      freezerId: 1,
+      freezerName: "Freezer A",
+      actionType: "TEMPERATURE_ADJUSTMENT",
+      description: `Action number ${i + 1}`,
+      createdAt: "2026-12-01T08:00:00Z",
+    }));
+
+  const chooseTimeFilter = async (name) => {
+    fireEvent.click(document.querySelector("#time-filter button"));
+    fireEvent.click(await screen.findByText(name));
+  };
+
+  afterEach(() => {
+    fetchCorrectiveActions.mockImplementation(() => Promise.resolve([]));
+  });
+
+  it("returns to page 1 when the time filter changes", async () => {
+    // Six actions fill two pages of five; only the first is recent.
+    fetchCorrectiveActions.mockImplementation(({ startDate }) =>
+      Promise.resolve(actionsNumbered(startDate ? 1 : 6)),
+    );
+    renderFor(["Reception"]);
+    await screen.findByText("Action number 1");
+
+    fireEvent.click(
+      document.querySelector(".cds--pagination__button--forward"),
+    );
+    expect(await screen.findByText("Action number 6")).toBeInTheDocument();
+    expect(screen.queryByText("Action number 1")).not.toBeInTheDocument();
+
+    await chooseTimeFilter("Last 24 Hours");
+
+    expect(await screen.findByText("Action number 1")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No corrective actions found."),
+    ).not.toBeInTheDocument();
+  });
+});

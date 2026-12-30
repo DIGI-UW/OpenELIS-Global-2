@@ -570,6 +570,11 @@ export default function CorrectiveActions() {
     setCurrentPage(1);
   };
 
+  const handleTimeFilterChange = ({ selectedItem }) => {
+    setTimeFilter(selectedItem || TIME_FILTERS[0]);
+    setCurrentPage(1);
+  };
+
   const handleViewAction = (action) => {
     setSelectedAction(action);
     setEditStatus({ id: action.status, label: action.status });
@@ -899,9 +904,7 @@ export default function CorrectiveActions() {
                     items={TIME_FILTERS}
                     itemToString={(item) => (item ? item.label : "")}
                     selectedItem={timeFilter}
-                    onChange={({ selectedItem }) =>
-                      setTimeFilter(selectedItem || TIME_FILTERS[0])
-                    }
+                    onChange={handleTimeFilterChange}
                     size="md"
                   />
                   <Button
