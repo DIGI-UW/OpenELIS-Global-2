@@ -309,7 +309,14 @@ test.describe("One message per result (OGC-1506 FR-F6)", () => {
           `Your ${testName} result from`,
         );
         expect(detail.renderedMessage).toMatch(/ is 1\.70?\b/);
-        expect(detail.renderedMessage).toContain(`\n\n${INSTRUCTION}\n\n`);
+        const paragraphs = detail.renderedMessage.split("\n\n");
+        const resultParagraph = paragraphs.findIndex((p) =>
+          p.startsWith(`Your ${testName} result from`),
+        );
+        expect(resultParagraph).toBeGreaterThanOrEqual(0);
+        expect(paragraphs.indexOf(INSTRUCTION)).toBeGreaterThan(
+          resultParagraph,
+        );
       });
 
       await test.step("the rule texts its instruction, alerts the officer, and sends the patient no second email", async () => {
