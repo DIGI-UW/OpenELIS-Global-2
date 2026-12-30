@@ -84,6 +84,18 @@ public class ResultSelfValidationPolicy {
         if (c == null || !access.hasLabUnitRole(actor, c.getLabUnitId(), role))
             throw new AccessDeniedException("Case lab unit access required");
         org.openelisglobal.microbiology.service.MicroCaseMutationGuard.requireMutable(c);
+        if (link.isCultureOrder())
+            throw new org.openelisglobal.microbiology.service.MicroCaseLockedException("RESULTED_IN_CASE");
+    }
+
+    public java.util.Map<String, String> casesResultingCultureTests(java.util.Collection<String> analysisIds) {
+        return links.getCultureOrderCaseIds(analysisIds);
+    }
+
+    public void markResultedInCase(java.util.List<org.openelisglobal.test.beanItems.TestResultItem> rows) {
+        var cases = casesResultingCultureTests(
+                rows.stream().map(row -> row.getAnalysisId()).filter(Objects::nonNull).distinct().toList());
+        rows.forEach(row -> row.setMicrobiologyCaseId(cases.get(row.getAnalysisId())));
     }
 
     public void requireAnotherValidator(Analysis analysis, String actor) {

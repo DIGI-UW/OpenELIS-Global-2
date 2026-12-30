@@ -121,6 +121,24 @@ public class OrderEntryLabelRequestControllerTest extends BaseWebContextSensitiv
         assertEquals(testService.getTestById("1").getName(), specimenCell.get("source_test_name").asText());
     }
 
+    @Test
+    public void post_withEachSamplesTests_takesTheCellFromThatSamplesTests() throws Exception {
+        // Test 1 (on S1) links the specimen preset; test 2 (on S2) does not, so S2
+        // falls back to the preset's own default (FR-014) instead of test 1's link.
+        String body = "{\"test_ids\":[1,2],\"samples\":["
+                + "{\"sample_id_local\":\"S1\",\"sample_type\":\"BLOOD_EDTA\",\"test_ids\":[1]},"
+                + "{\"sample_id_local\":\"S2\",\"sample_type\":\"URINE\",\"test_ids\":[2]}]}";
+
+        MvcResult result = mockMvc.perform(post(URL).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andReturn();
+
+        JsonNode rows = JSON.readTree(result.getResponse().getContentAsString()).get("sample_rows");
+        assertEquals("test", findByPresetId(rows.get(0).get("cells"), specimenPreset.getId()).get("source").asText());
+        JsonNode s2 = findByPresetId(rows.get(1).get("cells"), specimenPreset.getId());
+        assertEquals("S2's own test links nothing", "preset_default", s2.get("source").asText());
+        assertFalse(s2.hasNonNull("source_test_id") && s2.get("source_test_id").asLong() == 1L);
+    }
+
     /** First array element whose {@code preset_id} matches, or null. */
     private JsonNode findByPresetId(JsonNode array, Integer presetId) {
         if (array == null) {

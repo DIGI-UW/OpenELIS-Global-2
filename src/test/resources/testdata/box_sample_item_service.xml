@@ -81,6 +81,32 @@
         samp_id="4" typeosamp_id="1" collection_date="2024-01-01 10:00:00"
         lastupdated="2024-01-01 10:00:00" />
 
+    <!-- Item 1 was entered here from the sender's order: analyses, no referrals.
+        Analysis 2 is cancelled by the test that reads it. -->
+    <test id="1" name="BSI Haemoglobin" description="BSI Haemoglobin"
+        guid="bsi-guid-1" is_active="Y" lastupdated="2024-01-01 10:00:00" />
+    <test id="2" name="BSI Glucose" description="BSI Glucose"
+        guid="bsi-guid-2" is_active="Y" lastupdated="2024-01-01 10:00:00" />
+    <analysis id="1" sampitem_id="1" test_id="1"
+        analysis_type="ROUTINE" revision="1" status_id="1"
+        lastupdated="2024-01-01 10:00:00" />
+    <analysis id="2" sampitem_id="1" test_id="2"
+        analysis_type="ROUTINE" revision="1" status_id="1"
+        lastupdated="2024-01-01 10:00:00" />
+
+    <!-- Item 2 is referred out: its glucose analysis carries a referral. -->
+    <analysis id="3" sampitem_id="2" test_id="2"
+        analysis_type="ROUTINE" revision="1" status_id="1"
+        lastupdated="2024-01-01 10:00:00" />
+    <referral_type id="1" name="Confirmation"
+        description="Sent out to confirm result"
+        display_key="referral.type.confirmation"
+        lastupdated="2024-01-01 10:00:00" />
+    <referral id="1" analysis_id="3" organization_id="1"
+        organization_name="Test Facility" referral_type_id="1"
+        requester_name="Doctor" status="CREATED" canceled="false"
+        lastupdated="2024-01-01 10:00:00" />
+
     <!-- BoxSampleItem records: items 1 and 2 are in BOX-001 -->
     <box_sample_item id="100" shipping_box_id="1"
         sample_item_id="1" added_date="2024-01-01 11:00:00"

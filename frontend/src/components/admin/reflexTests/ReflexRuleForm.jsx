@@ -622,7 +622,9 @@ function ReflexRule() {
                           <div style={{ whiteSpace: "nowrap" }}>
                             <Toggle
                               toggled={!!rule.active}
-                              aria-label="toggle button"
+                              aria-label={intl.formatMessage({
+                                id: "rulebuilder.label.toggleRule",
+                              })}
                               id={index + "_toggle"}
                               labelText={intl.formatMessage({
                                 id: "rulebuilder.label.toggleRule",
@@ -636,7 +638,16 @@ function ReflexRule() {
                         <Column lg={5} md={2} sm={4}>
                           <div>
                             <Checkbox
-                              labelText={"Active: " + rule.active}
+                              labelText={intl.formatMessage(
+                                { id: "rulebuilder.label.activeState" },
+                                {
+                                  state: intl.formatMessage({
+                                    id: rule.active
+                                      ? "true.label"
+                                      : "false.label",
+                                  }),
+                                },
+                              )}
                               name="active"
                               id={index + "_active"}
                               checked={!!rule.active}

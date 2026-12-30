@@ -87,6 +87,28 @@ public class NotificationPayloadTemplateServiceTest extends BaseWebContextSensit
         }
     }
 
+    /** OGC-1503: the patient notice ships in every language the bundles carry. */
+    @Test
+    public void thePatientNoticeShipsInEveryLanguage() {
+        DefaultPayloadTemplates.Default english = DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT);
+        DefaultPayloadTemplates.Default bundledEnglish = DefaultPayloadTemplates
+                .forType(NotificationPayloadType.TEST_RESULT, java.util.Locale.ENGLISH);
+        assertEquals(english.getSubject(), bundledEnglish.getSubject());
+        assertEquals(english.getMessage(), bundledEnglish.getMessage());
+
+        DefaultPayloadTemplates.Default french = DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT,
+                java.util.Locale.FRENCH);
+        assertEquals("[labName] : vos résultats sont prêts", french.getSubject());
+        assertEquals("[labName] : vos résultats sont prêts. Veuillez contacter votre clinicien ou le laboratoire.",
+                french.getMessage());
+
+        DefaultPayloadTemplates.Default spanish = DefaultPayloadTemplates.forType(NotificationPayloadType.TEST_RESULT,
+                java.util.Locale.forLanguageTag("es"));
+        assertEquals("[labName]: sus resultados están listos", spanish.getSubject());
+        assertEquals("[labName]: sus resultados están listos. Comuníquese con su médico o con el laboratorio.",
+                spanish.getMessage());
+    }
+
     @Test
     public void updatePayloadTemplateMessagesAndSubject_persistsBothAndPreservesOtherFields() {
         NotificationPayloadTemplate seeded = payloadTemplateService

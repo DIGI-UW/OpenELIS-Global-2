@@ -294,6 +294,10 @@ test(
       await expect(
         qcSection.getByTestId("run-qc-provenance-decision"),
       ).toHaveCount(0);
+      await expect(
+        qcSection.getByTestId("run-qc-provenance-lot"),
+        "an analyzer run records no reagent lot",
+      ).toHaveText("No reagent lot is recorded on this run.");
     });
   },
 );

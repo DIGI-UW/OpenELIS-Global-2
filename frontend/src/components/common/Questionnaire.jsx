@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { useIntl } from "react-intl";
 import {
   FilterableMultiSelect,
@@ -6,7 +6,54 @@ import {
   SelectItem,
   TextInput,
 } from "@carbon/react";
+import { format } from "date-fns";
+import CustomDatePicker from "./CustomDatePicker";
+import useSiteDateFormat from "./useSiteDateFormat";
 
+/**
+ * The choices of each multi-select question, by linkId, built once per
+ * questionnaire. Carbon keeps the chosen options first in an open list by
+ * comparing them by reference, so options built again on every render let the
+ * list sort itself again under the pointer after each pick (OGC-1239).
+ */
+const multiSelectChoices = (questionnaire) => {
+  const choices = new Map();
+  (questionnaire?.item ?? []).forEach((item) => {
+    if (
+      item.type == "choice" &&
+      item.repeats === true &&
+      "answerOption" in item
+    ) {
+      const options = [];
+      item.answerOption.forEach((answerOption) => {
+        if ("valueString" in answerOption) {
+          options.push({
+            value: answerOption.valueString,
+            text: answerOption.valueString,
+            id: answerOption.valueString,
+          });
+        }
+        if ("valueCoding" in answerOption) {
+          options.push({
+            value: answerOption.valueCoding.code,
+            text: answerOption.valueCoding.display,
+            id: answerOption.valueCoding.code,
+          });
+        }
+      });
+      choices.set(item.linkId, options);
+    }
+  });
+  return choices;
+};
+
+/**
+ * A program's questions with the answers `getAnswer(linkId)` gives. Every
+ * question shows that answer on each render, a multi-select included: it shows
+ * the list of choices `getAnswer` gives for it, so answers that arrive after the
+ * form is drawn (an order opened on Modify Order) show, and a pick adds to them
+ * (OGC-1239).
+ */
 const Questionnaire = ({
   questionnaire,
   onAnswerChange = () => {
@@ -17,6 +64,22 @@ const Questionnaire = ({
   },
 }) => {
   const intl = useIntl();
+  const { formatIsoDate, parseDate } = useSiteDateFormat();
+
+  // The picker speaks the site's date format, the answer is stored as
+  // YYYY-MM-DD. Text that names no real date is not passed on.
+  const handleDateChange = (linkId, text) => {
+    if (text === "") {
+      onAnswerChange({ target: { id: linkId, value: "" } });
+      return;
+    }
+    const date = parseDate(text);
+    if (date) {
+      onAnswerChange({
+        target: { id: linkId, value: format(date, "yyyy-MM-dd") },
+      });
+    }
+  };
 
   const getSelectOption = (answerOption, index) => {
     if ("valueString" in answerOption) {
@@ -40,53 +103,30 @@ const Questionnaire = ({
     }
   };
 
+  const choicesByLinkId = useMemo(
+    () => multiSelectChoices(questionnaire),
+    [questionnaire],
+  );
+
   const renderQuestion = (item) => {
-    var options = [];
-    if (
-      item.type == "choice" &&
-      item.repeats === true &&
-      "answerOption" in item
-    ) {
-      item.answerOption.map((answerOption, _index) => {
-        if ("valueString" in answerOption) {
-          options.push({
-            value: answerOption.valueString,
-            text: answerOption.valueString,
-            id: answerOption.valueString,
-          });
-        }
-        if ("valueCoding" in answerOption) {
-          options.push({
-            value: answerOption.valueCoding.code,
-            text: answerOption.valueCoding.display,
-            id: answerOption.valueCoding.code,
-          });
-        }
-      });
-    }
+    const options = choicesByLinkId.get(item.linkId) ?? [];
 
-    // Get initial selected items for multi-select
-    const getInitialSelectedItems = (linkId) => {
+    const selectedChoices = (linkId) => {
       const answer = getAnswer(linkId);
-      if (!answer) return [];
-
-      // If answer is an array, convert to items format
-      if (Array.isArray(answer)) {
-        return answer.map((val) => {
-          const option = options.find(
-            (opt) => opt.value === val || opt.value === val.value,
-          );
-          return option || { id: val, value: val, text: val };
-        });
+      if (answer === undefined || answer === null || answer === "") {
+        return [];
       }
-
-      // If answer is a single value wrapped in an object array
-      if (typeof answer === "object" && !Array.isArray(answer)) {
-        const option = options.find((opt) => opt.value === answer.value);
-        return option ? [option] : [];
-      }
-
-      return [];
+      const chosen = Array.isArray(answer) ? answer : [answer];
+      return chosen.map((val) => {
+        const picked = val?.value ?? val;
+        return (
+          options.find((opt) => opt.value === picked) || {
+            id: picked,
+            value: picked,
+            text: picked,
+          }
+        );
+      });
     };
 
     return (
@@ -120,15 +160,6 @@ const Questionnaire = ({
             <Select
               id={item.linkId}
               labelText={item.text}
-              defaultValue={
-                "inital" in item
-                  ? "valueString" in item.initial[0]
-                    ? item.initial[0].valueString
-                    : "valueCoding" in item.initial[0]
-                      ? item.initial[0].valueCoding
-                      : ""
-                  : ""
-              }
               value={getAnswer(item.linkId)}
               onChange={onAnswerChange}
             >
@@ -157,7 +188,7 @@ const Questionnaire = ({
                 e.target.value = changes.selectedItems;
                 onAnswerChange(e);
               }}
-              initialSelectedItems={getInitialSelectedItems(item.linkId)}
+              selectedItems={selectedChoices(item.linkId)}
               selectionFeedback="top-after-reopen"
             />
           )}
@@ -183,12 +214,13 @@ const Questionnaire = ({
             />
           )}
           {item.type == "date" && (
-            <TextInput
+            <CustomDatePicker
               id={item.linkId}
+              className="questionnaireDate"
               labelText={item.text}
-              onChange={onAnswerChange}
-              value={getAnswer(item.linkId) || ""}
-              type="date"
+              onChange={(text) => handleDateChange(item.linkId, text)}
+              value={formatIsoDate(getAnswer(item.linkId))}
+              updateStateValue
             />
           )}
           {item.type == "time" && (

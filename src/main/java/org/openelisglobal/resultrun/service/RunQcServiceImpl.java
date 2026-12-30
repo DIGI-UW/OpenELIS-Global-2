@@ -20,6 +20,8 @@ import org.openelisglobal.analyzerresults.valueholder.AnalyzerResults;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.inventory.service.InventoryLotService;
+import org.openelisglobal.inventory.valueholder.InventoryLot;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.service.QcViolationNceService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
@@ -81,6 +83,9 @@ public class RunQcServiceImpl implements RunQcService {
     @Lazy
     @Autowired
     private QCControlLotService qcControlLotService;
+    @Lazy
+    @Autowired
+    private InventoryLotService inventoryLotService;
     @Lazy
     @Autowired
     private TestQcTargetService testQcTargetService;
@@ -378,19 +383,29 @@ public class RunQcServiceImpl implements RunQcService {
         Map<String, QCControlLot> lots = new HashMap<>();
         Map<String, ResultRunTestDisposition> decisions = new HashMap<>();
         dispositionDAO.getDispositions(runId).forEach(decision -> decisions.put(decision.getTestId(), decision));
+        String reagentLot = reagentLotOf(runId);
         Map<String, RunQcFact> facts = new HashMap<>();
         verdicts.forEach((testId, verdict) -> {
             ResultRunTestDisposition decision = decisions.get(testId);
-            facts.put(testId, new RunQcFact(runId, ResultRun.labelOf(runId), verdict.name(),
-                    decision == null ? null : decision.getAction().name(),
-                    decision == null ? null : decision.getReason(),
-                    decision == null || decision.getNceId() == null ? null : nceNumberOf(decision.getNceId()),
-                    controls.stream().filter(control -> testId.equals(control.getTestId()))
-                            .map(control -> controlLine(control, lots)).toList(),
-                    assessment.missing().getOrDefault(testId, List.of()),
-                    items.stream().filter(item -> testId.equals(item.getTestId())).map(this::itemLine).toList()));
+            facts.put(testId,
+                    new RunQcFact(runId, ResultRun.labelOf(runId), verdict.name(),
+                            decision == null ? null : decision.getAction().name(),
+                            decision == null ? null : decision.getReason(),
+                            decision == null || decision.getNceId() == null ? null : nceNumberOf(decision.getNceId()),
+                            controls.stream().filter(control -> testId.equals(control.getTestId()))
+                                    .map(control -> controlLine(control, lots)).toList(),
+                            assessment.missing().getOrDefault(testId, List.of()),
+                            items.stream().filter(item -> testId.equals(item.getTestId())).map(this::itemLine).toList(),
+                            reagentLot));
         });
         return facts;
+    }
+
+    /** FR-G3: the lot number of the reagent lot recorded on the run, if any. */
+    private String reagentLotOf(Long runId) {
+        return resultRunDAO.get(runId).map(ResultRun::getReagentLotId)
+                .flatMap(lotId -> inventoryLotService.getMatch("id", lotId)).map(InventoryLot::getLotNumber)
+                .orElse(null);
     }
 
     @Override
@@ -848,8 +863,30 @@ public class RunQcServiceImpl implements RunQcService {
         if (parent == null) {
             return null;
         }
+        String component = parent.getTest() == null ? null : comparedComponentId(parent.getTest().getId());
         return resultService.getResultsByAnalysis(parent).stream()
-                .filter(result -> StringUtils.isNotBlank(result.getValue())).findFirst().orElse(null);
+                .filter(result -> StringUtils.isNotBlank(result.getValue()))
+                .filter(result -> component == null || isOfComponent(result, component)).findFirst().orElse(null);
+    }
+
+    /**
+     * The part of a multi-part test a duplicate repeats, the one whose LOQ applies:
+     * the primary, else the first; null for a test of one part.
+     */
+    private String comparedComponentId(String testId) {
+        List<org.openelisglobal.testresultcomponent.valueholder.TestResultComponent> components = testResultComponentService
+                .getActiveComponentsByTestId(testId);
+        if (components.size() < 2) {
+            return null;
+        }
+        return components.stream().filter(component -> component.getIsPrimary()).findFirst().orElse(components.get(0))
+                .getId();
+    }
+
+    /** A result whose answer row names no part (a legacy row) is the primary's. */
+    private static boolean isOfComponent(Result result, String componentId) {
+        String own = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        return own == null || own.equals(componentId);
     }
 
     private BigDecimal loqOf(String testId) {

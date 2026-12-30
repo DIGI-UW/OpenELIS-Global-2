@@ -82,7 +82,8 @@ public abstract class PatientEIDReport extends RetroCIPatientReport {
 
     protected void setTestInfo(EIDReportData data) {
         boolean atLeastOneAnalysisNotValidated = false;
-        List<Analysis> analysisList = analysisService.getAnalysesBySampleId(reportSample.getId());
+        List<Analysis> analysisList = analysisService
+                .withoutReorderedCancellations(analysisService.getAnalysesBySampleId(reportSample.getId()));
         Timestamp lastReport = SpringContext.getBean(IReportTrackingService.class)
                 .getTimeOfLastNamedReport(reportSample, ReportTrackingService.ReportType.PATIENT, requestedReport);
         Boolean mayBeDuplicate = lastReport != null;

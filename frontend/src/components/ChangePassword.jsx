@@ -155,8 +155,8 @@ function ChangePassword() {
                     )
                     .matches(
                       // matches backend complexity (HaitiPasswordValidation):
-                      // 7+ chars of letters/digits/*$#! with >=1 special char
-                      /^(?=.*[*$#!])[A-Za-z0-9*$#!]{7,}$/,
+                      // 7+ chars of letters/digits/_/*$#! with >=1 of *$#!
+                      /^(?=.*[*$#!])[A-Za-z0-9_*$#!]{7,}$/,
                       intl.formatMessage({
                         id: "validation.password.specialChar",
                       }),
@@ -177,27 +177,6 @@ function ChangePassword() {
                     .oneOf(
                       [Yup.ref("newPassword"), null],
                       intl.formatMessage({ id: "validation.password.match" }),
-                    )
-                    .min(
-                      7,
-                      intl.formatMessage({
-                        id: "validation.password.minLength",
-                      }),
-                    )
-                    .matches(
-                      /^(?=.*[*$#!])[A-Za-z0-9*$#!]{7,}$/,
-                      intl.formatMessage({
-                        id: "validation.password.specialChar",
-                      }),
-                    )
-                    .test(
-                      "not-same-as-old",
-                      intl.formatMessage({
-                        id: "validation.password.notSameAsOld",
-                      }),
-                      function (value) {
-                        return value !== this.parent.password; // compare newPassword to old password
-                      },
                     ),
                 })}
               >

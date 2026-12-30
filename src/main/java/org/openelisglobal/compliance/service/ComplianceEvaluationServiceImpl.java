@@ -2,6 +2,7 @@ package org.openelisglobal.compliance.service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
@@ -23,6 +24,9 @@ import org.openelisglobal.compliance.valueholder.ThresholdType;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
+import org.openelisglobal.panel.valueholder.Panel;
+import org.openelisglobal.panelitem.service.PanelItemService;
+import org.openelisglobal.panelitem.valueholder.PanelItem;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.dao.SampleComplianceStandardDAO;
@@ -30,6 +34,7 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sample.valueholder.SampleComplianceStandard;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -80,6 +85,9 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
     @Autowired
     private MicroCaseAnalysisDAO microCaseAnalysisDAO;
 
+    @Autowired
+    private PanelItemService panelItemService;
+
     /**
      * A test owned by a microbiology case is released with the case's final report,
      * which the certificate requires separately, so only the other tests must be
@@ -102,7 +110,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         List<SampleComplianceStandard> links = sampleComplianceStandardDAO.getAllForSample(sample.getId());
         boolean nameStandards = links.size() > 1;
         List<EnvironmentalReportRow> rows = new ArrayList<>();
-        List<SampleItem> items = new ArrayList<>(sampleItemService.getSampleItemsBySampleId(sample.getId()));
+        List<SampleItem> items = new ArrayList<>(clientSampleItems(sample));
         items.sort(java.util.Comparator.comparing(item -> sortKey(item.getSortOrder())));
         for (SampleItem item : items) {
             String sampleType = item.getTypeOfSample() == null ? null : item.getTypeOfSample().getLocalizedName();
@@ -147,9 +155,43 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
         return rows;
     }
 
+    @Override
+    public List<EnvironmentalReportSample> requestedSamples(Sample sample) {
+        List<SampleItem> items = new ArrayList<>(clientSampleItems(sample));
+        items.sort(java.util.Comparator.comparing(item -> sortKey(item.getSortOrder())));
+        List<EnvironmentalReportSample> samples = new ArrayList<>();
+        for (SampleItem item : items) {
+            List<String> tests = liveTests(item).stream().map(analysis -> analysis.getTest().getName()).distinct()
+                    .toList();
+            if (tests.isEmpty()) {
+                continue;
+            }
+            samples.add(new EnvironmentalReportSample(item.getSortOrder(),
+                    item.getTypeOfSample() == null ? null : item.getTypeOfSample().getLocalizedName(), tests));
+        }
+        return samples;
+    }
+
+    @Override
+    public java.sql.Timestamp receivedAt(Sample sample) {
+        return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream().map(SampleItem::getReceivedDate)
+                .filter(java.util.Objects::nonNull).min(java.util.Comparator.naturalOrder())
+                .orElse(sample.getReceivedTimestamp());
+    }
+
+    @Override
+    public String dictionaryLabel(String categoryName, String storedEntry) {
+        if (storedEntry == null || storedEntry.isBlank()) {
+            return storedEntry;
+        }
+        return dictionaryService.getDictionaryEntrysByCategoryAbbreviation("categoryName", categoryName, true).stream()
+                .filter(entry -> storedEntry.equals(entry.getDictEntry())).findFirst().map(Dictionary::getDisplayValue)
+                .orElse(storedEntry);
+    }
+
     private static int sortKey(String sortOrder) {
         try {
-            return Integer.parseInt(sortOrder);
+            return Integer.parseInt(sortOrder.trim());
         } catch (RuntimeException e) {
             return Integer.MAX_VALUE;
         }
@@ -166,9 +208,19 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                 .map(value -> dictionaryText(value.trim())).collect(Collectors.joining(", "));
     }
 
-    private Stream<Analysis> orderedTests(Sample sample) {
+    /**
+     * The order's own samples. A QC sample (duplicate, blank or control) checks the
+     * laboratory's run, not the client's water, so it is not judged against the
+     * client's standard, not printed among the client's samples, and its tests do
+     * not hold the report back: QC is released with the samples it covers.
+     */
+    private List<SampleItem> clientSampleItems(Sample sample) {
         return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream()
-                .flatMap(item -> liveTests(item).stream());
+                .filter(item -> sampleItemService.getQcProfile(item.getId()).isEmpty()).toList();
+    }
+
+    private Stream<Analysis> orderedTests(Sample sample) {
+        return clientSampleItems(sample).stream().flatMap(item -> liveTests(item).stream());
     }
 
     /**
@@ -176,6 +228,13 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
      * test removed from the order and added back has a new analysis at a lower
      * revision than its cancelled copy, so the latest revision is taken among the
      * live ones only; several live analyses of a test at that revision all count.
+     *
+     * <p>
+     * They are listed in the lab's order (OGC-1794): by lab unit, then panel, then
+     * the test's place in its panel, then the test's own order, then the analysis
+     * id. The patient report orders lab units and panels the same way but sorts a
+     * panel's tests by their own order only. The database returns them in no set
+     * order, which can change when a result is saved again.
      */
     private List<Analysis> liveTests(SampleItem sampleItem) {
         List<Analysis> live = analysisService.getAnalysesBySampleItem(sampleItem).stream()
@@ -183,7 +242,53 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
                 .filter(analysis -> !statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)).toList();
         Map<String, Integer> latest = new HashMap<>();
         live.forEach(analysis -> latest.merge(analysis.getTest().getId(), revision(analysis), Math::max));
-        return live.stream().filter(analysis -> revision(analysis) == latest.get(analysis.getTest().getId())).toList();
+        Map<String, Map<String, Integer>> panelPlaces = new HashMap<>();
+        Comparator<Analysis> reportOrder = Comparator.comparingInt(ComplianceEvaluationServiceImpl::labUnitOrder)
+                .thenComparingInt(
+                        analysis -> panel(analysis) == null ? Integer.MAX_VALUE : panel(analysis).getSortOrderInt())
+                .thenComparingLong(
+                        analysis -> panel(analysis) == null ? Long.MAX_VALUE : idKey(panel(analysis).getId()))
+                .thenComparingInt(analysis -> placeInPanel(analysis, panelPlaces))
+                .thenComparingInt(analysis -> sortKey(analysis.getTest().getSortOrder()))
+                .thenComparingLong(analysis -> idKey(analysis.getId()));
+        return live.stream().filter(analysis -> revision(analysis) == latest.get(analysis.getTest().getId()))
+                .sorted(reportOrder).toList();
+    }
+
+    private static int labUnitOrder(Analysis analysis) {
+        TestSection labUnit = analysis.getTestSection() != null ? analysis.getTestSection()
+                : analysis.getTest().getTestSection();
+        return labUnit == null ? Integer.MAX_VALUE : labUnit.getSortOrderInt();
+    }
+
+    private static Panel panel(Analysis analysis) {
+        Panel panel = analysis.getPanel();
+        return panel == null || panel.getId() == null ? null : panel;
+    }
+
+    private int placeInPanel(Analysis analysis, Map<String, Map<String, Integer>> panelPlaces) {
+        Panel panel = panel(analysis);
+        if (panel == null) {
+            return Integer.MAX_VALUE;
+        }
+        Map<String, Integer> places = panelPlaces.computeIfAbsent(panel.getId(), panelId -> {
+            Map<String, Integer> byTest = new HashMap<>();
+            for (PanelItem item : panelItemService.getPanelItemsForPanel(panelId)) {
+                if (item.getTest() != null) {
+                    byTest.merge(item.getTest().getId(), sortKey(item.getSortOrder()), Math::min);
+                }
+            }
+            return byTest;
+        });
+        return places.getOrDefault(analysis.getTest().getId(), Integer.MAX_VALUE);
+    }
+
+    private static long idKey(String id) {
+        try {
+            return Long.parseLong(id.trim());
+        } catch (RuntimeException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     private static int revision(Analysis analysis) {
@@ -198,7 +303,7 @@ public class ComplianceEvaluationServiceImpl implements ComplianceEvaluationServ
             return null;
         }
 
-        List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+        List<SampleItem> sampleItems = clientSampleItems(sample);
         if (sampleItems.isEmpty()) {
             return null;
         }

@@ -1,9 +1,13 @@
 package org.openelisglobal.esig.service;
 
 import java.sql.Timestamp;
+import java.time.Duration;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.openelisglobal.common.service.BaseObjectService;
+import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
 import org.openelisglobal.esig.valueholder.SignatureMeaning;
@@ -45,6 +49,67 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
     ElectronicSignature executeSignature(String username, String password, SignatureMeaning meaning, String recordType,
             Long recordId, String rejectionReason, String clientIp, String userAgent);
 
+    /** The most results one ceremony can sign together. */
+    int MAX_RESULT_SIGNATURES = 500;
+
+    /**
+     * One result a ceremony signs: its analysis, and the meaning its own save would
+     * carry (AUTHORED for a new result, MODIFIED for a change to a saved one).
+     */
+    record ResultSignature(Long analysisId, SignatureMeaning meaning) {
+    }
+
+    /** How long a result's signing grant can be used after its ceremony. */
+    Duration SIGNING_GRANT_LIFETIME = Duration.ofMinutes(15);
+
+    /**
+     * A result signed in a ceremony, waiting for its save: the grant the save
+     * presents so that its signature is recorded with it.
+     */
+    record ResultSigningGrant(Long analysisId, SignatureMeaning meaning, String signingGrant) {
+    }
+
+    /**
+     * Sign results in one ceremony (Results Entry). The credentials are checked
+     * once and each result gets a grant of its own, in the order given; no
+     * signature is recorded yet. Each result's save presents its grant (see
+     * {@link #grantedResultRecorder}) and its RESULT signature, dated when this
+     * ceremony ran, is recorded in that save's own transaction, so a result that is
+     * never saved has no signature. An analysis may appear more than once, once for
+     * each of its result parts saved.
+     *
+     * @param username  username of the user signing
+     * @param password  the user's password
+     * @param results   the results to sign, at most {@link #MAX_RESULT_SIGNATURES}
+     * @param clientIp  client IP address
+     * @param userAgent browser user agent
+     * @return one grant per result, in the order of {@code results}
+     * @throws IllegalArgumentException if the list is empty or too long, names an
+     *                                  analysis that does not exist, a meaning is
+     *                                  not one a result entry signs, the user is
+     *                                  not certified or the credentials are invalid
+     * @throws IllegalStateException    if e-signatures are disabled
+     */
+    List<ResultSigningGrant> grantResultSignatures(String username, String password, List<ResultSignature> results,
+            String clientIp, String userAgent);
+
+    /**
+     * The step that records a granted result signature inside the result save's own
+     * transaction: the signature, dated when its ceremony ran, and the result it
+     * signs. A grant is used once: it is taken here, so a save refused after this
+     * point, or rolled back, records no signature and needs a new ceremony.
+     *
+     * @param signingGrant the grant the save presents, or null for none
+     * @param sysUserId    the saving user
+     * @param analysisId   the analysis the save writes
+     * @return the step, which records nothing when no grant is presented
+     * @throws IllegalArgumentException if the grant is unknown, used, older than
+     *                                  {@link #SIGNING_GRANT_LIFETIME}, or was
+     *                                  given to another user or for another
+     *                                  analysis
+     */
+    IResultUpdate grantedResultRecorder(String signingGrant, String sysUserId, String analysisId);
+
     // ========================
     // Signature Queries
     // ========================
@@ -57,6 +122,60 @@ public interface ElectronicSignatureService extends BaseObjectService<Electronic
      * @return list of signatures ordered chronologically
      */
     List<ElectronicSignature> getSignaturesForRecord(String recordType, Long recordId);
+
+    /**
+     * The validator signatures on a result: signed for that result alone
+     * (VALIDATION), or for a batch released together (VALIDATION_BATCH) that
+     * recorded releasing it, or, when the batch recorded no results, whose record
+     * names it.
+     *
+     * @param analysisId ID of the result's analysis
+     * @return list of signatures ordered chronologically
+     */
+    List<ElectronicSignature> getValidationSignatures(Long analysisId);
+
+    /**
+     * The signature of whoever entered the result's current value: the latest
+     * Authored or Modified result signature that a save of the result recorded (see
+     * {@link #enteredResultRecorder}). Results entry signs before it saves, so a
+     * signature whose save was refused or rolled back is never the analyst.
+     *
+     * @param analysisId ID of the result's analysis
+     * @return the signature, or empty when no signed save of the result recorded
+     *         one
+     */
+    Optional<ElectronicSignature> getResultEntrySignature(Long analysisId);
+
+    /**
+     * The step that records, inside the result save's own transaction, the result
+     * an entry signature was given for (OGC-1754). Only the saving user's own
+     * Authored or Modified RESULT signature on that result, not yet recorded by
+     * another save, records anything; any other signature id, or none, records
+     * nothing and the save goes ahead as before.
+     *
+     * @param signatureId the signature the save was given under, or null
+     * @param sysUserId   the saving user
+     * @param analysisId  the analysis of the result saved
+     * @return the step to run with the save
+     */
+    IResultUpdate enteredResultRecorder(Long signatureId, String sysUserId, String analysisId);
+
+    /**
+     * The step that records, inside the release's own transaction, every result a
+     * batch validation signature released (OGC-1754). Only the releasing user's own
+     * Validated & Released batch signature whose record is one of the results
+     * requested, and which has recorded no earlier release, records anything, so a
+     * signature given for another release is never attached to this one; any other
+     * signature id, or none, records nothing.
+     *
+     * @param signatureId  the signature the release was given under, or null
+     * @param sysUserId    the releasing user
+     * @param requestedIds the analyses the release asked for
+     * @param releasedIds  the analyses of the results released
+     * @return the step to run with the release
+     */
+    IResultUpdate releasedResultsRecorder(Long signatureId, String sysUserId, Collection<String> requestedIds,
+            Collection<String> releasedIds);
 
     /**
      * Get all signatures by a specific user.

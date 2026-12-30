@@ -255,9 +255,9 @@ printed by `scripts/dev-stack url` and that `scripts/dev-stack up` finished its
 trust setup, then restart the browser. If the warning stays, follow
 [the development guide](docs/dev_setup.md); do not bypass it.
 
-#### Formating the Source code after making changes
+#### Formatting the source code after making changes
 
-1.  After making UI changes to the [frontend](./frontend/) directory , run the
+1.  After making UI changes to the [frontend](./frontend/) directory, run the
     formatter to properly format the Frontend code
 
         cd frontend
@@ -281,6 +281,17 @@ isolated environments. `--job` is repeatable and includes each selected job's
 setup; its result is labeled partial. Run the full command after a push while
 GitHub runs. Publishing and GitHub administration remain hosted operations. See
 [the development guide](docs/dev_setup.md) for job mapping and evidence.
+
+`scripts/run-ci-checks.sh --job backend-tests` automatically prints a per-layer
+JaCoCo instruction coverage report (`controller`, `service`, `dao`,
+`valueholder`, `form`, `other`, `all`) and writes `layer-coverage.md` and
+`site-jacoco/` under `--artifact-dir`. To inspect a local JaCoCo CSV directly
+after running `mvn test jacoco:report` or `mvn clean verify`:
+
+```bash
+python3 .github/scripts/backend_layer_coverage.py
+python3 .github/scripts/backend_layer_coverage.py path/to/jacoco.csv
+```
 
 ### Environmental & Compliance-Scoped Result Evaluation
 

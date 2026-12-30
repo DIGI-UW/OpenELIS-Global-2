@@ -66,8 +66,7 @@ public class PatientHistoryService extends AbstractHistoryService {
         attributeToIdentifierMap = new HashMap<String, String>();
         attributeToIdentifierMap.put(DOB_ATTRIBUTE, MessageUtil.getMessage("patient.birthDate"));
         attributeToIdentifierMap.put(GENDER_ATTRIBUTE, MessageUtil.getMessage("patient.gender"));
-        attributeToIdentifierMap.put(NATIONAL_ID_ATTRIBUTE,
-                MessageUtil.getMessage("sample.entry.project.subjectNumber"));
+        attributeToIdentifierMap.put(NATIONAL_ID_ATTRIBUTE, MessageUtil.getMessage("patient.NationalID"));
         attributeToIdentifierMap.put(EXTERNAL_ID_ATTRIBUTE, MessageUtil.getMessage("patient.site.subject.number"));
         attributeToIdentifierMap.put(FIRST_NAME_ATTRIBUTE, MessageUtil.getMessage("person.firstName"));
         attributeToIdentifierMap.put(LAST_NAME_ATTRIBUTE, MessageUtil.getMessage("person.lastName"));

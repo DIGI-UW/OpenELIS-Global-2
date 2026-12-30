@@ -287,40 +287,9 @@ function /*void*/setSaveButton() {
 
 
 <div id="tb_container">
-	<%=MessageUtil.getContextualMessage("referring.order.number")%>:
-	<form:input id="externalOrderNumber" path="externalOrderNumber"
-		onchange="checkOrderReferral();makeDirty();" />
-	<input type="button" name="searchExternalButton"
-		value='<%=MessageUtil.getMessage("label.button.search")%>'
-		onclick="checkOrderReferral();makeDirty();">
-	<%=MessageUtil.getContextualMessage("referring.order.not.found")%>
-	<hr style="width: 100%; height: 1px" />
-	<br />
 	<form:hidden path="modified" id="orderModified"/>
     <form:hidden path="sampleId" id="sampleId"/>
-    
-    <!--  -->
-    <div id=orderSearchSection>
-		<input type="button" name="showHide" value='-'
-			onclick="showHideSection(this, 'orderSearch');" id="orderSearchId">
-		<%=MessageUtil.getContextualMessage("sample.entry.search.label") %>
-		<table id="orderSearchshowHide" style="display:none">
-			<tr>
-				<td style="width: 35%"><%=MessageUtil.getContextualMessage("quick.entry.accession.number")%>:</td>
-				<td style="width: 65%"><form:input path="labnoForSearch"
-						maxlength='<%=Integer.toString(AccessionNumberUtil.getMaxAccessionLength())%>'
-						onchange="" cssClass="text" id="searchByLabNo" />
-					<input type="button" name="searchButton" class="patientSearch" value="<%= MessageUtil.getMessage("label.patient.search")%>"
-           			id="searchButton" onclick="searchOrder()">
-				</td>
-			</tr>
-		</table>
-	</div>
-    
-    <hr style="width: 100%; height: 1px" />
-	<br />
-    
-   
+
 	<div id=orderEntrySection>
 		<input type="button" name="showHide" value='-'
 			onclick="showHideSection(this, 'orderDisplay');" id="orderSectionId">
@@ -555,6 +524,10 @@ function /*void*/setSaveButton() {
 			</table>
 			<br />
 			<div id="testSelections" class="testSelections">
+				<div id="panelTestError" role="alert" style="display: none; color: #da1e28; margin-left: 1%;"></div>
+				<c:forEach items="${form.newSelectedTests}" var="enteredTest">
+					<input type="hidden" class="enteredTest" value="<c:out value='${enteredTest}'/>" />
+				</c:forEach>
 				<table style="margin-left: 1%; width: 60%;" id="addTables">
 					<tr>
 						<td style="width: 30%; vertical-align: top;"><span
@@ -639,22 +612,47 @@ function /*void*/setSaveButton() {
 		});
 		
 		showPanelAndTests($('tbDiagnosticMethods'));
-		
-		hideSection(document.getElementById('orderSearchId') ,'orderSearch');
-		
+
 		setSaveButton();
 	}
 	
-	function showPanelAndTests(input){	
+	function panelTestErrorText(xhr){
+		try {
+			let body = xhr && xhr.responseText ? JSON.parse(xhr.responseText) : null;
+			return body && typeof body.error === 'string' ? body.error : null;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function showPanelTestError(xhr){
+		jQuery("#addPanelTable").html('');
+		jQuery("#addTestTable").html('');
+		let message = panelTestErrorText(xhr)
+			|| '<spring:message code="sample.tb.panelTest.unavailable" javaScriptEscape="true"/>';
+		jQuery("#panelTestError").text(message).show();
+	}
+
+	function tickEnteredTests(){
+		jQuery(".enteredTest").each(function(){
+			let box = document.getElementById("test_" + this.value);
+			if (box) {
+				box.checked = true;
+			}
+		}).remove();
+	}
+
+	function showPanelAndTests(input){
 		if(!input){
 			return;
 		}
+		jQuery("#panelTestError").text('').hide();
 		if(input.value){
 			selectedMethod = input.value;
 			let testHtml='';
 			let panelHtml='';
-			jQuery.get( "MicrobiologyTb/panel_test?method="+selectedMethod, function(data) {
-				if(data){
+			jQuery.get( "MicrobiologyTb/panel_test?method="+encodeURIComponent(selectedMethod), function(data) {
+				if(data && data.tests && data.panels){
 					jQuery("#addPanelTable").html('');
 					jQuery("#addTestTable").html('');
 					 for (const [key, value] of Object.entries(data.tests)) { 
@@ -665,6 +663,7 @@ function /*void*/setSaveButton() {
 							testHtml+=d;
 				         } 
 					 jQuery("#addTestTable").append(testHtml);
+					 tickEnteredTests();
 					 
 					 for (const [key, value] of Object.entries(data.panels)) { 
 							let d = '<tr>';
@@ -675,12 +674,13 @@ function /*void*/setSaveButton() {
 							panelHtml+=d;
 				         } 
 					 jQuery("#addPanelTable").append(panelHtml);
+					 tickPanelsOfTickedTests(data.panels);
 				}
 				else{
 					jQuery("#addPanelTable").html('');
 					jQuery("#addTestTable").html('');
 				}
-				});
+				}).fail(showPanelTestError);
 		}
 		else{
 			jQuery("#addPanelTable").html('');
@@ -688,10 +688,31 @@ function /*void*/setSaveButton() {
 		}
 	}
 	
+	function panelTestBoxes(testIds){
+		let boxes = [];
+		for (const id of String(testIds).split(',')){
+			let box = document.getElementById("test_" + id);
+			if (box) {
+				boxes.push(box);
+			}
+		}
+		return boxes;
+	}
+
+	function tickPanelsOfTickedTests(panels){
+		for (const [key, panel] of Object.entries(panels)){
+			let boxes = panelTestBoxes(panel.test_ids);
+			let allTicked = boxes.length > 0;
+			for (const box of boxes){
+				allTicked = allTicked && box.checked;
+			}
+			document.getElementById("panel_" + panel.id).checked = allTicked;
+		}
+	}
+
 	function togglePanelSelected(panel,testIds){
-		var testList = testIds.split(',');
-			for (test of testList){
-				document.getElementById("test_"+test).click();
+		for (const box of panelTestBoxes(testIds)){
+			box.checked = panel.checked;
 		}
 	}
 	

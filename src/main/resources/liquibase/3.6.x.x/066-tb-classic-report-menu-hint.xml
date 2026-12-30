@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <!--
+  The TB setup (2.7.x.x/add_TB_menu.xml) adds a Classic Bacteriology entry under
+  Reports > Microbiology with no page behind it. The side nav shows such an entry
+  greyed out with its tooltip as the reason, and this one's key,
+  tooltip.bannner.menu.microbiology_classic, has no text in the frontend, so the
+  key itself was shown. It now gives the reason other unconnected reports give.
+ -->
+ <changeSet id="066-tb-classic-report-menu-hint" author="openelis" context="ci_TB">
+  <update schemaName="clinlims" tableName="menu">
+   <column name="tool_tip_key" value="reporting.design.pending"/>
+   <where>element_id = 'menu_report_microbiology_classic' AND tool_tip_key = 'tooltip.bannner.menu.microbiology_classic'</where>
+  </update>
+  <rollback>
+   <update schemaName="clinlims" tableName="menu">
+    <column name="tool_tip_key" value="tooltip.bannner.menu.microbiology_classic"/>
+    <where>element_id = 'menu_report_microbiology_classic' AND tool_tip_key = 'reporting.design.pending'</where>
+   </update>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

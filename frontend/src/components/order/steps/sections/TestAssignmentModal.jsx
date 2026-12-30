@@ -101,8 +101,7 @@ const TestAssignmentModal = ({
                     <div className="sample-option">
                       <strong>
                         <FormattedMessage
-                          id="collect.assign.addToSample"
-                          defaultMessage="Add to Sample {number} — {sampleType}"
+                          id="collect.assign.addToSampleNumber"
                           values={{
                             number: sample.index + 1,
                             sampleType: sampleType.name,
@@ -111,7 +110,10 @@ const TestAssignmentModal = ({
                       </strong>
                       {getSampleTestsList(sample) && (
                         <span className="sample-tests-list">
-                          Currently has: {getSampleTestsList(sample)}
+                          <FormattedMessage
+                            id="collect.assign.currentlyHas"
+                            values={{ items: getSampleTestsList(sample) }}
+                          />
                         </span>
                       )}
                     </div>
@@ -130,10 +132,7 @@ const TestAssignmentModal = ({
                       />
                     </strong>
                     <span className="sample-option-help">
-                      <FormattedMessage
-                        id="collect.assign.newSampleHelp"
-                        defaultMessage="Creates a new sample requiring its own collection"
-                      />
+                      <FormattedMessage id="collect.assign.newSampleOwnCollection" />
                     </span>
                   </div>
                 }

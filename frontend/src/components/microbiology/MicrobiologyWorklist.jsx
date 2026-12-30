@@ -208,6 +208,10 @@ const normalizePageResponse = (response, filters) => {
 };
 
 const tagTypeForUrgency = (urgency) => (urgency === "HIGH" ? "red" : "gray");
+const priorityLabel = (row) =>
+  ["STAT", "URGENT"].includes(row.priority)
+    ? row.priority
+    : row.urgency || row.priority;
 const tagTypeForDueAction = (dueAction) =>
   dueAction === "AST_REVIEW" ? "purple" : "blue";
 const tagTypeForStage = (stage) => {
@@ -591,10 +595,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 : intl.formatMessage({
                     id: "microbiology.worklist.notStarted",
                   }),
-              priority: formatMicrobiologyEnum(
-                row.urgency || row.priority,
-                intl,
-              ),
+              priority: formatMicrobiologyEnum(priorityLabel(row), intl),
               action: row.caseId,
             }
           : {
@@ -608,10 +609,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
                 intl.formatMessage({ id: "microbiology.worklist.notSet" }),
               stage: formatMicrobiologyEnum(row.stage, intl),
               due: formatMicrobiologyEnum(row.dueAction, intl),
-              priority: formatMicrobiologyEnum(
-                row.urgency || row.priority,
-                intl,
-              ),
+              priority: formatMicrobiologyEnum(priorityLabel(row), intl),
               lastActivity:
                 row.lastActivityBy ||
                 intl.formatMessage({ id: "microbiology.worklist.notSet" }),

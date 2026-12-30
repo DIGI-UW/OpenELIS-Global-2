@@ -23,6 +23,7 @@ import org.openelisglobal.common.services.historyservices.SampleHistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -38,6 +39,9 @@ public class SampleStorageRestControllerDisposalTest extends BaseWebContextSensi
 
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
 
     private ObjectMapper objectMapper;
     private MockHttpSession mockSession;
@@ -330,8 +334,9 @@ public class SampleStorageRestControllerDisposalTest extends BaseWebContextSensi
         Integer typeOfSampleId = jdbcTemplate.queryForObject("SELECT min(id) FROM type_of_sample", Integer.class);
         assertNotNull("the test database needs a sample type", typeOfSampleId);
         jdbcTemplate.update("UPDATE sample_item SET typeosamp_id = ? WHERE id = 1000", typeOfSampleId);
-        String sampleType = jdbcTemplate.queryForObject("SELECT description FROM type_of_sample WHERE id = ?",
-                String.class, typeOfSampleId);
+        org.openelisglobal.typeofsample.valueholder.TypeOfSample type = typeOfSampleService
+                .get(String.valueOf(typeOfSampleId));
+        String sampleType = type.getLocalization() == null ? type.getDescription() : type.getLocalizedName();
         this.mockMvc.perform(post("/rest/storage/sample-items/record-usage").session(mockSession)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"sampleItemId\":\"EXT-1000\",\"amountUsed\":\"1\"}")).andExpect(status().isOk());

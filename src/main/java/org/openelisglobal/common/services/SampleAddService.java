@@ -391,12 +391,22 @@ public class SampleAddService {
         return sampleNature;
     }
 
+    /**
+     * The tests a sample element lists, each once: a test listed twice for one
+     * sample is the same test on the same specimen, not a second request for it, so
+     * it is ordered and billed once on every save path that reads the sample XML
+     * (OGC-1745).
+     */
     private void addTests(String testIDs, List<Test> tests) {
         StringTokenizer tokenizer = new StringTokenizer(testIDs, ",");
 
         while (tokenizer.hasMoreTokens()) {
+            String testId = tokenizer.nextToken().trim();
+            if (testId.isEmpty() || tests.stream().anyMatch(listed -> testId.equals(listed.getId()))) {
+                continue;
+            }
             Test test = new Test();
-            test.setId(tokenizer.nextToken().trim());
+            test.setId(testId);
             tests.add(test);
         }
     }

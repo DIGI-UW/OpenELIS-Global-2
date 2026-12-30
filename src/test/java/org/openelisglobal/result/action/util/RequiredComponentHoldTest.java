@@ -10,6 +10,7 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.test.beanItems.TestResultItem;
+import org.openelisglobal.testresultcomponent.NumberWithCallMapping;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,6 +72,54 @@ public class RequiredComponentHoldTest extends BaseWebContextSensitiveTest {
                 statusAfterSaving(item("vcu-ct", "")));
     }
 
+    /**
+     * An instrument that sends the viral load with a call sends no number with a
+     * normal call, not detected: the call is the reading, so it answers the
+     * required number.
+     */
+    @Test
+    public void aNotDetectedCallAnswersTheRequiredNumberItIsSentWith() {
+        loadIsARequiredPrimaryWithoutAResult();
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", true);
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.Finalized),
+                statusAfterSaving(call(NumberWithCallMapping.NOT_DETECTED)));
+    }
+
+    /** A detected call without its number leaves the number awaited. */
+    @Test
+    public void aDetectedCallWithoutItsNumberHoldsTheTestOpen() {
+        loadIsARequiredPrimaryWithoutAResult();
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", true);
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
+                statusAfterSaving(call(NumberWithCallMapping.DETECTED)));
+    }
+
+    @Test
+    public void aCallOfAMappingNotInForceDoesNotAnswerTheNumber() {
+        loadIsARequiredPrimaryWithoutAResult();
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", false);
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance),
+                statusAfterSaving(call(NumberWithCallMapping.NOT_DETECTED)));
+    }
+
+    @Test
+    public void aClearedCallNoLongerAnswersTheNumber() {
+        loadIsARequiredPrimaryWithoutAResult();
+        NumberWithCallMapping.add(jdbcTemplate, "1", "vcu-ct", true);
+        NumberWithCallMapping.storeCall(jdbcTemplate, "101", NumberWithCallMapping.NOT_DETECTED);
+
+        assertEquals(statusService.getStatusID(AnalysisStatus.TechnicalAcceptance), statusAfterSaving(call("0")));
+    }
+
+    private void loadIsARequiredPrimaryWithoutAResult() {
+        jdbcTemplate.update("UPDATE clinlims.result SET value = '' WHERE id = 100");
+        jdbcTemplate.update(
+                "UPDATE clinlims.test_result_component SET is_required = true, is_primary = true WHERE id = 'vcu-load'");
+    }
+
     private String statusAfterSaving(TestResultItem... items) {
         ResultsUpdateDataSet dataSet = new ResultsUpdateDataSet("1");
         for (TestResultItem item : items) {
@@ -83,6 +132,12 @@ public class RequiredComponentHoldTest extends BaseWebContextSensitiveTest {
         ResultUtil.holdOpenWhileRequiredComponentsBlank(dataSet);
 
         return analysis.getStatusId();
+    }
+
+    private static TestResultItem call(String answer) {
+        TestResultItem item = item("vcu-ct", answer);
+        item.setResultType("D");
+        return item;
     }
 
     private static TestResultItem item(String componentId, String value) {

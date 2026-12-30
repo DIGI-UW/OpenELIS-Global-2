@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+ <!--
+  ci_TB turned on for a database past 3.5.x.x (2.7.x.x/tb_schema_compat_open.xml)
+  writes the TB tests and sample types after the migrations that filled their
+  newer columns and tables for the rows they found. This gives the TB rows what
+  those migrations give them on a fresh ci_TB install, by the same rules:
+  - 3.5.x.x/041, 046, 052, 3.6.x.x/028, 040: one PRIMARY result component per
+    TB test, primary and required, with an empty label translation, and the
+    test's ranges and result options pointed at it;
+  - 3.5.x.x/001 (3.5.0-009), 3.6.x.x/023: a translatable name for the TB
+    dictionary entries, English filled from the entry and marked as written by
+    OpenELIS, so a shipped translation can replace it;
+  - 3.5.x.x/064, 066: the sample type domain as a name (H becomes CLINICAL);
+  - 3.5.x.x/042: a display order within each sample type, after the tests the
+    sample type already orders, by test id;
+  - 3.6.x.x/031: the shipped container types each TB sample type takes.
+  On a fresh ci_TB install, or when ci_TB was on before those migrations, the
+  compat changesets are marked ran and this changeset with them.
+ -->
+ <changeSet id="OGC-1738-tb-late-enable-backfills" author="openelisglobal" context="ci_TB">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="1">
+    SELECT count(*) FROM clinlims.databasechangelog
+    WHERE id = 'OGC-1738-tb-schema-compat-open' AND exectype = 'EXECUTED'
+   </sqlCheck>
+  </preConditions>
+  <sql>
+   INSERT INTO clinlims.test_result_component
+       (id, test_id, code, label, display_order, result_type, uom_id, reporting_decimal_places,
+        allow_multiple_readings, is_active, is_primary, is_required, lastupdated, last_updated)
+   SELECT gen_random_uuid()::varchar, t.id, 'PRIMARY', t.name, 0,
+          (SELECT tr.tst_rslt_type FROM clinlims.test_result tr
+            WHERE tr.test_id = t.id AND tr.tst_rslt_type IS NOT NULL ORDER BY tr.id LIMIT 1),
+          t.uom_id,
+          (SELECT tr.reporting_decimal_places FROM clinlims.test_result tr
+            WHERE tr.test_id = t.id AND tr.reporting_decimal_places IS NOT NULL ORDER BY tr.id LIMIT 1),
+          false, 'Y', true, true, now(), now()
+     FROM clinlims.test t JOIN clinlims.test_section s ON s.id = t.test_section_id
+    WHERE s.name = 'TB'
+      AND NOT EXISTS (SELECT 1 FROM clinlims.test_result_component c
+                       WHERE c.test_id = t.id AND c.code = 'PRIMARY');
+
+   UPDATE clinlims.result_limits rl SET component_id = c.id
+     FROM clinlims.test_result_component c, clinlims.test t, clinlims.test_section s
+    WHERE c.test_id = rl.test_id AND c.code = 'PRIMARY' AND rl.component_id IS NULL
+      AND t.id = rl.test_id AND s.id = t.test_section_id AND s.name = 'TB';
+
+   UPDATE clinlims.test_result tr SET component_id = c.id
+     FROM clinlims.test_result_component c, clinlims.test t, clinlims.test_section s
+    WHERE c.test_id = tr.test_id AND c.code = 'PRIMARY' AND tr.component_id IS NULL
+      AND t.id = tr.test_id AND s.id = t.test_section_id AND s.name = 'TB';
+
+   WITH missing AS (
+       SELECT c.id AS component_id, nextval('clinlims.localization_seq') AS localization_id
+         FROM clinlims.test_result_component c
+         JOIN clinlims.test t ON t.id = c.test_id
+         JOIN clinlims.test_section s ON s.id = t.test_section_id
+        WHERE s.name = 'TB' AND c.label_localization_id IS NULL),
+   created AS (
+       INSERT INTO clinlims.localization (id, description, lastupdated)
+       SELECT localization_id, 'result component label', now() FROM missing)
+   UPDATE clinlims.test_result_component c SET label_localization_id = m.localization_id
+     FROM missing m WHERE c.id = m.component_id;
+
+   WITH missing AS (
+       SELECT d.id AS dictionary_id, d.dict_entry, nextval('clinlims.localization_seq') AS localization_id
+         FROM clinlims.dictionary d
+        WHERE d.name_localization_id IS NULL AND d.dict_entry IS NOT NULL
+          AND (d.dictionary_category_id IN (SELECT id FROM clinlims.dictionary_category WHERE name LIKE 'TB %')
+               OR d.display_key LIKE 'dictionary.tb.%')),
+   created AS (
+       INSERT INTO clinlims.localization (id, description, lastupdated)
+       SELECT localization_id, 'dictionary name', now() FROM missing),
+   named AS (
+       INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated, origin)
+       SELECT nextval('clinlims.localization_value_seq'), localization_id, 'en', dict_entry, now(), 'SYSTEM'
+         FROM missing)
+   UPDATE clinlims.dictionary d SET name_localization_id = m.localization_id
+     FROM missing m WHERE d.id = m.dictionary_id;
+
+   UPDATE clinlims.type_of_sample
+      SET domain = CASE UPPER(domain)
+          WHEN 'E' THEN 'ENVIRONMENTAL'
+          WHEN 'ENVIRONMENTAL' THEN 'ENVIRONMENTAL'
+          WHEN 'A' THEN 'VECTOR'
+          WHEN 'V' THEN 'VECTOR'
+          WHEN 'VECTOR' THEN 'VECTOR'
+          ELSE 'CLINICAL'
+      END
+    WHERE domain IS NOT NULL AND domain NOT IN ('CLINICAL', 'ENVIRONMENTAL', 'VECTOR')
+      AND id IN (SELECT st.sample_type_id FROM clinlims.sampletype_test st
+                   JOIN clinlims.test t ON t.id = st.test_id
+                   JOIN clinlims.test_section s ON s.id = t.test_section_id
+                  WHERE s.name = 'TB');
+
+   UPDATE clinlims.sampletype_test st SET display_order = numbered.display_order
+     FROM (SELECT tb.id,
+                  COALESCE((SELECT max(o.display_order) FROM clinlims.sampletype_test o
+                             WHERE o.sample_type_id = tb.sample_type_id), 0)
+                    + row_number() OVER (PARTITION BY tb.sample_type_id ORDER BY tb.test_id) AS display_order
+             FROM clinlims.sampletype_test tb
+             JOIN clinlims.test t ON t.id = tb.test_id
+             JOIN clinlims.test_section s ON s.id = t.test_section_id
+            WHERE s.name = 'TB' AND tb.display_order IS NULL) numbered
+    WHERE st.id = numbered.id;
+
+   INSERT INTO clinlims.container_type_sample_type (container_type_id, type_of_sample_id)
+   SELECT DISTINCT ct.id, tos.id
+     FROM clinlims.container_type ct, clinlims.type_of_sample tos
+    WHERE ct.edited = false
+      AND tos.id IN (SELECT st.sample_type_id FROM clinlims.sampletype_test st
+                       JOIN clinlims.test t ON t.id = st.test_id
+                       JOIN clinlims.test_section s ON s.id = t.test_section_id
+                      WHERE s.name = 'TB')
+      AND ((ct.code = 'OTHER' AND tos.domain = 'CLINICAL')
+           OR EXISTS (SELECT 1 FROM (VALUES
+                  ('K2EDTA4', 'whole blood'),
+                  ('K2EDTA4', 'plasma'),
+                  ('K2EDTA2', 'whole blood'),
+                  ('K2EDTA2', 'plasma'),
+                  ('EDTAMICRO', 'whole blood'),
+                  ('CITRATE', 'plasma (citrated)'),
+                  ('SERUMPLAIN', 'serum'),
+                  ('SST', 'serum'),
+                  ('LIHEP', 'plasma'),
+                  ('LIHEP', 'whole blood'),
+                  ('PST', 'plasma'),
+                  ('NAHEP', 'whole blood'),
+                  ('NAHEP', 'plasma'),
+                  ('FLUOX', 'plasma'),
+                  ('TRACE', 'serum'),
+                  ('TRACE', 'whole blood'),
+                  ('ACD', 'whole blood'),
+                  ('ESR', 'whole blood'),
+                  ('DBSCARD', 'dried blood spot'),
+                  ('CAPILLARY', 'whole blood'),
+                  ('BCAERO', 'blood (culture)'),
+                  ('BCANAERO', 'blood (culture)'),
+                  ('BCPAED', 'blood (culture)'),
+                  ('SWABDRY', 'swab'),
+                  ('SWABAMIES', 'swab'),
+                  ('ESWAB', 'swab'),
+                  ('VTM', 'swab (viral)'),
+                  ('MTM', 'swab (molecular)'),
+                  ('URINE', 'urine'),
+                  ('URINEBORIC', 'urine'),
+                  ('URINE24H', 'urine (24 h)'),
+                  ('URINEMOL', 'urine (molecular)'),
+                  ('STOOL', 'stool'),
+                  ('CARYBLAIR', 'stool (culture)'),
+                  ('FORMALIN', 'stool (parasitology)'),
+                  ('SPUTUM', 'sputum'),
+                  ('CSF', 'csf'),
+                  ('STERILE', 'body fluid'),
+                  ('STERILE', 'tissue'),
+                  ('SLIDE', 'smear')) shipped (code, sample_type)
+                WHERE shipped.code = ct.code
+                  AND (lower(tos.description) = shipped.sample_type OR lower(tos.local_abbrev) = shipped.sample_type)))
+      AND NOT EXISTS (SELECT 1 FROM clinlims.container_type_sample_type x
+                       WHERE x.container_type_id = ct.id AND x.type_of_sample_id = tos.id);
+  </sql>
+ </changeSet>
+</databaseChangeLog>

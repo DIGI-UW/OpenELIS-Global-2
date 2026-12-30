@@ -1,6 +1,7 @@
 package org.openelisglobal.sample.service;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,6 +54,7 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
     private static final String SECOND_ANALYSIS_ON_SAME_ITEM_ID = "2";
     private static final String OTHER_SAMPLE_ITEM_ID = "2";
     private static final String ANALYSIS_ON_OTHER_ITEM_ID = "3";
+    private static final long CANCELLED_RESULT_ID = 1745L;
 
     @Autowired
     private SampleEditService sampleEditService;
@@ -259,6 +261,93 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     /**
+     * OGC-1506 FR-B8: an address typed for one order belongs to the site it was
+     * typed for. Saving the order with the same site keeps it; moving the order to
+     * another site in Modify Order leaves the new site's own addresses in force,
+     * and the address the order had is kept in the link's history.
+     */
+    @Test
+    public void editSample_movingTheOrderToAnotherSite_dropsTheAddressTypedForTheFirstSite() {
+        String type = referringClinicTypeId();
+        ensureReferenceTables("SAMPLE_REQUESTER");
+        String secondSite = jdbcTemplate.queryForObject("INSERT INTO clinlims.organization (id, name, is_active,"
+                + " lastupdated) VALUES (nextval('clinlims.organization_seq'), 'QA_AUTO Second Clinic', 'Y', now())"
+                + " RETURNING id::text", String.class);
+        try {
+            jdbcTemplate.update(
+                    "INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)"
+                            + " VALUES (1, ?), (?, ?) ON CONFLICT DO NOTHING",
+                    Long.valueOf(type), Long.valueOf(secondSite), Long.valueOf(type));
+            SampleEditForm form = modifiedForm();
+            form.getSampleOrderItems().setReferringSiteId("1");
+            form.getSampleOrderItems().setReferringSiteName("Test Health Center");
+            sampleEditService.editSample(form, new MockHttpServletRequest(), null, false, SYS_USER_ID);
+            keepAddressForTheOrder();
+
+            sampleEditService.editSample(form, new MockHttpServletRequest(), null, false, SYS_USER_ID);
+            assertEquals("order.only@example.org", siteContact().get("contact_email"));
+
+            form.getSampleOrderItems().setReferringSiteId(secondSite);
+            form.getSampleOrderItems().setReferringSiteName("QA_AUTO Second Clinic");
+            sampleEditService.editSample(form, new MockHttpServletRequest(), null, false, SYS_USER_ID);
+
+            assertEquals(List.of(secondSite), siteRequesterIds());
+            assertNull(siteContact().get("contact_phone"));
+            assertNull(siteContact().get("contact_email"));
+            assertTrue(siteLinkHistory().contains("<contactEmail>order.only@example.org</contactEmail>"));
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.organization_organization_type WHERE org_id = ?",
+                    Long.valueOf(secondSite));
+            jdbcTemplate.update("DELETE FROM clinlims.organization WHERE id = ?", Long.valueOf(secondSite));
+        }
+    }
+
+    /** The same for a new site typed by name in Modify Order. */
+    @Test
+    public void editSample_movingTheOrderToANewSiteByName_dropsTheAddressTypedForTheFirstSite() {
+        String type = referringClinicTypeId();
+        jdbcTemplate.update("INSERT INTO clinlims.organization_organization_type (org_id, org_type_id)"
+                + " VALUES (1, ?) ON CONFLICT DO NOTHING", Long.valueOf(type));
+        SampleEditForm form = modifiedForm();
+        form.getSampleOrderItems().setReferringSiteId("1");
+        form.getSampleOrderItems().setReferringSiteName("Test Health Center");
+        sampleEditService.editSample(form, new MockHttpServletRequest(), null, false, SYS_USER_ID);
+        keepAddressForTheOrder();
+
+        form.getSampleOrderItems().setReferringSiteId("");
+        form.getSampleOrderItems().setReferringSiteName("QA_AUTO Clinic Typed In Modify Order");
+        sampleEditService.editSample(form, new MockHttpServletRequest(), null, false, SYS_USER_ID);
+
+        String newSite = jdbcTemplate.queryForObject(
+                "SELECT id::text FROM clinlims.organization WHERE name = 'QA_AUTO Clinic Typed In Modify Order'",
+                String.class);
+        assertEquals(List.of(newSite), siteRequesterIds());
+        assertNull(siteContact().get("contact_phone"));
+        assertNull(siteContact().get("contact_email"));
+    }
+
+    private void keepAddressForTheOrder() {
+        jdbcTemplate.update("UPDATE clinlims.sample_requester SET contact_phone = '+256700000011',"
+                + " contact_email = 'order.only@example.org' WHERE sample_id = 1");
+    }
+
+    private java.util.Map<String, Object> siteContact() {
+        return jdbcTemplate.queryForMap("SELECT sr.contact_phone, sr.contact_email FROM clinlims.sample_requester sr"
+                + " JOIN clinlims.requester_type rt ON rt.id = sr.requester_type_id"
+                + " WHERE sr.sample_id = 1 AND rt.requester_type = 'organization'");
+    }
+
+    private String siteLinkHistory() {
+        return String.join("\n",
+                jdbcTemplate.queryForList(
+                        "SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h"
+                                + " JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                                + " JOIN clinlims.sample_requester sr ON sr.id = h.reference_id"
+                                + " WHERE upper(r.name) = 'SAMPLE_REQUESTER' AND sr.sample_id = 1 AND h.activity = 'U'",
+                        String.class));
+    }
+
+    /**
      * The referring-clinic organization type, under the id TableIdService read at
      * startup. Other fixtures truncate organization_type, which would leave that id
      * dangling for the rest of the run.
@@ -436,6 +525,58 @@ public class SampleEditServiceIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals("the cancelled Glucose is not revived next to the live one", 1, live.size());
         assertEquals(reordered, live.get(0).getId());
         assertEquals(canceledStatus, analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+    }
+
+    /**
+     * OGC-1745: a resulted test cancelled in one edit and ordered again in a later
+     * one starts as a new analysis with no result. The cancelled analysis keeps its
+     * status and its result; reviving it put the old value back on the Results page
+     * as if it were the new work. A lookup of the test on the specimen (the parent
+     * value a QC duplicate is compared with) finds the new analysis.
+     */
+    @Test
+    public void editSample_reAddingACancelledResultedTest_startsANewAnalysisWithoutTheOldResult() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.result (id, analysis_id, value, result_type, lastupdated)"
+                        + " VALUES (?, ?, '22', 'N', now())",
+                CANCELLED_RESULT_ID, Long.parseLong(EXISTING_ANALYSIS_ID));
+        try {
+            SampleEditForm cancel = createBaseForm();
+            SampleEditItem cancelItem = new SampleEditItem();
+            cancelItem.setCanceled(true);
+            cancelItem.setAnalysisId(EXISTING_ANALYSIS_ID);
+            cancelItem.setSampleItemId(EXISTING_SAMPLE_ITEM_ID);
+            cancel.getExistingTests().add(cancelItem);
+            sampleEditService.editSample(cancel, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+            assertTrue("the cancel leaves no live Glucose", liveAnalysesOf(TEST_ID).isEmpty());
+
+            SampleEditForm reAdd = createBaseForm();
+            reAdd.getPossibleTests().add(addOf(TEST_ID));
+            sampleEditService.editSample(reAdd, new MockHttpServletRequest(),
+                    sampleService.getSampleByAccessionNumber(ACCESSION_NUMBER), true, SYS_USER_ID);
+
+            IStatusService statusService = SpringContext.getBean(IStatusService.class);
+            List<Analysis> live = liveAnalysesOf(TEST_ID);
+            assertEquals("the re-added Glucose is one live analysis", 1, live.size());
+            Analysis reAdded = live.get(0);
+            assertNotEquals("the re-added Glucose is a new analysis", EXISTING_ANALYSIS_ID, reAdded.getId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted), reAdded.getStatusId());
+            assertTrue("the new analysis has no result", resultValuesOf(reAdded.getId()).isEmpty());
+            assertEquals("the cancelled Glucose stays cancelled", statusService.getStatusID(AnalysisStatus.Canceled),
+                    analysisService.get(EXISTING_ANALYSIS_ID).getStatusId());
+            assertEquals("the old result stays with the cancelled Glucose", List.of("22"),
+                    resultValuesOf(EXISTING_ANALYSIS_ID));
+            assertEquals("Glucose on the specimen is the live analysis, not the cancelled one", reAdded.getId(),
+                    analysisService.getAnalysisBySampleItemAndTest(EXISTING_SAMPLE_ITEM_ID, TEST_ID).getId());
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.result WHERE id = ?", CANCELLED_RESULT_ID);
+        }
+    }
+
+    private List<String> resultValuesOf(String analysisId) {
+        return jdbcTemplate.queryForList("SELECT value FROM clinlims.result WHERE analysis_id = ?", String.class,
+                Long.parseLong(analysisId));
     }
 
     private SampleEditItem addOf(String testId) {

@@ -33,7 +33,6 @@ import org.openelisglobal.common.services.ReportTrackingService.ReportType;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.IdValuePair;
-import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.history.service.HistoryService;
@@ -42,9 +41,9 @@ import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
 import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.microbiology.service.MicroPatientReportService;
+import org.openelisglobal.microbiology.service.MicroReportVersionService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
-import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -73,6 +72,8 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
 import org.openelisglobal.sample.dao.SampleDAO;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -136,6 +137,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
     private TestResultComponentService testResultComponentService;
     @Autowired
     private PatientService patientService;
+
+    @Autowired
+    private SampleOrderOverrideService sampleOrderOverrideService;
     @Autowired
     private UnitOfMeasureService unitOfMeasureService;
     @Autowired
@@ -288,6 +292,13 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                 if (patient != null) {
                     row.setPatientName(patientName(patient));
                     row.setPatientCode(patientCode(patient));
+                } else {
+                    sampleOrderOverrideService.findBySampleIdAndType(sampleId, OverrideType.NO_PATIENT)
+                            .ifPresent(decision -> {
+                                row.setNoPatientReasonCode(
+                                        decision.getReasonCode() == null ? null : decision.getReasonCode().name());
+                                row.setNoPatientReason(decision.getReason());
+                            });
                 }
                 queryDAO.findParties(sampleId, criteria).ifPresent(parties -> {
                     row.setFacility(parties.getFacilityName());
@@ -429,6 +440,8 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         row.setSampleId(record.getSampleId());
         row.setLabNumber(record.getAccessionNumber());
         row.setPatientName(joinName(record.getPatientLastName(), record.getPatientFirstName()));
+        row.setNoPatientReasonCode(record.getNoPatientReasonCode());
+        row.setNoPatientReason(record.getNoPatientReason());
         row.setPatientCode(GenericValidator.isBlankOrNull(record.getPatientNationalId()) ? record.getPatientId()
                 : record.getPatientNationalId());
         row.setFacility(record.getFacilityName());
@@ -482,8 +495,7 @@ public class ReportQueueServiceImpl implements ReportQueueService {
                                         result.getSampleTypeId())
                                 : resultLimitService.getResultLimitForComponentAndPatient(scope, patient,
                                         result.getSampleTypeId()));
-                String letter = ResultAlertFlags.criticalLetter(limit,
-                        StringUtil.getActualNumericValue(result.getValue()));
+                String letter = ResultAlertFlags.criticalLetter(limit, result.getValue());
                 if (!GenericValidator.isBlankOrNull(letter)) {
                     critical.add(result.getSampleId());
                 }
@@ -901,19 +913,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         try {
             if (ResultType.NUMERIC.matches(result.getResultType())
                     && !GenericValidator.isBlankOrNull(result.getValue())) {
-                String flag = "";
-                if (result.getMinNormal() != null && result.getMaxNormal() != null
-                        && (result.getMinNormal() != 0.0 || result.getMaxNormal() != 0.0)) {
-                    double value = Double.parseDouble(StringUtil.getActualNumericValue(result.getValue()));
-                    if (value < result.getMinNormal()) {
-                        flag = ResultAlertFlags.BELOW;
-                    } else if (value > result.getMaxNormal()) {
-                        flag = ResultAlertFlags.ABOVE;
-                    }
-                }
+                String flag = ResultAlertFlags.normalLetter(result);
                 ResultLimit limit = resultLimitService.getResultLimitForResult(analysis, result, patient);
-                String critical = ResultAlertFlags.criticalLetter(limit,
-                        StringUtil.getActualNumericValue(result.getValue()));
+                String critical = ResultAlertFlags.criticalLetter(limit, result.getValue());
                 return GenericValidator.isBlankOrNull(critical) ? flag : critical;
             }
             if (ResultType.isDictionaryVariant(result.getResultType())
@@ -936,9 +938,11 @@ public class ReportQueueServiceImpl implements ReportQueueService {
             if (last.getIssuedAt() != null
                     && version.getReleasedAt().toInstant().isAfter(last.getIssuedAt().toInstant())) {
                 comparison.microNewer = true;
-                comparison.microAmended |= MicroReportVersionType.AMENDED.name().equals(version.getReleaseType());
             }
         }
+        Timestamp amendedAt = MicroReportVersionService.lastAmendedRelease(current.microVersions);
+        comparison.microAmended = amendedAt != null && last.getIssuedAt() != null
+                && amendedAt.toInstant().isAfter(last.getIssuedAt().toInstant());
         if (last.isLegacy()) {
             comparison.legacyNewer = current.latestRelease != null && last.getIssuedAt() != null
                     && current.latestRelease.toInstant().isAfter(last.getIssuedAt().toInstant());
@@ -1019,6 +1023,9 @@ public class ReportQueueServiceImpl implements ReportQueueService {
         if (parts.isEmpty() && last.isLegacy()) {
             parts.add(MessageUtil.getMessage(current.anyCorrected ? "reportQueue.change.correctedSinceLegacy"
                     : "reportQueue.change.releasedSinceLegacy"));
+        }
+        if (parts.isEmpty() && comparison.microAmended) {
+            parts.add(MessageUtil.getMessage("reportQueue.change.microAmended"));
         }
         return parts.isEmpty() ? null : String.join("; ", parts);
     }

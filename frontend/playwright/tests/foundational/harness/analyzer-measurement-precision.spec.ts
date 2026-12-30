@@ -12,7 +12,7 @@ import {
   send,
   type Draft,
 } from "../../../helpers/analyzer-profile-api";
-import { acceptAll } from "../../../helpers/analyzer-review";
+import { acceptAll, showSample } from "../../../helpers/analyzer-review";
 
 for (const policy of [
   { places: null, originalDisplay: "1.176", correctedDisplay: "1.18" },
@@ -115,9 +115,18 @@ for (const policy of [
         expect(row.importIssueReason).toBeFalsy();
         expect(row.rawResultValue).toBe("1.176");
         await page.goto(`/AnalyzerResults?id=${analyzer.id}`);
-        const input = page.locator(`[id="resultList${row.id}.result"]`);
-        await expect(input).toHaveValue("1.176");
-        if (correction) await input.fill(correction);
+        await showSample(page, order.accession);
+        // The value is shown as received; retyping it starts from a click.
+        const value = page
+          .getByTestId(`result-row-${row.id}`)
+          .getByRole("button", { name: /^Edit the result for / });
+        await expect(value).toContainText("1.176");
+        if (correction) {
+          await value.click();
+          await page
+            .locator(`[id="resultList${row.id}.result"]`)
+            .fill(correction);
+        }
         await page.screenshot({
           path: testInfo.outputPath(
             correction ? "explicit-correction.png" : "original-measurement.png",

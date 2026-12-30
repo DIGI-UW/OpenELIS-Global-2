@@ -71,6 +71,8 @@ public class MicroWhonetDatasetServiceTest {
     @Mock
     private MicroWorklistContextDAO worklistContextDAO;
     @Mock
+    private org.openelisglobal.microbiology.dao.MicroAstRunAntibioticDAO orderedAgentDAO;
+    @Mock
     private org.openelisglobal.microbiology.dao.MicroSurveillanceDAO surveillance;
     private MicroWhonetDatasetService service;
     private Map<String, MicroWhonetPatientContext> patientContextsBySampleItem;
@@ -83,7 +85,7 @@ public class MicroWhonetDatasetServiceTest {
             return sampleItemIds.stream().map(patientContextsBySampleItem::get).filter(value -> value != null).toList();
         });
         service = new MicroWhonetDatasetServiceImpl(caseDAO, caseOrderDetailDAO, isolateDAO, astRunDAO, astReadingDAO,
-                organismDAO, patientOriginDAO, antibioticDAO, worklistContextDAO);
+                organismDAO, patientOriginDAO, antibioticDAO, worklistContextDAO, orderedAgentDAO);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "surveillance", surveillance);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "programs",
                 org.mockito.Mockito.mock(org.openelisglobal.program.service.ProgramService.class));

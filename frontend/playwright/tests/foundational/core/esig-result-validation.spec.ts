@@ -128,9 +128,13 @@ test("E-Signature — full result entry and validation flow", async ({
       await modal.getByRole("button", { name: /certify|continue/i }).click();
     }
 
-    // Now we should be on the signing step with AUTHORED meaning
-    await expect(modal.getByText("Authored")).toBeVisible({
+    // Now we should be on the signing step with AUTHORED meaning; the
+    // ceremony also lists the one result it signs, with that meaning.
+    await expect(modal.getByText(/Signature Meaning:\s*Authored/)).toBeVisible({
       timeout: UI_TIMEOUT,
+    });
+    await expect(modal.getByTestId("esig-results")).toHaveText(/: Authored$/, {
+      timeout: SHORT_TIMEOUT,
     });
     await expect(modal.getByText(/21 CFR Part 11/)).toBeVisible({
       timeout: SHORT_TIMEOUT,

@@ -7,7 +7,7 @@ import { applySampleTypeUpdate, newSampleKey } from "./sampleTypeUpdate";
 import { FormattedMessage } from "react-intl";
 import { RequiredMarker } from "../common/RequiredMarker";
 const AddSample = (props) => {
-  const { samples, setSamples, error, domain, allowReferral } = props;
+  const { samples, setSamples, error, domain } = props;
   const componentMounted = useRef(false);
 
   const [rejectSampleReasons, setRejectSampleReasons] = useState([]);
@@ -91,7 +91,6 @@ const AddSample = (props) => {
                     sampleTypeObject={sampleTypeObject}
                     error={error}
                     domain={domain}
-                    allowReferral={allowReferral}
                   />
                 </div>
               );

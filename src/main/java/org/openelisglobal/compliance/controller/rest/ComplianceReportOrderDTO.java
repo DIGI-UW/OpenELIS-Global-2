@@ -243,6 +243,59 @@ public class ComplianceReportOrderDTO {
         this.preservation = preservation;
     }
 
+    /**
+     * What only the printed report shows (OGC-1757), filled in when the report is
+     * generated and left empty in the report list.
+     */
+    private String submitter;
+    private String requester;
+    private String receivedDate;
+    private String fieldNotes;
+    private List<org.openelisglobal.compliance.service.EnvironmentalReportSample> requestedSamples = List.of();
+
+    /** The submitting organisation, with its department after a comma. */
+    public String getSubmitter() {
+        return submitter;
+    }
+
+    public void setSubmitter(String submitter) {
+        this.submitter = submitter;
+    }
+
+    public String getRequester() {
+        return requester;
+    }
+
+    public void setRequester(String requester) {
+        this.requester = requester;
+    }
+
+    /** When the order was received, as yyyy-MM-dd HH:mm. */
+    public String getReceivedDate() {
+        return receivedDate;
+    }
+
+    public void setReceivedDate(String receivedDate) {
+        this.receivedDate = receivedDate;
+    }
+
+    public String getFieldNotes() {
+        return fieldNotes;
+    }
+
+    public void setFieldNotes(String fieldNotes) {
+        this.fieldNotes = fieldNotes;
+    }
+
+    public List<org.openelisglobal.compliance.service.EnvironmentalReportSample> getRequestedSamples() {
+        return requestedSamples;
+    }
+
+    public void setRequestedSamples(
+            List<org.openelisglobal.compliance.service.EnvironmentalReportSample> requestedSamples) {
+        this.requestedSamples = requestedSamples == null ? List.of() : requestedSamples;
+    }
+
     public List<ParameterResult> getParameterResults() {
         return parameterResults;
     }

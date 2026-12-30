@@ -46,6 +46,15 @@ District → Sub-District → Village).
 - **Features:** Configurable hierarchy levels, parent-child relationships,
   backward compatible with Health Region/District
 
+### [Units of Measure Configuration](units-of-measure-configuration.md)
+
+Configure the units tests and result components name, before those load.
+
+- **Location:** `configuration/backend/units-of-measure/`
+- **Format:** CSV
+- **Features:** name, description, code, UCUM code, result or sample collection
+  use; a tests row naming an unknown unit warns on its line
+
 ### [Microbiology Reference Configuration](microbiology-reference-packages.md)
 
 - **Locations:** `configuration/backend/microbiology-whonet-organisms/`,
@@ -168,13 +177,17 @@ Reporting track concepts use the existing dictionary loader and
 `configuration/microbiology-reporting-tracks/default.csv`. This catalog has its
 own configuration domain so an unrelated dictionary catalog cannot hide it.
 `configuration/program-reporting-tracks/*.csv` assigns those configured tracks
-to existing Programs, after dictionary and questionnaire loading. Its columns
-are `programCode,reportingTrack` and an optional `showOnMicroCase`; a track must
-be an active entry in the `Reporting track` category. A blank track leaves the
-Program's track, and `showOnMicroCase` takes `true`, `false` or blank (left as
-it is). Unmatched Program codes are left alone. Imports follow the normal
-configuration checksum and reload behavior. Program administrators can also
-select the track in Program management.
+to Programs, after dictionary and questionnaire loading. Its columns are
+`programCode,reportingTrack` and the optional `showOnMicroCase`, `programName`
+and `domain`; a track must be an active entry in the `Reporting track` category.
+A blank track leaves the Program's track, and `showOnMicroCase` takes `true`,
+`false` or blank (left as it is). A code that matches no Program creates one
+when the row gives a `programName`, in its `domain` (`CLINICAL`, `ENVIRONMENTAL`
+or `VECTOR`, default `CLINICAL`); without a name the code is left alone, and a
+`programName` without a `programCode` stops the import. An existing Program
+keeps its name and domain. Imports follow the normal configuration checksum and
+reload behavior. Program administrators can also select the track in Program
+management.
 
 These catalogs are configuration, not Liquibase seed data. The M8 migration only
 changes storage and converts existing legacy case data.

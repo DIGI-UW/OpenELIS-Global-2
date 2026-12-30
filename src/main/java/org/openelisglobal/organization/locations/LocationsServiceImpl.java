@@ -35,6 +35,7 @@ import org.openelisglobal.organization.locations.LocationsApi.AreaRequest;
 import org.openelisglobal.organization.locations.LocationsApi.ChildUsage;
 import org.openelisglobal.organization.locations.LocationsApi.CollisionRecord;
 import org.openelisglobal.organization.locations.LocationsApi.Detail;
+import org.openelisglobal.organization.locations.LocationsApi.FacilityRef;
 import org.openelisglobal.organization.locations.LocationsApi.HistoryEntry;
 import org.openelisglobal.organization.locations.LocationsApi.Identifier;
 import org.openelisglobal.organization.locations.LocationsApi.IdentifierCollision;
@@ -64,6 +65,7 @@ import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.organization.valueholder.OrganizationChange;
 import org.openelisglobal.organization.valueholder.OrganizationIdentifier;
 import org.openelisglobal.organization.valueholder.OrganizationType;
+import org.openelisglobal.organization.valueholder.ReportEmails;
 import org.openelisglobal.organization.valueholder.WardServiceType;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
@@ -85,6 +87,9 @@ public class LocationsServiceImpl implements LocationsService {
     static final String ZONE_LIST = "Environmental Zone";
 
     private static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern REPORT_PHONE = Pattern.compile("^\\+?[0-9 ()./-]{6,20}$");
+    private static final int REPORT_PHONE_LENGTH = 20;
+    private static final int MAX_REPORT_EMAILS_LENGTH = 2000;
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final int DEFAULT_PAGE_SIZE = 25;
     private static final int MAX_PAGE_SIZE = 100;
@@ -558,7 +563,95 @@ public class LocationsServiceImpl implements LocationsService {
                 organization.getGpsLatitude(), organization.getGpsLongitude(), organization.getServiceType(),
                 organization.getSource(), identifiers, wards, referral, site, millis(organization),
                 changeService.getForOrganization(numericId).size(), isFacilityPosition(organization),
-                organization.getFhirUuidAsString());
+                organization.getFhirUuidAsString(), supervisingFacilityOf(organization),
+                organization.getReportEmailList(), organization.getReportPhone());
+    }
+
+    private Organization supervisorOf(Organization organization) {
+        String id = organization.getSupervisingOrganizationId();
+        return GenericValidator.isBlankOrNull(id) || !id.trim().matches("\\d+") ? null
+                : organizationService.getOrganizationById(id.trim());
+    }
+
+    private FacilityRef supervisingFacilityOf(Organization organization) {
+        Organization supervisor = supervisorOf(organization);
+        return supervisor == null ? null
+                : new FacilityRef(supervisor.getId(), supervisor.getOrganizationName(), supervisor.getCode(),
+                        locationOf(supervisor), active(supervisor));
+    }
+
+    /**
+     * OGC-1753: why {@code supervisorId} cannot supervise {@code organization} (of
+     * {@code kind}), or null when it can. Only a facility supervises or is
+     * supervised; the supervisor is active, as the picker offers; a facility never
+     * supervises itself, and following the links up from the supervisor never comes
+     * back to the facility. Callers ask only when the link changes, so a stored
+     * link to a facility closed later is kept.
+     */
+    private String supervisorProblem(Organization organization, String kind, String supervisorId) {
+        if (GenericValidator.isBlankOrNull(supervisorId)) {
+            return null;
+        }
+        if (!LocationsApi.KIND_FACILITY.equals(kind)) {
+            return "Only a facility has a supervising facility";
+        }
+        String wanted = supervisorId.trim();
+        if (organization.getId() != null && wanted.equals(organization.getId())) {
+            return "A facility cannot supervise itself";
+        }
+        Organization supervisor = wanted.matches("\\d+") ? organizationService.getOrganizationById(wanted) : null;
+        if (supervisor == null) {
+            return "The supervising facility was not found";
+        }
+        if (!LocationsApi.KIND_FACILITY.equals(kindOf(supervisor))) {
+            return "The supervising facility must be a facility, not a geographic area, ward / dept or sampling site";
+        }
+        if (!active(supervisor)) {
+            return supervisor.getOrganizationName() + " is inactive, so it cannot supervise a facility";
+        }
+        if (organization.getId() == null) {
+            return null;
+        }
+        Set<String> seen = new HashSet<>();
+        Organization current = supervisor;
+        while (current != null && seen.add(current.getId())) {
+            String next = current.getSupervisingOrganizationId();
+            if (GenericValidator.isBlankOrNull(next)) {
+                return null;
+            }
+            if (next.trim().equals(organization.getId())) {
+                return supervisor.getOrganizationName() + " is already supervised, directly or not, by "
+                        + organization.getOrganizationName();
+            }
+            current = supervisorOf(current);
+        }
+        return null;
+    }
+
+    @Override
+    @Transactional
+    public void setSupervisingFacility(String id, String supervisingFacilityId, String sysUserId, String actor) {
+        Organization organization = require(id);
+        String wanted = blankToNull(supervisingFacilityId);
+        if (Objects.equals(wanted, blankToNull(organization.getSupervisingOrganizationId()))) {
+            return;
+        }
+        String problem = supervisorProblem(organization, kindOf(organization), wanted);
+        if (problem != null) {
+            throw new LocationsValidationException("supervisingFacility", problem);
+        }
+        String before = supervisorName(organization);
+        organization.setSupervisingOrganizationId(wanted);
+        organization.setSysUserId(sysUserId);
+        organizationService.updateUnchecked(organization);
+        changeService.record(Integer.valueOf(organization.getId()), OrganizationChange.ACTION_EDITED,
+                List.of(new FieldChange("supervisingFacility", before, supervisorName(organization))), sysUserId,
+                actor);
+    }
+
+    private String supervisorName(Organization organization) {
+        Organization supervisor = supervisorOf(organization);
+        return supervisor == null ? null : supervisor.getOrganizationName();
     }
 
     /**
@@ -636,29 +729,21 @@ public class LocationsServiceImpl implements LocationsService {
     public SaveResult save(SaveRequest request, String sysUserId, String actor) {
         Map<String, OrganizationType> types = organizationTypeService.getAllOrganizationTypes().stream()
                 .collect(Collectors.toMap(OrganizationType::getId, t -> t, (a, b) -> a, LinkedHashMap::new));
-        boolean isNew = GenericValidator.isBlankOrNull(request.id());
-        Organization organization = isNew ? new Organization() : require(request.id());
-        if (!isNew && request.lastupdated() != null && millis(organization) != null
-                && !request.lastupdated().equals(millis(organization))) {
-            throw new LocationsConflictException("Another admin saved this record first", detail(organization));
-        }
-        String kind = isNew ? request.kind() : kindOf(organization);
-        if (GenericValidator.isBlankOrNull(kind)) {
-            kind = LocationsApi.KIND_FACILITY;
-        }
-        List<String> typeIds = resolveTypeIds(kind, request, organization, types);
-        Map<String, String> errors = new LinkedHashMap<>();
         List<String> warnings = new ArrayList<>();
-        validate(request, kind, typeIds, types, organization, errors, warnings);
-        List<Identifier> identifiers = cleanIdentifiers(request.identifiers(), errors);
-        checkIdentifierClashes(identifiers, kind, organization.getId(), errors);
-        if (!errors.isEmpty()) {
-            throw new LocationsValidationException("The record was not saved", errors);
-        }
+        Checked checked = checked(request, types, LocationsImportContext.writingRows() ? null : warnings);
+        Organization organization = checked.organization();
+        boolean isNew = checked.isNew();
+        String kind = checked.kind();
+        List<String> typeIds = checked.typeIds();
+        List<Identifier> identifiers = checked.identifiers();
 
         Map<String, String> before = snapshot(organization, types);
+        if (!isNew) {
+            before.put("supervisingFacility", supervisorName(organization));
+        }
         Organization parent = GenericValidator.isBlankOrNull(request.parentId()) ? null
                 : organizationService.getOrganizationById(request.parentId());
+        Map<String, String> errors = new LinkedHashMap<>();
         applyFields(organization, request, kind, parent, identifiers, errors);
         if (!errors.isEmpty()) {
             throw new LocationsValidationException("The record was not saved", errors);
@@ -690,6 +775,7 @@ public class LocationsServiceImpl implements LocationsService {
 
         Organization reloaded = organizationService.get(organization.getId());
         Map<String, String> after = snapshot(reloaded, types);
+        after.put("supervisingFacility", supervisorName(reloaded));
         if (isNew) {
             changeService.record(numericId, OrganizationChange.ACTION_CREATED, List.of(), sysUserId, actor);
         } else {
@@ -712,6 +798,59 @@ public class LocationsServiceImpl implements LocationsService {
         }
         refreshDisplayLists();
         return new SaveResult(detail(reloaded), warnings);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, String> check(SaveRequest request) {
+        Map<String, OrganizationType> types = organizationTypeService.getAllOrganizationTypes().stream()
+                .collect(Collectors.toMap(OrganizationType::getId, t -> t, (a, b) -> a, LinkedHashMap::new));
+        Checked checked;
+        try {
+            checked = checked(request, types, null);
+        } catch (LocationsValidationException e) {
+            return e.getFieldErrors();
+        }
+        Organization scratch = new Organization();
+        scratch.setId(checked.organization().getId());
+        scratch.setFhirUuid(checked.organization().getFhirUuid());
+        Organization parent = GenericValidator.isBlankOrNull(request.parentId()) ? null
+                : organizationService.getOrganizationById(request.parentId());
+        Map<String, String> errors = new LinkedHashMap<>();
+        applyFields(scratch, request, checked.kind(), parent, checked.identifiers(), errors);
+        return errors;
+    }
+
+    /** A save request that passed the checks made before any field is copied. */
+    private record Checked(Organization organization, boolean isNew, String kind, List<String> typeIds,
+            List<Identifier> identifiers, List<String> warnings) {
+    }
+
+    /**
+     * The checks a save makes before it copies a field: a stale edit, the kind and
+     * types, the fields, the identifiers. Null {@code warnings} skips the search
+     * for another record of the same name, which only warns.
+     */
+    private Checked checked(SaveRequest request, Map<String, OrganizationType> types, List<String> warnings) {
+        boolean isNew = GenericValidator.isBlankOrNull(request.id());
+        Organization organization = isNew ? new Organization() : require(request.id());
+        if (!isNew && request.lastupdated() != null && millis(organization) != null
+                && !request.lastupdated().equals(millis(organization))) {
+            throw new LocationsConflictException("Another admin saved this record first", detail(organization));
+        }
+        String kind = isNew ? request.kind() : kindOf(organization);
+        if (GenericValidator.isBlankOrNull(kind)) {
+            kind = LocationsApi.KIND_FACILITY;
+        }
+        List<String> typeIds = resolveTypeIds(kind, request, organization, types);
+        Map<String, String> errors = new LinkedHashMap<>();
+        validate(request, kind, typeIds, types, organization, errors, warnings);
+        List<Identifier> identifiers = cleanIdentifiers(request.identifiers(), errors);
+        checkIdentifierClashes(identifiers, kind, organization.getId(), errors);
+        if (!errors.isEmpty()) {
+            throw new LocationsValidationException("The record was not saved", errors);
+        }
+        return new Checked(organization, isNew, kind, typeIds, identifiers, warnings);
     }
 
     private List<String> resolveTypeIds(String kind, SaveRequest request, Organization organization,
@@ -764,6 +903,14 @@ public class LocationsServiceImpl implements LocationsService {
                 errors.put("parent", "The location must be a geographic area");
             }
         }
+        String supervisor = request.supervisingFacilityId();
+        if (supervisor != null
+                && !Objects.equals(blankToNull(supervisor), blankToNull(organization.getSupervisingOrganizationId()))) {
+            String problem = supervisorProblem(organization, kind, supervisor);
+            if (problem != null) {
+                errors.put("supervisingFacility", problem);
+            }
+        }
         if (request.gpsLatitude() != null && (request.gpsLatitude().compareTo(BigDecimal.valueOf(-90)) < 0
                 || request.gpsLatitude().compareTo(BigDecimal.valueOf(90)) > 0)) {
             errors.put("gpsLatitude", "Enter decimal degrees: latitude -90 to 90, longitude -180 to 180");
@@ -783,7 +930,7 @@ public class LocationsServiceImpl implements LocationsService {
                 && WardServiceType.parse(request.serviceType()) == null) {
             errors.put("serviceType", "Choose a service type");
         }
-        if (!GenericValidator.isBlankOrNull(request.name())) {
+        if (warnings != null && !GenericValidator.isBlankOrNull(request.name())) {
             String wanted = norm(request.name());
             for (Organization other : organizationService.getAllWithTypes()) {
                 if (other.getId().equals(organization.getId()) || !active(other) || !kind.equals(kindOf(other))
@@ -883,6 +1030,9 @@ public class LocationsServiceImpl implements LocationsService {
         organization.setOrganizationName(limited(request.name(), 200, "name", "Name", errors));
         organization.setShortName(limited(request.shortName(), 15, "shortName", "Short name", errors));
         organization.setOrganization(parent);
+        if (request.supervisingFacilityId() != null) {
+            organization.setSupervisingOrganizationId(blankToNull(request.supervisingFacilityId()));
+        }
         organization.setCategoryId(blankToNull(request.categoryId()));
         organization.setOwnershipId(blankToNull(request.ownershipId()));
         organization.setDescription(limited(request.description(), 1000, "description", "Description", errors));
@@ -899,6 +1049,14 @@ public class LocationsServiceImpl implements LocationsService {
         organization.setFax(limited(request.fax(), 20, "fax", "Fax", errors));
         organization.setEmail(limited(request.email(), 255, "email", "Email", errors));
         organization.setInternetAddress(limited(request.internetAddress(), 40, "internetAddress", "Website", errors));
+        if (LocationsApi.KIND_FACILITY.equals(kind)) {
+            if (request.reportEmails() != null) {
+                organization.setReportEmail(reportEmails(request.reportEmails(), errors));
+            }
+            if (request.reportPhone() != null) {
+                organization.setReportPhone(reportPhone(request.reportPhone(), errors));
+            }
+        }
         WardServiceType serviceType = WardServiceType.parse(request.serviceType());
         organization.setServiceType(serviceType == null ? null : serviceType.name());
         Identifier reporting = identifiers.stream().filter(Identifier::reporting).findFirst().orElse(null);
@@ -926,6 +1084,48 @@ public class LocationsServiceImpl implements LocationsService {
         if (LocationsApi.KIND_SITE.equals(kind) && reporting == null) {
             errors.put("identifiers", "A sampling site needs a code");
         }
+    }
+
+    /**
+     * OGC-1506 FR-B1: report addresses as stored, or null when there are none. Each
+     * must be a valid email holding no separator; an address given twice is kept
+     * once.
+     */
+    private static String reportEmails(List<String> addresses, Map<String, String> errors) {
+        List<String> clean = ReportEmails.distinct(addresses);
+        for (String address : clean) {
+            if (!EMAIL.matcher(address).matches() || address.contains(ReportEmails.SEPARATOR)
+                    || address.contains(",")) {
+                errors.put("reportEmails", address + " is not a valid email address");
+                return null;
+            }
+        }
+        String joined = ReportEmails.join(clean);
+        if (joined != null && joined.length() > MAX_REPORT_EMAILS_LENGTH) {
+            errors.put("reportEmails",
+                    "The report email addresses can be at most " + MAX_REPORT_EMAILS_LENGTH + " characters together");
+            return null;
+        }
+        return joined;
+    }
+
+    /**
+     * OGC-1506 FR-B1: the report SMS or WhatsApp number, or null when blank: digits
+     * with spaces, dashes, dots or brackets and an optional leading "+", at least
+     * six digits and no longer than the column's 20 characters.
+     */
+    private static String reportPhone(String phone, Map<String, String> errors) {
+        String value = blankToNull(phone);
+        if (value != null && value.length() > REPORT_PHONE_LENGTH) {
+            errors.put("reportPhone",
+                    "Report SMS or WhatsApp number can be at most " + REPORT_PHONE_LENGTH + " characters");
+            return null;
+        }
+        if (value != null && (!REPORT_PHONE.matcher(value).matches() || value.replaceAll("\\D", "").length() < 6)) {
+            errors.put("reportPhone", "Enter a phone number: digits, with an optional leading +");
+            return null;
+        }
+        return value;
     }
 
     /**
@@ -1025,6 +1225,9 @@ public class LocationsServiceImpl implements LocationsService {
         fields.put("phone", Organization::getPhone);
         fields.put("fax", Organization::getFax);
         fields.put("email", Organization::getEmail);
+        fields.put("reportEmails",
+                o -> o.getReportEmailList().isEmpty() ? null : String.join("; ", o.getReportEmailList()));
+        fields.put("reportPhone", Organization::getReportPhone);
         fields.put("internetAddress", Organization::getInternetAddress);
         fields.put("categoryId", Organization::getCategoryId);
         fields.put("ownershipId", Organization::getOwnershipId);
@@ -1079,11 +1282,12 @@ public class LocationsServiceImpl implements LocationsService {
     /**
      * Only the pickers built from organizations are rebuilt; a full
      * {@code refreshLists()} reloads every catalog and made a save take ten
-     * seconds.
+     * seconds. While an import writes its rows they are rebuilt once, after the
+     * last row (OGC-1805).
      */
-    private static void refreshDisplayLists() {
+    static void refreshDisplayLists() {
         DisplayListService lists = DisplayListService.getInstance();
-        if (lists != null) {
+        if (lists != null && !LocationsImportContext.writingRows()) {
             lists.refreshList(DisplayListService.ListType.SAMPLE_PATIENT_REFERRING_CLINIC);
             lists.refreshList(DisplayListService.ListType.REFERRAL_ORGANIZATIONS);
         }
@@ -1195,20 +1399,32 @@ public class LocationsServiceImpl implements LocationsService {
         return new Ward(ward.getId(), ward.getOrganizationName(), ward.getCode(), ward.getServiceType(),
                 ward.getContactName(), ward.getPhone(), ward.getEmail(), latitude, longitude,
                 inherited && (latitude != null || longitude != null), usage == null ? new Usage(0, 0) : usage,
-                active(ward), millis(ward));
+                active(ward), millis(ward), ward.getReportEmailList());
     }
 
     @Override
-    @Transactional
-    public Ward saveWard(String organizationId, WardRequest request, String sysUserId) {
-        return saveWard(organizationId, request, sysUserId, null);
+    @Transactional(readOnly = true)
+    public Map<String, String> checkWard(String organizationId, WardRequest request) {
+        try {
+            checkedWard(GenericValidator.isBlankOrNull(organizationId) ? null : require(organizationId), request);
+            return Map.of();
+        } catch (LocationsValidationException e) {
+            return e.getFieldErrors();
+        }
     }
 
-    @Override
-    @Transactional
-    public Ward saveWard(String organizationId, WardRequest request, String sysUserId, String actor) {
-        Organization parent = require(organizationId);
-        if (!LocationsApi.KIND_FACILITY.equals(kindOf(parent))) {
+    private static List<Identifier> wardIdentifiers(WardRequest request) {
+        return GenericValidator.isBlankOrNull(request.code()) ? List.of()
+                : List.of(new Identifier(null, OrganizationIdentifier.CODE_LABEL, request.code().trim(), true));
+    }
+
+    /**
+     * The checks a ward save makes before it copies a field; returns the ward to
+     * write, a new one or the stored one. A null {@code parent} (a facility the
+     * same import adds) skips the checks on the parent.
+     */
+    private Organization checkedWard(Organization parent, WardRequest request) {
+        if (parent != null && !LocationsApi.KIND_FACILITY.equals(kindOf(parent))) {
             throw new LocationsValidationException("parent", "A ward's parent must be a facility");
         }
         Map<String, String> errors = new LinkedHashMap<>();
@@ -1231,10 +1447,8 @@ public class LocationsServiceImpl implements LocationsService {
                 || request.gpsLongitude().compareTo(BigDecimal.valueOf(180)) > 0)) {
             errors.put("gpsLongitude", "Enter decimal degrees: latitude -90 to 90, longitude -180 to 180");
         }
-        List<Identifier> identifiers = GenericValidator.isBlankOrNull(request.code()) ? List.of()
-                : List.of(new Identifier(null, OrganizationIdentifier.CODE_LABEL, request.code().trim(), true));
         Organization ward = isNew ? new Organization() : require(request.id());
-        if (!isNew && realParent(ward) != null && !realParent(ward).getId().equals(organizationId)) {
+        if (parent != null && !isNew && realParent(ward) != null && !realParent(ward).getId().equals(parent.getId())) {
             throw new LocationsValidationException("parent", "This ward belongs to another organization");
         }
         if (!isNew && request.lastupdated() != null && millis(ward) != null
@@ -1246,10 +1460,30 @@ public class LocationsServiceImpl implements LocationsService {
         limited(request.contactName(), 100, "contactName", "Contact name", errors);
         limited(request.phone(), 20, "phone", "Phone", errors);
         limited(request.email(), 255, "email", "Email", errors);
-        checkIdentifierClashes(identifiers, LocationsApi.KIND_WARD, ward.getId(), errors);
+        if (request.reportEmails() != null) {
+            reportEmails(request.reportEmails(), errors);
+        }
+        checkIdentifierClashes(wardIdentifiers(request), LocationsApi.KIND_WARD, ward.getId(), errors);
         if (!errors.isEmpty()) {
             throw new LocationsValidationException("The ward was not saved", errors);
         }
+        return ward;
+    }
+
+    @Override
+    @Transactional
+    public Ward saveWard(String organizationId, WardRequest request, String sysUserId) {
+        return saveWard(organizationId, request, sysUserId, null);
+    }
+
+    @Override
+    @Transactional
+    public Ward saveWard(String organizationId, WardRequest request, String sysUserId, String actor) {
+        Organization parent = require(organizationId);
+        Organization ward = checkedWard(parent, request);
+        boolean isNew = GenericValidator.isBlankOrNull(request.id());
+        WardServiceType serviceType = WardServiceType.parse(request.serviceType());
+        List<Identifier> identifiers = wardIdentifiers(request);
         Map<String, OrganizationType> types = organizationTypeService.getAllOrganizationTypes().stream()
                 .collect(Collectors.toMap(OrganizationType::getId, t -> t, (a, b) -> a));
         Map<String, String> before = snapshot(ward, types);
@@ -1262,6 +1496,9 @@ public class LocationsServiceImpl implements LocationsService {
         ward.setContactName(trimTo(request.contactName(), 100));
         ward.setPhone(trimTo(request.phone(), 20));
         ward.setEmail(trimTo(request.email(), 255));
+        if (request.reportEmails() != null) {
+            ward.setReportEmail(ReportEmails.join(request.reportEmails()));
+        }
         ward.setGpsLatitude(request.gpsLatitude());
         ward.setGpsLongitude(request.gpsLongitude());
         ward.setOrganization(parent);

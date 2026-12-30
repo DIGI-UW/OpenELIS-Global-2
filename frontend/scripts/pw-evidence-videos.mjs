@@ -22,8 +22,12 @@ import path from "node:path";
 const LANES = ["@astm", "@hl7", "@file"];
 const STAGES = ["@admin", "@setup", "@results", "@exceptions"];
 const PROJECT = "harness-demo-video";
+// A stretch with no change on screen for this long is a wait, not a pause to read.
+const STILL_STRETCH_SECONDS = 4.5;
 // Seconds of every still stretch that stay, so the caption over it can be read.
 const KEEP_STILL_SECONDS = 3.5;
+// Of 255: how far the most-changed pixel moves between two frames that differ on screen.
+const CHANGED_PIXEL = 128;
 
 function parseArgs(argv) {
   const out = {
@@ -98,36 +102,58 @@ function ffprobeSeconds(file) {
   return Number(out.trim());
 }
 
-/** Intervals in which no frame changes; Playwright repeats the last frame while nothing paints. */
+/**
+ * Intervals of STILL_STRETCH_SECONDS or more in which nothing on screen changes.
+ * Playwright repeats the last frame while nothing paints, and the encoder's
+ * periodic refresh of a repeated frame shifts every pixel a little. A frame
+ * therefore counts as changed only when some pixel moves a lot, which also
+ * holds for a change as small as a ticked box or a moving pointer.
+ */
 function stillStretches(video) {
   const run = spawnSync(
     "ffmpeg",
     [
       "-hide_banner",
+      "-loglevel",
+      "error",
       "-i",
       video,
       "-vf",
-      "fps=25,freezedetect=n=-42dB:d=4.5",
+      "fps=25,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YMAX:file=-",
       "-map",
       "0:v",
       "-f",
       "null",
       "-",
     ],
-    { encoding: "utf8" },
+    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
   if (run.status !== 0) throw new Error(run.stderr);
   const stretches = [];
+  const close = (begin, end) => {
+    if (begin !== null && end - begin >= STILL_STRETCH_SECONDS)
+      stretches.push([begin, end]);
+  };
   let begin = null;
-  for (const line of run.stderr.split("\n")) {
-    if (line.includes("freeze_start:")) {
-      begin = Number(line.slice(line.lastIndexOf(":") + 1));
-    } else if (line.includes("freeze_end:") && begin !== null) {
-      stretches.push([begin, Number(line.slice(line.lastIndexOf(":") + 1))]);
+  let previous = 0;
+  let time = 0;
+  for (const line of run.stdout.split("\n")) {
+    const at = line.match(/pts_time:([\d.]+)/);
+    if (at) {
+      time = Number(at[1]);
+      continue;
+    }
+    const moved = line.match(/YMAX=([\d.]+)/);
+    if (!moved) continue;
+    if (Number(moved[1]) < CHANGED_PIXEL) {
+      if (begin === null) begin = previous;
+    } else {
+      close(begin, previous);
       begin = null;
     }
+    previous = time;
   }
-  if (begin !== null) stretches.push([begin, ffprobeSeconds(video)]);
+  close(begin, previous);
   return stretches;
 }
 

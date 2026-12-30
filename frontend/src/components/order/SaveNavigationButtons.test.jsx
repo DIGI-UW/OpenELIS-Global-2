@@ -184,7 +184,10 @@ describe("SaveNavigationButtons on the environmental and vector lanes", () => {
     await user.click(screen.getByRole("button", { name: "Save & Next" }));
     expect(onSave).toHaveBeenCalledTimes(2);
     expect(push).toHaveBeenCalledWith(
-      "/order/vector/label?order=DEV01260000000000100",
+      expect.objectContaining({
+        pathname: "/order/vector/label",
+        search: "?order=DEV01260000000000100",
+      }),
     );
   });
 
@@ -243,5 +246,45 @@ describe("Discard", () => {
 
     expect(orderContextValue.loadOrder).not.toHaveBeenCalled();
     expect(orderContextValue.resetOrder).not.toHaveBeenCalled();
+  });
+});
+
+// An order is saved only at the end of Enter Order, so Back from the next step
+// carried no lab number and Enter Order emptied the form as a new order.
+describe("Back", () => {
+  it("returns to Enter Order with the unsaved order it holds", async () => {
+    const saved = {
+      labNumber: orderContextValue.labNumber,
+      orderId: orderContextValue.orderId,
+    };
+    orderContextValue.labNumber = null;
+    orderContextValue.orderId = null;
+    orderContextValue.orderSession = "order-in-progress";
+    location.pathname = "/order/clinical/collect";
+    renderButtons({ currentStep: 1, onSave: vi.fn() });
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
+
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/order/clinical/enter",
+      search: "",
+      state: { orderSession: "order-in-progress" },
+    });
+    Object.assign(orderContextValue, saved, { orderSession: undefined });
+  });
+
+  it("names a saved order in the address", async () => {
+    orderContextValue.orderSession = "order-in-progress";
+    location.pathname = "/order/clinical/collect";
+    renderButtons({ currentStep: 1, onSave: vi.fn() });
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Back" }));
+
+    expect(push).toHaveBeenCalledWith({
+      pathname: "/order/clinical/enter",
+      search: "?order=DEV01260000000000100",
+      state: { orderSession: "order-in-progress" },
+    });
+    orderContextValue.orderSession = undefined;
   });
 });

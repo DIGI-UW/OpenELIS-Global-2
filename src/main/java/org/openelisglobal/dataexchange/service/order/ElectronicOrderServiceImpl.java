@@ -127,25 +127,8 @@ public class ElectronicOrderServiceImpl extends AuditableBaseObjectServiceImpl<E
     public List<ElectronicOrder> searchForElectronicOrders(ElectronicOrderViewForm form) {
         switch (form.getSearchType()) {
         case IDENTIFIER:
-            IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
-            Bundle searchBundle = fhirClient.search().forResource(ServiceRequest.class)
-                    .where(ServiceRequest.IDENTIFIER.exactly().code(form.getSearchValue())).returnBundle(Bundle.class)
-                    .execute();
-
-            List<String> identifierValues = new ArrayList<>(searchBundle.getEntry().size() + 1);
-            identifierValues.add(form.getSearchValue());
-            for (BundleEntryComponent bundleEntry : searchBundle.getEntry()) {
-                if (bundleEntry.hasResource()
-                        && ResourceType.ServiceRequest.equals(bundleEntry.getResource().getResourceType())) {
-                    identifierValues.add(bundleEntry.getResource().getIdElement().getIdPart());
-                }
-            }
-            String nameValue = form.getSearchValue();
-
-            List<ElectronicOrder> eOrders = baseObjectDAO.getAllElectronicOrdersMatchingAnyValue(identifierValues,
-                    nameValue, SortOrder.LAST_UPDATED_ASC);
-
-            return eOrders;
+            return baseObjectDAO.getAllElectronicOrdersMatchingAnyValue(identifierValues(form.getSearchValue()),
+                    form.getSearchValue(), SortOrder.LAST_UPDATED_ASC);
         case DATE_STATUS:
             String startDate = form.getStartDate();
             String endDate = form.getEndDate();
@@ -166,30 +149,38 @@ public class ElectronicOrderServiceImpl extends AuditableBaseObjectServiceImpl<E
         }
     }
 
+    /**
+     * The values an identifier search matches against the electronic orders'
+     * external ids: the typed value, and the ids of the FHIR store's service
+     * requests carrying it as an identifier. An installation without a FHIR store
+     * (a light one leaves {@code org.openelisglobal.fhirstore.uri} empty) matches
+     * the typed value alone.
+     */
+    private List<String> identifierValues(String searchValue) {
+        List<String> identifierValues = new ArrayList<>();
+        identifierValues.add(searchValue);
+        if (GenericValidator.isBlankOrNull(fhirConfig.getLocalFhirStorePath())) {
+            return identifierValues;
+        }
+        IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
+        Bundle searchBundle = fhirClient.search().forResource(ServiceRequest.class)
+                .where(ServiceRequest.IDENTIFIER.exactly().code(searchValue)).returnBundle(Bundle.class).execute();
+        for (BundleEntryComponent bundleEntry : searchBundle.getEntry()) {
+            if (bundleEntry.hasResource()
+                    && ResourceType.ServiceRequest.equals(bundleEntry.getResource().getResourceType())) {
+                identifierValues.add(bundleEntry.getResource().getIdElement().getIdPart());
+            }
+        }
+        return identifierValues;
+    }
+
     @Override
     @Transactional(readOnly = true)
     public List<ElectronicOrder> searchForStudyElectronicOrders(ElectronicOrderViewForm form) {
         switch (form.getSearchType()) {
         case IDENTIFIER:
-            IGenericClient fhirClient = fhirUtil.getFhirClient(fhirConfig.getLocalFhirStorePath());
-            Bundle searchBundle = fhirClient.search().forResource(ServiceRequest.class)
-                    .where(ServiceRequest.IDENTIFIER.exactly().code(form.getSearchValue())).returnBundle(Bundle.class)
-                    .execute();
-
-            List<String> identifierValues = new ArrayList<>(searchBundle.getEntry().size() + 1);
-            identifierValues.add(form.getSearchValue());
-            for (BundleEntryComponent bundleEntry : searchBundle.getEntry()) {
-                if (bundleEntry.hasResource()
-                        && ResourceType.ServiceRequest.equals(bundleEntry.getResource().getResourceType())) {
-                    identifierValues.add(bundleEntry.getResource().getIdElement().getIdPart());
-                }
-            }
-            String nameValue = form.getSearchValue();
-
-            List<ElectronicOrder> eOrders = baseObjectDAO.getAllElectronicOrdersMatchingAnyValue(identifierValues,
-                    nameValue, SortOrder.LAST_UPDATED_ASC);
-
-            return eOrders;
+            return baseObjectDAO.getAllElectronicOrdersMatchingAnyValue(identifierValues(form.getSearchValue()),
+                    form.getSearchValue(), SortOrder.LAST_UPDATED_ASC);
         case DATE_STATUS:
             String startDate = form.getStartDate();
             String endDate = form.getEndDate();

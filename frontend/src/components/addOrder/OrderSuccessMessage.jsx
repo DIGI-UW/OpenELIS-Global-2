@@ -3,7 +3,7 @@ import { Button, Row, Stack } from "@carbon/react";
 import { Checkmark, CheckmarkFilled } from "@carbon/icons-react";
 import config from "../../config.json";
 import { createSampleOrderFormValues } from "../formModel/innitialValues/OrderEntryFormValues";
-import { sampleObject } from "./Index";
+import { sampleObject } from "./sampleObject";
 import { FormattedMessage, useIntl } from "react-intl";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
 import { NotificationContext } from "../layout/Layout";

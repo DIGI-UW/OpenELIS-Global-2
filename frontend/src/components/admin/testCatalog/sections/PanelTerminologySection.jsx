@@ -251,7 +251,12 @@ const PanelTerminologySection = ({ panel, onSaved }) => {
           title={intl.formatMessage({ id: "label.panel.terminology.empty" })}
         />
       ) : (
-        <Table size="lg" aria-label="panel-terminology">
+        <Table
+          size="lg"
+          aria-label={intl.formatMessage({
+            id: "label.panel.section.terminology",
+          })}
+        >
           <TableHead>
             <TableRow>
               <TableHeader>

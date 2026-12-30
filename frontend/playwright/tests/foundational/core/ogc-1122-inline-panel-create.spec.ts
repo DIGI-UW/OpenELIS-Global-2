@@ -27,7 +27,7 @@ test.describe("OGC-1122 inline panel create", () => {
     });
     const section = page.getByTestId("panels-section");
     await expect(section).toBeVisible({ timeout: NAV_TIMEOUT });
-    const memberships = page.getByRole("table", { name: "panel-memberships" });
+    const memberships = page.getByTestId("panels-section").getByRole("table");
 
     await page.locator("#new-panel-name").fill(name);
     // The new panel is switched on once this test is its member; listen first.
@@ -59,7 +59,8 @@ test.describe("OGC-1122 inline panel create", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(
       page
-        .getByRole("table", { name: "panel-memberships" })
+        .getByTestId("panels-section")
+        .getByRole("table")
         .getByRole("row", { name: new RegExp(name) }),
     ).toBeVisible({ timeout: NAV_TIMEOUT });
 
@@ -89,7 +90,8 @@ test.describe("OGC-1122 inline panel create", () => {
     );
     expect(deactivated.status(), "deactivate the new panel").toBe(200);
     const row = page
-      .getByRole("table", { name: "panel-memberships" })
+      .getByTestId("panels-section")
+      .getByRole("table")
       .getByRole("row", { name: new RegExp(name) });
     await row.getByRole("button", { name: /remove from panel/i }).click();
     // Removal asks for confirmation first (FR-44).
@@ -103,7 +105,8 @@ test.describe("OGC-1122 inline panel create", () => {
       .click();
     await expect(
       page
-        .getByRole("table", { name: "panel-memberships" })
+        .getByTestId("panels-section")
+        .getByRole("table")
         .getByRole("row", { name: new RegExp(name) }),
     ).toHaveCount(0, { timeout: UI_TIMEOUT });
   });

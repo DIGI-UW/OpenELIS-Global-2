@@ -28,6 +28,7 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.result.action.util.ResultsLoadUtility;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
@@ -104,6 +105,22 @@ public class AccessionValidationComponentSelectionsTest extends BaseWebContextSe
 
         assertEquals(Map.of("Appearance(Swab) — Colour", "{\"1\":\"9301,9303\"}", "Appearance(Swab) — Size",
                 "{\"1\":\"9302\"}"), selectionsByRow);
+    }
+
+    /**
+     * OGC-1239: Validation offered a test's answers newest row first, while Results
+     * Entry offers them in the order the Test Catalog sets, so the same answers
+     * read in a different order on the two screens.
+     */
+    @Test
+    public void validationOffersEachPartsAnswersInTheirConfiguredOrder() {
+        Map<String, List<String>> answersByRow = validationUtility
+                .getValidationAnalysisBySample(sampleService.getSampleByAccessionNumber(ACCESSION)).stream()
+                .collect(Collectors.toMap(AnalysisItem::getTestName,
+                        row -> row.getDictionaryResults().stream().map(IdValuePair::getId).toList()));
+
+        assertEquals(Map.of("Appearance(Swab) — Colour", List.of("0", "9301", "9303"), "Appearance(Swab) — Size",
+                List.of("0", "9302", "9304")), answersByRow);
     }
 
     @Test
