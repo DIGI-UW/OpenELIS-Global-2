@@ -9,7 +9,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.AppTestConfig;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.IsolatedDatabase;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.reports.vectorsurveillance.VectorSurveillanceRestControllerIntegrationTest;
@@ -20,13 +22,17 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 
 @Transactional
-@ContextConfiguration(classes = VectorSurveillanceRestControllerIntegrationTest.TestConfig.class)
+@ContextConfiguration(inheritLocations = false, classes = { AppTestConfig.class,
+        VectorSurveillanceRestControllerIntegrationTest.TestConfig.class })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@IsolatedDatabase
 public class ManualEntryRestControllerIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final String SUBMIT = "/rest/reports/vector-surveillance/manual-entry/submit";

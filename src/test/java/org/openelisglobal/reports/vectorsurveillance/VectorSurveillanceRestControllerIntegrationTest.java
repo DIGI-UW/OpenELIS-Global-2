@@ -6,28 +6,53 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.annotation.PreDestroy;
 import org.junit.Before;
 import org.junit.Test;
+import org.openelisglobal.AppTestConfig;
+import org.openelisglobal.BaseTestConfig;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.IsolatedDatabase;
 import org.openelisglobal.interceptor.ModuleAuthenticationInterceptor;
 import org.openelisglobal.testsupport.SliceSecurityConfig;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.handler.MappedInterceptor;
+import org.testcontainers.containers.PostgreSQLContainer;
 
 @Transactional
-@ContextConfiguration(classes = VectorSurveillanceRestControllerIntegrationTest.TestConfig.class)
+@ContextConfiguration(inheritLocations = false, classes = { AppTestConfig.class,
+        VectorSurveillanceRestControllerIntegrationTest.TestConfig.class })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@IsolatedDatabase
 public class VectorSurveillanceRestControllerIntegrationTest extends BaseWebContextSensitiveTest {
 
     private static final String INDICES = "/rest/reports/vector-surveillance/indices";
 
+    /**
+     * Adds the module interceptor to the test context. The context starts against
+     * its own freshly seeded database.
+     */
     @Configuration
     @Import({ SliceSecurityConfig.class, ModuleAuthenticationInterceptor.class })
-    public static class TestConfig {
+    public static class TestConfig extends BaseTestConfig {
+        private final PostgreSQLContainer<?> database = new PostgreSQLContainer<>("postgres:14.4");
+
+        @Override
+        protected PostgreSQLContainer<?> databaseContainer() {
+            return database;
+        }
+
+        @PreDestroy
+        public void stopDatabase() {
+            database.stop();
+        }
+
         @Bean
         MappedInterceptor vectorModuleInterceptor(ModuleAuthenticationInterceptor interceptor) {
             return new MappedInterceptor(new String[] { "/rest/reports/vector-surveillance/**",
