@@ -62,6 +62,8 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
         EQ, LIKE, IN
     }
 
+    private static final char LIKE_ESCAPE_CHARACTER = '\\';
+
     private final Class<T> classType;
 
     @PersistenceContext
@@ -699,10 +701,10 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
                 if (pathToProperty.getJavaType().isEnum() || pathToProperty.getJavaType() == URI.class) {
                     // For enum and URI properties, cast to string for LIKE comparison
                     predicate = criteriaBuilder.like(criteriaBuilder.lower(pathToProperty.as(String.class)),
-                            "%" + ((String) propertyValue).toLowerCase() + "%");
+                            containsPattern((String) propertyValue), LIKE_ESCAPE_CHARACTER);
                 } else {
                     predicate = criteriaBuilder.like(criteriaBuilder.lower(pathToProperty),
-                            "%" + ((String) propertyValue).toLowerCase() + "%");
+                            containsPattern((String) propertyValue), LIKE_ESCAPE_CHARACTER);
                 }
                 break;
             case IN:
@@ -1032,5 +1034,15 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
         } catch (URISyntaxException e) {
             throw new IllegalArgumentException("Invalid URI: " + value, e);
         }
+    }
+
+    /**
+     * The LIKE pattern that finds the value anywhere in the text. The value's own
+     * \, % and _ are escaped so they are searched for instead of acting as
+     * wildcards.
+     */
+    private static String containsPattern(String value) {
+        String escaped = value.toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 }
