@@ -2526,7 +2526,7 @@ Copy permissions
 6. Select the checkboxes for the global roles that can be performed using the
    account.
 
-Note: The available **Global Role**s are: GLobal Administrator (Access to all
+Note: The available **Global Role**s are: Global Administrator (Access to all
 Admin Functions) Audit Trail (Access to all Audit Trail) ,User Account
 Administrator (has access to all the user account administration features ,but
 not any other admin functions).

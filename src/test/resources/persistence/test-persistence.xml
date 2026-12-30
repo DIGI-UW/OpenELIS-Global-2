@@ -32,6 +32,7 @@
         <class>org.openelisglobal.testreflex.action.bean.ReflexRule</class>
         <class>org.openelisglobal.testreflex.valueholder.TestReflex</class>
         <class>org.openelisglobal.testmethod.valueholder.TestMethod</class>
+        <class>org.openelisglobal.testmethod.valueholder.TestMethodRange</class>
         <class>org.openelisglobal.testresultcomponent.valueholder.TestResultComponent</class>
         <class>org.openelisglobal.testresultinterpretation.valueholder.TestResultInterpretation</class>
         <class>org.openelisglobal.testactivation.valueholder.TestActivationAcknowledgment</class>
@@ -136,6 +137,7 @@
         <class>org.openelisglobal.program.valueholder.pathology.PathologyConclusion</class>
         <class>org.openelisglobal.program.valueholder.pathology.PathologyBlock</class>
         <class>org.openelisglobal.program.valueholder.pathology.PathologyStageEvent</class>
+        <class>org.openelisglobal.program.valueholder.pathology.PathologyConsultation</class>
 
         <!-- Sample Storage Management entities (001-sample-storage) - annotation-based -->
         <class>org.openelisglobal.storage.valueholder.StorageRoom</class>
@@ -373,6 +375,18 @@
         <!-- CityStateZip entity (migrated from HBM to JPA annotations) -->
         <class>org.openelisglobal.citystatezip.valueholder.CityStateZip</class>
 
+        <!-- Label entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.label.valueholder.Label</class>
+
+        <!-- County entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.county.valueholder.County</class>
+
+        <!-- Address entities (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.address.valueholder.AddressPart</class>
+        <class>org.openelisglobal.address.valueholder.OrganizationAddress</class>
+
+        <!-- Barcode entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.barcode.valueholder.BarcodeLabelInfo</class>
 
         <!-- SourceOfSample entity (migrated from HBM to JPA annotations) -->
         <class>org.openelisglobal.sourceofsample.valueholder.SourceOfSample</class>

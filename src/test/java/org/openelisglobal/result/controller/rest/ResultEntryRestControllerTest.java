@@ -58,6 +58,7 @@ import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.referral.fhir.service.FhirReferralServiceImpl;
 import org.openelisglobal.referral.service.ReferralService;
+import org.openelisglobal.result.action.util.ResultsPaging;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.service.RunQcService;
@@ -2189,7 +2190,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         String caseId = releasedCaseLinkedTo("1");
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
         try {
@@ -2227,7 +2228,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
         String caseId = caseLinkedTo("1", MicroCaseRole.CULTURE, "NOT_READY");
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
         try {
@@ -2274,7 +2275,7 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     public void bulkSave_goesAheadWhenTheReadOfPriorityResultsFails() throws Exception {
         List<List<TestResultItem>> pages = new ArrayList<>();
         pages.add(new ArrayList<>(List.of(new TestResultItem())));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, pages);
         String single = saveBody("1", "3", "1", "90.0", currentToken("1"));
         String item = single.substring("{\"testResult\":".length(), single.length() - 1);
 
@@ -2374,6 +2375,14 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
     private void removeCase(String caseId) {
         jdbc.update("DELETE FROM clinlims.micro_case_analysis WHERE case_id = ?", caseId);
         jdbc.update("DELETE FROM clinlims.micro_case WHERE id = ?", caseId);
+    }
+
+    @Test
+    public void save_unknownAnalysisReturnsNotFound() throws Exception {
+        String before = resultService.get("3").getValue();
+        mockMvc.perform(post("/rest/results-entry/analysis/999999/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("999999", "3", "1", "90.0", null)).session(session)).andExpect(status().isNotFound());
+        assertEquals(before, resultService.get("3").getValue());
     }
 
     @Test
