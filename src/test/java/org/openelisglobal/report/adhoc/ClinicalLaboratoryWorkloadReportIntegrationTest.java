@@ -4,18 +4,32 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
-import org.openelisglobal.reports.dataexport.service.ReportingException;
+import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.userrole.valueholder.LabUnitRoleMap;
+import org.openelisglobal.userrole.valueholder.UserLabUnitRoles;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+@Transactional
 public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebContextSensitiveTest {
 
     @Autowired
@@ -25,22 +39,37 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
     @Autowired
     private ReportingQueryExecutor executor;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    private RequestAttributes previousRequestAttributes;
+
     @Before
     public void setUpReportFixture() throws Exception {
         executeDataSetWithStateManagement("testdata/reporting-sample-testing.xml");
+        previousRequestAttributes = RequestContextHolder.getRequestAttributes();
+
+        LabUnitRoleMap sectionRole = new LabUnitRoleMap();
+        sectionRole.setLabUnit("1");
+        sectionRole.setRoles(Set.of("5"));
+        UserLabUnitRoles readerRoles = new UserLabUnitRoles();
+        readerRoles.setId(2);
+        readerRoles.setLabUnitRoleMap(Set.of(sectionRole));
+        entityManager.persist(readerRoles);
+        entityManager.flush();
     }
 
     @After
     public void clearSecurityContext() {
         SecurityContextHolder.clearContext();
+        RequestContextHolder.setRequestAttributes(previousRequestAttributes);
     }
 
     @Test
     public void executesWorkloadAggregationAgainstPostgreSQL() {
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
 
-        ReportingResult result = reportService
-                .execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null));
+        ReportingResult result = reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16)));
 
         assertEquals(3, result.columns().size());
         assertEquals(2, result.rows().size());
@@ -55,9 +84,8 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
 
         ReportingResult filtered = reportService
-                .execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 15), null));
-        ReportingResult empty = reportService
-                .execute(request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31), null));
+                .execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 15)));
+        ReportingResult empty = reportService.execute(request(LocalDate.of(2024, 1, 1), LocalDate.of(2024, 1, 31)));
 
         assertEquals(1, filtered.rows().size());
         assertTrue(empty.rows().isEmpty());
@@ -67,9 +95,9 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
     public void supportsFieldSubsetsAndReturnsTotalMatchingRows() {
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
         ReportingQueryRequest subsetRequest = new ReportingQueryRequest(List.of("laboratory", "numberOfTests"),
-                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null, 0, 100);
+                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), 0, 100);
         ReportingQueryRequest pagedRequest = new ReportingQueryRequest(List.of("laboratory", "test", "numberOfTests"),
-                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null, 1, 1);
+                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), 1, 1);
 
         ReportingResult subset = reportService.execute(subsetRequest);
         ReportingResult page = reportService.execute(pagedRequest);
@@ -95,7 +123,7 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
                 List.of(), List.of("testSection.testSectionName"),
                 List.of(new ReportingOrderDefinition("testSection.testSectionName", ReportingSortDirection.ASC)), 0,
                 100);
-        ReportingQueryRequest ignoredRequest = request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null);
+        ReportingQueryRequest ignoredRequest = request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16));
 
         ReportingResult rootOnlyResult = executor.execute(planner.plan(rootOnly), ignoredRequest);
         ReportingResult differentPathResult = executor.execute(planner.plan(differentPath), ignoredRequest);
@@ -113,7 +141,7 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
     public void rejectsInvalidFields() {
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
         ReportingQueryRequest request = new ReportingQueryRequest(List.of("laboratory", "unknown", "numberOfTests"),
-                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null, 0, 100);
+                LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), 0, 100);
 
         try {
             reportService.execute(request);
@@ -124,15 +152,24 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
     }
 
     @Test
-    public void unauthorizedLaboratoryScopeIsRejected() {
+    public void reportReaderWithoutAssignedSectionsSeesNoRows() {
+        authenticate("unassigned-reader");
+
+        ReportingResult result = reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16)));
+
+        assertTrue(result.rows().isEmpty());
+    }
+
+    @Test
+    public void reportReaderSeesOnlySectionsAssignedToAuthenticatedSystemUser() {
         authenticate("report-reader");
 
-        try {
-            reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), "2"));
-            fail("Expected unauthorized laboratory scope to be rejected");
-        } catch (ReportingException expected) {
-            assertEquals(403, expected.status());
-        }
+        ReportingResult result = reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16)));
+
+        assertEquals(1, result.rows().size());
+        assertEquals("TB", result.rows().get(0).get("laboratory"));
+        assertEquals("Complete Blood Count", result.rows().get(0).get("test"));
+        assertEquals(Long.valueOf(1), result.rows().get(0).get("numberOfTests"));
     }
 
     @Test
@@ -140,21 +177,28 @@ public class ClinicalLaboratoryWorkloadReportIntegrationTest extends BaseWebCont
         authenticate("report-admin", "ROLE_GLOBAL_ADMIN");
         Integer before = jdbcTemplate.queryForObject("select count(*) from clinlims.analysis", Integer.class);
 
-        reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16), null));
+        reportService.execute(request(LocalDate.of(2023, 11, 15), LocalDate.of(2023, 11, 16)));
 
         Integer after = jdbcTemplate.queryForObject("select count(*) from clinlims.analysis", Integer.class);
         assertEquals(before, after);
     }
 
-    private ReportingQueryRequest request(LocalDate start, LocalDate end, String laboratoryId) {
-        return new ReportingQueryRequest(List.of("laboratory", "test", "numberOfTests"), start, end, laboratoryId, 0,
-                100);
+    private ReportingQueryRequest request(LocalDate start, LocalDate end) {
+        return new ReportingQueryRequest(List.of("laboratory", "test", "numberOfTests"), start, end, 0, 100);
     }
 
     private void authenticate(String loginName, String... authorities) {
         List<SimpleGrantedAuthority> granted = java.util.Arrays.stream(authorities).map(SimpleGrantedAuthority::new)
                 .toList();
-        SecurityContextHolder.getContext()
-                .setAuthentication(new UsernamePasswordAuthenticationToken(loginName, "N/A", granted));
+        SecurityContext securityContext = SecurityContextHolder.createEmptyContext();
+        securityContext.setAuthentication(new UsernamePasswordAuthenticationToken(
+                User.withUsername(loginName).password("N/A").authorities(granted).build(), "N/A", granted));
+        SecurityContextHolder.setContext(securityContext);
+
+        MockHttpServletRequest servletRequest = new MockHttpServletRequest();
+        servletRequest.getSession().setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                securityContext);
+        servletRequest.getSession().setAttribute("userSessionData", new UserSessionData());
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(servletRequest));
     }
 }

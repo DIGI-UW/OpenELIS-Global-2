@@ -69,6 +69,7 @@ public class ReferralExportMappingIntegrationTest extends BaseWebContextSensitiv
     @Before
     public void fixture() throws Exception {
         executeDataSetWithStateManagement("testdata/reporting-sample-testing.xml");
+        authenticateAs("report-admin");
         previousRequest = RequestContextHolder.getRequestAttributes();
         var request = new MockHttpServletRequest();
         var security = SecurityContextHolder.createEmptyContext();

@@ -46,12 +46,6 @@ public class ClinicalLaboratoryWorkloadReportService {
             authorizedLaboratories = sections.stream().map(IdValuePair::getId).collect(Collectors.toSet());
         }
 
-        if (request != null && request.laboratoryId() != null && !request.laboratoryId().isBlank()) {
-            List<String> requested = List.of(request.laboratoryId());
-            reportingAccess.requireScope(owner, requested);
-            authorizedLaboratories = Set.of(request.laboratoryId());
-        }
-
         ReportingQueryDefinition definition = workloadDefinition(request, authorizedLaboratories);
         ReportingQueryPlan plan = planner.plan(definition);
         return executor.execute(plan, request);
