@@ -137,7 +137,7 @@ public class MicroAstWorkspaceService {
                             : request.lotSelections.stream()
                                     .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
                                     .toList(),
-                    request.orderedAntibioticIds, actor);
+                    request.orderedAntibioticIds, request.performingLabId, request.referenceLabNumber, actor);
             case "invalidate" -> ast.invalidateAndRepeat(request.runId, request.reason, request.analyzerCardId, actor);
             case "cancel" -> ast.cancelRun(request.runId, request.reason, actor);
             case "entered-in-error" -> ast.markEnteredInError(request.readingId, request.reason, actor);

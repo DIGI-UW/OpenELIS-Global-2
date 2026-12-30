@@ -57,7 +57,7 @@ public interface MicroAstService {
 
     MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
             MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
-            String performedBy);
+            String performingLabId, String referenceLabNumber, String performedBy);
 
     MicroAstReading recordReading(String runId, String antibioticId, BigDecimal rawValue, String performedBy);
 

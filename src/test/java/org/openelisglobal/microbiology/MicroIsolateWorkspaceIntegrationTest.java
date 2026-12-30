@@ -582,7 +582,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var run = ast.getRunsForIsolate(id).getFirst();
         ast.reviewRun(run.getId(), validator);
         var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
-                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
         ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
         em.flush();
         em.clear();
@@ -617,7 +618,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         ast.reviewRun(run.getId(), validator);
         reportChoices.clear(id);
         var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
-                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
         ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
         ast.reviewRun(repeat.getId(), validator);
         em.flush();
@@ -1916,7 +1918,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var run = ast.getRunsForIsolate(id).getFirst();
         ast.reviewRun(run.getId(), validator);
         var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
-                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
         ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
 
         var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
@@ -1934,7 +1937,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         ast.reviewRun(run.getId(), validator);
         reportChoices.clear(id);
         var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
-                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), writer);
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
         ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
         ast.reviewRun(repeat.getId(), validator);
 

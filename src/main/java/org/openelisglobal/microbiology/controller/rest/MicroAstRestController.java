@@ -95,15 +95,16 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
             if (request.orderedAntibioticIds != null && !request.orderedAntibioticIds.isEmpty()) {
                 return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
                         MicroAstAttemptType.valueOf(request.attemptType), request.reason, technique(request.technique),
-                        List.of(), request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+                        List.of(), request.orderedAntibioticIds, null, null, authenticatedUserId(httpRequest))));
             }
             return ResponseEntity.ok(responses
                     .toRunForm(astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType),
                             request.reason, technique(request.technique), authenticatedUserId(httpRequest))));
         }
-        return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
-                MicroAstAttemptType.valueOf(request.attemptType), request.reason, technique(request.technique),
-                lotSelections(request.lotSelections), request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+        return ResponseEntity.ok(responses
+                .toRunForm(astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType),
+                        request.reason, technique(request.technique), lotSelections(request.lotSelections),
+                        request.orderedAntibioticIds, null, null, authenticatedUserId(httpRequest))));
     }
 
     @PostMapping("/runs/{runId}/readings")

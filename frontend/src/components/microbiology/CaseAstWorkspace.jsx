@@ -189,7 +189,7 @@ export default function CaseAstWorkspace({
       isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
-    if (action === "start" && !labs)
+    if (["start", "repeat", "retest"].includes(action) && !labs)
       service
         .getIsolateOptions(detail.id)
         .then((config) => setLabs(config.referralOrganizations || []))
@@ -225,7 +225,11 @@ export default function CaseAstWorkspace({
       interpretation: "",
       reason: "",
       note: "",
-      ...(action === "start" ? performingLab(isolate?.performingLab) : {}),
+      ...(action === "start"
+        ? performingLab(isolate?.performingLab)
+        : ["repeat", "retest"].includes(action)
+          ? performingLab(run)
+          : {}),
     });
   };
   const consumedEntry = useRef(null);
@@ -1224,6 +1228,12 @@ export default function CaseAstWorkspace({
                       />
                     ))}
                 </Select>
+                <PerformingLabFields
+                  id="case-repeat"
+                  labs={labs || []}
+                  value={draft}
+                  onChange={(lab) => setDraft({ ...draft, ...lab })}
+                />
                 {lotsFailed ? (
                   <InlineNotification
                     kind="error"

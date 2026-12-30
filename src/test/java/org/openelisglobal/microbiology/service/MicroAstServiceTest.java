@@ -367,7 +367,7 @@ public class MicroAstServiceTest {
                 .thenReturn(List.of(orderedAntibiotic("run-1", "abx-1", 1), orderedAntibiotic("run-1", "abx-2", 2)));
 
         MicroAstRun repeat = service.startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Confirm carbapenem",
-                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), "1");
+                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), null, null, "1");
 
         ArgumentCaptor<MicroAstRunAntibiotic> copied = ArgumentCaptor.forClass(MicroAstRunAntibiotic.class);
         verify(runAntibioticDAO).insert(copied.capture());
@@ -388,7 +388,7 @@ public class MicroAstServiceTest {
 
         try {
             service.startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Confirm carbapenem", MicroAstTechnique.VITEK_2,
-                    List.of(), List.of("abx-outside"), "1");
+                    List.of(), List.of("abx-outside"), null, null, "1");
             fail("Expected the scoped retest to reject an unordered antibiotic");
         } catch (MicroAstConflictException expected) {
             assertEquals("AST_REPEAT_ANTIBIOTIC_NOT_IN_SOURCE", expected.getMessage());

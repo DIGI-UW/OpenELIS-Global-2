@@ -801,6 +801,7 @@ it.each([
     const service = {
       getAstWorkspace: vi.fn().mockResolvedValue(workspace(status)),
       astAction: vi.fn().mockResolvedValue(workspace()),
+      getIsolateOptions: vi.fn().mockResolvedValue({}),
     };
     render(
       <IntlProvider locale="en" messages={messages}>
