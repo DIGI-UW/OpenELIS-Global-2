@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Switch } from "react-router-dom";
 import messages from "../../../languages/en.json";
 import BoxCreation from "../BoxCreation";
 import AddToBoxModal from "../AddToBoxModal";
+import { NotificationContext } from "../../layout/contexts";
 
 vi.mock("../../common/PageBreadCrumb", () => ({
   default: function MockBreadCrumb() {
@@ -277,5 +278,107 @@ describe("Add to Box hands the sample to Create Box", () => {
     expect(destinationField()).toHaveTextContent("Alpha Lab");
     expect(summaryValue("Destination")).toBe("Alpha Lab");
     expectNoLinkMessages();
+  });
+});
+
+describe("BoxCreation Save & Mark Ready to Send", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const renderWithNotifications = (addNotification) =>
+    render(
+      <NotificationContext.Provider
+        value={{
+          notifications: [],
+          addNotification,
+          removeNotification: () => {},
+        }}
+      >
+        <MemoryRouter
+          initialEntries={[
+            "/SampleShipment/create-box?facilityId=11&sampleItemId=101",
+          ]}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Switch>
+              <Route path="/SampleShipment/create-box">
+                <BoxCreation />
+              </Route>
+              <Route path="/SampleShipment/box/:id">
+                <div data-testid="box-details-route" />
+              </Route>
+            </Switch>
+          </IntlProvider>
+        </MemoryRouter>
+      </NotificationContext.Provider>,
+    );
+
+  test("shows error notification instead of success when marking box ready fails", async () => {
+    const addNotification = vi.fn();
+    const fetchMock = serve({
+      "/rest/shipping-box": () => jsonResponse({ id: 42 }, 201),
+      "/rest/box-sample/items": () => jsonResponse({ id: 1 }, 201),
+      "/rest/shipping-box/42/state?newState=READY_TO_SEND": () =>
+        jsonResponse({ error: "transition failed" }, 500),
+    });
+
+    renderWithNotifications(addNotification);
+    await settled(fetchMock);
+    await waitFor(() => expect(summaryValue("Samples Added")).toBe("1"));
+
+    const markReadyButton = screen.getByRole("button", {
+      name: /Save & Mark Ready to Send/,
+    });
+    expect(markReadyButton).toBeEnabled();
+    fireEvent.click(markReadyButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("box-details-route")).toBeInTheDocument();
+    });
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: messages["shipment.error.markReady"],
+      }),
+    );
+    expect(addNotification).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "success",
+      }),
+    );
+  });
+
+  test("shows success notification when marking box ready succeeds", async () => {
+    const addNotification = vi.fn();
+    const fetchMock = serve({
+      "/rest/shipping-box": () => jsonResponse({ id: 42 }, 201),
+      "/rest/box-sample/items": () => jsonResponse({ id: 1 }, 201),
+      "/rest/shipping-box/42/state?newState=READY_TO_SEND": () =>
+        jsonResponse({}, 200),
+    });
+
+    renderWithNotifications(addNotification);
+    await settled(fetchMock);
+    await waitFor(() => expect(summaryValue("Samples Added")).toBe("1"));
+
+    const markReadyButton = screen.getByRole("button", {
+      name: /Save & Mark Ready to Send/,
+    });
+    expect(markReadyButton).toBeEnabled();
+    fireEvent.click(markReadyButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("box-details-route")).toBeInTheDocument();
+    });
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "success",
+        message: messages["shipment.notification.boxReadyToSend"],
+      }),
+    );
   });
 });
