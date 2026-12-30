@@ -160,4 +160,22 @@ public class SampleItemServiceImpl extends AuditableBaseObjectServiceImpl<Sample
     public Optional<SampleItemQcProfile> getQcProfile(String sampleItemId) {
         return qcProfileDAO.findBySampleItemId(Integer.valueOf(sampleItemId));
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SampleItemQcProfile> getQcProfiles(List<String> sampleItemIds) {
+        return qcProfileDAO.findBySampleItemIds(integerIdsOf(sampleItemIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SampleItemQcProfile> getDuplicatesOf(List<String> parentSampleItemIds) {
+        return qcProfileDAO.findDuplicatesOf(integerIdsOf(parentSampleItemIds));
+    }
+
+    private static List<Integer> integerIdsOf(List<String> ids) {
+        return ids == null ? List.of()
+                : ids.stream().filter(id -> id != null && id.chars().allMatch(Character::isDigit) && !id.isEmpty())
+                        .map(Integer::valueOf).distinct().toList();
+    }
 }

@@ -1148,7 +1148,7 @@ public class ResultsValidationUtility {
 
     /**
      * "Entered by" when no bench signature exists (technician names switched off):
-     * the user the audit trail records as last writing the result.
+     * the user the audit trail records as last writing the result's value.
      */
     private String recordedByFromHistory(Result result) {
         if (GenericValidator.isBlankOrNull(result.getId())) {
@@ -1159,7 +1159,7 @@ public class ResultsValidationUtility {
         if (resultTable == null) {
             return "";
         }
-        String userId = ValidationSignals.lastWriterId(SpringContext.getBean(HistoryService.class)
+        String userId = ValidationSignals.lastValueWriterId(SpringContext.getBean(HistoryService.class)
                 .getHistoryByRefIdAndRefTableId(result.getId(), resultTable.getId()));
         if (userId == null) {
             return "";
