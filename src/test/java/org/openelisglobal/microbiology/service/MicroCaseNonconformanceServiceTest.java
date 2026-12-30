@@ -82,7 +82,7 @@ public class MicroCaseNonconformanceServiceTest {
         when(fixture.runDAO.get("run-1")).thenReturn(Optional.of(source));
         when(fixture.isolateDAO.get("iso-1")).thenReturn(Optional.of(isolate));
         when(fixture.astService.startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Specimen handling issue",
-                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), null, null, "17")).thenReturn(retest);
+                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), "17")).thenReturn(retest);
         MicroCaseNonconformanceRequestForm request = request("RETEST", "NONCONFORMANCE");
         request.sourceAstRunId = "run-1";
         request.astTechnique = MicroAstTechnique.VITEK_2.name();
@@ -92,7 +92,7 @@ public class MicroCaseNonconformanceServiceTest {
 
         assertEquals("run-2", result.createdAstRunId());
         verify(fixture.astService).startRepeatRun("run-1", MicroAstAttemptType.RETEST, "Specimen handling issue",
-                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), null, null, "17");
+                MicroAstTechnique.VITEK_2, List.of(), List.of("abx-2"), "17");
         verify(fixture.rejectionService, never()).reject(any(), any(), any());
     }
 

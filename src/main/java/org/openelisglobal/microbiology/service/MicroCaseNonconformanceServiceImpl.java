@@ -123,7 +123,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
                         : request.orderedAntibioticIds;
                 MicroAstRun retest = astService.startRepeatRun(request.sourceAstRunId, MicroAstAttemptType.RETEST,
                         request.description, MicroAstTechnique.valueOf(request.astTechnique), List.of(),
-                        orderedAntibioticIds, null, null, authenticatedUserId);
+                        orderedAntibioticIds, authenticatedUserId);
                 createdAstRunId = retest.getId();
             }
         }

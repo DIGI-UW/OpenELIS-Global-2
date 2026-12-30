@@ -322,8 +322,16 @@ public class MicroAstServiceImpl implements MicroAstService {
     @Transactional
     public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
             MicroAstTechnique technique, List<MicroLotSelection> lotSelections, String performedBy) {
-        return startRepeatRun(sourceRunId, attemptType, reason, technique, lotSelections, List.of(), null, null,
-                performedBy);
+        return startRepeatRun(sourceRunId, attemptType, reason, technique, lotSelections, List.of(), performedBy);
+    }
+
+    @Override
+    @Transactional
+    public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
+            MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
+            String performedBy) {
+        return startRepeatRun(sourceRunId, attemptType, reason, technique, lotSelections, orderedAntibioticIds, null,
+                null, performedBy);
     }
 
     @Override

@@ -274,7 +274,7 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
                 conflict(() -> ast.markNotTested(run.getId(), first, "CONTAMINATED", null, actor)));
 
         var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
-                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(cycloserine), null, null, actor);
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(cycloserine), actor);
         assertNull(orderedAgents.getByRunIdAndAntibioticId(repeat.getId(), cycloserine).orElseThrow()
                 .getNotTestedReason());
         ast.recordReading(repeat.getId(), cycloserine, new BigDecimal("16"), actor);
