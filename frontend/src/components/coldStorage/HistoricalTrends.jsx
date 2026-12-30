@@ -8,7 +8,7 @@ import "./HistoricalTrends.scss";
 import { fetchHistoricalReadings } from "./api";
 import { toDate } from "./shared/timeUtils";
 import { useIntl } from "react-intl";
-import { toLocalIsoDate } from "../utils/Utils";
+import { csvCell, toLocalIsoDate } from "../utils/Utils";
 import { labNow } from "../utils/labClock";
 
 const TIME_RANGE_OPTIONS = [
@@ -292,8 +292,8 @@ export default function HistoricalTrends({
     const rows = chartData.map((item) => [item.group, item.key, item.value]);
 
     const csvContent = [
-      headers.join(","),
-      ...rows.map((row) => row.join(",")),
+      headers.map(csvCell).join(","),
+      ...rows.map((row) => row.map(csvCell).join(",")),
     ].join("\n");
 
     // Create blob and download

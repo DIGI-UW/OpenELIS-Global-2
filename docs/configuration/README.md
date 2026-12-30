@@ -189,11 +189,14 @@ Reporting track concepts use the existing dictionary loader and
 `configuration/microbiology-reporting-tracks/default.csv`. This catalog has its
 own configuration domain so an unrelated dictionary catalog cannot hide it.
 `configuration/program-reporting-tracks/*.csv` assigns those configured tracks
-to existing Programs, after dictionary and questionnaire loading. Its columns
-are `programCode,reportingTrack` and an optional `showOnMicroCase`; a track must
-be an active entry in the `Reporting track` category. A blank track leaves the
-Program's track, and `showOnMicroCase` takes `true`, `false` or blank (left as
-it is). Unmatched Program codes are left alone. Imports follow the normal
+to Programs, after dictionary and questionnaire loading. Its columns are
+`programCode,reportingTrack` and the optional `showOnMicroCase`, `programName`
+and `domain`; a track must be an active entry in the `Reporting track` category.
+A blank track leaves the Program's track, and `showOnMicroCase` takes `true`,
+`false` or blank (left as it is). A code that matches no Program creates one
+when the row gives a `programName`, in its `domain` (`CLINICAL`, `ENVIRONMENTAL`
+or `VECTOR`, default `CLINICAL`); without a name the code is left alone. An
+existing Program keeps its name and domain. Imports follow the normal
 configuration checksum and reload behavior. Program administrators can also
 select the track in Program management.
 

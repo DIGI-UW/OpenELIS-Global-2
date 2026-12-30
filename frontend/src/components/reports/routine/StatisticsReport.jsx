@@ -18,11 +18,11 @@ import { labNow } from "../../utils/labClock";
 const timeFrames = [
   {
     id: "NORMAL_WORK_HOURS",
-    description: "Normal Work hours (reception time 9h-15h30)",
+    labelId: "select.timeFrame.normalHours",
   },
   {
     id: "OUT_OF_NORMAL_WORK_HOURS",
-    description: "Out of Normal Work Hours (15h31-8h59)",
+    labelId: "select.timeFrame.outOfHours",
   },
 ];
 
@@ -35,7 +35,7 @@ const StatisticsReport = () => {
   const [selectedTimeFrames, setSelectedTimeFrames] = useState([]);
   const [selectedYear, setSelectedYear] = useState({
     value: labNow().getFullYear(),
-    label: labNow().getFullYear(),
+    label: labNow().getFullYear().toString(),
   });
 
   const [, setLoading] = useState(false);
@@ -139,7 +139,7 @@ const StatisticsReport = () => {
                 </Section>
                 <div>
                   <Checkbox
-                    labelText="All"
+                    labelText={intl.formatMessage({ id: "label.all" })}
                     id="select-all-lab-units"
                     checked={selectedLabUnits.length === labUnits.length}
                     onChange={(event) =>
@@ -179,7 +179,7 @@ const StatisticsReport = () => {
                 </Section>
                 <div className="inlineDiv">
                   <Checkbox
-                    labelText="All"
+                    labelText={intl.formatMessage({ id: "label.all" })}
                     id="select-all-priorities"
                     checked={selectedPriorities.length === priorities.length}
                     onChange={(event) =>
@@ -223,7 +223,7 @@ const StatisticsReport = () => {
                 </Section>
                 <div>
                   <Checkbox
-                    labelText="All"
+                    labelText={intl.formatMessage({ id: "label.all" })}
                     id="select-all-time-frames"
                     checked={selectedTimeFrames.length === timeFrames.length}
                     onChange={(event) =>
@@ -234,10 +234,7 @@ const StatisticsReport = () => {
                     <Checkbox
                       key={frame.id}
                       id={frame.id}
-                      labelText={intl.formatMessage({
-                        id: frame.description,
-                        defaultMessage: frame.description,
-                      })}
+                      labelText={intl.formatMessage({ id: frame.labelId })}
                       checked={selectedTimeFrames.includes(frame.id)}
                       onChange={() => {
                         setSelectedTimeFrames((prev) => {
@@ -262,7 +259,7 @@ const StatisticsReport = () => {
                   </h5>
                 </Section>
               </Column>
-              <Column lg={2} md={2} sm={2}>
+              <Column lg={4} md={4} sm={4}>
                 <Dropdown
                   id="year-picker"
                   label="Select Year"
