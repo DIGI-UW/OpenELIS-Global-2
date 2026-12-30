@@ -290,6 +290,11 @@ public class MicroWhonetPersistenceIntegrationTest extends BaseWebContextSensiti
         organization.setMlsSentinelLabFlag("N");
         organization.setSysUserId(scenarioActor);
         organizationService.insert(organization);
+        var type = new org.openelisglobal.organization.valueholder.OrganizationType();
+        type.setId(organizationTypeId);
+        type.setName("referring " + organizationTypeId);
+        type.setLastupdatedFields();
+        entityManager.unwrap(org.hibernate.Session.class).replicate(type, org.hibernate.ReplicationMode.IGNORE);
         organizationService.linkOrganizationAndType(organization, organizationTypeId);
         var requester = new SampleRequester();
         requester.setSampleId(Long.parseLong(sampleId));
