@@ -48,6 +48,23 @@ async function openUserPanel(page: import("@playwright/test").Page) {
 }
 
 /**
+ * A language switch remounts the app, which closes the user panel, and the
+ * language label lives inside it. Open the panel again before looking, and
+ * retry because the remount can land after the first look.
+ */
+async function expectLocaleLabel(
+  page: import("@playwright/test").Page,
+  label: string,
+) {
+  await expect(async () => {
+    await openUserPanel(page);
+    await expect(page.getByText(label, { exact: true })).toBeVisible({
+      timeout: 2_000,
+    });
+  }).toPass({ timeout: UI_TIMEOUT });
+}
+
+/**
  * Picks a language and waits for the server to take it as well. The switch
  * changes the signed-in session's language on the server, and that session is
  * the one every later spec in the shard uses: a switch still in flight when
@@ -57,6 +74,7 @@ async function switchLanguage(
   page: import("@playwright/test").Page,
   code: string,
 ) {
+  await openUserPanel(page);
   const answered = page.waitForResponse((response) =>
     response.url().includes(`/Home?lang=${code}`),
   );
@@ -88,35 +106,26 @@ test.describe("Locale bundles load on demand", () => {
     });
     const downloaded = recordBundles(page);
     await page.goto("/Dashboard", { waitUntil: "domcontentloaded" });
-    await openUserPanel(page);
 
     try {
       await switchLanguage(page, "fr");
-      await expect(page.getByText(FRENCH_LABEL, { exact: true })).toBeVisible({
-        timeout: UI_TIMEOUT,
-      });
+      await expectLocaleLabel(page, FRENCH_LABEL);
       expect(downloaded).toEqual(["fr"]);
       expect(await page.evaluate(() => localStorage.getItem("locale"))).toBe(
         "fr",
       );
 
       await switchLanguage(page, "en");
-      await expect(page.getByText(ENGLISH_LABEL, { exact: true })).toBeVisible({
-        timeout: UI_TIMEOUT,
-      });
+      await expectLocaleLabel(page, ENGLISH_LABEL);
 
       await switchLanguage(page, "fr");
-      await expect(page.getByText(FRENCH_LABEL, { exact: true })).toBeVisible({
-        timeout: UI_TIMEOUT,
-      });
+      await expectLocaleLabel(page, FRENCH_LABEL);
       expect(downloaded, "a bundle is downloaded once per page").toEqual([
         "fr",
       ]);
     } finally {
       await switchLanguage(page, "en");
-      await expect(page.getByText(ENGLISH_LABEL, { exact: true })).toBeVisible({
-        timeout: UI_TIMEOUT,
-      });
+      await expectLocaleLabel(page, ENGLISH_LABEL);
     }
   });
 
@@ -129,10 +138,7 @@ test.describe("Locale bundles load on demand", () => {
     const downloaded = recordBundles(page);
 
     await page.goto("/Dashboard", { waitUntil: "domcontentloaded" });
-    await openUserPanel(page);
-    await expect(page.getByText(FRENCH_LABEL, { exact: true })).toBeVisible({
-      timeout: UI_TIMEOUT,
-    });
+    await expectLocaleLabel(page, FRENCH_LABEL);
 
     expect(downloaded, "the base language only").toEqual(["fr"]);
   });
