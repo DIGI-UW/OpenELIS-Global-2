@@ -330,6 +330,15 @@ public class MicroAstServiceImpl implements MicroAstService {
     public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
             MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
             String performedBy) {
+        return startRepeatRun(sourceRunId, attemptType, reason, technique, lotSelections, orderedAntibioticIds, null,
+                null, performedBy);
+    }
+
+    @Override
+    @Transactional
+    public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
+            MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
+            String performingLabId, String referenceLabNumber, String performedBy) {
         MicroCaseServiceImpl.requireText(sourceRunId, "sourceRunId");
         if (attemptType == null || MicroAstAttemptType.ORIGINAL.equals(attemptType)) {
             throw new IllegalArgumentException("AST_REPEAT_OR_RETEST_REQUIRED");
@@ -338,6 +347,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         if (technique == null) {
             throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
         }
+        var lab = MicroPerformingLab.of(organizations, performingLabId, referenceLabNumber);
         MicroAstRun source = runDAO.get(sourceRunId)
                 .orElseThrow(() -> new IllegalArgumentException("AST source run not found"));
         if (!MicroAstRunStatus.REVIEWED.name().equals(source.getStatus())) {
@@ -375,11 +385,15 @@ public class MicroAstServiceImpl implements MicroAstService {
         run.setStatus(MicroAstRunStatus.IN_PROGRESS.name());
         run.setStartedAt(MicroCaseServiceImpl.now());
         run.setStartedBy(performedBy);
+        run.setPerformingLabId(lab.performingLabId());
+        run.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(run);
         snapshotRepeatOrder(source, run, scopedOrder);
+        var created = JSON.createObjectNode().put("astRunId", run.getId()).put("sourceRunId", source.getId());
+        if (lab.performingLabId() != null)
+            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy,
-                attemptType.name() + " AST run created",
-                "{\"astRunId\":\"" + run.getId() + "\",\"sourceRunId\":\"" + source.getId() + "\"}");
+                attemptType.name() + " AST run created", created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
                 lotSelections, performedBy);
         return run;
