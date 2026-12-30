@@ -70,8 +70,10 @@ public class OrderProgramsDashboardControllerSecurityTest extends SecuritySliceM
 
     @Test
     public void programSamplesList() throws Exception {
-        assertRoleAccess(get("/rest/programSamplesList").param("page", "1")
-                .sessionAttr(IActionConstants.RESULTS_SESSION_CACHE, List.of()), HttpStatus.OK, "RECEPTION", "ADMIN");
+        assertRoleAccess(
+                get("/rest/programSamplesList").param("page", "1")
+                        .sessionAttr(OrderProgramsDashboardPaging.ORDER_PROGRAMS_SESSION_CACHE, List.of()),
+                HttpStatus.OK, "RECEPTION", "ADMIN");
     }
 
     @Test

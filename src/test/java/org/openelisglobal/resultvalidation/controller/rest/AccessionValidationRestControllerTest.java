@@ -36,6 +36,7 @@ import org.openelisglobal.reports.service.DocumentTrackService;
 import org.openelisglobal.reports.service.DocumentTypeService;
 import org.openelisglobal.reports.valueholder.DocumentType;
 import org.openelisglobal.result.service.ResultEntryAcknowledgementService;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
 import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.role.service.RoleService;
@@ -156,7 +157,7 @@ public class AccessionValidationRestControllerTest {
         AnalysisItem item = new AnalysisItem();
         item.setAccessionNumber("ACC001");
         pages.add(new ArrayList<>(List.of(item)));
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, pages);
+        session.setAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE, pages);
 
         updater = mock(IResultUpdate.class);
         when(acknowledgementService.alertsForValidationItems(any())).thenReturn(Collections.emptyList());

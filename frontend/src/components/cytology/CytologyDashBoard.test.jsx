@@ -1,6 +1,7 @@
 import React from "react";
 import { vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
+import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
@@ -89,6 +90,39 @@ it("lists the stages by label in the status filter", async () => {
   ).map((o) => o.textContent);
   expect(options).toContain(messages["cytology.status.screening"]);
   expect(options).not.toContain("SCREENING");
+});
+
+it("preserves status option DOM identity when an earlier status is removed", async () => {
+  let statusCallback;
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    if (url.startsWith("/rest/displayList/CYTOLOGY_STATUS")) {
+      statusCallback = callback;
+      return callback(STATUS_LIST);
+    }
+    if (url.startsWith("/rest/cytology/dashboard/count")) {
+      return callback({ inProgress: 1, awaitingReview: 0, complete: 0 });
+    }
+    if (url.startsWith("/rest/cytology/dashboard?")) {
+      return callback({
+        items: [],
+        paging: { currentPage: "1", totalPages: "1" },
+      });
+    }
+    return callback([]);
+  });
+
+  const { container } = renderDashboard();
+  const select = container.querySelector("#statusFilter");
+  await waitFor(() =>
+    expect(select.querySelector('option[value="SCREENING"]')).not.toBeNull(),
+  );
+  const screeningOption = select.querySelector('option[value="SCREENING"]');
+
+  act(() => statusCallback(STATUS_LIST.slice(1)));
+
+  expect(select.querySelector('option[value="SCREENING"]')).toBe(
+    screeningOption,
+  );
 });
 
 describe("the loading spinner", () => {

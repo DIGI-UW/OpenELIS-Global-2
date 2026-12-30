@@ -64,7 +64,7 @@ public interface InventoryLotDAO extends BaseDAO<InventoryLot, Long> {
     /**
      * Get total current quantity for an inventory item across all lots
      */
-    Integer getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException;
+    Double getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException;
 
     /**
      * Get available stock per item ID, by the rule of
