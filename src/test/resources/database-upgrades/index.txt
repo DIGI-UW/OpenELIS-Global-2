@@ -12,3 +12,4 @@ pathology-slide-staining-qc
 pathology-request-bench-work
 pathology-review-notes
 pathology-consultation
+pathology-report-versions

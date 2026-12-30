@@ -61,6 +61,18 @@ public interface PathologySampleService extends BaseObjectService<PathologySampl
     String PATHOLOGY_CASE_SIGNED_OUT = "PATHOLOGY_CASE_SIGNED_OUT";
 
     /**
+     * Audit verb recorded when a signed-out case is reopened; the payload names the
+     * stage it went to, the reason and the final report it voided, if any.
+     */
+    String PATHOLOGY_CASE_REOPENED = "PATHOLOGY_CASE_REOPENED";
+
+    /**
+     * Audit verb recorded when a sign-out raises a critical result; the payload
+     * names the matching diagnoses and whether the pathologist flagged the case.
+     */
+    String PATHOLOGY_CRITICAL_RESULT_EMITTED = "PATHOLOGY_CRITICAL_RESULT_EMITTED";
+
+    /**
      * Audit verb recorded when the processor run is written at Processing, or the
      * coverslipping batch at Coverslipping; the payload names the stage.
      */
@@ -274,6 +286,17 @@ public interface PathologySampleService extends BaseObjectService<PathologySampl
      */
     PathologyStageEvent returnToPreviousStage(Integer pathologySampleId, PathologyStatus from, String reason,
             String sysUserId);
+
+    /**
+     * Reopens a signed-out case at the reading stage (S-8.3), voiding the final
+     * report in force and recording the reason.
+     *
+     * @param from the stage the caller saw the case at
+     * @return the event recording the case's entry onto the reading stage
+     * @throws PathologyStageConflictException when the case no longer stands at
+     *                                         {@code from}
+     */
+    PathologyStageEvent reopen(Integer pathologySampleId, PathologyStatus from, String reason, String sysUserId);
 
     /** Every stage the case entered, oldest first. */
     List<PathologyStageEvent> getStageEvents(Integer pathologySampleId);
