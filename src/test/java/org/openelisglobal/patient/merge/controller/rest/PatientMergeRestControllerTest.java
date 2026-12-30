@@ -275,4 +275,56 @@ public class PatientMergeRestControllerTest extends BaseWebContextSensitiveTest 
         String responseBody = result.getResponse().getContentAsString();
         assertTrue("Should indicate already merged", responseBody.contains("already merged"));
     }
+
+    @Test
+    public void executeMerge_SamePatient_Returns400() throws Exception {
+        PatientMergeRequestDTO request = new PatientMergeRequestDTO();
+        request.setPatient1Id(patient1.getId());
+        request.setPatient2Id(patient1.getId());
+        request.setPrimaryPatientId(patient1.getId());
+        request.setReason("Self merge attempt");
+        request.setConfirmed(true);
+
+        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    public void executeMerge_AlreadyMergedPatient_Returns400() throws Exception {
+        PatientMergeRequestDTO firstMerge = new PatientMergeRequestDTO();
+        firstMerge.setPatient1Id(patient1.getId());
+        firstMerge.setPatient2Id(patient2.getId());
+        firstMerge.setPrimaryPatientId(patient1.getId());
+        firstMerge.setReason("First merge");
+        firstMerge.setConfirmed(true);
+
+        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(firstMerge))).andExpect(status().isOk());
+
+        PatientMergeRequestDTO secondMerge = new PatientMergeRequestDTO();
+        secondMerge.setPatient1Id(patient2.getId());
+        secondMerge.setPatient2Id(patient1.getId());
+        secondMerge.setPrimaryPatientId(patient1.getId());
+        secondMerge.setReason("Second merge attempt");
+        secondMerge.setConfirmed(true);
+
+        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(secondMerge))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    public void executeMerge_UnmatchedPrimaryPatientId_Returns400() throws Exception {
+        PatientMergeRequestDTO request = new PatientMergeRequestDTO();
+        request.setPatient1Id(patient1.getId());
+        request.setPatient2Id(patient2.getId());
+        request.setPrimaryPatientId("999999");
+        request.setReason("Unmatched primary ID");
+        request.setConfirmed(true);
+
+        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+    }
 }
