@@ -458,9 +458,9 @@ function PathologyDashboard() {
                   text={intl.formatMessage({ id: "common.inProgress" })}
                   value="IN_PROGRESS"
                 />
-                {statuses.map((status, index) => (
+                {statuses.map((status) => (
                   <SelectItem
-                    key={index}
+                    key={status.id}
                     text={stageLabel(intl, status.id, status.value)}
                     value={status.id}
                   />
