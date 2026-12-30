@@ -1,4 +1,5 @@
 import React, { useContext, useState, useEffect } from "react";
+import type { ChangeEvent, MouseEvent } from "react";
 import {
   Heading,
   TextInput,
@@ -14,17 +15,21 @@ import {
   useInvalidateServerData,
   useServerData,
 } from "../../utils/useServerData";
-import { NotificationContext } from "../../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../../layout/contexts";
 import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
 import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
+import type { BreadcrumbEntry } from "../../common/PageBreadCrumb";
 
 const REPORTING_ENDPOINT = "/rest/ResultReportingConfiguration";
 
-let breadcrumbs = [
+const breadcrumbs: BreadcrumbEntry[] = [
   { label: "home.label", link: "/" },
   { label: "breadcrums.admin.managment", link: "/MasterListsPage" },
   {
@@ -33,20 +38,58 @@ let breadcrumbs = [
   },
 ];
 
+type ReportEnabledState = "enable" | "disable";
+
+interface ReportItem {
+  title: string;
+  enabled: string;
+  url?: string;
+  backlogSize?: string;
+  [key: string]: unknown;
+}
+
+interface IdValuePair {
+  id: string;
+  value: string;
+}
+
+interface ResultReportingFormFields {
+  cancelMethod?: string;
+  cancelAction?: string;
+  formMethod?: string;
+  formName?: string;
+}
+
+/** Response of GET /rest/ResultReportingConfiguration. */
+interface ResultReportingResponse extends ResultReportingFormFields {
+  reports?: ReportItem[];
+  hourList?: IdValuePair[];
+  minList?: IdValuePair[];
+}
+
+/** Body posted back to /rest/ResultReportingConfiguration. */
+type ResultReportingPayload = ResultReportingResponse;
+
 function ResultReportingConfiguration() {
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
+    useContext(NotificationContext) as NotificationContextValue;
 
   const intl = useIntl();
 
-  const [loading, setLoading] = useState(false);
-  const { data: reportsResp } = useServerData(REPORTING_ENDPOINT);
+  const [loading, setLoading] = useState<boolean>(false);
+  const { data: reportsResp } =
+    useServerData<ResultReportingResponse>(REPORTING_ENDPOINT);
   const invalidateServerData = useInvalidateServerData();
-  const [reportsRespPost, setReportsRespPost] = useState({});
-  const [saveButton, setSaveButton] = useState(true);
-  const [reportsShow, setReportsShow] = useState([]);
-  const [reportsShowMinList, setReportsShowMinList] = useState([]);
-  const [reportsShowHourList, setReportsShowHourList] = useState([]);
+  const [reportsRespPost, setReportsRespPost] =
+    useState<ResultReportingPayload>({});
+  const [saveButton, setSaveButton] = useState<boolean>(true);
+  const [reportsShow, setReportsShow] = useState<ReportItem[]>([]);
+  const [reportsShowMinList, setReportsShowMinList] = useState<IdValuePair[]>(
+    [],
+  );
+  const [reportsShowHourList, setReportsShowHourList] = useState<IdValuePair[]>(
+    [],
+  );
 
   useEffect(() => {
     if (
@@ -59,7 +102,7 @@ function ResultReportingConfiguration() {
       setReportsShowHourList(reportsResp.hourList);
       setReportsShowMinList(reportsResp.minList);
 
-      const postObject = {
+      const postObject: ResultReportingPayload = {
         cancelMethod: reportsResp.cancelMethod,
         cancelAction: reportsResp.cancelAction,
         formMethod: reportsResp.formMethod,
@@ -81,7 +124,7 @@ function ResultReportingConfiguration() {
     }));
   }, [reportsShow, reportsShowHourList, reportsShowMinList]);
 
-  async function displayStatus(res) {
+  async function displayStatus(res: unknown) {
     setNotificationVisible(true);
     if (res) {
       addNotification({
@@ -101,7 +144,7 @@ function ResultReportingConfiguration() {
     setLoading(false);
   }
 
-  function handleSubmit(event) {
+  function handleSubmit(event: MouseEvent<HTMLButtonElement>) {
     event.preventDefault();
     setLoading(true);
     postToOpenElisServerJsonResponse(
@@ -113,7 +156,7 @@ function ResultReportingConfiguration() {
     );
   }
 
-  const handleRadioChange = (index, value) => {
+  const handleRadioChange = (index: number, value: ReportEnabledState) => {
     const updatedReports = reportsShow.map((report, i) =>
       i === index ? { ...report, enabled: value } : report,
     );
@@ -121,7 +164,7 @@ function ResultReportingConfiguration() {
     setSaveButton(false);
   };
 
-  const handleUrlChange = (index, e) => {
+  const handleUrlChange = (index: number, e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.trim();
     const urlPattern =
       /^(https?:\/\/)?(www\.)?[\w-]+\.[a-z]{2,}(\.[a-z]{2,})?$/i;
@@ -151,6 +194,13 @@ function ResultReportingConfiguration() {
   };
 
   const resetToDefault = () => {
+    if (
+      !reportsResp?.reports ||
+      !reportsResp.hourList ||
+      !reportsResp.minList
+    ) {
+      return;
+    }
     setReportsShow(reportsResp.reports);
     setReportsShowHourList(reportsResp.hourList);
     setReportsShowMinList(reportsResp.minList);
