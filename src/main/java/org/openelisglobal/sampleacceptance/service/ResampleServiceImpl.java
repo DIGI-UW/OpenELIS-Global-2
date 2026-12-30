@@ -359,7 +359,7 @@ public class ResampleServiceImpl implements ResampleService {
         }
         VectorPool pool = vectorPoolService.getIntakePoolBySampleItemId(sampleItemId);
         if (pool != null) {
-            rejectPool(pool.getId(), reason, userId);
+            rejectPool(pool.getId(), noteText(rejectReason, reason), userId);
             return;
         }
         String sysUserId = userId != null ? String.valueOf(userId) : null;

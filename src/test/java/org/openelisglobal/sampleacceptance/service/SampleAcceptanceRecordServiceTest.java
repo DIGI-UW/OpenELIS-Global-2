@@ -6,6 +6,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -15,8 +17,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.service.NceSpecimenService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
@@ -62,6 +66,9 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     @Autowired
     private NceSpecimenService nceSpecimenService;
 
+    @Autowired
+    private DisplayListService displayListService;
+
     @Before
     public void setup() throws Exception {
         executeDataSetWithStateManagement("testdata/sample-acceptance-record.xml");
@@ -70,6 +77,7 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     @After
     public void removeRejectionNces() {
         ResampleServiceTest.removeNces(jdbcTemplate, "SAR-%");
+        reset(displayListService);
     }
 
     @After
@@ -336,6 +344,19 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
             NcEvent nce = ncEventService.get(specimens.get(0).getNceId());
             assertEquals("SAR-VEC-POOL-001", nce.getLabOrderNumber());
             assertEquals("Pending", nce.getStatus());
+        }
+    }
+
+    @Test
+    public void rejectingAPoolMemberForAReasonNamesTheReasonOnEveryMembersNce() {
+        when(displayListService.getList(DisplayListService.ListType.REJECTION_REASONS))
+                .thenReturn(List.of(new IdValuePair("9501", "Specimen leaked")));
+
+        resampleService.reject(POOL_MEMBERS.get(0), "9501", null, 1);
+
+        for (String memberId : POOL_MEMBERS) {
+            List<NceSpecimen> specimens = nceSpecimenService.getSpecimenBySampleItemId(Integer.valueOf(memberId));
+            assertEquals("Specimen leaked", ncEventService.get(specimens.get(0).getNceId()).getDescription());
         }
     }
 
