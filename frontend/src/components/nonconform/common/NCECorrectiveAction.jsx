@@ -175,8 +175,13 @@ export const NCECorrectiveAction = () => {
       return;
     }
 
+    const dateLocale = configurationProperties?.DEFAULT_DATE_LOCALE;
     let turnAroundTime = formData[`dateCompleted`]
-      ? getDifferenceInDays(data.reportDate, formData[`dateCompleted`])
+      ? getDifferenceInDays(
+          data.reportDate,
+          formData[`dateCompleted`],
+          dateLocale,
+        )
       : 0;
 
     formData.actionLog.turnAroundTime = turnAroundTime;
@@ -187,7 +192,7 @@ export const NCECorrectiveAction = () => {
         ? data["actionLog"]
         : [...data["actionLog"], formData["actionLog"]],
 
-      dateCompleted: formData[`dateCompleted`] ?? "",
+      dateCompleted: displayDateToIso(formData[`dateCompleted`], dateLocale),
       discussionDate: formData[`discussionDate`] ?? "",
     };
 
@@ -818,6 +823,7 @@ export const NCECorrectiveAction = () => {
                       {getDifferenceInDays(
                         data.reportDate,
                         formData[`dateCompleted`],
+                        configurationProperties?.DEFAULT_DATE_LOCALE,
                       )}
                     </div>
                   </div>

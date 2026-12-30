@@ -10,6 +10,13 @@
     <dictionary id="1" is_active="Y" dict_entry="Doctor"
         local_Abbrev="Dr" dictionary_category_id="1" sort_order="1"
         lastUpdated="2023-11-01 12:00:00" />
+    <dictionary id="3" is_active="N" dict_entry="Sister"
+        local_Abbrev="Sr" dictionary_category_id="1" sort_order="2"
+        lastUpdated="2023-11-01 12:00:00" />
+    <!-- Stored with outer spaces, as an entry added outside the page can be. -->
+    <dictionary id="4" is_active="Y" dict_entry=" Matron "
+        local_Abbrev=" Mat " dictionary_category_id="1" sort_order="3"
+        lastUpdated="2023-11-01 12:00:00" />
     <!-- Not a provider title: the title endpoints must not touch it. -->
     <dictionary id="2" is_active="Y" dict_entry="Positive"
         local_Abbrev="POS" dictionary_category_id="2" sort_order="1"
