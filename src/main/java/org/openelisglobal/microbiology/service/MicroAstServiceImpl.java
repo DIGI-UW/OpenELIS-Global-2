@@ -729,11 +729,13 @@ public class MicroAstServiceImpl implements MicroAstService {
         runDAO.update(source);
 
         MicroAstRun repeat = copyRunForAttempt(source, MicroAstAttemptType.REPEAT, reason, performedBy);
-        if (source.getAnalyzerInstrumentId() != null) {
+        if (lab.performingLabId() != null)
+            repeat.setAnalyzerInstrumentId(null);
+        if (repeat.getAnalyzerInstrumentId() != null) {
             MicroCaseServiceImpl.requireText(analyzerCardId, "analyzerCardId");
             repeat.setAnalyzerCardId(analyzerCardId.trim());
         }
-        repeat.setStatus(source.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
+        repeat.setStatus(repeat.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
                 : MicroAstRunStatus.AWAITING_RESULTS.name());
         repeat.setPerformingLabId(lab.performingLabId());
         repeat.setReferenceLabNumber(lab.referenceLabNumber());
