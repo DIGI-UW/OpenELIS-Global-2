@@ -31,6 +31,7 @@ import {
   TextShortParagraph,
   WarningAlt,
   Plug,
+  Printer,
 } from "@carbon/icons-react";
 import {
   SideNavItems,
@@ -872,6 +873,13 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           <FormattedMessage id="sidenav.label.admin.formEntry.validationconfig" />
         </SideNavMenuItem>
       </SideNavMenu>
+      <SideNavLink
+        data-cy="reportManagement"
+        renderIcon={Printer}
+        {...navProps(`${path}/reportManagement`)}
+      >
+        <FormattedMessage id="sidenav.label.admin.reportManagement" />
+      </SideNavLink>
 
       <SideNavMenu
         data-cy="sampleAcceptanceChecklist"

@@ -16,11 +16,28 @@ import {
 } from "../../../../utils/Utils";
 import ResultValidationSettings from "../ResultValidationSettings";
 
-vi.mock("../../../../utils/Utils", async (importOriginal) => ({
-  ...(await importOriginal()),
-  getFromOpenElisServer: vi.fn(),
-  postToOpenElisServer: vi.fn(),
-}));
+/**
+ * The save reads the whole answer, so a refusal can name its reason; tests
+ * answer it through postToOpenElisServer with a status and, for a refusal, the
+ * body.
+ */
+vi.mock("../../../../utils/Utils", async (importOriginal) => {
+  const postToOpenElisServer = vi.fn();
+  return {
+    ...(await importOriginal()),
+    getFromOpenElisServer: vi.fn(),
+    postToOpenElisServer,
+    postToOpenElisServerFullResponse: vi.fn((url, body, callback) =>
+      postToOpenElisServer(url, body, (status, answer) =>
+        callback(
+          new Response(answer === undefined ? null : JSON.stringify(answer), {
+            status,
+          }),
+        ),
+      ),
+    ),
+  };
+});
 
 const SETTINGS = [
   {
@@ -160,6 +177,62 @@ describe("Result & Validation Configuration settings", () => {
       expect.objectContaining({
         message:
           "Allow bulk signing and release of clear results could not be saved. Press Save to try again.",
+      }),
+    );
+  });
+
+  it("says why the server refused a setting, naming the ones already saved", async () => {
+    const reason =
+      "Settings take plain text. Remove the markup (such as <br> or <b>) and save again.";
+    postToOpenElisServer.mockImplementation((url, body, callback) =>
+      url.endsWith("ID=4")
+        ? callback(400, {
+            errorKey: "error.SiteInformation.markup",
+            error: reason,
+          })
+        : callback(200),
+    );
+    const onSaved = vi.fn();
+    const addNotification = renderSettings(onSaved);
+
+    fireEvent.click(toggle("Require the technician name"));
+    fireEvent.change(screen.getByLabelText("Critical result message"), {
+      target: { value: "Call<br>the ward" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("save-group-resultEntry"));
+    });
+    await waitFor(() => expect(addNotification).toHaveBeenCalled());
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: `Saved Require the technician name on results. Critical result message was not saved: ${reason}`,
+      }),
+    );
+    expect(screen.getByLabelText("Critical result message")).toHaveValue(
+      "Call<br>the ward",
+    );
+  });
+
+  it("says why the server refused the only changed setting", async () => {
+    postToOpenElisServer.mockImplementation((url, body, callback) =>
+      callback(400, {
+        errorKey: "error.field.option.invalid",
+        error: "Refused",
+      }),
+    );
+    const addNotification = renderSettings();
+
+    fireEvent.click(toggle("Allow bulk signing"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("save-group-validation"));
+    });
+    await waitFor(() => expect(addNotification).toHaveBeenCalled());
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message:
+          "Allow bulk signing and release of clear results was not saved: Refused",
       }),
     );
   });
