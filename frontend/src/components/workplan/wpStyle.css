@@ -250,6 +250,17 @@ tr.oddRowHead {
   background-color: #e0e0e0;
 }
 
+.batch-workplan-print__qc td {
+  background-color: var(--cds-layer-accent, #e0e0e0);
+}
+
+@media print {
+  .batch-workplan-print__qc td {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
 @media print {
   .batch-workplan-print__actions,
   .workplan-print__screen-only,
