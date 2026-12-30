@@ -120,11 +120,16 @@ describe("Manage Methods", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
     fill(/English/, "PCR");
     fill(/French/, "PCR FR");
+    fill(/Code/, "pcr-1");
     fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
 
     expect(utilsMock.postToOpenElisServerFullResponse).toHaveBeenCalledWith(
       "/rest/MethodCreate",
-      JSON.stringify({ methodEnglishName: "PCR", methodFrenchName: "PCR FR" }),
+      JSON.stringify({
+        methodEnglishName: "PCR",
+        methodFrenchName: "PCR FR",
+        methodCode: "PCR-1",
+      }),
       expect.any(Function),
     );
     await waitFor(() => expect(cell("PCR")).toBeInTheDocument());
@@ -185,12 +190,101 @@ describe("Manage Methods", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
     fill(/English/, "PCR");
+    fill(/Code/, "PCR");
     fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
 
     expect(utilsMock.postToOpenElisServerFullResponse).not.toHaveBeenCalled();
     expect(
       within(modal()).getByText("This field is required"),
     ).toBeInTheDocument();
+  });
+
+  it("does not send a new method without a valid code", () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
+    fill(/English/, "PCR");
+    fill(/French/, "PCR FR");
+    const save = within(modal()).getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    expect(
+      within(modal()).getByText("This field is required"),
+    ).toBeInTheDocument();
+
+    fill(/Code/, "PCR_1");
+    fireEvent.click(save);
+    expect(
+      within(modal()).getByText(
+        messages["admin.testCatalog.methods.error.codeFormat"],
+      ),
+    ).toBeInTheDocument();
+    expect(utilsMock.postToOpenElisServerFullResponse).not.toHaveBeenCalled();
+  });
+
+  it("refuses a code another method has, on the code field", async () => {
+    utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+      (url, body, callback) =>
+        callback({
+          status: 409,
+          json: () => Promise.resolve({ field: "code" }),
+        }),
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
+    fill(/English/, "PCR");
+    fill(/French/, "PCR FR");
+    fill(/Code/, "EIA");
+    fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
+
+    expect(
+      await within(modal()).findByText(
+        messages["admin.testCatalog.methods.error.duplicateCode"],
+      ),
+    ).toBeInTheDocument();
+    expect(within(modal()).getByLabelText(/Code/)).toBeInvalid();
+    expect(within(modal()).getByLabelText(/English/)).toBeValid();
+  });
+
+  it.each([
+    ["English", "Eia", "Nouveau"],
+    ["French", "New", "eia fr"],
+  ])(
+    "refuses a new method whose %s name is taken, on that field",
+    async (taken, english, french) => {
+      utilsMock.postToOpenElisServerFullResponse.mockImplementation(
+        (url, body, callback) =>
+          callback({
+            status: 409,
+            json: () => Promise.resolve({ error: "duplicate" }),
+          }),
+      );
+      renderPage();
+
+      fireEvent.click(screen.getByRole("button", { name: "Add New Method" }));
+      fill(/English/, english);
+      fill(/French/, french);
+      fill(/Code/, "NEW-1");
+      fireEvent.click(within(modal()).getByRole("button", { name: "Save" }));
+
+      await within(modal()).findByText(
+        messages["configuration.method.create.duplicate"],
+      );
+      for (const field of ["English", "French", "Code"]) {
+        const input = within(modal()).getByLabelText(new RegExp(field));
+        if (field === taken) {
+          expect(input).toBeInvalid();
+        } else {
+          expect(input).toBeValid();
+        }
+      }
+    },
+  );
+
+  it("does not offer the code when a method is renamed", () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole("button", { name: /Edit/ })[0]);
+    expect(within(modal()).queryByLabelText(/Code/)).toBeNull();
   });
 
   it("says so when the list cannot be loaded", () => {

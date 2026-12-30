@@ -384,4 +384,55 @@ public class TestMethodServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(false, copiedLink.getIsDefaultMethod());
         assertEquals("Y", copiedLink.getIsActive());
     }
+
+    /** #3481: a test with linked methods still offers the manual method, once. */
+    @Test
+    public void aTestWithLinkedMethodsStillOffersManual() {
+        insertManual();
+        assertEquals(java.util.List.of("MANUAL", "PCR"), choiceNames("20"));
+
+        TestMethod link = new TestMethod();
+        link.setTestId("20");
+        link.setMethodId("400");
+        link.setEffectiveDate(Date.valueOf("2025-03-01"));
+        link.setSysUserId("1");
+        testMethodService.linkMethod(link);
+        assertEquals(java.util.List.of("MANUAL", "PCR"), choiceNames("20"));
+
+        jdbcTemplate.update("UPDATE clinlims.method SET is_active = 'N' WHERE id = 400");
+        assertEquals(java.util.List.of("PCR"), choiceNames("20"));
+    }
+
+    /** #3481: links change through bulk updates; each change is still audited. */
+    @Test
+    public void linkChangesAreAudited() {
+        int linkBefore = historyCount("1001");
+        int oldDefaultBefore = historyCount("1000");
+
+        TestMethod link = testMethodService.findLinkById("1001");
+        link.setIsDefaultMethod(true);
+        link.setSysUserId("1");
+        testMethodService.updateLink(link);
+        testMethodService.removeLink("1001", "1");
+
+        // The fixture's ids are numeric, so history keeps them in reference_id.
+        assertEquals("the new default, then its removal", 2, historyCount("1001") - linkBefore);
+        assertEquals("the default it replaced", 1, historyCount("1000") - oldDefaultBefore);
+    }
+
+    private int historyCount(String linkId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM clinlims.history h JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                        + " WHERE r.name = 'TEST_METHOD' AND h.activity = 'U' AND h.reference_id = CAST(? AS numeric)",
+                Integer.class, linkId);
+    }
+
+    private List<String> choiceNames(String testId) {
+        return testMethodService.getMethodChoicesForTest(testId).stream().map(IdValuePair::getValue).toList();
+    }
+
+    private void insertManual() {
+        jdbcTemplate.update("INSERT INTO clinlims.method (id, name, description, code, source, is_active, lastupdated)"
+                + " VALUES (400, 'MANUAL', 'Manual', 'MANUAL', 'MANUAL', 'Y', now())");
+    }
 }

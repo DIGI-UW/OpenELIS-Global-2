@@ -21,7 +21,10 @@ import org.openelisglobal.common.rest.provider.form.PatientDashBoardForm;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.dataexchange.service.order.ElectronicOrderLabUnitScope;
+import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.reportqueue.service.ReportQueueService;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.test.service.TestSectionService;
@@ -29,6 +32,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Home-dashboard order tiles against a real DB (fixture: result.xml). The
@@ -91,16 +95,9 @@ public class PatientDashBoardProviderIntegrationTest extends BaseWebContextSensi
         provider.testSectionService = testSectionService;
         provider.userService = userService;
         provider.userRoleService = userRoleService;
-        // result.xml carries only the Finalized ANALYSIS status; the tile query
-        // resolves NotStarted by name (StatusService.addToAnalysisMap).
-        Long notTested = jdbc.queryForObject("SELECT count(*) FROM clinlims.status_of_sample WHERE name = 'Not Tested'",
-                Long.class);
-        if (notTested == 0) {
-            jdbc.update("INSERT INTO clinlims.status_of_sample (id, name, code, status_type, is_active, display_key,"
-                    + " description, lastupdated) VALUES (9101, 'Not Tested', 4, 'ANALYSIS', 'Y', 'status.9101',"
-                    + " 'Not Tested', NOW())");
-        }
-        // the status map caches at first use, which may predate the seed above
+        // result.xml only carries the Finalized analysis status.
+        ensureAnalysisStatus(9101, "Not Tested", 4);
+        ensureAnalysisStatus(9105, "Biologist Rejection", 9);
         statusService.refreshCache();
     }
 
@@ -163,6 +160,39 @@ public class PatientDashBoardProviderIntegrationTest extends BaseWebContextSensi
 
         assertEquals("a section the user does not hold yields nothing", new ArrayList<String>(), labNumbersOf(provider
                 .getDashBoardDisplayList(request(), DashBoardTile.TileType.ORDERS_IN_PROGRESS, null, OTHER_SECTION)));
+    }
+
+    @Test
+    public void ordersInProgress_includesAnalysesReturnedToTheBenchInCountAndList() throws Exception {
+        bothOrdersAwaitingResults();
+        // Validation writes this status for an explicit retest or a quality-event
+        // rejection.
+        jdbc.update("UPDATE clinlims.analysis SET status_id = ?::numeric WHERE id = 2",
+                statusService.getStatusID(AnalysisStatus.BiologistRejected));
+
+        // Other tiles use these services. The count and list under test use the real
+        // DB.
+        provider.reportQueueService = mock(ReportQueueService.class);
+        provider.electronicOrderService = mock(ElectronicOrderService.class);
+        ReflectionTestUtils.setField(provider, "electronicOrderLabUnitScope", mock(ElectronicOrderLabUnitScope.class));
+
+        userHoldsEveryLabUnit();
+        assertEquals(List.of(TB_LAB_NUMBER, OTHER_LAB_NUMBER), labNumbersOf(
+                provider.getDashBoardDisplayList(request(), DashBoardTile.TileType.ORDERS_IN_PROGRESS, null, null)));
+        assertEquals(Integer.valueOf(2), provider.getDasBoardTiles(request()).getOrdersInProgress());
+
+        userHoldsSections(OTHER_SECTION);
+        assertEquals(List.of(OTHER_LAB_NUMBER), labNumbersOf(
+                provider.getDashBoardDisplayList(request(), DashBoardTile.TileType.ORDERS_IN_PROGRESS, null, null)));
+        assertEquals(Integer.valueOf(1), provider.getDasBoardTiles(request()).getOrdersInProgress());
+    }
+
+    private void ensureAnalysisStatus(int id, String name, int code) {
+        jdbc.update(
+                "INSERT INTO clinlims.status_of_sample (id, name, code, status_type, is_active, display_key,"
+                        + " description, lastupdated) SELECT ?, ?, ?, 'ANALYSIS', 'Y', ?, ?, NOW()"
+                        + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample WHERE name = ?)",
+                id, name, code, "status." + id, name, name);
     }
 
     private void bothOrdersAwaitingResults() {

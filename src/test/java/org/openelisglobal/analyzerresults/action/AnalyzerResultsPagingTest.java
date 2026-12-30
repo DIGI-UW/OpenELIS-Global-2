@@ -5,7 +5,7 @@ import static org.junit.Assert.assertEquals;
 import java.util.List;
 import org.junit.Test;
 import org.openelisglobal.analyzerresults.action.beanitems.AnalyzerResultItem;
-import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.result.action.util.ResultsPaging;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
@@ -20,7 +20,7 @@ public class AnalyzerResultsPagingTest {
 
         TestResultItem genericResult = new TestResultItem();
         genericResult.setAccessionNumber("GEN-001");
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE, List.of(List.of(genericResult)));
+        session.setAttribute(ResultsPaging.RESULTS_ENTRY_SESSION_CACHE, List.of(List.of(genericResult)));
 
         AnalyzerResultItem analyzerResult = new AnalyzerResultItem();
         analyzerResult.setAccessionNumber("AN-001");

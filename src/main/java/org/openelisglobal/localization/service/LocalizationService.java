@@ -55,4 +55,11 @@ public interface LocalizationService extends BaseObjectService<Localization, Str
      * @return list of Object arrays [localeCode, displayName, translated, missing]
      */
     List<Object[]> getTranslationStatsForAllActiveLocales();
+
+    /**
+     * When any language of the translation last changed, in epoch milliseconds, or
+     * null when none records it. The languages are stored as separate rows, each
+     * with its own version.
+     */
+    Long lastChanged(Localization localization);
 }

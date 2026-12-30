@@ -26,7 +26,6 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
-import org.openelisglobal.common.paging.PagingUtility;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
 import org.openelisglobal.common.services.IStatusService;
@@ -386,9 +385,8 @@ public class LogbookResultsController extends LogbookResultsBaseController {
         // user
         // ie: empty when another user saved and hasn't reloaded.
 
-        List<Result> checkPagedResults = new PagingUtility<Result>().getLoadedPages(request.getSession());
-        List<Result> checkResults = (List<Result>) checkPagedResults.get(0);
-        if (checkResults.size() == 0) {
+        ResultsPaging paging = new ResultsPaging();
+        if (paging.getLoadedPages(request).get(0).isEmpty()) {
             LogEvent.logDebug(this.getClass().getSimpleName(), "LogbookResults()", "Attempted save of stale page.");
 
             List<TestResultItem> resultList = form.getTestResult();
@@ -410,7 +408,6 @@ public class LogbookResultsController extends LogbookResultsBaseController {
 
         List<IResultUpdate> updaters = ResultUpdateRegister.getRegisteredUpdaters();
 
-        ResultsPaging paging = new ResultsPaging();
         paging.updatePagedResults(request, form);
         List<TestResultItem> tests = paging.getResults(request);
 
