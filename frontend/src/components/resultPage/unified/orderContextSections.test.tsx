@@ -10,14 +10,12 @@ vi.mock("../../utils/Utils", () => ({
   postToOpenElisServerFormData: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
-// eslint-disable-next-line import/first
 import {
   deleteFromOpenElisServer,
   getFromOpenElisServer,
   postToOpenElisServerFormData,
   postToOpenElisServerJsonResponse,
 } from "../../utils/Utils";
-// eslint-disable-next-line import/first
 import {
   AttachmentsSection,
   OrderInfoSection,

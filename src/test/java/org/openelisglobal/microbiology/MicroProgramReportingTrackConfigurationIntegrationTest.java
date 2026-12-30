@@ -131,6 +131,15 @@ public class MicroProgramReportingTrackConfigurationIntegrationTest extends Base
     }
 
     @Test
+    public void aNamedRowWithoutACodeIsRefused() {
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> loadNamed(",,true,Water Quality Testing,Environmental\n"));
+
+        assertEquals("programCode is required when programName is set", refused.getMessage());
+        assertTrue(programs.getAll().stream().noneMatch(p -> "Water Quality Testing".equals(p.getProgramName())));
+    }
+
+    @Test
     public void anUnknownDomainIsRefused() {
         assertThrows(IllegalArgumentException.class,
                 () -> loadNamed("WATER_QUALITY,,true,Water Quality Testing,Marine\n"));

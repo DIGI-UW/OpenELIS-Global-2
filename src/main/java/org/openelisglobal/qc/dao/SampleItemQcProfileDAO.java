@@ -20,4 +20,7 @@ public interface SampleItemQcProfileDAO extends BaseDAO<SampleItemQcProfile, Str
      * Find all QC profiles for sample items belonging to a given sample.
      */
     List<SampleItemQcProfile> findBySampleItemIds(List<Integer> sampleItemIds) throws LIMSRuntimeException;
+
+    /** The DUPLICATE profiles whose parent is one of the sample items. */
+    List<SampleItemQcProfile> findDuplicatesOf(List<Integer> parentSampleItemIds) throws LIMSRuntimeException;
 }

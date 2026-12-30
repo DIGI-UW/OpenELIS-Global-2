@@ -183,10 +183,11 @@ and `domain`; a track must be an active entry in the `Reporting track` category.
 A blank track leaves the Program's track, and `showOnMicroCase` takes `true`,
 `false` or blank (left as it is). A code that matches no Program creates one
 when the row gives a `programName`, in its `domain` (`CLINICAL`, `ENVIRONMENTAL`
-or `VECTOR`, default `CLINICAL`); without a name the code is left alone. An
-existing Program keeps its name and domain. Imports follow the normal
-configuration checksum and reload behavior. Program administrators can also
-select the track in Program management.
+or `VECTOR`, default `CLINICAL`); without a name the code is left alone, and a
+`programName` without a `programCode` stops the import. An existing Program
+keeps its name and domain. Imports follow the normal configuration checksum and
+reload behavior. Program administrators can also select the track in Program
+management.
 
 `configuration/microbiology-culture-purposes/*.csv` adds, renames and
 deactivates culture purposes, with the columns

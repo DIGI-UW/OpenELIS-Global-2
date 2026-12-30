@@ -106,7 +106,9 @@ public class PatientMergeRestController extends BaseRestController {
     }
 
     /**
-     * POST /api/patient/merge/execute Executes a patient merge operation.
+     * POST /api/patient/merge/execute Executes a patient merge operation. A merge
+     * refused because of the patients' FHIR resources answers 409 with the reason,
+     * so it is not reported as a missing patient.
      *
      * @param mergeRequest The merge request containing patient IDs and merge
      *                     parameters.
@@ -143,6 +145,9 @@ public class PatientMergeRestController extends BaseRestController {
         // Handle failure cases
         if (!result.isSuccess()) {
             String message = result.getMessage() != null ? result.getMessage().toLowerCase() : "";
+            if (message.contains("fhir")) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+            }
             if (message.contains("not found")) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(result);
             }

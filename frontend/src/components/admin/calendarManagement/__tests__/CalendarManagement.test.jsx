@@ -139,7 +139,7 @@ describe("CalendarManagement", () => {
     renderWithIntl(<CalendarManagement />);
     await waitFor(() => {
       expect(screen.getByTestId("holiday-count-footer")).toHaveTextContent(
-        "3 holidays configured for 2026",
+        `3 holidays configured for ${new Date().getFullYear()}`,
       );
     });
   });

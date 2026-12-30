@@ -58,6 +58,20 @@ export const newSampleRow = (index, sampleTypeId = "") => ({
   qcMetadata: null,
 });
 
+/**
+ * The length of the longest label, kept between `floor` and `cap`. A manifest
+ * column is that many characters wide, so its longest choice shows whole; a
+ * label past the cap shows whole in the box's tooltip.
+ */
+export const manifestColumnChars = (labels, floor, cap) =>
+  Math.min(
+    cap,
+    Math.max(floor, ...labels.map((label) => String(label ?? "").length)),
+  );
+
+/** A sampling site as the manifest lists it. */
+const siteLabel = (site) => `${site.name} (${site.code})`;
+
 const SampleTestSection = ({
   samples,
   setSamples,
@@ -964,6 +978,40 @@ const SampleTestSection = ({
 
   // Environmental manifest table layout
   if (workflowType === "environmental") {
+    const orderSiteLabel = intl.formatMessage(
+      { id: "env.sample.useOrderSite" },
+      {
+        site:
+          orderData?.sampleOrderItems?.environmentalFields?.samplingSiteName ||
+          "",
+      },
+    );
+    const siteTitle = (locationId) => {
+      if (!locationId) {
+        return orderSiteLabel;
+      }
+      const chosen = samplingSites.find(
+        (site) => String(site.id) === String(locationId),
+      );
+      return chosen ? siteLabel(chosen) : undefined;
+    };
+    const manifestWidths = {
+      "--env-sample-type-chars": manifestColumnChars(
+        sampleTypes.map((type) => type.value),
+        16,
+        40,
+      ),
+      "--env-container-chars": manifestColumnChars(
+        containerTypes.map((container) => container.dictEntry),
+        12,
+        40,
+      ),
+      "--env-site-chars": manifestColumnChars(
+        [orderSiteLabel, ...samplingSites.map(siteLabel)],
+        20,
+        56,
+      ),
+    };
     return (
       <Tile className="order-section sample-test-section">
         <div className="env-manifest-header">
@@ -982,7 +1030,7 @@ const SampleTestSection = ({
         </div>
 
         <div className="env-manifest-table-wrap">
-          <table className="env-manifest-table">
+          <table className="env-manifest-table" style={manifestWidths}>
             <thead>
               <tr>
                 <th>#</th>
@@ -1061,10 +1109,11 @@ const SampleTestSection = ({
                       <td className="env-manifest-cell env-manifest-cell--num">
                         {sampleIndex + 1}
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--sample-type">
                         <SearchableSelect
                           id={`sampleType-${sampleIndex}`}
                           hideLabel
+                          autoAlign
                           labelText={intl.formatMessage({
                             id: "sample.type",
                             defaultMessage: "Sample Type",
@@ -1077,11 +1126,12 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--container">
                         <Select
                           id={`container-${sampleIndex}`}
                           labelText=""
                           hideLabel
+                          title={sample.container || undefined}
                           value={sample.container || ""}
                           onChange={(e) =>
                             handleEnvFieldChange(
@@ -1102,7 +1152,7 @@ const SampleTestSection = ({
                           ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLat-${sampleIndex}`}
                           labelText=""
@@ -1122,7 +1172,7 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLng-${sampleIndex}`}
                           labelText=""
@@ -1142,13 +1192,14 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--site">
                         <Select
                           id={`sample-site-${sampleIndex}`}
                           labelText={intl.formatMessage({
                             id: "env.sample.samplingSite",
                           })}
                           hideLabel
+                          title={siteTitle(sample.collectionLocationId)}
                           value={sample.collectionLocationId || ""}
                           onChange={(event) =>
                             handleEnvFieldChange(
@@ -1159,18 +1210,7 @@ const SampleTestSection = ({
                           }
                           disabled={isReadOnly}
                         >
-                          <SelectItem
-                            value=""
-                            text={intl.formatMessage(
-                              { id: "env.sample.useOrderSite" },
-                              {
-                                site:
-                                  orderData?.sampleOrderItems
-                                    ?.environmentalFields?.samplingSiteName ||
-                                  "",
-                              },
-                            )}
-                          />
+                          <SelectItem value="" text={orderSiteLabel} />
                           {samplingSites
                             .filter(
                               (site) =>
@@ -1181,12 +1221,12 @@ const SampleTestSection = ({
                               <SelectItem
                                 key={site.id}
                                 value={String(site.id)}
-                                text={`${site.name} (${site.code})`}
+                                text={siteLabel(site)}
                               />
                             ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--location">
                         <TextInput
                           id={`locationDetails-${sampleIndex}`}
                           labelText=""

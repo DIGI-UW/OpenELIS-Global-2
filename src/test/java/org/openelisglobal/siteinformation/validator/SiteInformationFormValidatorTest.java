@@ -112,4 +112,25 @@ public class SiteInformationFormValidatorTest {
             assertTrue("Expected value error for url value: " + invalid, errors.hasFieldErrors("value"));
         }
     }
+
+    @Test
+    public void validate_intValueType_shouldAcceptAWholeNumberOrBlankAndRejectOthers() {
+        for (String valid : new String[] { "7", "0", "120", "" }) {
+            SiteInformationForm form = validBaseForm();
+            form.setValueType("int");
+            form.setValue(valid);
+            Errors errors = new BeanPropertyBindingResult(form, "siteInformationForm");
+            validator.validate(form, errors);
+            assertFalse("Expected no errors for whole number: " + valid, errors.hasErrors());
+        }
+        for (String invalid : new String[] { "two", "1.5", "-3", "7 days" }) {
+            SiteInformationForm form = validBaseForm();
+            form.setValueType("int");
+            form.setValue(invalid);
+            Errors errors = new BeanPropertyBindingResult(form, "siteInformationForm");
+            validator.validate(form, errors);
+            assertTrue("Expected an error for: " + invalid, errors.hasFieldErrors("value"));
+            org.junit.Assert.assertEquals("siteInfo.number.nonnumber", errors.getFieldError("value").getCode());
+        }
+    }
 }
