@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.UUID;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
+import org.hl7.fhir.r4.model.DateTimeType;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Observation.ObservationStatus;
 import org.hl7.fhir.r4.model.Quantity;
@@ -27,6 +28,7 @@ import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationEvent;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.springframework.stereotype.Service;
@@ -45,11 +47,13 @@ public class MicroShippedIsolateFhirService {
     private final MicroAstRunDAO runs;
     private final SystemUserService users;
     private final OrganizationService organizations;
+    private final SampleHumanService sampleHumans;
     private final FhirConfig fhirConfig;
 
     public MicroShippedIsolateFhirService(MicroIsolateDAO isolates, MicroOrganismDAO organisms,
             MicroAntibioticDAO antibiotics, MicroBreakpointStandardDAO standards, MicroAstReportChoiceService choices,
-            MicroAstRunDAO runs, SystemUserService users, OrganizationService organizations, FhirConfig fhirConfig) {
+            MicroAstRunDAO runs, SystemUserService users, OrganizationService organizations,
+            SampleHumanService sampleHumans, FhirConfig fhirConfig) {
         this.isolates = isolates;
         this.organisms = organisms;
         this.antibiotics = antibiotics;
@@ -58,6 +62,7 @@ public class MicroShippedIsolateFhirService {
         this.runs = runs;
         this.users = users;
         this.organizations = organizations;
+        this.sampleHumans = sampleHumans;
         this.fhirConfig = fhirConfig;
     }
 
@@ -80,6 +85,9 @@ public class MicroShippedIsolateFhirService {
                         .map(antibiotic -> agent(reading, antibiotic, specimen)).orElse(null))
                 .filter(o -> o != null).sorted(Comparator.comparing(o -> o.getCode().getText()))
                 .forEach(observations::add);
+        var patient = sampleHumans.getPatientForSample(item.getSample());
+        if (patient != null)
+            observations.forEach(o -> o.setSubject(new Reference("Patient/" + patient.getFhirUuidAsString())));
         return observations;
     }
 
@@ -90,6 +98,8 @@ public class MicroShippedIsolateFhirService {
         observation.setCode(
                 new CodeableConcept(new Coding(LOINC, "11475-1", "Microorganism identified in Specimen by Culture")));
         observation.setValue(concept("whonet_organism", organism.getWhonetCode(), organism.getDisplayName()));
+        if (isolate.getIdentifiedAt() != null)
+            observation.setEffective(new DateTimeType(isolate.getIdentifiedAt()));
         if (isolate.getIdentificationMethod() != null)
             observation.setMethod(new CodeableConcept().setText(isolate.getIdentificationMethod()));
         isolate.getIdentificationHistory().stream()
@@ -105,6 +115,7 @@ public class MicroShippedIsolateFhirService {
         observation.setStatus(
                 "REVIEWED".equals(run.getStatus()) ? ObservationStatus.FINAL : ObservationStatus.PRELIMINARY);
         observation.setCode(concept("whonet_antibiotic", antibiotic.getWhonetCode(), antibiotic.getDisplayName()));
+        observation.setEffective(new DateTimeType(reading.getCreatedAt()));
         if (reading.getRawValue() != null)
             observation.setValue(new Quantity().setValue(reading.getRawValue()).setUnit(reading.getUnits()));
         var interpretation = code(
