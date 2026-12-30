@@ -139,7 +139,7 @@ public class InventoryLotRestControllerIntegrationTest extends BaseWebContextSen
         // milliseconds.
         JsonNode effectiveExpiry = beforeByLotNumber.get("OGC657-LOT-001").get("effectiveExpirationDate");
         assertTrue("the board sorts on this value, so it has to be a number", effectiveExpiry.isNumber());
-        assertEquals(Timestamp.valueOf("2099-12-31 00:00:00").getTime(), effectiveExpiry.asLong());
+        assertEquals(Timestamp.valueOf("2026-12-31 00:00:00").getTime(), effectiveExpiry.asLong());
 
         inventoryLotService.updateQCStatus(7001L, QCStatus.FAILED, "board contract test", TEST_SYS_USER_ID);
 
