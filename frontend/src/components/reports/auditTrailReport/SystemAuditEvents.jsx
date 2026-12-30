@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import {
   Grid,
   Column,
@@ -57,8 +58,18 @@ const headersFor = (intl) => [
   },
 ];
 
+/**
+ * The system audit trail: changes to configuration records and users, with
+ * filters. A link that names an entity type (for example Report Management's
+ * History, ?entityType=site_information) opens with that filter set and its
+ * events listed.
+ */
 const SystemAuditEvents = () => {
   const intl = useIntl();
+  const location = useLocation();
+  const linkedEntityType = useRef(
+    new URLSearchParams(location.search).get("entityType") || "",
+  );
   const headers = headersFor(intl);
   const [events, setEvents] = useState([]);
   const [page, setPage] = useState(1);
@@ -67,7 +78,9 @@ const SystemAuditEvents = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [entityTypes, setEntityTypes] = useState([]);
   const [users, setUsers] = useState([]);
-  const [selectedEntityType, setSelectedEntityType] = useState("");
+  const [selectedEntityType, setSelectedEntityType] = useState(
+    linkedEntityType.current,
+  );
   const [selectedAction, setSelectedAction] = useState("");
   const [selectedUser, setSelectedUser] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -167,6 +180,9 @@ const SystemAuditEvents = () => {
               return {
                 ...e,
                 id: String((p - 1) * ps + idx + 1),
+                entityId: e.entityLabel
+                  ? `${e.entityId} (${e.entityLabel})`
+                  : e.entityId,
                 timestamp: e.timestamp
                   ? new Date(e.timestamp).toLocaleString(navigator.language, {
                       day: "2-digit",
@@ -192,6 +208,12 @@ const SystemAuditEvents = () => {
     },
     [buildParams],
   );
+
+  useEffect(() => {
+    if (linkedEntityType.current) {
+      fetchEvents(1, pageSize);
+    }
+  }, []);
 
   const handleSearch = () => {
     setPage(1);

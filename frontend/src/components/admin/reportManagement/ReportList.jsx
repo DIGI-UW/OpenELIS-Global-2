@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Button,
   DataTable,
   InlineLoading,
   InlineNotification,
@@ -18,19 +19,22 @@ import {
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import PatientReportSettings from "./PatientReportSettings";
 import { reportCatalog } from "./reportCatalog";
 
 /**
  * The reports of Report Management (RM-4, RM-5): the reports of the Reports
  * menu, with a search over name and category. Only the patient report is
- * configured here; the others are managed in code and listed only while "Show
- * not configurable" is on.
+ * configured here, through Edit, which opens its row in place; the others are
+ * managed in code and listed only while "Show not configurable" is on.
  */
 export default function ReportList() {
   const intl = useIntl();
   const [search, setSearch] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [menu, setMenu] = useState(undefined);
+  const [openId, setOpenId] = useState(null);
+  const [notice, setNotice] = useState(null);
 
   useEffect(() => {
     let current = true;
@@ -49,8 +53,9 @@ export default function ReportList() {
   const term = search.trim().toLowerCase();
   const visible = reports.filter(
     (report) =>
-      (showAll || report.configurable) &&
-      `${report.name} ${report.category}`.toLowerCase().includes(term),
+      report.id === openId ||
+      ((showAll || report.configurable) &&
+        `${report.name} ${report.category}`.toLowerCase().includes(term)),
   );
   const hidden = reports.filter((report) => !report.configurable).length;
 
@@ -66,6 +71,10 @@ export default function ReportList() {
     {
       key: "template",
       header: intl.formatMessage({ id: "admin.reports.list.col.template" }),
+    },
+    {
+      key: "actions",
+      header: intl.formatMessage({ id: "admin.reports.list.col.actions" }),
     },
   ];
   const byId = Object.fromEntries(reports.map((report) => [report.id, report]));
@@ -88,8 +97,22 @@ export default function ReportList() {
     );
   }
 
+  const close = (savedText) => {
+    setOpenId(null);
+    setNotice(savedText);
+  };
+
   return (
     <>
+      {notice && (
+        <InlineNotification
+          kind="success"
+          lowContrast
+          role="status"
+          title={notice}
+          onClose={() => setNotice(null)}
+        />
+      )}
       <DataTable rows={visible} headers={headers}>
         {({ rows, headers: columns, getHeaderProps, getTableProps }) => (
           <TableContainer>
@@ -141,25 +164,53 @@ export default function ReportList() {
                 {rows.map((row) => {
                   const report = byId[row.id];
                   return (
-                    <TableRow key={row.id} data-testid={`report-${row.id}`}>
-                      <TableCell>{report.name}</TableCell>
-                      <TableCell>
-                        <Tag type="gray" size="sm">
-                          {report.category}
-                        </Tag>
-                      </TableCell>
-                      <TableCell>
-                        {report.configurable ? (
+                    <React.Fragment key={row.id}>
+                      <TableRow data-testid={`report-${row.id}`}>
+                        <TableCell>{report.name}</TableCell>
+                        <TableCell>
                           <Tag type="gray" size="sm">
-                            <FormattedMessage id="admin.reports.source.shipped" />
+                            {report.category}
                           </Tag>
-                        ) : (
-                          <span className="cds--label">
-                            <FormattedMessage id="admin.reports.source.managedInCode" />
-                          </span>
-                        )}
-                      </TableCell>
-                    </TableRow>
+                        </TableCell>
+                        <TableCell>
+                          {report.configurable ? (
+                            <Tag type="gray" size="sm">
+                              <FormattedMessage id="admin.reports.source.shipped" />
+                            </Tag>
+                          ) : (
+                            <span className="cds--label">
+                              <FormattedMessage id="admin.reports.source.managedInCode" />
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {report.configurable && (
+                            <Button
+                              kind="ghost"
+                              size="sm"
+                              disabled={openId === row.id}
+                              aria-label={intl.formatMessage(
+                                { id: "admin.reports.list.edit" },
+                                { report: report.name },
+                              )}
+                              onClick={() => {
+                                setNotice(null);
+                                setOpenId(row.id);
+                              }}
+                            >
+                              <FormattedMessage id="label.button.edit" />
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                      {openId === row.id && (
+                        <TableRow className="reportManagement__openRow">
+                          <TableCell colSpan={columns.length}>
+                            <PatientReportSettings onClose={close} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </React.Fragment>
                   );
                 })}
                 {rows.length === 0 && (

@@ -64,6 +64,120 @@ async function pageSizeOf(pdf: Buffer): Promise<number[]> {
   }
 }
 
+const HEADER_LINES = ["labDirectorName", "labDirectorTitle"] as const;
+const RIGHT_LOGO = "headerRightImage";
+
+async function storedLines(page: Page): Promise<Record<string, Stored>> {
+  const response = await page.request.get(
+    `${API}/rest/PrintedReportsConfigurationMenu`,
+  );
+  expect(response.status()).toBe(200);
+  const rows = (await response.json()).menuList as {
+    id: string;
+    name: string;
+    value: string | null;
+  }[];
+  return Object.fromEntries(
+    rows
+      .filter((row) => (HEADER_LINES as readonly string[]).includes(row.name))
+      .map((row) => [row.name, { id: row.id, value: row.value ?? "" }]),
+  );
+}
+
+/** The stored image of a setting as a data URL, or "" when there is none. */
+async function storedImage(page: Page, name: string): Promise<string> {
+  const response = await page.request.get(
+    `${API}/dbImage/siteInformation/${name}`,
+  );
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { value?: string }).value || "";
+}
+
+/** Puts an image setting back: the stored bytes again, or no image. */
+async function restoreImage(page: Page, name: string, dataUrl: string) {
+  const multipart: Record<
+    string,
+    string | { name: string; mimeType: string; buffer: Buffer }
+  > = { logoName: name, removeImage: dataUrl ? "false" : "true" };
+  if (dataUrl) {
+    multipart.logoFile = {
+      name: "restored.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(dataUrl.split(",")[1], "base64"),
+    };
+  }
+  const response = await page.request.post(`${API}/rest/logoUpload`, {
+    headers: { "X-CSRF-Token": await csrfToken(page) },
+    multipart,
+  });
+  expect(response.status()).toBe(200);
+}
+
+/** A plain PNG of the given size, drawn by the browser. */
+async function pngOf(page: Page, width: number, height: number) {
+  const base64 = await page.evaluate(
+    ([w, h]) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#0f62fe";
+      context.fillRect(0, 0, w, h);
+      return canvas.toDataURL("image/png").split(",")[1];
+    },
+    [width, height],
+  );
+  return Buffer.from(base64, "base64");
+}
+
+/** The pixel sizes of the images a PDF embeds, as "width x height". */
+function imageSizesOf(pdf: Buffer): string[] {
+  const source = pdf.toString("latin1");
+  const sizes: string[] = [];
+  const pattern =
+    /\/Height (\d+)[^]{0,300}?\/Width (\d+)|\/Width (\d+)[^]{0,300}?\/Height (\d+)/g;
+  for (const match of source.matchAll(pattern)) {
+    sizes.push(
+      match[1] ? `${match[2]}x${match[1]}` : `${match[3]}x${match[4]}`,
+    );
+  }
+  return sizes;
+}
+
+async function textOf(pdf: Buffer): Promise<string> {
+  const document = await getDocument({
+    data: new Uint8Array(pdf),
+    useSystemFonts: true,
+  }).promise;
+  try {
+    const pages: string[] = [];
+    for (let index = 1; index <= document.numPages; index++) {
+      const content = await (await document.getPage(index)).getTextContent();
+      pages.push(
+        content.items.map((item) => ("str" in item ? item.str : "")).join(" "),
+      );
+    }
+    return pages.join(" ").replace(/\s+/g, " ");
+  } finally {
+    await document.destroy();
+  }
+}
+
+async function openPatientReportRow(page: Page) {
+  await page.goto(PAGE, { waitUntil: "domcontentloaded" });
+  const edit = page.getByRole("button", {
+    name: "Edit Patient Status Report",
+  });
+  await expect(edit).toBeVisible({ timeout: NAV_TIMEOUT });
+  await edit.click();
+  const row = page.getByTestId("patient-report-settings");
+  await expect(row.getByLabel("Lab director name")).toBeVisible({
+    timeout: UI_TIMEOUT,
+  });
+  await expect(edit).toBeDisabled();
+  return row;
+}
+
 async function chooseAndSave(page: Page, paperLabel: string) {
   const radio = page.getByRole("radio", { name: paperLabel });
   await page.locator(`label[for="${await radio.getAttribute("id")}"]`).click();
@@ -241,6 +355,174 @@ test.describe("Report Management", () => {
     await expect(list.getByText("Management Overview")).toHaveCount(0);
   });
 
+  test("an administrator replaces the right logo and the director lines, and the next patient report prints them", async ({
+    page,
+  }) => {
+    test.setTimeout(300_000 * TIMEOUT_SCALE);
+    const lines = await storedLines(page);
+    expect(Object.keys(lines).sort()).toEqual([...HEADER_LINES].sort());
+    const logo = await storedImage(page, RIGHT_LOGO);
+    const stamp = Date.now().toString(36).toUpperCase();
+    const name = `Dr. Walk ${stamp}`;
+    const title = `MD, Head ${stamp}`;
+    try {
+      const accession = await test.step("an order with a result", async () => {
+        const labNo = await createSampleOrder(page, {
+          labNo: "",
+          receivedDate: "",
+          receivedTime: "",
+        });
+        await enterResults(page, labNo);
+        return labNo;
+      });
+
+      const row = await openPatientReportRow(page);
+      const slot = row.getByTestId(`image-${RIGHT_LOGO}`);
+      const uploads: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("/rest/logoUpload")) {
+          uploads.push(request.url());
+        }
+      });
+
+      await test.step("a file that is not an image is refused before any upload", async () => {
+        await slot.locator('input[type="file"]').setInputFiles({
+          name: "notes.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from("not an image"),
+        });
+        await expect(slot).toContainText("Choose a PNG or JPEG image.");
+        expect(uploads).toHaveLength(0);
+      });
+
+      await test.step("an image the server refuses keeps the stored one and says why", async () => {
+        const refused = page.waitForResponse(
+          (response) =>
+            response.url().includes("/rest/logoUpload") &&
+            response.request().method() === "POST",
+        );
+        await slot.locator('input[type="file"]').setInputFiles({
+          name: "tiny.png",
+          mimeType: "image/png",
+          buffer: await pngOf(page, 32, 32),
+        });
+        expect((await refused).status()).toBe(400);
+        await expect(slot).toContainText(
+          "The image was not saved: Logo must be at least 64×64 pixels",
+          { timeout: UI_TIMEOUT },
+        );
+        expect(await storedImage(page, RIGHT_LOGO)).toBe(logo);
+      });
+
+      await test.step("a new right logo saves at once and shows as stored", async () => {
+        const saved = page.waitForResponse(
+          (response) =>
+            response.url().includes("/rest/logoUpload") &&
+            response.request().method() === "POST",
+        );
+        await slot.locator('input[type="file"]').setInputFiles({
+          name: "right-logo.png",
+          mimeType: "image/png",
+          buffer: await pngOf(page, 137, 91),
+        });
+        expect((await saved).status()).toBe(200);
+        await expect(
+          slot.getByText("Right header logo saved. The next report uses it."),
+        ).toBeVisible({ timeout: UI_TIMEOUT });
+        await expect(
+          slot.getByRole("img", { name: "Right header logo as stored" }),
+        ).toBeVisible();
+        expect(await storedImage(page, RIGHT_LOGO)).not.toBe(logo);
+      });
+
+      await test.step("the director lines save together and close the row", async () => {
+        await row.getByLabel("Lab director name").fill(name);
+        await row.getByLabel("Lab director title").fill(title);
+        await row.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(
+          page.getByText(
+            /Saved 2 of \d+ header lines\. The next patient report uses them\./,
+          ),
+        ).toBeVisible({ timeout: UI_TIMEOUT });
+        await expect(page.getByTestId("patient-report-settings")).toHaveCount(
+          0,
+        );
+        const stored = await storedLines(page);
+        expect(stored.labDirectorName.value).toBe(name);
+        expect(stored.labDirectorTitle.value).toBe(title);
+      });
+
+      await test.step("the next patient report prints the director line and the logo", async () => {
+        const pdf = await printedReport(page, accession);
+        expect((await textOf(pdf)).replace(/\s+/g, "")).toContain(
+          `Lab director: ${name}, ${title}`.replace(/\s+/g, ""),
+        );
+        expect(imageSizesOf(pdf)).toContain("137x91");
+      });
+
+      await test.step("History lists the change under the setting's name", async () => {
+        await openPatientReportRow(page);
+        await page.getByRole("link", { name: "History", exact: true }).click();
+        await expect(page).toHaveURL(
+          /\/qa\/qms\/audit-trail\?type=system&entityType=site_information$/,
+          { timeout: NAV_TIMEOUT },
+        );
+        await expect(
+          page
+            .getByRole("row")
+            .filter({ hasText: `(labDirectorName)` })
+            .filter({ hasText: name })
+            .first(),
+        ).toBeVisible({ timeout: NAV_TIMEOUT });
+      });
+    } finally {
+      for (const setting of Object.values(lines)) {
+        await restore(page, setting);
+      }
+      await restoreImage(page, RIGHT_LOGO, logo);
+    }
+  });
+
+  test("the old Printed Report Configuration address opens Report Management, and closing unsaved lines asks first", async ({
+    page,
+  }) => {
+    await page.goto("/MasterListsPage/PrintedReportsConfigurationMenu", {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page).toHaveURL(new RegExp(`${PAGE}$`), {
+      timeout: NAV_TIMEOUT,
+    });
+    await expect(
+      page.getByRole("heading", { name: "Report Management" }),
+    ).toBeVisible({ timeout: NAV_TIMEOUT });
+    await expect(page.locator('[data-cy="sampleEntryConfigMenu"]')).toHaveCount(
+      1,
+    );
+    await expect(
+      page.locator('[data-cy="printedReportsConfigMenu"]'),
+    ).toHaveCount(0);
+
+    const before = await storedLines(page);
+    const row = await openPatientReportRow(page);
+    const titleField = row.getByLabel("Lab director title");
+    await titleField.fill(`${before.labDirectorTitle.value} unsaved`);
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    const confirm = page.getByRole("dialog", { name: "Discard changes?" });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Keep editing" }).click();
+    await expect(confirm).toBeHidden();
+    await expect(titleField).toHaveValue(
+      `${before.labDirectorTitle.value} unsaved`,
+    );
+
+    await row.getByRole("button", { name: "Cancel", exact: true }).click();
+    await confirm.getByRole("button", { name: /Discard$/ }).click();
+    await expect(page.getByTestId("patient-report-settings")).toHaveCount(0);
+    expect((await storedLines(page)).labDirectorTitle.value).toBe(
+      before.labDirectorTitle.value,
+    );
+  });
+
   test("a user without the Admin role neither opens the page nor reads or saves its settings", async ({
     page,
     browser,
@@ -290,6 +572,14 @@ test.describe("Report Management", () => {
       expect((await storedSettings(page)).reportPaperSize.value).toBe(
         paper.value,
       );
+
+      const logo = await storedImage(page, RIGHT_LOGO);
+      const upload = await user.page.request.post(`${API}/rest/logoUpload`, {
+        headers: { "X-CSRF-Token": await csrfToken(user.page) },
+        multipart: { logoName: RIGHT_LOGO, removeImage: "true" },
+      });
+      expect(upload.status()).toBe(403);
+      expect(await storedImage(page, RIGHT_LOGO)).toBe(logo);
     } finally {
       await user.context.close();
     }

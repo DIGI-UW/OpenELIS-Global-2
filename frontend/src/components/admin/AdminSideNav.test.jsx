@@ -453,6 +453,18 @@ describe("AdminSideNav — Test Catalog Management entry", () => {
     expect(link.closest(".cds--side-nav__menu")).toBeNull();
   });
 
+  it("no longer lists Printed Report Configuration, which Report Management replaces (OGC-1111)", () => {
+    mockLocation = { pathname: "/MasterListsPage", search: "" };
+    const { container } = renderNav();
+
+    expect(
+      container.querySelector(
+        '[href="/MasterListsPage/PrintedReportsConfigurationMenu"]',
+      ),
+    ).toBeNull();
+    expect(container).not.toHaveTextContent("Printed Report Configuration");
+  });
+
   it("keeps the stuck analyzer events inside the admin route family", () => {
     // Every item in this nav stays in the admin shell; a link out would swap
     // the whole navigation underneath the reader.

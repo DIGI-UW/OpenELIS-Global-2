@@ -15,8 +15,10 @@ import {
   PAGE_NUMBERS,
   PAPER_SIZE,
   PRINT_DEFAULTS,
+  failureText,
   loadPrintDefaults,
-  saveSetting,
+  saveInOrder,
+  withoutSaved,
 } from "./printSettings";
 
 const PAPER_LABELS = {
@@ -33,30 +35,6 @@ const SETTING_LABELS = {
   [PAPER_SIZE]: "admin.reports.defaults.paperSize",
   [PAGE_NUMBERS]: "admin.reports.defaults.pageNumbers",
   [ENV_LAYOUT]: "admin.reports.defaults.envLayout",
-};
-
-/** The message for a refused default, alone and after others were saved. */
-const FAILURE_MESSAGES = {
-  stale: ["resultSettings.stale", "resultSettings.stalePartial"],
-  refused: ["resultSettings.refused", "resultSettings.refusedPartial"],
-  failed: ["resultSettings.saveFailed", "resultSettings.savePartial"],
-};
-
-/**
- * The draft less the defaults saved with the value still in it, and less the
- * one someone else changed meanwhile, which the stored value replaces.
- */
-const withoutSaved = (draft, saved, replaced) => {
-  const rest = { ...draft };
-  saved.forEach(({ name, value }) => {
-    if (rest[name] === value) {
-      delete rest[name];
-    }
-  });
-  if (replaced) {
-    delete rest[replaced];
-  }
-  return rest;
 };
 
 /**
@@ -111,43 +89,24 @@ export default function PrintDefaults() {
   const save = async () => {
     setSaving(true);
     setNotice(null);
-    const saved = [];
     try {
-      for (const name of changed) {
-        const value = valueOf(name);
-        try {
-          await saveSetting(stored[name], value);
-        } catch (failure) {
-          const stale = failure.status === 409;
-          setDraft((previous) =>
-            withoutSaved(previous, saved, stale ? name : null),
-          );
-          await reload();
-          const [alone, partial] =
-            FAILURE_MESSAGES[
-              stale ? "stale" : failure.reason ? "refused" : "failed"
-            ];
-          setNotice({
-            kind: "error",
-            text: intl.formatMessage(
-              { id: saved.length > 0 ? partial : alone },
-              {
-                saved: saved.map((entry) => labelOf(entry.name)).join(", "),
-                setting: labelOf(name),
-                reason: failure.reason,
-              },
-            ),
-          });
-          return;
-        }
-        saved.push({ name, value });
-      }
-      setDraft((previous) => withoutSaved(previous, saved));
+      const { saved, failure } = await saveInOrder(changed, stored, valueOf);
+      setDraft((previous) =>
+        withoutSaved(
+          previous,
+          saved,
+          failure?.status === 409 ? failure.name : null,
+        ),
+      );
       await reload();
-      setNotice({
-        kind: "success",
-        text: intl.formatMessage({ id: "admin.reports.defaults.saved" }),
-      });
+      setNotice(
+        failure
+          ? { kind: "error", text: failureText(intl, failure, saved, labelOf) }
+          : {
+              kind: "success",
+              text: intl.formatMessage({ id: "admin.reports.defaults.saved" }),
+            },
+      );
     } finally {
       setSaving(false);
     }
