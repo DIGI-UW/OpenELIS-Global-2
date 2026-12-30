@@ -1,5 +1,6 @@
 package org.openelisglobal.patient.merge.controller.rest;
 
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -240,6 +242,31 @@ public class PatientMergeRestControllerTest extends BaseWebContextSensitiveTest 
 
         mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request))).andExpect(status().isNotFound());
+    }
+
+    /**
+     * Test: POST execute whose FHIR Patient resources cannot be found returns 409
+     * with the server's reason, not the 404 the screen reads as "patient not
+     * found". The patients exist; the test context has no FHIR store to find their
+     * resources in.
+     */
+    @Test
+    public void executeMerge_FhirResourcesMissing_Returns409() throws Exception {
+        patient1.setFhirUuid(UUID.randomUUID());
+        patientDAO.update(patient1);
+        patient2.setFhirUuid(UUID.randomUUID());
+        patientDAO.update(patient2);
+        PatientMergeRequestDTO request = new PatientMergeRequestDTO();
+        request.setPatient1Id(patient1.getId());
+        request.setPatient2Id(patient2.getId());
+        request.setPrimaryPatientId(patient1.getId());
+        request.setReason("FHIR resources missing");
+        request.setConfirmed(true);
+
+        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value(containsString("FHIR")));
     }
 
     /**

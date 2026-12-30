@@ -63,7 +63,7 @@ public class SiteInformationInstructionsTest extends BaseWebContextSensitiveTest
         String described = SiteInformationInstructions.describe(
                 setting("no.such.instruction.key", "siteInformation.instruction.headerInfo", "stored description"));
 
-        assertTrue(described, described.startsWith("This text will appear in the header"));
+        assertTrue(described, described.startsWith("This text appears under the lab name in the header"));
     }
 
     @Test

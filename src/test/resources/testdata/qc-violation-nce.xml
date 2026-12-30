@@ -33,7 +33,7 @@
         control_level="NORMAL" test_id="601" instrument_id="501"
         calculation_method="INITIAL_RUNS" manufacturer_mean="100.00000"
         manufacturer_std_dev="5.00000" activation_date="2025-01-01 00:00:00"
-        expiration_date="2026-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
+        expiration_date="2099-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
         last_updated="2025-06-01 12:00:00" />
     <qc_control_lot id="wg-lot-b"
         fhir_uuid="44444444-4444-4444-4444-444444444402"
@@ -41,7 +41,7 @@
         control_level="NORMAL" test_id="601" instrument_id="502"
         calculation_method="INITIAL_RUNS" manufacturer_mean="100.00000"
         manufacturer_std_dev="5.00000" activation_date="2025-01-01 00:00:00"
-        expiration_date="2026-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
+        expiration_date="2099-12-31 00:00:00" status="ACTIVE" sys_user_id="1"
         last_updated="2025-06-01 12:00:00" />
 
     <!-- A: in-control QC 30 min before the 12:00 violation -->

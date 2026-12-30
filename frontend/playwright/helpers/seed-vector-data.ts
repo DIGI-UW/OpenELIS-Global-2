@@ -55,7 +55,9 @@ export async function seedVectorSite(
  * requestor contact is present. The RequesterSection "+ Add new organization"
  * affordance sets newRequesterName; the backend creates the Organization at
  * save time. Pass a unique name so the debounced org search finds no match and
- * the create affordance appears.
+ * the create affordance appears. When organizations from earlier runs look
+ * similar, the form first lists them as possible matches; the new one is
+ * created anyway, as the caller asked.
  */
 export async function addRequestingOrganization(
   page: Page,
@@ -65,9 +67,20 @@ export async function addRequestingOrganization(
   // Debounced auto-search (300ms) returns no match for a fresh name, revealing
   // the inline "+ Add new organization" button.
   await page.getByRole("button", { name: /Add new organization/i }).click();
-  await expect(
-    page.locator(".selected-entity-card", { hasText: orgName }),
-  ).toBeVisible({ timeout: 10_000 });
+  const card = page.locator(".selected-entity-card", { hasText: orgName });
+  const possibleMatches = page.locator(".cds--modal.is-visible", {
+    hasText: "Possible matches",
+  });
+  await expect(card.or(possibleMatches)).toBeVisible({ timeout: 10_000 });
+  if (await possibleMatches.isVisible()) {
+    await possibleMatches
+      .getByRole("button", { name: "Create new anyway" })
+      .click();
+    await possibleMatches
+      .getByRole("button", { name: "Create new record" })
+      .click();
+  }
+  await expect(card).toBeVisible({ timeout: 10_000 });
 }
 
 /** GET a JSON endpoint (session cookie carries auth); throws on non-2xx. */

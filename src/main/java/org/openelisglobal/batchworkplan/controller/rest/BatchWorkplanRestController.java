@@ -80,13 +80,19 @@ public class BatchWorkplanRestController extends BaseRestController {
             @RequestParam(name = "fromDate", required = false) String fromDate,
             @RequestParam(name = "toDate", required = false) String toDate,
             @RequestParam(name = "sort", required = false) String sort,
-            @RequestParam(name = "direction", defaultValue = "ASC") String direction, HttpServletRequest httpRequest) {
+            @RequestParam(name = "direction", defaultValue = "ASC") String direction,
+            @RequestParam(name = "analysisId", required = false) List<String> analysisIds,
+            HttpServletRequest httpRequest) {
         if (page < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("Page must be 1 or more and page size between 1 and " + MAX_PAGE_SIZE);
         }
+        if (analysisIds != null && analysisIds.size() > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("At most " + MAX_PAGE_SIZE + " tests can be asked for at once");
+        }
         PendingTestsQuery query = new PendingTestsQuery(page, pageSize, search, numericIds(testIds, "test"),
                 numericIds(panelIds, "panel"), numericIds(testSectionIds, "lab unit"), priorities(priorities),
-                isoDate(fromDate, "from"), isoDate(toDate, "to"), sort, !"DESC".equalsIgnoreCase(direction));
+                isoDate(fromDate, "from"), isoDate(toDate, "to"), sort, !"DESC".equalsIgnoreCase(direction),
+                numericIds(analysisIds, "test"));
         return batchWorkplanService.getPendingTestsPage(query, getSysUserId(httpRequest));
     }
 

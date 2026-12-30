@@ -1,0 +1,16 @@
+.reportManagement__subtitle {
+  margin: 0.5rem 0 1.5rem;
+}
+
+.reportManagement__section {
+  margin-bottom: 1.5rem;
+}
+
+.reportManagement__showAll {
+  align-self: center;
+  padding: 0 1rem;
+}
+
+.reportManagement__hiddenCount {
+  margin-top: 0.5rem;
+}

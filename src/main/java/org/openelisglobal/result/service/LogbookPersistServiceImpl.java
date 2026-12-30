@@ -172,6 +172,10 @@ public class LogbookPersistServiceImpl implements LogbookResultsPersistService {
             }
         }
 
+        qcEvaluationService.reevaluateDuplicatesOf(java.util.stream.Stream
+                .concat(actionDataSet.getNewResults().stream(), actionDataSet.getModifiedResults().stream())
+                .map(resultSet -> resultSet.result).toList());
+
         for (Analysis analysis : actionDataSet.getModifiedAnalysis()) {
             analysisService.update(analysis);
         }

@@ -30,7 +30,7 @@
 
     <test id="600" description="Yersinia pestis Detection"
         reporting_description="Yersinia pestis"
-        active_begin="2026-01-01 00:00:00" active_end="2027-01-01 00:00:00"
+        active_begin="2026-01-01 00:00:00" active_end="2099-12-31 00:00:00"
         time_holding="0" time_wait="0" time_ta_average="0" time_ta_warning="0"
         time_ta_max="0" label_qty="1" sort_order="1"
         name="Yersinia pestis Detection" local_code="YPD"

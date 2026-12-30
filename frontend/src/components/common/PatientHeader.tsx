@@ -6,6 +6,39 @@ import AsyncAvatar from "../patient/photoManagement/photoAvatar/AyncAvatar";
 import NoPatientTag from "./NoPatientTag";
 import "./patientHeader.scss";
 
+export interface AssignedStaffEntry {
+  roleKey?: string;
+  name?: string;
+}
+
+export interface NoPatientInfo {
+  reasonCode?: string;
+  reason?: string;
+}
+
+export interface PatientHeaderProps {
+  id?: string | number | null;
+  lastName?: string | null;
+  firstName?: string | null;
+  gender?: string | null;
+  dob?: string | null;
+  age?: string | number | null;
+  patientName?: string | null;
+  patientId?: string | number | null;
+  subjectNumber?: string | number | null;
+  nationalId?: string | number | null;
+  accesionNumber?: string | number | null;
+  orderDate?: string | null;
+  referringFacility?: string | null;
+  department?: string | null;
+  requester?: string | null;
+  isOrderPage?: boolean;
+  statusTag?: React.ReactNode;
+  assignedStaff?: AssignedStaffEntry[] | null;
+  noPatient?: NoPatientInfo | null;
+  className?: string;
+}
+
 /**
  * The patient band every screen puts above a sample or a case.
  *
@@ -25,7 +58,7 @@ import "./patientHeader.scss";
  * as the order read-back carries them), adds a tag saying so and why under
  * "No Patient Information Available" (OGC-1239).
  */
-const PatientHeader = (props) => {
+const PatientHeader: React.FC<PatientHeaderProps> = (props) => {
   const {
     id,
     lastName,
@@ -50,7 +83,7 @@ const PatientHeader = (props) => {
   } = props;
   const intl = useIntl();
 
-  const tagStyle = {
+  const tagStyle: React.CSSProperties = {
     fontSize: "0.8rem",
   };
   // A nullable list on a server DTO arrives here as an explicit null, which a
@@ -73,7 +106,6 @@ const PatientHeader = (props) => {
                       hasPhoto={true}
                       patientName={displayName}
                       size={56}
-                      gender={gender}
                     />
                   </Column>
                   <Column lg={hasCaseState ? 11 : 15} md={5} sm={3}>
@@ -199,7 +231,7 @@ const PatientHeader = (props) => {
                 <Grid>
                   <Column lg={4} md={2} sm={1}>
                     <AsyncAvatar
-                      patientId={null}
+                      patientId={undefined}
                       hasPhoto={false}
                       patientName={"!"}
                       size={56}
@@ -231,4 +263,4 @@ const PatientHeader = (props) => {
   );
 };
 
-export default PatientHeader;
+export default React.memo(PatientHeader);

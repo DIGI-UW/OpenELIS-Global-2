@@ -84,7 +84,6 @@ const SampleBatchEntry = (props) => {
   const componentMounted = useRef(false);
 
   const [, setSiteNames] = useState([]);
-  const [, setDepartments] = useState([]);
   const [loading] = useState(false);
   const [showSampleComponent] = useState(false);
   const [generatedLabNos, setGeneratedLabNos] = useState([]);
@@ -121,22 +120,10 @@ const SampleBatchEntry = (props) => {
       });
   }, [configurationProperties, orderFormValues]);
 
-  useEffect(() => {
-    getFromOpenElisServer(
-      "/rest/departments-for-site?refferingSiteId=" +
-        (orderFormValues.sampleOrderItems.referringSiteId || ""),
-      loadDepartments,
-    );
-  }, [orderFormValues.referringSiteId]);
-
   const getSampleEntryPreform = (response) => {
     if (componentMounted.current) {
       setSiteNames(response.sampleOrderItems.referringSiteList);
     }
-  };
-
-  const loadDepartments = (data) => {
-    setDepartments(data);
   };
 
   function handleLabNo(e, rawVal) {

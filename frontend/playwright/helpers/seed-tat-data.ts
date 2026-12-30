@@ -271,6 +271,8 @@ export interface SampleConfig {
   referringSiteId?: string;
   /** Overrides for the new patient, e.g. a blank sex or birth date. */
   patient?: { gender?: string; birthDateForDisplay?: string };
+  /** Tubes of the sample type to collect, each with the same tests; 1 by default. */
+  tubes?: number;
 }
 
 /**
@@ -387,12 +389,16 @@ export async function createSampleOrder(
     sampleTypes: null,
     sampleXML:
       `<?xml version="1.0" encoding="utf-8"?>` +
-      `<samples><sample sampleID='${sampleTypeId}' date='' time='' ` +
-      `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
-      `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
-      `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
-      `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
-      `numOrderLabels='1' numSpecimenLabels='1'/></samples>`,
+      `<samples>` +
+      (
+        `<sample sampleID='${sampleTypeId}' date='' time='' ` +
+        `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
+        `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
+        `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
+        `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
+        `numOrderLabels='1' numSpecimenLabels='1'/>`
+      ).repeat(Math.max(1, config.tubes || 1)) +
+      `</samples>`,
     patientProperties: {
       patientPK: "",
       patientUpdateStatus: "ADD",

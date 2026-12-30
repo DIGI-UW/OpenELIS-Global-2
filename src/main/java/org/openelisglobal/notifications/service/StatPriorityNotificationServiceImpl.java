@@ -137,7 +137,7 @@ public class StatPriorityNotificationServiceImpl implements StatPriorityNotifica
     private void send(String prefix, Map<String, List<String>> entries) {
         entries.forEach((userId, userEntries) -> {
             try {
-                headerNotificationService.notifyUser(userId, prefix + String.join(", ", userEntries));
+                headerNotificationService.notifyUser(userId, NoticeText.listing(prefix, userEntries));
             } catch (RuntimeException e) {
                 LogEvent.logError("sending a STAT priority notice to user " + userId, e);
             }

@@ -8,6 +8,9 @@ import org.openelisglobal.systemuser.valueholder.SystemUser;
 @Table(name = "notifications")
 public class Notification {
 
+    /** The longest message the column holds. */
+    public static final int MESSAGE_LENGTH = 255;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "id")
@@ -19,7 +22,7 @@ public class Notification {
     @Column(name = "read_at")
     private OffsetDateTime readAt;
 
-    @Column(name = "message", nullable = false)
+    @Column(name = "message", nullable = false, length = MESSAGE_LENGTH)
     private String message;
 
     @ManyToOne(fetch = FetchType.LAZY)
@@ -48,6 +51,19 @@ public class Notification {
 
     public void setReadAt(OffsetDateTime readAt) {
         this.readAt = readAt;
+    }
+
+    /**
+     * Fits the message to its column, ending a longer one with an ellipsis. A
+     * message naming the orders a results save added tests to outgrew the column,
+     * and the save answered with an error after its results were stored.
+     */
+    @PrePersist
+    @PreUpdate
+    void fitMessageToColumn() {
+        if (message != null && message.length() > MESSAGE_LENGTH) {
+            message = message.substring(0, MESSAGE_LENGTH - 1) + "\u2026";
+        }
     }
 
     public String getMessage() {
