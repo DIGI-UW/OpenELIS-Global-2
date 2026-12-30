@@ -10,6 +10,28 @@ import {
 import { Locked } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 
+/** A label preset linked to a test, as returned in 'links' by GET/PUT /rest/api/tests/{testId}/labelConfig. */
+export interface LabelLink {
+  id?: number;
+  presetId: number;
+  presetName?: string | number;
+  /** Carbon NumberInput hands back a string while the quantity is edited. */
+  defaultQty: number | string;
+  maxQty: number | string;
+  allowOverride: boolean;
+}
+
+/** Response body of GET/PUT /rest/api/tests/{testId}/labelConfig. */
+export interface TestLabelConfig {
+  allowOrderEntryOverride?: boolean;
+  links?: LabelLink[];
+}
+
+interface OrderEntryPreviewProps {
+  links?: LabelLink[];
+  masterOverride?: boolean;
+}
+
 /**
  * OrderEntryPreview (OGC-285 M4, T113 / AC-10).
  *
@@ -21,7 +43,10 @@ import { FormattedMessage, useIntl } from "react-intl";
  *   links          - array of { presetId, presetName, defaultQty, maxQty, allowOverride }
  *   masterOverride - boolean; when false all rows show the locked indicator
  */
-function OrderEntryPreview({ links = [], masterOverride = true }) {
+function OrderEntryPreview({
+  links = [],
+  masterOverride = true,
+}: OrderEntryPreviewProps) {
   const intl = useIntl();
 
   if (links.length === 0) {

@@ -11,6 +11,23 @@ import {
 } from "@carbon/react";
 import { TrashCan } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
+import type { LabelLink } from "./OrderEntryPreview";
+
+/** Fields of a linked preset that the table can edit. */
+export type LabelLinkField = "defaultQty" | "maxQty" | "allowOverride";
+
+export type LabelLinkValue = number | string | boolean;
+
+interface LinkedPresetsTableProps {
+  links?: LabelLink[];
+  masterOverride?: boolean;
+  onLinkChange: (
+    index: number,
+    field: LabelLinkField,
+    value: LabelLinkValue,
+  ) => void;
+  onRemove: (index: number) => void;
+}
 
 /**
  * LinkedPresetsTable (OGC-285 M4, T112).
@@ -33,7 +50,7 @@ function LinkedPresetsTable({
   masterOverride = true,
   onLinkChange,
   onRemove,
-}) {
+}: LinkedPresetsTableProps) {
   const intl = useIntl();
 
   if (links.length === 0) {
@@ -82,7 +99,7 @@ function LinkedPresetsTable({
               <StructuredListCell>
                 <NumberInput
                   id={`defaultQty-${index}`}
-                  labelText={intl.formatMessage({
+                  label={intl.formatMessage({
                     id: "admin.testCatalog.labels.col.defaultQty",
                   })}
                   hideLabel
@@ -97,7 +114,7 @@ function LinkedPresetsTable({
               <StructuredListCell>
                 <NumberInput
                   id={`maxQty-${index}`}
-                  labelText={intl.formatMessage({
+                  label={intl.formatMessage({
                     id: "admin.testCatalog.labels.col.maxQty",
                   })}
                   hideLabel

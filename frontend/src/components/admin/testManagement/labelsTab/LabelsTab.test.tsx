@@ -1,8 +1,9 @@
-import React from "react";
+import React, { type ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import messages from "../../../../languages/en.json";
 
 /**
@@ -36,7 +37,7 @@ vi.mock("../../../utils/Utils", () => ({
 
 import LabelsTab from "./LabelsTab";
 
-const renderWithIntl = (ui) =>
+const renderWithIntl = (ui: ReactElement) =>
   render(
     <IntlProvider locale="en" messages={messages}>
       {ui}
@@ -44,18 +45,23 @@ const renderWithIntl = (ui) =>
   );
 
 // Helper: configure getFromOpenElisServer to return different data based on URL
-function mockGetResponses({ labelConfig = null, presets = [] } = {}) {
+function mockGetResponses({
+  labelConfig = null,
+  presets = [],
+}: { labelConfig?: object | null; presets?: object[] } = {}) {
   const defaultConfig = labelConfig ?? {
     allowOrderEntryOverride: true,
     links: [],
   };
-  getFromOpenElisServerImpl.mockImplementation((url, callback) => {
-    if (url.includes("/labelConfig")) {
-      callback(defaultConfig);
-    } else if (url.includes("/labelPresets")) {
-      callback(presets);
-    }
-  });
+  getFromOpenElisServerImpl.mockImplementation(
+    (url: string, callback: (data: unknown) => void) => {
+      if (url.includes("/labelConfig")) {
+        callback(defaultConfig);
+      } else if (url.includes("/labelPresets")) {
+        callback(presets);
+      }
+    },
+  );
 }
 
 // -----------------------------------------------------------------------
