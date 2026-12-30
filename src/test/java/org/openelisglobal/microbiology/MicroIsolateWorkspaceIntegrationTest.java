@@ -458,8 +458,9 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         for (var activity : activities.getByCaseId(c.getId()))
             if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
                 recorded.add(json.readTree(activity.getStructuredData()));
-        String lab1 = "{\"performingLabId\":\"" + lab.getId() + "\",\"referenceLabNumber\":\"QM-2041\"}";
-        String here = "{\"performingLabId\":null,\"referenceLabNumber\":null}";
+        String lab1 = "{\"performingLabId\":\"" + lab.getId() + "\"," + named(lab)
+                + ",\"referenceLabNumber\":\"QM-2041\"}";
+        String here = "{\"performingLabId\":null,\"performingLabName\":null,\"referenceLabNumber\":null}";
         String change = "{\"isolateId\":\"" + id + "\",\"before\":%s,\"after\":%s}";
         assertEquals(Set.of(json.readTree(change.formatted(here, lab1)), json.readTree(change.formatted(lab1, here))),
                 new HashSet<>(recorded));
@@ -517,6 +518,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
         return fixtures.createReferralLab(name);
+    }
+
+    private static String named(org.openelisglobal.organization.valueholder.Organization lab) {
+        return "\"performingLabName\":\"" + lab.getOrganizationName() + "\"";
     }
 
     private MicroIsolateWorkspaceRequestForm identification(String id, String organism) {
