@@ -268,9 +268,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 updated.setIdentificationLabId(lab.performingLabId());
                 updated.setIdentificationLabNumber(lab.referenceLabNumber());
                 isolates.update(updated);
-                audit(caseId, "PERFORMING_LAB_CHANGED", null,
-                        JSON.valueToTree(Map.of("isolateId", isolateId, "before", before, "after", lab)).toString(),
-                        actor);
+                audit(caseId, "PERFORMING_LAB_CHANGED", null, JSON.valueToTree(Map.of("isolateId", isolateId, "before",
+                        before.named(organizations), "after", lab.named(organizations))).toString(), actor);
             }
         }
         case "sample-item" -> ensureSampleItem(c, i, r.sampleTypeId, r.purpose, actor);
