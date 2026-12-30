@@ -1,5 +1,6 @@
 package org.openelisglobal.patient.merge.service;
 
+import java.util.List;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 
 /**
@@ -57,6 +58,20 @@ public interface FhirPatientLinkService {
      *                                      found in the FHIR store
      */
     void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid) throws FhirLocalPersistingException;
+
+    /**
+     * Pre-validates that the local FHIR store is reachable and both patients' FHIR
+     * Patient resources exist when a local FHIR store is configured.
+     *
+     * <p>
+     * Skips all checks and returns an empty list when no local FHIR store is
+     * configured.
+     *
+     * @param primaryFhirUuid FHIR UUID of the primary (surviving) patient resource
+     * @param mergedFhirUuid  FHIR UUID of the merged (deactivated) patient resource
+     * @return list of validation error messages, empty if skipped or valid
+     */
+    List<String> validateFhirPatientResources(String primaryFhirUuid, String mergedFhirUuid);
 
     /**
      * Checks if a patient has an associated FHIR resource (non-null fhirUuid).

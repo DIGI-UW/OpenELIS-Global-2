@@ -86,6 +86,11 @@ public class FhirPersistanceServiceImpl implements FhirPersistanceService {
     }
 
     @Override
+    public boolean isFhirStoreConfigured() {
+        return !noStore();
+    }
+
+    @Override
     public boolean storeReachable() {
         if (noStore()) {
             return false;

@@ -1,18 +1,24 @@
 package org.openelisglobal.patient.merge.service;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Patient.LinkType;
+import org.hl7.fhir.r4.model.Resource;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -83,11 +89,13 @@ public class FhirPatientLinkServiceImplTest {
         fhirPatientLinkService.updatePatientLinks("1", "2", "primary-fhir-uuid", "merged-fhir-uuid");
 
         // Assert
-        ArgumentCaptor<Patient> primaryCaptor = ArgumentCaptor.forClass(Patient.class);
-        verify(fhirPersistanceService, times(2)).updateFhirResourceInFhirStore(primaryCaptor.capture());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Resource>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(fhirPersistanceService, times(1)).updateFhirResourcesInFhirStore(captor.capture());
 
-        // First call is for primary patient
-        Patient updatedPrimary = primaryCaptor.getAllValues().get(0);
+        Map<String, Resource> updates = captor.getValue();
+        assertEquals("Should contain both updated patient resources", 2, updates.size());
+        Patient updatedPrimary = (Patient) updates.get("primary-fhir-uuid");
         assertTrue("Primary patient should have at least one link", updatedPrimary.hasLink());
         assertTrue("Primary patient should have link with type REPLACES",
                 updatedPrimary.getLink().stream().anyMatch(link -> link.getType() == LinkType.REPLACES));
@@ -113,11 +121,13 @@ public class FhirPatientLinkServiceImplTest {
         fhirPatientLinkService.updatePatientLinks("1", "2", "primary-fhir-uuid", "merged-fhir-uuid");
 
         // Assert
-        ArgumentCaptor<Patient> mergedCaptor = ArgumentCaptor.forClass(Patient.class);
-        verify(fhirPersistanceService, times(2)).updateFhirResourceInFhirStore(mergedCaptor.capture());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Resource>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(fhirPersistanceService, times(1)).updateFhirResourcesInFhirStore(captor.capture());
 
-        // Second call is for merged patient
-        Patient updatedMerged = mergedCaptor.getAllValues().get(1);
+        Map<String, Resource> updates = captor.getValue();
+        assertEquals("Should contain both updated patient resources", 2, updates.size());
+        Patient updatedMerged = (Patient) updates.get("merged-fhir-uuid");
         assertTrue("Merged patient should have at least one link", updatedMerged.hasLink());
         assertTrue("Merged patient should have link with type REPLACEDBY",
                 updatedMerged.getLink().stream().anyMatch(link -> link.getType() == LinkType.REPLACEDBY));
@@ -159,7 +169,7 @@ public class FhirPatientLinkServiceImplTest {
     }
 
     /**
-     * Test: Should not persist any updates if FHIR resource retrieval fails.
+     * Test: Should not persist any updates if primary FHIR resource retrieval fails.
      */
     @Test
     public void testUpdatePatientLinks_ResourceRetrievalFails_ShouldNotPersist() throws FhirLocalPersistingException {
@@ -174,6 +184,30 @@ public class FhirPatientLinkServiceImplTest {
         }
 
         // Assert
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(anyMap());
+        verify(fhirPersistanceService, never()).updateFhirResourceInFhirStore(any(Patient.class));
+    }
+
+    /**
+     * Test: Should not persist any updates if merged FHIR resource retrieval fails.
+     */
+    @Test
+    public void testUpdatePatientLinks_MergedResourceRetrievalFails_ShouldNotPersist()
+            throws FhirLocalPersistingException {
+        // Arrange
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid"))
+                .thenReturn(Optional.of(primaryFhirPatient));
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid")).thenReturn(Optional.empty());
+
+        // Act
+        try {
+            fhirPatientLinkService.updatePatientLinks("1", "2", "primary-fhir-uuid", "merged-fhir-uuid");
+        } catch (FhirLocalPersistingException e) {
+            // Expected exception
+        }
+
+        // Assert
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(anyMap());
         verify(fhirPersistanceService, never()).updateFhirResourceInFhirStore(any(Patient.class));
     }
 
@@ -241,11 +275,16 @@ public class FhirPatientLinkServiceImplTest {
         fhirPatientLinkService.updatePatientLinks("1", "2", "primary-fhir-uuid", "merged-fhir-uuid");
 
         // Assert
-        ArgumentCaptor<Patient> captor = ArgumentCaptor.forClass(Patient.class);
-        verify(fhirPersistanceService, times(2)).updateFhirResourceInFhirStore(captor.capture());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Resource>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(fhirPersistanceService, times(1)).updateFhirResourcesInFhirStore(captor.capture());
 
-        Patient updatedPrimary = captor.getAllValues().get(0);
-        Patient updatedMerged = captor.getAllValues().get(1);
+        Map<String, Resource> updates = captor.getValue();
+        assertEquals("Should preserve primary-then-merged insertion order",
+                List.of("primary-fhir-uuid", "merged-fhir-uuid"), new ArrayList<>(updates.keySet()));
+
+        Patient updatedPrimary = (Patient) updates.get("primary-fhir-uuid");
+        Patient updatedMerged = (Patient) updates.get("merged-fhir-uuid");
 
         // Verify bidirectional links
         String primaryLinkRef = updatedPrimary.getLinkFirstRep().getOther().getReference();
@@ -253,6 +292,81 @@ public class FhirPatientLinkServiceImplTest {
 
         assertTrue("Primary patient should reference merged patient", primaryLinkRef.contains("merged-fhir-uuid"));
         assertTrue("Merged patient should reference primary patient", mergedLinkRef.contains("primary-fhir-uuid"));
+        assertFalse("Merged patient should be marked as inactive", updatedMerged.getActive());
+    }
+
+    @Test
+    public void testValidateFhirPatientResources_StoreNotConfigured_ShouldReturnNoErrors() {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(false);
+
+        List<String> errors = fhirPatientLinkService.validateFhirPatientResources("primary-fhir-uuid",
+                "merged-fhir-uuid");
+
+        assertTrue("Should skip validation when no local FHIR store is configured", errors.isEmpty());
+        verify(fhirPersistanceService, never()).storeReachable();
+        verify(fhirPersistanceService, never()).getPatientByUuid(anyString());
+    }
+
+    @Test
+    public void testValidateFhirPatientResources_StoreUnreachable_ShouldReturnError() {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(true);
+        when(fhirPersistanceService.storeReachable()).thenReturn(false);
+
+        List<String> errors = fhirPatientLinkService.validateFhirPatientResources("primary-fhir-uuid",
+                "merged-fhir-uuid");
+
+        assertEquals("Should return a single unreachable error", 1, errors.size());
+        assertTrue("Error should mention unreachable store", errors.get(0).toLowerCase().contains("unreachable"));
+        verify(fhirPersistanceService, never()).getPatientByUuid(anyString());
+    }
+
+    @Test
+    public void testValidateFhirPatientResources_PrimaryMissing_ShouldReturnError() {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(true);
+        when(fhirPersistanceService.storeReachable()).thenReturn(true);
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid")).thenReturn(Optional.empty());
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid"))
+                .thenReturn(Optional.of(mergedFhirPatient));
+
+        List<String> errors = fhirPatientLinkService.validateFhirPatientResources("primary-fhir-uuid",
+                "merged-fhir-uuid");
+
+        assertEquals("Should return error for missing primary resource", 1, errors.size());
+        assertTrue("Error should identify missing primary FHIR Patient resource",
+                errors.get(0).contains("Primary patient FHIR resource not found")
+                        && errors.get(0).contains("primary-fhir-uuid"));
+    }
+
+    @Test
+    public void testValidateFhirPatientResources_MergedMissing_ShouldReturnError() {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(true);
+        when(fhirPersistanceService.storeReachable()).thenReturn(true);
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid"))
+                .thenReturn(Optional.of(primaryFhirPatient));
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid")).thenReturn(Optional.empty());
+
+        List<String> errors = fhirPatientLinkService.validateFhirPatientResources("primary-fhir-uuid",
+                "merged-fhir-uuid");
+
+        assertEquals("Should return error for missing merged resource", 1, errors.size());
+        assertTrue("Error should identify missing merged FHIR Patient resource",
+                errors.get(0).contains("Merged patient FHIR resource not found")
+                        && errors.get(0).contains("merged-fhir-uuid"));
+    }
+
+    @Test
+    public void testValidateFhirPatientResources_BothPresent_ShouldReturnNoErrors() {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(true);
+        when(fhirPersistanceService.storeReachable()).thenReturn(true);
+        when(fhirPersistanceService.getPatientByUuid("primary-fhir-uuid"))
+                .thenReturn(Optional.of(primaryFhirPatient));
+        when(fhirPersistanceService.getPatientByUuid("merged-fhir-uuid"))
+                .thenReturn(Optional.of(mergedFhirPatient));
+
+        List<String> errors = fhirPatientLinkService.validateFhirPatientResources("primary-fhir-uuid",
+                "merged-fhir-uuid");
+
+        assertTrue("Should return no errors when both FHIR resources exist", errors.isEmpty());
     }
 
     /**
