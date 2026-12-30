@@ -328,24 +328,38 @@ public class ValidationSignalsTest {
     }
 
     private static History history(String activity, String sysUserId) {
+        return history(activity, sysUserId, null);
+    }
+
+    private static History history(String activity, String sysUserId, String changes) {
         History entry = new History();
         entry.setActivity(activity);
         entry.setSysUserId(sysUserId);
+        entry.setChanges(changes == null ? null : changes.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return entry;
     }
 
     @Test
-    public void lastWriterId_isTheNewestInsertOrUpdate() {
-        assertEquals("7",
-                ValidationSignals.lastWriterId(Arrays.asList(history("D", "9"), history("U", "7"), history("I", "1"))));
-        assertEquals("1", ValidationSignals.lastWriterId(Collections.singletonList(history("I", "1"))));
+    public void lastValueWriterId_isTheNewestInsertOrValueUpdate() {
+        assertEquals("7", ValidationSignals.lastValueWriterId(
+                Arrays.asList(history("D", "9"), history("U", "7", "<value>10.5</value>\n"), history("I", "1"))));
+        assertEquals("1", ValidationSignals.lastValueWriterId(Collections.singletonList(history("I", "1"))));
     }
 
     @Test
-    public void lastWriterId_nullWithoutAWrite() {
-        assertNull(ValidationSignals.lastWriterId(null));
-        assertNull(ValidationSignals.lastWriterId(Collections.emptyList()));
-        assertNull(ValidationSignals.lastWriterId(Arrays.asList(history("D", "9"), history("U", ""))));
+    public void lastValueWriterId_skipsAnUpdateThatLeftTheValueAlone() {
+        assertEquals("7",
+                ValidationSignals
+                        .lastValueWriterId(Arrays.asList(history("U", "8", "<qcEvaluation>PASS</qcEvaluation>\n"),
+                                history("U", "6"), history("U", "7", "<value>10.5</value>\n"), history("I", "1"))));
+    }
+
+    @Test
+    public void lastValueWriterId_nullWithoutAWrite() {
+        assertNull(ValidationSignals.lastValueWriterId(null));
+        assertNull(ValidationSignals.lastValueWriterId(Collections.emptyList()));
+        assertNull(ValidationSignals
+                .lastValueWriterId(Arrays.asList(history("D", "9"), history("U", "", "<value>1</value>\n"))));
     }
 
     // ---- Clear lane, server-side (OGC-1029 FR-B1, OGC-1226 FR-1 to FR-4) ------

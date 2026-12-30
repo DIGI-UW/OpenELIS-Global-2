@@ -104,3 +104,12 @@ describe("settingValue", () => {
     expect(settingValue(english, "dictionary", "Yes")).toBe("Yes");
   });
 });
+
+describe("settingDescription", () => {
+  it("asks for plain text on the header line, which refuses markup", () => {
+    const text = settingDescription(english, "additional site info", "stored");
+
+    expect(text).toContain("plain text");
+    expect(text).not.toMatch(/\bbr\b/i);
+  });
+});

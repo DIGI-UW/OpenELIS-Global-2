@@ -102,10 +102,11 @@ public class Calculation extends BaseObject<Integer> {
     }
 
     /**
-     * The operations in their order, as a copy (OGC-1821). Sorting the stored list
-     * itself marked the calculation as changed, so every result save rewrote every
-     * active calculation: the rule page then refused its next save as changed by
-     * someone else, and two results saved at the same moment refused one of them.
+     * The operations in their order, as a sorted copy (OGC-1821, OGC-1822). Sorting
+     * the stored list in place marked it changed, and every results save reads
+     * every active rule, so each save rewrote every rule and moved its version: the
+     * rule page then refused its next save as changed by someone else, and two
+     * results saved at once refused each other.
      */
     public List<Operation> getOperations() {
         List<Operation> operations = this.operations;
