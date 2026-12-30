@@ -1894,8 +1894,22 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleId);
         if (vecCollectionNotes != null)
             envFields.put("vecCollectionNotes", vecCollectionNotes);
+        putTrapDetails(envFields, sampleId);
 
         return envFields;
+    }
+
+    /** OGC-777: the trap's lure, deployment window and storage temperature. */
+    private void putTrapDetails(Map<String, String> envFields, String sampleId) {
+        Map<ObservationType, String> trapDetails = Map.of(ObservationType.VS_LURE, "vecLure",
+                ObservationType.VS_DEPLOYMENT_START, "vecDeploymentStart", ObservationType.VS_DEPLOYMENT_END,
+                "vecDeploymentEnd", ObservationType.VS_STORAGE_TEMPERATURE_C, "vecStorageTemperatureC");
+        trapDetails.forEach((type, field) -> {
+            String value = observationHistoryService.getRawValueForSample(type, sampleId);
+            if (value != null) {
+                envFields.put(field, value);
+            }
+        });
     }
 
     /**

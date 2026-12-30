@@ -1,0 +1,203 @@
+import React, { useState } from "react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import "@testing-library/jest-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { IntlProvider } from "react-intl";
+import { ConfigurationContext } from "../../../layout/Layout";
+import messages from "../../../../languages/en.json";
+
+const { getFromOpenElisServer } = vi.hoisted(() => ({
+  getFromOpenElisServer: vi.fn(),
+}));
+
+vi.mock("../../../utils/Utils", () => ({ getFromOpenElisServer }));
+
+import TrapConfigurationSection from "./TrapConfigurationSection";
+
+const TRAP_TYPES = {
+  M: [
+    { id: 1, name: "BG-Sentinel" },
+    { id: 2, name: "CDC light trap" },
+  ],
+  L: [
+    { id: 2, name: "CDC light trap" },
+    { id: 3, name: "Ovitrap" },
+  ],
+};
+
+let latest;
+
+const Harness = ({ samples, fields = {}, isReadOnly = false }) => {
+  const [orderData, setOrderData] = useState({
+    sampleOrderItems: { environmentalFields: fields },
+  });
+  latest = orderData.sampleOrderItems.environmentalFields;
+  return (
+    <TrapConfigurationSection
+      orderData={orderData}
+      setOrderData={setOrderData}
+      samples={samples}
+      isReadOnly={isReadOnly}
+    />
+  );
+};
+
+const renderSection = (props) =>
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <ConfigurationContext.Provider
+        value={{
+          configurationProperties: { DEFAULT_DATE_LOCALE: "en-US" },
+        }}
+      >
+        <Harness {...props} />
+      </ConfigurationContext.Provider>
+    </IntlProvider>,
+  );
+
+const trapTypeOptions = () =>
+  within(screen.getByLabelText("Trap Type"))
+    .getAllByRole("option")
+    .map((option) => option.textContent)
+    .filter(Boolean);
+
+describe("TrapConfigurationSection (OGC-777)", () => {
+  beforeEach(() => {
+    latest = undefined;
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      const sampleTypeId = new URL(url, "http://x").searchParams.get(
+        "sampleTypeId",
+      );
+      callback(TRAP_TYPES[sampleTypeId] || []);
+    });
+  });
+
+  it("offers the trap types of every chosen sample type, once each", async () => {
+    renderSection({ samples: [{ sampleTypeId: "M" }, { sampleTypeId: "L" }] });
+
+    expect(await screen.findByText("Ovitrap")).toBeInTheDocument();
+    expect(trapTypeOptions()).toEqual([
+      "BG-Sentinel",
+      "CDC light trap",
+      "Ovitrap",
+    ]);
+    expect(getFromOpenElisServer).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks the trap type only once a sample type is chosen", () => {
+    renderSection({ samples: [{ sampleTypeId: "" }] });
+
+    expect(screen.getByLabelText("Trap Type")).toBeDisabled();
+    expect(getFromOpenElisServer).not.toHaveBeenCalled();
+  });
+
+  it("keeps every trap detail on the order, once for the whole collection", async () => {
+    const user = userEvent.setup();
+    renderSection({ samples: [{ sampleTypeId: "M" }, { sampleTypeId: "L" }] });
+
+    await user.selectOptions(
+      await screen.findByLabelText("Trap Type"),
+      "BG-Sentinel",
+    );
+    await user.type(screen.getByLabelText("Lure"), "BG-Lure");
+    await user.type(screen.getByLabelText("Traps Deployed"), "4");
+    await user.type(screen.getByLabelText("Nights Deployed"), "2");
+    await user.type(screen.getByLabelText("Storage Temperature"), "-20");
+
+    expect(latest).toMatchObject({
+      vecTrapTypeId: "1",
+      vecLure: "BG-Lure",
+      vecTrapCount: "4",
+      vecTrapNights: "2",
+      vecStorageTemperatureC: "-20",
+    });
+    expect(screen.getAllByLabelText("Trap Type")).toHaveLength(1);
+  });
+
+  it("asks the time only once the date is known, and joins the two", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecDeploymentStart: "" },
+    });
+    expect(screen.getByLabelText("Start time")).toBeDisabled();
+    unmount();
+
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecDeploymentStart: "2026-01-13" },
+    });
+    const time = screen.getByLabelText("Start time");
+    expect(time).toBeEnabled();
+    await user.type(time, "6:05");
+
+    expect(latest.vecDeploymentStart).toBe("2026-01-13T06:05");
+  });
+
+  it("marks a time that does not read as one", () => {
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecDeploymentStart: "2026-01-13T25:99" },
+    });
+
+    expect(
+      screen.getByText("Enter the time as hh:mm, from 00:00 to 23:59."),
+    ).toBeInTheDocument();
+  });
+
+  it("warns, without refusing, about a deployment that ends before it starts", () => {
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: {
+        vecDeploymentStart: "2026-01-15T06:00",
+        vecDeploymentEnd: "2026-01-13T06:00",
+      },
+    });
+
+    expect(
+      screen.getByText(
+        "Deployment end is before deployment start. Check both before saving.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when only one end of the deployment is known", () => {
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecDeploymentStart: "2026-01-15T06:00" },
+    });
+
+    expect(
+      screen.getByText(/Only one end of the deployment is filled in/),
+    ).toBeInTheDocument();
+  });
+
+  it("warns about a storage temperature outside the usual range", () => {
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecStorageTemperatureC: "-90" },
+    });
+
+    expect(
+      screen.getByText(
+        "Outside the usual storage range of -80 to 40 °C. Check the value.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("shows no warning for an ordinary deployment", () => {
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: {
+        vecDeploymentStart: "2026-01-13T06:00",
+        vecDeploymentEnd: "2026-01-15T06:00",
+        vecStorageTemperatureC: "-20",
+      },
+    });
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/usual storage range/)).not.toBeInTheDocument();
+  });
+});

@@ -91,7 +91,6 @@ const SampleTestSection = ({
   const [testSearchTerms, setTestSearchTerms] = useState({});
   const [panelSearchTerms, setPanelSearchTerms] = useState({});
   const [lifecycleStagesPerSample, setLifecycleStagesPerSample] = useState({});
-  const [trapTypesPerSample, setTrapTypesPerSample] = useState({});
   const [, setIsLoading] = useState(true);
   const [loadingPerSample, setLoadingPerSample] = useState({});
   const [loadFailedPerSample, setLoadFailedPerSample] = useState({});
@@ -171,7 +170,6 @@ const SampleTestSection = ({
     if (!sampleTypeId) {
       setTestsPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       setPanelsPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
-      setTrapTypesPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       setLifecycleStagesPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       return;
     }
@@ -208,18 +206,6 @@ const SampleTestSection = ({
       request.signal,
     );
     if (workflowType === "vector") {
-      getFromOpenElisServer(
-        `/rest/admin/vector/trap-types?sampleTypeId=${sampleTypeId}`,
-        (response) => {
-          if (isCurrent()) {
-            setTrapTypesPerSample((prev) => ({
-              ...prev,
-              [sampleIndex]: Array.isArray(response) ? response : [],
-            }));
-          }
-        },
-        request.signal,
-      );
       getFromOpenElisServer(
         `/rest/vector/dictionary/lifecycle-stages?sampleTypeId=${sampleTypeId}`,
         (response) => {
@@ -1735,38 +1721,6 @@ const SampleTestSection = ({
                     </Select>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
-                    <Select
-                      id={`trapType-${sampleIndex}`}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapType",
-                        defaultMessage: "Trap Type",
-                      })}
-                      value={sample.vectorFields?.vecTrapTypeId || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapTypeId",
-                          e.target.value,
-                        )
-                      }
-                      helperText={intl.formatMessage({
-                        id: "vector.trapType.helper",
-                        defaultMessage:
-                          "Capture method or device used — select a sample type first.",
-                      })}
-                      disabled={isReadOnly || !sample.sampleTypeId}
-                    >
-                      <SelectItem value="" text="" />
-                      {(trapTypesPerSample[sampleIndex] || []).map((tt) => (
-                        <SelectItem
-                          key={tt.id}
-                          value={String(tt.id)}
-                          text={tt.name}
-                        />
-                      ))}
-                    </Select>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id={`collectedVolume-${sampleIndex}`}
                       type="number"
@@ -1784,58 +1738,6 @@ const SampleTestSection = ({
                         handleVectorFieldChange(
                           sampleIndex,
                           "collectionVolume",
-                          e.target.value,
-                        )
-                      }
-                      disabled={isReadOnly}
-                    />
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <TextInput
-                      id={`trapCount-${sampleIndex}`}
-                      type="number"
-                      min={1}
-                      step={1}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapCount",
-                        defaultMessage: "Traps Deployed",
-                      })}
-                      helperText={intl.formatMessage({
-                        id: "vector.trapCount.helper",
-                        defaultMessage:
-                          "Number of traps deployed — used with nights to compute density per trap-night.",
-                      })}
-                      value={sample.vectorFields?.vecTrapCount || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapCount",
-                          e.target.value,
-                        )
-                      }
-                      disabled={isReadOnly}
-                    />
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <TextInput
-                      id={`trapNights-${sampleIndex}`}
-                      type="number"
-                      min={1}
-                      step={1}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapNights",
-                        defaultMessage: "Nights Deployed",
-                      })}
-                      helperText={intl.formatMessage({
-                        id: "vector.trapNights.helper",
-                        defaultMessage:
-                          "Number of nights the traps were active. Leave blank if effort was not recorded.",
-                      })}
-                      value={sample.vectorFields?.vecTrapNights || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapNights",
                           e.target.value,
                         )
                       }
