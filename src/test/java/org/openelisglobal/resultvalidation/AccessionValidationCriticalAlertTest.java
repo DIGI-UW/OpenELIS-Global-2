@@ -23,6 +23,7 @@ import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.testalertrule.service.TestAlertRuleService;
@@ -153,7 +154,7 @@ public class AccessionValidationCriticalAlertTest extends BaseWebContextSensitiv
     public void batchSaveWithAValueChangedIntoTheCriticalRange_postsTheAlert() throws Exception {
         mockMvc.perform(get("/rest/AccessionValidation").param("accessionNumber", ACCESSION).session(session))
                 .andExpect(status().isOk());
-        session.setAttribute(IActionConstants.RESULTS_SESSION_CACHE,
+        session.setAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE,
                 new ArrayList<>(List.of(new ArrayList<>(List.of(new Result())))));
 
         String accepted = row("75").replace("\"isAccepted\":false", "\"isAccepted\":true");
