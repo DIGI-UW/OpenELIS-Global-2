@@ -206,6 +206,18 @@ public class InventoryLotServiceImpl extends AuditableBaseObjectServiceImpl<Inve
 
     @Override
     @Transactional(readOnly = true)
+    public List<InventoryLot> getLotsByItemFIFO(Long itemId) {
+        return inventoryLotDAO.getLotsByItemFIFO(itemId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InventoryLot> searchLotsByLotNumber(String query, int limit) {
+        return inventoryLotDAO.searchLotsByLotNumber(query, limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public InventoryLot getByFhirUuid(String fhirUuid) {
         return inventoryLotDAO.getByFhirUuid(fhirUuid);
     }
@@ -213,8 +225,7 @@ public class InventoryLotServiceImpl extends AuditableBaseObjectServiceImpl<Inve
     @Override
     @Transactional(readOnly = true)
     public Double getTotalCurrentQuantity(Long itemId) {
-        Integer total = inventoryLotDAO.getTotalCurrentQuantity(itemId);
-        return total != null ? total.doubleValue() : 0.0;
+        return inventoryLotDAO.getTotalCurrentQuantity(itemId);
     }
 
     @Override

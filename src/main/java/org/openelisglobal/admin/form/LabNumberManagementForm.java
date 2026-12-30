@@ -14,6 +14,19 @@ public class LabNumberManagementForm {
     @SafeHtml
     private String alphanumPrefix;
 
+    /** The template for the CUSTOM format, such as {PREFIX}-{YYYY}-{SEQ:5}. */
+    @Length(max = 50)
+    @SafeHtml
+    private String labNumberTemplate;
+
+    public String getLabNumberTemplate() {
+        return labNumberTemplate;
+    }
+
+    public void setLabNumberTemplate(String labNumberTemplate) {
+        this.labNumberTemplate = labNumberTemplate;
+    }
+
     public AccessionFormat getLabNumberType() {
         return labNumberType;
     }

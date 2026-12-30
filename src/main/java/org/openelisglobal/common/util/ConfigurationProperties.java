@@ -279,6 +279,7 @@ public abstract class ConfigurationProperties {
         USE_ALT_ACCESSION_PREFIX("prePrintUseAltAccession", "text"), //
         USE_ALPHANUM_ACCESSION_PREFIX("useAlphanumAccessionPrefix", "text"), //
         ALPHANUM_ACCESSION_PREFIX("alphanumAccessionPrefix", "text"), //
+        LAB_NUMBER_TEMPLATE("labNumberTemplate", "text"), // template for the CUSTOM lab number format
         LAB_DIRECTOR_NAME("labDirectorName", "text"), //
         LAB_DIRECTOR_TITLE("labDirectorTitle", "text"), //
         INFO_HIGHWAY_USERNAME("infoHighway.username", "text"), //
@@ -309,6 +310,7 @@ public abstract class ConfigurationProperties {
         // Distinct from GPS_ENABLED above (which is sample-level transit/cold-chain
         // capture).
         PATIENT_GPS_CAPTURE_ENABLED("patientGpsCaptureEnabled", "text"),
+        PATIENT_IMAGE_UPLOAD_ENABLED("patientImageUploadEnabled", "text"),
         USE_NEW_ADDRESS_HIERARCHY("useNewAddressHierarchy", "text"), // if true, use new configurable address hierarchy
         EQA_ENABLED("eqaEnabled", "text"), // if true, EQA checkbox appears on order entry to mark sample as EQA
         ORDER_ENTRY_WORKFLOW_TYPE("orderEntryWorkflowType", "text"), // Controls order entry workflow: "Clinical",
@@ -359,6 +361,7 @@ public abstract class ConfigurationProperties {
         // How many earlier anatomic-pathology cases the case view lists before Show
         // all.
         PATHOLOGY_PRIOR_RESULTS_ROWS("pathology.caseView.priorResultsRows", "text"),
+        PATHOLOGY_SECOND_OPINION_SUGGEST_CODES("pathology.secondOpinion.suggestForCodes", "text"),
 
         // FR-9.3: how a deployment names and barcodes the cassettes, blocks and
         // slides cut from a case. A missing row means the scheme below.

@@ -1245,11 +1245,10 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
         return null;
     }
 
-    // Variant of getAnalysesForStatusIdExcludingQc that additionally excludes
-    // analyses whose sample item has not been collected (collection_date is null).
     @Override
     @Transactional(readOnly = true)
-    public List<Analysis> getCollectedAnalysesForStatusIdExcludingQc(String statusId) throws LIMSRuntimeException {
+    public List<Analysis> getCollectedAnalysesForStatusIdsExcludingQc(List<String> statusIds)
+            throws LIMSRuntimeException {
 
         try {
             // Spans both anchor kinds (ck_analysis_pool_or_item):
@@ -1269,15 +1268,15 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
             // pool rows in play so the OR EXISTS branch can admit them.
             String sql = "SELECT a FROM Analysis a" //
                     + " LEFT JOIN a.sampleItem si" //
-                    + " WHERE a.statusId = :statusId" //
+                    + " WHERE a.statusId IN (:statusIds)" //
                     + " AND ((si.id IS NOT NULL AND " + QC_SAMPLE_ITEM_NOT_IN_PROFILE + ")" //
                     + "  OR " + COLLECTED_POOL_HAS_SAMPLE_ITEM + ")";
             Query<Analysis> query = entityManager.unwrap(Session.class).createQuery(sql, Analysis.class);
-            query.setParameter("statusId", statusId);
+            query.setParameterList("statusIds", statusIds);
 
             return query.list();
         } catch (HibernateException e) {
-            handleException(e, "getCollectedAnalysesForStatusIdExcludingQc");
+            handleException(e, "getCollectedAnalysesForStatusIdsExcludingQc");
         }
 
         return null;
@@ -2214,10 +2213,10 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
         return 0;
     }
 
-    // Count corresponding to getCollectedAnalysesForStatusIdExcludingQc.
+    // Count corresponding to getCollectedAnalysesForStatusIdsExcludingQc.
     @Override
     public int getCountOfCollectedAnalysesForStatusIdsExcludingQc(List<String> statusIdList) {
-        // Mirrors getCollectedAnalysesForStatusIdExcludingQc exactly so the tile
+        // Mirrors getCollectedAnalysesForStatusIdsExcludingQc exactly so the tile
         // count matches the list — including scoping the QC-profile exclusion to the
         // sampleItem branch only, and not gating that branch on collectionDate. See
         // that method for why the OR EXISTS branch and the branch-scoped QC clause

@@ -3,18 +3,23 @@ package org.openelisglobal.patient.merge.service;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.patient.dao.PatientDAO;
 import org.openelisglobal.patient.merge.dao.PatientMergeAuditDAO;
@@ -238,5 +243,74 @@ public class PatientMergeExecutionTest {
         // Assert
         assertFalse("Primary patient should NOT be marked as merged", patient1.getIsMerged());
         assertEquals("Primary patient ID should be unchanged", "1", patient1.getId());
+    }
+
+    /**
+     * Test: Merge should fail before any database writes when pre-merge FHIR
+     * resource validation fails.
+     */
+    @Test
+    public void testExecuteMerge_FhirValidationFails_ShouldFailWithoutModifyingPatientOrAudit()
+            throws FhirLocalPersistingException {
+        // Arrange
+        UUID primaryFhirUuid = UUID.randomUUID();
+        UUID mergedFhirUuid = UUID.randomUUID();
+        patient1.setFhirUuid(primaryFhirUuid);
+        patient2.setFhirUuid(mergedFhirUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.hasFhirResource("1")).thenReturn(true);
+        when(fhirPatientLinkService.hasFhirResource("2")).thenReturn(true);
+        doThrow(new FhirLocalPersistingException(
+                "Primary patient FHIR resource not found with UUID: " + primaryFhirUuid)).when(fhirPatientLinkService)
+                .validateFhirResourcesExist(primaryFhirUuid.toString(), mergedFhirUuid.toString());
+
+        // Act
+        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(validRequest, "1");
+
+        // Assert
+        assertNotNull("Result should not be null", result);
+        assertFalse("Merge should fail when FHIR validation fails", result.isSuccess());
+        assertNull("Merge audit ID should be null on failure", result.getMergeAuditId());
+        assertTrue("Error message should include validation failure reason",
+                result.getMessage().contains("Primary patient FHIR resource not found with UUID: " + primaryFhirUuid));
+        assertFalse("Merged patient should not be marked merged", Boolean.TRUE.equals(patient2.getIsMerged()));
+        verify(patientService, never()).update(any(Patient.class));
+        verify(patientMergeAuditDAO, never()).insert(any(PatientMergeAudit.class));
+        verify(fhirPatientLinkService, never()).updatePatientLinks(any(), any(), any(), any());
+    }
+
+    /**
+     * Test: Merge should return rollback failure and not insert merge audit record
+     * when FHIR link update fails after pre-merge validation passes.
+     */
+    @Test
+    public void testExecuteMerge_FhirLinkUpdateFails_ShouldFailWithRollbackMessageAndSkipAuditInsert()
+            throws FhirLocalPersistingException {
+        // Arrange
+        UUID primaryFhirUuid = UUID.randomUUID();
+        UUID mergedFhirUuid = UUID.randomUUID();
+        patient1.setFhirUuid(primaryFhirUuid);
+        patient2.setFhirUuid(mergedFhirUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.hasFhirResource("1")).thenReturn(true);
+        when(fhirPatientLinkService.hasFhirResource("2")).thenReturn(true);
+        doThrow(new FhirLocalPersistingException("FHIR store unavailable")).when(fhirPatientLinkService)
+                .updatePatientLinks("1", "2", primaryFhirUuid.toString(), mergedFhirUuid.toString());
+
+        // Act
+        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(validRequest, "1");
+
+        // Assert
+        assertNotNull("Result should not be null", result);
+        assertFalse("Merge should fail when FHIR link update fails", result.isSuccess());
+        assertNull("Merge audit ID should be null on failure", result.getMergeAuditId());
+        assertTrue("Error message should explain merge was rolled back due to FHIR link update failure",
+                result.getMessage()
+                        .contains("Patient merge rolled back because FHIR link update failed: FHIR store unavailable"));
+        verify(fhirPatientLinkService).validateFhirResourcesExist(primaryFhirUuid.toString(),
+                mergedFhirUuid.toString());
+        verify(patientMergeAuditDAO, never()).insert(any(PatientMergeAudit.class));
     }
 }
