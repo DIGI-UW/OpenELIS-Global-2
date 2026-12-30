@@ -629,14 +629,25 @@ const BoxCreation = () => {
             putToOpenElisServer(
               `/rest/shipping-box/${response.id}/state?newState=READY_TO_SEND`,
               null,
-              () => {
-                addNotification({
-                  kind: "success",
-                  title: intl.formatMessage({ id: "notification.success" }),
-                  message: intl.formatMessage({
-                    id: "shipment.notification.boxReadyToSend",
-                  }),
-                });
+              (status) => {
+                if (status < 200 || status >= 300) {
+                  addNotification({
+                    kind: "error",
+                    title: intl.formatMessage({ id: "notification.error" }),
+                    message: intl.formatMessage({
+                      id: "shipment.error.markReady",
+                    }),
+                  });
+                } else {
+                  addNotification({
+                    kind: "success",
+                    title: intl.formatMessage({ id: "notification.success" }),
+                    message: intl.formatMessage({
+                      id: "shipment.notification.boxReadyToSend",
+                    }),
+                  });
+                }
+
                 setLoading(false);
                 history.push(`/SampleShipment/box/${response.id}`);
               },
