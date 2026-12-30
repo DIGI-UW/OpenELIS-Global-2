@@ -544,7 +544,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             }
         }
         if (test == null) {
-            List<Test> alltests = testService.getActiveTestsByLoinc(loinc);
+            List<Test> alltests = testService.getActiveTestsByAnyLoinc(loinc);
             if (alltests != null && alltests.size() > 0) {
                 if (alltests.size() > 1) {
                     LogEvent.logWarn(this.getClass().getSimpleName(), "addToTestOrPanel",
@@ -556,17 +556,10 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             }
         }
         if (test != null) {
-            if (typeOfSample == null) {
-                // OGC-1145: only bind a sample type the order itself implies —
-                // a single-type test is deterministic; a multi-type test stays
-                // unbound (blank) so createMapsForTests routes it to the
-                // user-facing sample-type chooser instead of first-match
-                List<TypeOfSample> testTypes = typeOfSampleService.getTypeOfSampleForTest(test.getId());
-                if (testTypes.size() == 1) {
-                    typeOfSample = testTypes.get(0);
-                }
-            }
-            tests.add(new Request(test.getName(), loinc, typeOfSample == null ? "" : typeOfSample.getLocalizedName()));
+            // Only what the order says about the specimen is carried on. A code
+            // this lab does not know still counts, so nothing is added on a guess.
+            String specimenType = typeOfSample == null ? sampleTypeAbbreviation : typeOfSample.getLocalizedName();
+            tests.add(new Request(test.getName(), loinc, specimenType));
             return;
         }
         panel = panelService.getPanelByLoincCode(loinc);
@@ -606,7 +599,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
 
     private void createMapsForTests(List<Request> testRequests) {
         for (Request testRequest : testRequests) {
-            List<Test> tests = testService.getActiveTestsByLoinc(testRequest.getLoinc());
+            List<Test> tests = testService.getActiveTestsByAnyLoinc(testRequest.getLoinc());
 
             // OGC-1145: enumerate every candidate (test, sample type) pair for
             // the code, narrow by the specimen the order carried, and only
@@ -616,11 +609,12 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
             // single test with several sample types matched no branch at all.
             List<TestSampleType> candidatePairs = new ArrayList<>();
             for (Test test : tests) {
-                for (TypeOfSample sampleType : typeOfSampleService.getTypeOfSampleForTest(test.getId())) {
+                for (TypeOfSample sampleType : testService.getTypeOfSamplesForLoinc(test, testRequest.getLoinc())) {
                     candidatePairs.add(new TestSampleType(test, sampleType));
                 }
             }
 
+            boolean specimenMismatch = false;
             if (!GenericValidator.isBlankOrNull(testRequest.getSampleType())) {
                 // Request.sampleType is populated from getLocalizedName() in
                 // addToTestOrPanel, which only equals the description on
@@ -629,8 +623,14 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                         .filter(pair -> testRequest.getSampleType().equals(pair.getSampleType().getDescription())
                                 || testRequest.getSampleType().equals(pair.getSampleType().getLocalizedName()))
                         .collect(Collectors.toList());
-                if (!matchingPairs.isEmpty()) {
-                    candidatePairs = matchingPairs;
+                if (matchingPairs.isEmpty()) {
+                    specimenMismatch = true;
+                } else {
+                    // a code set for this sample type beats a test's own code
+                    List<TestSampleType> specificPairs = matchingPairs.stream()
+                            .filter(pair -> !testRequest.getLoinc().equals(pair.getTest().getLoinc()))
+                            .collect(Collectors.toList());
+                    candidatePairs = specificPairs.isEmpty() ? matchingPairs : specificPairs;
                 }
             }
 
@@ -640,7 +640,7 @@ public class LabOrderSearchProvider extends BaseQueryProvider {
                 continue;
             }
 
-            if (candidatePairs.size() == 1) {
+            if (candidatePairs.size() == 1 && !specimenMismatch) {
                 TestSampleType resolved = candidatePairs.get(0);
                 PanelTestLists panelTestLists = typeOfSampleMap.get(resolved.getSampleType());
                 if (panelTestLists == null) {
