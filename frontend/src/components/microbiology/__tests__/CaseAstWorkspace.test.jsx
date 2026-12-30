@@ -716,6 +716,116 @@ it("lets Results users save a manual reading without requesting the analyzer lis
   ).toBeInTheDocument();
 });
 
+it("an instrument run replaced at another laboratory asks for no replacement card", async () => {
+  const data = workspace("QC_FAILED");
+  data.isolates[0].runs[0].analyzerInstrumentId = "instrument";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.invalidate") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Failed QC" } },
+  );
+  await within(modal).findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    within(modal).getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    { target: { value: "7" } },
+  );
+  expect(within(modal).queryByLabelText(t("replacementCard"))).toBeNull();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ action: "invalidate", performingLabId: "7" }),
+      false,
+    ),
+  );
+});
+
+it("a run started at another laboratory offers no analyzer entry", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "panel";
+  data.isolates[0].panels = [{ id: "panel", label: "Routine panel" }];
+  data.isolates[0].assignments = [
+    { panelId: "panel", provenance: "ORGANISM_DEFAULT" },
+  ];
+  const service = {
+    getAstWorkspace: vi.fn().mockResolvedValue(data),
+    astAction: vi.fn().mockResolvedValue(data),
+    getAnalyzers: vi
+      .fn()
+      .mockResolvedValue([{ id: "instrument", name: "Instrument" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "7", value: "QMRL" }],
+    }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { roles: ["Analyser Import"] } }}
+      >
+        <CaseAstWorkspace
+          detail={{ id: "c1", canWrite: true }}
+          service={service}
+        />
+      </UserSessionDetailsContext.Provider>
+    </IntlProvider>,
+  );
+  await waitFor(() => expect(service.getAnalyzers).toHaveBeenCalled());
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start"), exact: true }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "BROTH_MICRODILUTION" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(t("clinicalContext"), { exact: false }),
+    { target: { value: "MENINGITIS" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(messages["microbiology.ast.entryMode"]),
+    { target: { value: "ANALYZER" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(messages["microbiology.ast.analyzer"]),
+    { target: { value: "instrument" } },
+  );
+  await within(modal).findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    within(modal).getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    { target: { value: "7" } },
+  );
+  expect(
+    within(modal).queryByLabelText(messages["microbiology.ast.cardId"]),
+  ).toBeNull();
+  expect(
+    within(modal).queryByRole("option", {
+      name: messages["microbiology.ast.entryMode.analyzer"],
+    }),
+  ).toBeNull();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "start",
+        performingLabId: "7",
+        awaitAnalyzerResults: false,
+        analyzerInstrumentId: "",
+      }),
+      false,
+    ),
+  );
+});
+
 it("loads analyzer choices when the session has analyzer import rights", async () => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(workspace()),
