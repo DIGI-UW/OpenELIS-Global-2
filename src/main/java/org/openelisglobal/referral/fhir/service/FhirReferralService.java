@@ -11,7 +11,7 @@ public interface FhirReferralService {
         private final String answer;
 
         public UnmatchedAnswerException(String answer) {
-            super("The reference lab's answer matches none of the test's answers: " + answer);
+            super("The reference lab's answer does not match exactly one of the test's answers: " + answer);
             this.answer = answer;
         }
 

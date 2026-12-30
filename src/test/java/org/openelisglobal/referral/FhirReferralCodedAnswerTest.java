@@ -8,8 +8,10 @@ import java.util.List;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Observation;
+import org.hl7.fhir.r4.model.Quantity;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.Task;
+import org.hl7.fhir.r4.model.Type;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -140,6 +142,25 @@ public class FhirReferralCodedAnswerTest extends BaseWebContextSensitiveTest {
         assertStored(TRACE_ANALYSIS_ID, TRACE);
     }
 
+    @Test
+    public void aReturnWithNoValueIsRefusedAndTheTestIsNotFinalized() {
+        UnmatchedAnswerException refusal = assertThrows(UnmatchedAnswerException.class,
+                () -> accept(ANALYSIS_FHIR_UUID, null));
+
+        assertEquals("", refusal.getAnswer());
+        Analysis analysis = analysisService.get(ANALYSIS_ID);
+        assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted), analysis.getStatusId());
+        assertEquals(List.of(), resultService.getResultsByAnalysis(analysis));
+    }
+
+    @Test
+    public void aQuantityReturnedForACodedTestIsNamedInTheRefusal() {
+        UnmatchedAnswerException refusal = assertThrows(UnmatchedAnswerException.class,
+                () -> accept(ANALYSIS_FHIR_UUID, new Quantity().setValue(12.5).setUnit("mg/L")));
+
+        assertEquals("12.5 mg/L", refusal.getAnswer());
+    }
+
     private static CodeableConcept answer(String text, Coding... codings) {
         return new CodeableConcept().setText(text).setCoding(List.of(codings));
     }
@@ -148,7 +169,7 @@ public class FhirReferralCodedAnswerTest extends BaseWebContextSensitiveTest {
         accept(ANALYSIS_FHIR_UUID, value);
     }
 
-    private void accept(String analysisFhirUuid, CodeableConcept value) throws Exception {
+    private void accept(String analysisFhirUuid, Type value) throws Exception {
         Constructor<ReferralResultsImportObjects> constructor = ReferralResultsImportObjects.class
                 .getDeclaredConstructor(FhirApiWorkFlowServiceImpl.class);
         constructor.setAccessible(true);

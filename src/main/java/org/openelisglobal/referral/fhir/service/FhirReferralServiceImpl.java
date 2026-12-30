@@ -901,6 +901,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     }
 
     private static String describe(org.hl7.fhir.r4.model.Type value) {
+        if (value instanceof Quantity quantity && quantity.hasValue()) {
+            return (quantity.getValue().toPlainString() + " " + StringUtils.defaultString(quantity.getUnit())).trim();
+        }
         if (!(value instanceof CodeableConcept returned)) {
             return value == null ? "" : StringUtils.defaultString(value.primitiveValue());
         }
