@@ -269,6 +269,12 @@ jobs:
           path: target/surefire-reports/
           if-no-files-found: warn
 
+      - name: Summarize backend layer instruction coverage
+        run: |
+          if [[ -f target/site/jacoco/jacoco.csv ]]; then
+            python3 .github/scripts/backend_layer_coverage.py --csv target/site/jacoco/jacoco.csv --summary "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Generate JaCoCo Badge
         if: github.event_name == 'push'
         uses: cicirello/jacoco-badge-generator@v2
@@ -447,6 +453,9 @@ jobs:
       # this job downloads nothing from Maven Central.
       - name: Merge the coverage data and build the report
         run: mvn -B jacoco:merge@merge-shards jacoco:report
+
+      - name: Summarize backend layer instruction coverage
+        run: python3 .github/scripts/backend_layer_coverage.py --csv target/site/jacoco/jacoco.csv --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Generate JaCoCo Badge
         uses: cicirello/jacoco-badge-generator@v2

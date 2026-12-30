@@ -50,7 +50,6 @@ import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
-import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -891,15 +890,7 @@ public abstract class PatientReport extends Report {
         try {
             if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())
                     && !GenericValidator.isBlankOrNull(result.getValue())) {
-                if (result.getMinNormal() != null & result.getMaxNormal() != null
-                        && (result.getMinNormal() != 0.0 || result.getMaxNormal() != 0.0)) {
-                    double reported = Double.valueOf(StringUtil.getActualNumericValue(result.getValue()));
-                    if (reported < result.getMinNormal()) {
-                        flag = "B";
-                    } else if (reported > result.getMaxNormal()) {
-                        flag = "E";
-                    }
-                }
+                flag = ResultAlertFlags.normalLetter(result);
                 String critical = criticalAlertFlag(result);
                 if (!GenericValidator.isBlankOrNull(critical)) {
                     flag = critical;
@@ -1004,7 +995,7 @@ public abstract class PatientReport extends Report {
         try {
             ResultLimit limit = SpringContext.getBean(ResultLimitService.class).getResultLimitForResult(currentAnalysis,
                     result, currentPatient);
-            return ResultAlertFlags.criticalLetter(limit, StringUtil.getActualNumericValue(result.getValue()));
+            return ResultAlertFlags.criticalLetter(limit, result.getValue());
         } catch (RuntimeException e) {
             LogEvent.logError("No critical alert flag for analysis " + currentAnalysis.getId() + ", result "
                     + result.getId() + ": the report prints the value without it", e);
@@ -1227,8 +1218,7 @@ public abstract class PatientReport extends Report {
             Result first = componentResults.get(0);
             ResultLimit limit = resultLimitService.getResultLimitForResult(currentAnalysis, first, currentPatient,
                     component.getId());
-            String letter = ResultAlertFlags.componentLetter(limit, first.getResultType(),
-                    StringUtil.getActualNumericValue(first.getValue()));
+            String letter = ResultAlertFlags.componentLetter(limit, first.getResultType(), first.getValue());
             alerts.add(letter);
             results.append(component.getLocalizedLabel()).append(": ").append(componentValue);
             if (!letter.isEmpty()) {

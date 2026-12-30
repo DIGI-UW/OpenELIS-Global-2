@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.hibernate.StaleStateException;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.service.AnalysisServiceImpl;
@@ -51,6 +52,7 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
+import org.openelisglobal.notifications.service.StatPriorityNotificationService;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
 import org.openelisglobal.referral.service.ReferralService;
 import org.openelisglobal.referral.valueholder.Referral;
@@ -163,6 +165,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     @Autowired(required = false)
     private TestAlertEvaluationService testAlertEvaluationService;
     @Autowired
+    private StatPriorityNotificationService statPriorityNotificationService;
+    @Autowired
     private AnalysisTimelineService analysisTimelineService;
     @Autowired
     private ResultEntryAcknowledgementService acknowledgementService;
@@ -180,6 +184,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private org.openelisglobal.result.service.ResultService resultService;
     @Autowired
     private org.openelisglobal.inventory.service.InventoryItemService inventoryItemService;
+    @Autowired(required = false)
+    private org.openelisglobal.inventory.service.ReagentConsumptionService reagentConsumptionService;
     @Autowired
     private SampleEQAService sampleEQAService;
     @Autowired
@@ -343,7 +349,12 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
         }
 
-        Analysis analysis = analysisService.get(analysisId);
+        Analysis analysis;
+        try {
+            analysis = analysisService.get(analysisId);
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
+        }
         if (analysis == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).build();
         }
@@ -446,6 +457,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
         }
 
+        Set<String> raised = priorityRaisedBefore(Collections.singletonList(analysisId));
         ResultUtil.createResultsFromItems(dataSet, supportReferrals, alwaysValidate, useTechnicianName, statusRuleSet,
                 request);
         ResultUtil.createAnalysisOnlyUpdates(dataSet, request);
@@ -495,7 +507,6 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             }
             if (testAlertEvaluationService != null) {
                 String currentUser = getSysUserId(request);
-                Set<String> raised = new HashSet<>();
                 // corrections matter as much as first entries — a modified value
                 // can cross a critical bound (OGC-1022 R3)
                 Stream.concat(dataSet.getNewResults().stream(), dataSet.getModifiedResults().stream()).forEach(rs -> {
@@ -513,6 +524,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     }
                 });
             }
+            notifyStatResults(dataSet);
         } catch (LIMSRuntimeException e) {
             if (isConcurrentWrite(e)) {
                 return rejectStale(analysis, body);
@@ -530,6 +542,20 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
         for (IResultUpdate updater : updaters) {
             try {
                 updater.postTransactionalCommitUpdate(dataSet);
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+
+        // #3530: voiding/rejecting an analysis issues compensating positive credit
+        // events
+        // so prior consumption is reversed without deleting any ledger rows.
+        if (item.isShadowRejected() && reagentConsumptionService != null) {
+            try {
+                Long persistedResultId = GenericValidator.isBlankOrNull(item.getResultId()) ? null
+                        : Long.valueOf(item.getResultId());
+                reagentConsumptionService.voidForAnalysis(Long.valueOf(analysisId), persistedResultId, item.getTestId(),
+                        getSysUserId(request));
             } catch (RuntimeException e) {
                 LogEvent.logError(e);
             }
@@ -571,6 +597,24 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                                     : resultService.formatResultForDisplay(r, false));
                 });
         return ResponseEntity.ok(body);
+    }
+
+    /**
+     * Read before the save: the analyses that already wait for validation as
+     * priority results, whose validators were told when they became one (OGC-1506).
+     * A read that fails leaves the set empty, so the save goes ahead and at worst
+     * repeats a notice.
+     */
+    private Set<String> priorityRaisedBefore(List<String> analysisIds) {
+        if (testAlertEvaluationService == null) {
+            return new HashSet<>();
+        }
+        try {
+            return testAlertEvaluationService.raisedBeforeSave(analysisIds);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            return new HashSet<>();
+        }
     }
 
     /**
@@ -627,6 +671,23 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                     ResultsLoadUtility.componentStatusId(analysisStatusId, resultByComponent.get(component.getId())));
         }
         return statuses;
+    }
+
+    /**
+     * A first entry on a STAT order tells the validators of the analysis's lab
+     * unit, as the logbook pages always have; this page used to tell no one
+     * (OGC-1506). A correction reuses the saved result, so it is not new, and a
+     * later part of a test with several parts is not the analysis's first result,
+     * so neither tells anyone again. The result is already saved, so a notice that
+     * cannot be sent is logged and never turns the save into a failure.
+     */
+    private void notifyStatResults(ResultsUpdateDataSet dataSet) {
+        try {
+            statPriorityNotificationService.notifyStatResults(
+                    dataSet.getNewResults().stream().map(saved -> saved.result).collect(Collectors.toList()));
+        } catch (RuntimeException e) {
+            LogEvent.logError("sending the STAT result notices", e);
+        }
     }
 
     /**

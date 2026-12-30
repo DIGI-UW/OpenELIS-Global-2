@@ -253,9 +253,6 @@ public interface IActionConstants {
     String STATUS_RULES_RETROCI = "RETROCI";
     String SAMPLE_EDIT_WRITABLE = "SampleEditWritable";
 
-    String RESULTS_SESSION_CACHE = "ResultsSessionCache";
-    String RESULTS_PAGE_MAPPING_SESSION_CACHE = "ResultsPageMappingSessionCache";
-
     String DISPLAY_LIST_SESSION_CACHE = "DisplayListSessionCache";
     String DISPLAY_LIST_MAPPING_SESSION_CACHE = "DisplayListPageMappingSessionCache";
 

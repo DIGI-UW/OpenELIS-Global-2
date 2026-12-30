@@ -174,7 +174,7 @@ public interface AnalysisService extends BaseObjectService<Analysis, String> {
 
     List<Analysis> getAnalysesForStatusIdExcludingQc(String statusId);
 
-    List<Analysis> getCollectedAnalysesForStatusIdExcludingQc(String statusId);
+    List<Analysis> getCollectedAnalysesForStatusIdsExcludingQc(List<String> statusIds);
 
     int getCountOfAnalysesForStatusIds(List<String> statusIdList);
 

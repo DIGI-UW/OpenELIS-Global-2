@@ -8,7 +8,11 @@ import jakarta.persistence.PersistenceContext;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.valueholder.History;
@@ -37,7 +41,9 @@ import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.NoTransactionException;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 /**
  * Implementation of PatientMergeService. Handles patient merge validation,
@@ -298,6 +304,10 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         details.setLastName(patient.getPerson().getLastName());
         details.setGender(patient.getGender());
         details.setBirthDate(patient.getBirthDateForDisplay());
+        details.setNationalId(blankToNull(patient.getNationalId()));
+        details.setPhoneNumber(blankToNull(patientService.getPhone(patient)));
+        details.setEmail(blankToNull(patient.getPerson().getEmail()));
+        details.setAddress(addressLine(patient));
 
         // Populate actual identifiers from patient_identity table
         // Filter out internal system identifiers that shouldn't be displayed to users
@@ -359,6 +369,19 @@ public class PatientMergeServiceImpl implements PatientMergeService {
         Patient primaryPatient = request.getPrimaryPatientId().equals(patient1.getId()) ? patient1 : patient2;
         Patient mergedPatient = request.getPrimaryPatientId().equals(patient1.getId()) ? patient2 : patient1;
 
+        boolean bothHaveFhirResources = fhirPatientLinkService.hasFhirResource(primaryPatient.getId())
+                && fhirPatientLinkService.hasFhirResource(mergedPatient.getId());
+        if (bothHaveFhirResources) {
+            try {
+                fhirPatientLinkService.validateFhirResourcesExist(primaryPatient.getFhirUuidAsString(),
+                        mergedPatient.getFhirUuidAsString());
+            } catch (FhirLocalPersistingException e) {
+                LogEvent.logError(this.getClass().getName(), "executeMerge",
+                        "Pre-merge FHIR resource validation failed: " + e.getMessage());
+                return PatientMergeExecutionResultDTO.failure("Cannot merge patients: " + e.getMessage());
+            }
+        }
+
         // Mark merged patient as inactive
         mergedPatient.setIsMerged(true);
         mergedPatient.setMergedIntoPatientId(primaryPatient.getId());
@@ -408,8 +431,7 @@ public class PatientMergeServiceImpl implements PatientMergeService {
 
         // FR-016, FR-017: Update FHIR Patient links if both patients have FHIR
         // resources
-        if (fhirPatientLinkService.hasFhirResource(primaryPatient.getId())
-                && fhirPatientLinkService.hasFhirResource(mergedPatient.getId())) {
+        if (bothHaveFhirResources) {
             try {
                 fhirPatientLinkService.updatePatientLinks(primaryPatient.getId(), mergedPatient.getId(),
                         primaryPatient.getFhirUuidAsString(), mergedPatient.getFhirUuidAsString());
@@ -417,9 +439,16 @@ public class PatientMergeServiceImpl implements PatientMergeService {
                         "Successfully updated FHIR Patient links for merge: " + primaryPatient.getId() + " <- "
                                 + mergedPatient.getId());
             } catch (FhirLocalPersistingException e) {
-                // Log error but don't fail the entire merge if FHIR update fails
                 LogEvent.logError(this.getClass().getName(), "executeMerge",
-                        "FHIR link update failed but merge succeeded: " + e.getMessage());
+                        "FHIR link update failed, rolling back patient merge: " + e.getMessage());
+                try {
+                    TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                } catch (NoTransactionException noTxException) {
+                    LogEvent.logWarn(this.getClass().getName(), "executeMerge",
+                            "No active transaction to mark rollback-only: " + noTxException.getMessage());
+                }
+                return PatientMergeExecutionResultDTO
+                        .failure("Patient merge rolled back because FHIR link update failed: " + e.getMessage());
             }
         }
 
@@ -514,6 +543,23 @@ public class PatientMergeServiceImpl implements PatientMergeService {
     /**
      * Maps internal identity type codes to user-friendly display names.
      */
+    /**
+     * The patient's address on one line: street, then the address parts patient
+     * entry keeps (village, commune, department), then city, state and country;
+     * null when nothing is recorded.
+     */
+    private String addressLine(Patient patient) {
+        Map<String, String> parts = patientService.getAddressComponents(patient);
+        String line = Stream.of("Street", "street", "village", "commune", "City", "department", "State", "Country")
+                .map(parts::get).filter(value -> !GenericValidator.isBlankOrNull(value)).map(String::trim).distinct()
+                .collect(Collectors.joining(", "));
+        return line.isEmpty() ? null : line;
+    }
+
+    private static String blankToNull(String value) {
+        return GenericValidator.isBlankOrNull(value) ? null : value.trim();
+    }
+
     private String getDisplayNameForIdentityType(String identityType) {
         if (identityType == null) {
             return "Unknown";

@@ -117,7 +117,8 @@ public class CityStateZipDAOImpl extends BaseDAOImpl<CityStateZip, String> imple
     public List<CityStateZip> getCitiesByZipCode(CityStateZip cityStateZip) throws LIMSRuntimeException {
         List<CityStateZip> cityStateZips = new ArrayList<>();
         try {
-            String sql = "select distinct csz.city, csz.zipCode from CityStateZip csz where csz.zipCode = :param";
+            String sql = "select distinct csz.city, csz.zipCode from CityStateZip csz where csz.zipCode = :param"
+                    + " order by csz.city";
             Query<?> query = entityManager.unwrap(Session.class).createQuery(sql);
             query.setParameter("param", cityStateZip.getZipCode().trim());
 

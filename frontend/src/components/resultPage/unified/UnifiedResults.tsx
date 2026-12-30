@@ -43,6 +43,10 @@ import ResultAlertModal, {
   ResultAlert,
 } from "../ResultAlertModal";
 import { owedResultAlerts } from "./resultAlerts";
+import type {
+  ReagentSyncFailure,
+  ReagentUsageEntryDraft,
+} from "./ReagentFallbackPicker";
 import {
   serverPageArrowsProps,
   serverPageSizeOf,
@@ -105,7 +109,7 @@ import SearchableSelect from "../../common/SearchableSelect";
 import { PatientRecord } from "../../patient/types";
 import "./unified-results.scss";
 import RunsChip from "./runs/RunsChip";
-import { clearMethodChoices } from "./methodChoices";
+import { clearMethodChoices, getDefaultMethodId } from "./methodChoices";
 import WaitingTag, { WaitingRun } from "./runs/WaitingTag";
 import BatchTheseBar, { BatchPick } from "./runs/BatchTheseBar";
 import { displayRange, rangeNotAppliedKey } from "../../common/rangeNotApplied";
@@ -449,6 +453,13 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const resultAlertRef = useRef(resultAlert);
   resultAlertRef.current = resultAlert;
   const otherChangesRef = useRef<Set<string>>(new Set());
+  /**
+   * #2891: the rows whose Method the user set or cleared. The worklist sends
+   * every row's method, "" when none is recorded, so the row's value alone
+   * cannot tell an untouched method from a cleared one; only an untouched
+   * one takes the test's default on save.
+   */
+  const methodSetRef = useRef<Set<string>>(new Set());
   const confirmedRef = useRef<
     Record<string, { value: string; kinds: string[] }>
   >({});
@@ -486,6 +497,21 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   >({});
   const [interpretationDrafts, setInterpretationDrafts] = useState<
     Record<string, string>
+  >({});
+  const [reagentDrafts, setReagentDrafts] = useState<
+    Record<string, ReagentUsageEntryDraft[]>
+  >({});
+  const [reagentHadSavedUsage, setReagentHadSavedUsage] = useState<
+    Record<string, boolean>
+  >({});
+  const [reagentValidationErrors, setReagentValidationErrors] = useState<
+    Record<string, string | null>
+  >({});
+  const [reagentSyncFailures, setReagentSyncFailures] = useState<
+    Record<string, ReagentSyncFailure[]>
+  >({});
+  const [reagentReloadVersions, setReagentReloadVersions] = useState<
+    Record<string, number>
   >({});
   const draftsRef = useRef({
     noteDrafts,
@@ -1063,6 +1089,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     ) => {
       const key = worklistRowKey(target);
       otherChangesRef.current.add(key);
+      if (field === "testMethod") {
+        methodSetRef.current.add(key);
+      }
       setRows((current) =>
         current.map((row) =>
           worklistRowKey(row) === key ? { ...row, [field]: value } : row,
@@ -1656,6 +1685,20 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       // TestResultItem serializes reportable as "Y"/"N" but deserializes it
       // as boolean — same normalization the legacy page applies before POST
       item.reportable = item.reportable !== "N";
+      // If the user didn't explicitly pick or clear a method, persist the test's
+      // defaultMethodId (matching what ExpandedPanel visually pre-selected)
+      if (
+        !item.testMethod &&
+        !methodSetRef.current.has(worklistRowKey(row)) &&
+        writesResultValue(rowStates[worklistRowKey(row)] || "EMPTY")
+      ) {
+        const defaultMethodId = getDefaultMethodId(
+          row.testId as string | undefined,
+        );
+        if (defaultMethodId) {
+          item.testMethod = defaultMethodId;
+        }
+      }
       const key = worklistRowKey(row);
       const incomplete = incompleteReferral(key);
       if (incomplete) {
@@ -1801,6 +1844,115 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
             changedOnTheWay,
           );
           if (!requestFailed(response)) {
+            // #3530: reconcile fallback reagent entries after result save succeeds
+            const pendingReagents = reagentDrafts[key];
+            if (pendingReagents && !reject?.rejectReasonId) {
+              const resolvedEntries = pendingReagents
+                .filter(
+                  (entry) =>
+                    entry.state === "resolved" &&
+                    entry.lotId &&
+                    Number(entry.quantityUsed) > 0,
+                )
+                .map((entry) => ({
+                  reagentLotId: entry.lotId,
+                  quantityUsed: Number(entry.quantityUsed),
+                  unit: entry.unit || null,
+                }));
+              const hadPriorUsage =
+                Boolean(reagentHadSavedUsage[key]) ||
+                pendingReagents.some((entry) => (entry.savedQuantity ?? 0) > 0);
+              if (resolvedEntries.length > 0 || hadPriorUsage) {
+                const persistedResultId =
+                  (response as { resultId?: string | number } | undefined)
+                    ?.resultId ?? row.resultId;
+                postToOpenElisServerJsonResponse(
+                  "/rest/inventory/reagent-consumption-events/reconcile-result",
+                  JSON.stringify({
+                    analysisId: Number(row.analysisId),
+                    testResultId: persistedResultId
+                      ? Number(persistedResultId)
+                      : null,
+                    testId: row.testId || null,
+                    entries: resolvedEntries,
+                  }),
+                  (reconcileResp?: {
+                    errors?: ReagentSyncFailure[];
+                    error?: string;
+                    message?: string;
+                    status?: number;
+                  }) => {
+                    const failures = Array.isArray(reconcileResp?.errors)
+                      ? reconcileResp.errors
+                      : [];
+                    const transportOrServerError =
+                      !reconcileResp ||
+                      Boolean(reconcileResp.error) ||
+                      (typeof reconcileResp.status === "number" &&
+                        reconcileResp.status >= 400);
+                    if (failures.length > 0) {
+                      setReagentSyncFailures((current) => ({
+                        ...current,
+                        [key]: failures,
+                      }));
+                      addNotification({
+                        title: intl.formatMessage({
+                          id: "label.results.reagents.reconcileTitle",
+                        }),
+                        message: intl.formatMessage(
+                          { id: "label.results.reagents.reconcileDetail" },
+                          {
+                            0:
+                              failures[0].lotNumber ||
+                              String(failures[0].lotId || ""),
+                            1: failures[0].message || failures[0].code || "",
+                          },
+                        ),
+                        kind: NotificationKinds.error,
+                      });
+                      setNotificationVisible(true);
+                    } else if (transportOrServerError) {
+                      const errorMessage =
+                        reconcileResp?.error ||
+                        reconcileResp?.message ||
+                        String(reconcileResp?.status ?? "error");
+                      setReagentSyncFailures((current) => ({
+                        ...current,
+                        [key]: [{ message: errorMessage }],
+                      }));
+                      addNotification({
+                        title: intl.formatMessage({
+                          id: "label.results.reagents.reconcileTitle",
+                        }),
+                        message: intl.formatMessage(
+                          {
+                            id: "label.results.reagents.reconcileGenericError",
+                          },
+                          { 0: errorMessage },
+                        ),
+                        kind: NotificationKinds.error,
+                      });
+                      setNotificationVisible(true);
+                    } else {
+                      setReagentSyncFailures((current) => {
+                        const next = { ...current };
+                        delete next[key];
+                        return next;
+                      });
+                    }
+                    setReagentReloadVersions((current) => ({
+                      ...current,
+                      [key]: (current[key] || 0) + 1,
+                    }));
+                  },
+                );
+              }
+            } else if (reject?.rejectReasonId) {
+              setReagentReloadVersions((current) => ({
+                ...current,
+                [key]: (current[key] || 0) + 1,
+              }));
+            }
             // Only what this save sent is cleared: a draft changed while it was
             // on its way is not saved yet, so it stays. The referral now holds
             // the report date, so the row must not carry it into its next save.
@@ -1822,6 +1974,14 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     },
     [
       handleSaveResponse,
+      noteDrafts,
+      dilutionDrafts,
+      referralDrafts,
+      referenceLabReportDates,
+      rejectDrafts,
+      interpretationDrafts,
+      reagentDrafts,
+      reagentHadSavedUsage,
       incompleteReferral,
       rowStates,
       addNotification,
@@ -1916,6 +2076,19 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
           reject(new Error(refusal));
           return;
         }
+        const reagentError = reagentValidationErrors[key];
+        if (reagentError) {
+          if (!quiet) {
+            addNotification({
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: reagentError,
+              kind: NotificationKinds.error,
+            });
+            setNotificationVisible(true);
+          }
+          reject(new Error(reagentError));
+          return;
+        }
         const alerts = owedAlerts(row).filter(
           (alert) => !isConfirmed(key, alert),
         );
@@ -1934,6 +2107,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
       }),
     [
       owedAlerts,
+      reagentValidationErrors,
       incompleteReferral,
       configurationProperties,
       addNotification,
@@ -2883,6 +3057,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               onFieldChange={(field, value) =>
                                 handleFieldChange(row, field, value)
                               }
+                              methodCleared={
+                                methodSetRef.current.has(key) && !row.testMethod
+                              }
                               onValueChange={(field, value) =>
                                 handleValueChange(row, field, value)
                               }
@@ -2949,6 +3126,35 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               }
                               onRowHoldChange={(waitingRun) =>
                                 handleRowHoldChange(row, waitingRun)
+                              }
+                              reagentEntries={reagentDrafts[key]}
+                              onReagentEntriesChange={(
+                                entries,
+                                validationError,
+                                isUserEdit,
+                                hasSavedUsage,
+                              ) => {
+                                setReagentDrafts((current) => ({
+                                  ...current,
+                                  [key]: entries,
+                                }));
+                                setReagentValidationErrors((current) => ({
+                                  ...current,
+                                  [key]: validationError,
+                                }));
+                                if (typeof hasSavedUsage === "boolean") {
+                                  setReagentHadSavedUsage((current) => ({
+                                    ...current,
+                                    [key]: hasSavedUsage,
+                                  }));
+                                }
+                                if (isUserEdit) {
+                                  markRowDirty(row);
+                                }
+                              }}
+                              reagentSyncFailures={reagentSyncFailures[key]}
+                              reagentReloadVersion={
+                                reagentReloadVersions[key] || 0
                               }
                               actions={
                                 <>

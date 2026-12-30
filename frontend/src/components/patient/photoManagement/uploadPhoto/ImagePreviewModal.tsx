@@ -20,11 +20,13 @@ const ImagePreviewModal = ({
   onClose,
   onImageSelect,
   currentImage = null,
+  allowUpload = true,
 }: {
   open: boolean;
   onClose: () => void;
   onImageSelect: (imageData: string) => void;
   currentImage?: string | null;
+  allowUpload?: boolean;
 }) => {
   const intl = useIntl();
 
@@ -184,7 +186,75 @@ const ImagePreviewModal = ({
     }
     setSelectedTab(index);
   };
-
+  const cameraPanel = (
+    <div className="camera-panel">
+      {!isCameraActive && !previewUrl ? (
+        <div className="camera-start-container">
+          <div className="camera-placeholder">
+            <Camera size={64} />
+            <p>
+              {intl.formatMessage({
+                id: "patient.photo.active.camera",
+              })}
+            </p>
+          </div>
+          <Button
+            onClick={startCamera}
+            renderIcon={Camera}
+            className="camera-button"
+          >
+            {intl.formatMessage({ id: "patient.photo.start.camera" })}
+          </Button>
+        </div>
+      ) : !isCameraActive && previewUrl ? (
+        <div className="camera-preview-container">
+          <div className="image-preview-container">
+            <p className="preview-label">
+              {intl.formatMessage({ id: "patient.photo.captured" })}
+            </p>
+            <img
+              src={previewUrl}
+              alt={intl.formatMessage({
+                id: "patient.photo.preview.captured.alt",
+              })}
+              className="image-preview"
+            />
+          </div>
+          <Button
+            kind="primary"
+            onClick={startCamera}
+            renderIcon={Camera}
+            style={{ marginTop: "1rem" }}
+          >
+            {intl.formatMessage({ id: "patient.photo.retake" })}
+          </Button>
+        </div>
+      ) : (
+        <div className="camera-active-container">
+          <div className="camera-wrapper">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              className="camera-video"
+            />
+            <div className="capture-button-overlay">
+              <button
+                className="capture-circle-button"
+                onClick={capturePhoto}
+                aria-label={intl.formatMessage({
+                  id: "patient.photo.capture",
+                })}
+              >
+                <div className="capture-circle-inner"></div>
+              </button>
+            </div>
+          </div>
+          <canvas ref={canvasRef} style={{ display: "none" }} />
+        </div>
+      )}
+    </div>
+  );
   return (
     <Modal
       open={open}
@@ -196,160 +266,96 @@ const ImagePreviewModal = ({
       size="lg"
       preventCloseOnClickOutside
     >
-      <Tabs
-        selectedIndex={selectedTab}
-        onChange={({ selectedIndex }) => handleTabChange(selectedIndex)}
-      >
-        <TabList
-          aria-label={intl.formatMessage({
-            id: "patient.photo.modal.options",
-          })}
+      {allowUpload ? (
+        <Tabs
+          selectedIndex={selectedTab}
+          onChange={({ selectedIndex }) => handleTabChange(selectedIndex)}
         >
-          <Tab renderIcon={CloudUpload}>
-            {intl.formatMessage({ id: "patient.photo.import" })}
-          </Tab>
-          <Tab renderIcon={Camera}>
-            {intl.formatMessage({ id: "patient.photo.take" })}
-          </Tab>
-        </TabList>
+          <TabList
+            aria-label={intl.formatMessage({
+              id: "patient.photo.modal.options",
+            })}
+          >
+            <Tab renderIcon={CloudUpload}>
+              {intl.formatMessage({ id: "patient.photo.import" })}
+            </Tab>
+            <Tab renderIcon={Camera}>
+              {intl.formatMessage({ id: "patient.photo.take" })}
+            </Tab>
+          </TabList>
 
-        <TabPanels>
-          {/* Tab 1: Upload / Drag and Drop */}
-          <TabPanel>
-            <div className="image-upload-panel">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/jpg"
-                onChange={handleFileChange}
-                style={{ display: "none" }}
-              />
-
-              {fileError && (
-                <InlineNotification
-                  kind="error"
-                  title={fileError}
-                  lowContrast
-                  hideCloseButton
-                  style={{ marginBottom: "1rem" }}
+          <TabPanels>
+            {/* Tab 1: Upload / Drag and Drop */}
+            <TabPanel>
+              <div className="image-upload-panel">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/jpg"
+                  onChange={handleFileChange}
+                  style={{ display: "none" }}
                 />
-              )}
-              {!previewUrl ? (
-                <div
-                  className={`dropzone ${isDragging ? "dropzone-active" : ""}`}
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  onClick={handleClickUpload}
-                >
-                  <CloudUpload size={64} className="dropzone-icon" />
-                  <p className="dropzone-title">
-                    {intl.formatMessage({ id: "patient.photo.dragndrop" })}
-                  </p>
-                  <p className="dropzone-subtitle">
-                    {intl.formatMessage({ id: "patient.photo.browse" })}
-                  </p>
-                  <p className="dropzone-formats">
-                    {intl.formatMessage({ id: "patient.photo.formats" })}
-                  </p>
-                </div>
-              ) : (
-                <div className="image-preview-container">
-                  <p className="preview-label">
-                    {intl.formatMessage({ id: "patient.photo.preview" })}
-                  </p>
-                  <img
-                    src={previewUrl}
-                    alt={intl.formatMessage({
-                      id: "patient.photo.preview.alt",
-                    })}
-                    className="image-preview"
-                  />
-                  <Button
-                    kind="tertiary"
-                    size="sm"
-                    onClick={() => setPreviewUrl(null)}
-                    style={{ marginTop: "1rem" }}
-                  >
-                    {intl.formatMessage({ id: "patient.photo.change" })}
-                  </Button>
-                </div>
-              )}
-            </div>
-          </TabPanel>
 
-          {/* Tab 2: Capture photo avec caméra */}
-          <TabPanel>
-            <div className="camera-panel">
-              {!isCameraActive && !previewUrl ? (
-                <div className="camera-start-container">
-                  <div className="camera-placeholder">
-                    <Camera size={64} />
-                    <p>
-                      {intl.formatMessage({
-                        id: "patient.photo.active.camera",
-                      })}
+                {fileError && (
+                  <InlineNotification
+                    kind="error"
+                    title={fileError}
+                    lowContrast
+                    hideCloseButton
+                    style={{ marginBottom: "1rem" }}
+                  />
+                )}
+                {!previewUrl ? (
+                  <div
+                    className={`dropzone ${isDragging ? "dropzone-active" : ""}`}
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    onClick={handleClickUpload}
+                  >
+                    <CloudUpload size={64} className="dropzone-icon" />
+                    <p className="dropzone-title">
+                      {intl.formatMessage({ id: "patient.photo.dragndrop" })}
+                    </p>
+                    <p className="dropzone-subtitle">
+                      {intl.formatMessage({ id: "patient.photo.browse" })}
+                    </p>
+                    <p className="dropzone-formats">
+                      {intl.formatMessage({ id: "patient.photo.formats" })}
                     </p>
                   </div>
-                  <Button
-                    onClick={startCamera}
-                    renderIcon={Camera}
-                    className="camera-button"
-                  >
-                    {intl.formatMessage({ id: "patient.photo.start.camera" })}
-                  </Button>
-                </div>
-              ) : !isCameraActive && previewUrl ? (
-                <div className="camera-preview-container">
+                ) : (
                   <div className="image-preview-container">
                     <p className="preview-label">
-                      {intl.formatMessage({ id: "patient.photo.captured" })}
+                      {intl.formatMessage({ id: "patient.photo.preview" })}
                     </p>
                     <img
                       src={previewUrl}
                       alt={intl.formatMessage({
-                        id: "patient.photo.preview.captured.alt",
+                        id: "patient.photo.preview.alt",
                       })}
                       className="image-preview"
                     />
+                    <Button
+                      kind="tertiary"
+                      size="sm"
+                      onClick={() => setPreviewUrl(null)}
+                      style={{ marginTop: "1rem" }}
+                    >
+                      {intl.formatMessage({ id: "patient.photo.change" })}
+                    </Button>
                   </div>
-                  <Button
-                    kind="primary"
-                    onClick={startCamera}
-                    renderIcon={Camera}
-                    style={{ marginTop: "1rem" }}
-                  >
-                    {intl.formatMessage({ id: "patient.photo.retake" })}
-                  </Button>
-                </div>
-              ) : (
-                <div className="camera-active-container">
-                  <div className="camera-wrapper">
-                    <video
-                      ref={videoRef}
-                      autoPlay
-                      playsInline
-                      className="camera-video"
-                    />
-                    <div className="capture-button-overlay">
-                      <button
-                        className="capture-circle-button"
-                        onClick={capturePhoto}
-                        aria-label={intl.formatMessage({
-                          id: "patient.photo.capture",
-                        })}
-                      >
-                        <div className="capture-circle-inner"></div>
-                      </button>
-                    </div>
-                  </div>
-                  <canvas ref={canvasRef} style={{ display: "none" }} />
-                </div>
-              )}
-            </div>
-          </TabPanel>
-        </TabPanels>
-      </Tabs>
+                )}
+              </div>
+            </TabPanel>
+
+            {/* Tab 2: Capture photo avec caméra */}
+            <TabPanel>{cameraPanel}</TabPanel>
+          </TabPanels>
+        </Tabs>
+      ) : (
+        cameraPanel
+      )}
     </Modal>
   );
 };

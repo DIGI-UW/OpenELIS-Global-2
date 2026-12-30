@@ -30,7 +30,11 @@ import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.beanItems.TestResultItem;
 
 public class ResultsPaging {
-    private PagingUtility<List<TestResultItem>> paging = new PagingUtility<>();
+
+    public static final String RESULTS_ENTRY_SESSION_CACHE = "ResultsEntrySessionCache";
+    static final String RESULTS_ENTRY_MAPPING_SESSION_CACHE = "ResultsEntryPageMappingSessionCache";
+    private PagingUtility<List<TestResultItem>> paging = new PagingUtility<>(RESULTS_ENTRY_SESSION_CACHE,
+            RESULTS_ENTRY_MAPPING_SESSION_CACHE);
 
     private static TestItemPageHelper pagingHelper = new TestItemPageHelper();
 
@@ -78,6 +82,10 @@ public class ResultsPaging {
         PagingBean bean = form.getPaging();
 
         paging.updatePagedResults(request.getSession(), clientTests, bean, pagingHelper);
+    }
+
+    public List<List<TestResultItem>> getLoadedPages(HttpServletRequest request) {
+        return paging.getLoadedPages(request.getSession());
     }
 
     public List<TestResultItem> getResults(HttpServletRequest request) {

@@ -600,6 +600,9 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
         return range;
     }
 
+    // absorbs rounding in stored ages, such as 334.58 days for 11 months
+    private static final double AGE_ROUNDING_TOLERANCE_DAYS = 0.01;
+
     @Override
     @Transactional(readOnly = true)
     public String getDisplayAgeRange(ResultLimit resultLimit, String separator) {
@@ -609,11 +612,11 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
 
         NumberFormat nf = DecimalFormat.getInstance();
         nf.setMaximumFractionDigits(0);
-        double minDays = resultLimit.getMinAge();
+        double minDays = resultLimit.getMinAge() + AGE_ROUNDING_TOLERANCE_DAYS;
         double minYears = Math.floor(minDays / 365);
         minDays = minDays - (minYears * 365);
-        double minMonths = Math.floor(minDays / (365 / 12));
-        minDays = minDays - Math.floor(minMonths * (365 / 12));
+        double minMonths = Math.floor(minDays * 12 / 365);
+        minDays = Math.floor(minDays - minMonths * 365 / 12);
 
         if (resultLimit.getMaxAge() == Float.POSITIVE_INFINITY) {
             return ">" + nf.format(minYears) + MessageUtil.getContextualMessage("abbreviation.year.single")
@@ -621,11 +624,11 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
                     + nf.format(minDays) + MessageUtil.getContextualMessage("abbreviation.day.single");
         }
 
-        double maxDays = resultLimit.getMaxAge();
+        double maxDays = resultLimit.getMaxAge() + AGE_ROUNDING_TOLERANCE_DAYS;
         double maxYears = Math.floor(maxDays / 365);
         maxDays = maxDays - (maxYears * 365);
-        double maxMonths = Math.floor(maxDays / (365 / 12));
-        maxDays = maxDays - Math.floor(maxMonths * (365 / 12));
+        double maxMonths = Math.floor(maxDays * 12 / 365);
+        maxDays = Math.floor(maxDays - maxMonths * 365 / 12);
 
         return nf.format(minDays) + MessageUtil.getContextualMessage("abbreviation.day.single") + "/"
                 + nf.format(minMonths) + MessageUtil.getContextualMessage("abbreviation.month.single") + "/"

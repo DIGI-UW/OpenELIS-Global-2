@@ -109,3 +109,115 @@ describe("Lab number preview failures", () => {
     expect(screen.getByRole("textbox", { name: "Prefix" })).toBeVisible();
   });
 });
+
+const templatePreviewUrl = (template, prefix = "") =>
+  "/rest/labnumbermanagement/preview?template=" +
+  encodeURIComponent(template) +
+  "&prefix=" +
+  encodeURIComponent(prefix);
+
+describe("Custom lab number format", () => {
+  beforeEach(() => {
+    previewCallbacks = new Map();
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
+      if (url === "/rest/labnumbermanagement") {
+        callback({
+          labNumberType: "ALPHANUM",
+          usePrefix: true,
+          alphanumPrefix: "LAB",
+          labNumberTemplate: "",
+        });
+      } else {
+        previewCallbacks.set(url, (response) => callback(response));
+      }
+    });
+  });
+
+  const chooseCustom = () => {
+    renderForm();
+    fireEvent.change(screen.getByLabelText("Lab Number Type"), {
+      target: { value: "CUSTOM" },
+    });
+    return screen.getByRole("textbox", { name: "Template" });
+  };
+
+  // catchesInversion: without the CUSTOM preview the New Format line keeps
+  // the alphanumeric sample instead of the number the template gives.
+  it("starts from the default template and shows the number it gives", () => {
+    const template = chooseCustom();
+    expect(template).toHaveValue("{PREFIX}-{YYYY}-{SEQ:5}");
+
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}-{SEQ:5}", "LAB"), {
+      example: "LAB-2026-00001",
+    });
+    expect(screen.getByText("New Format: LAB-2026-00001")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  // catchesInversion: dropping the error branch leaves Submit enabled for a
+  // template the server will refuse.
+  it("explains an invalid template and blocks Submit until it is fixed", () => {
+    const template = chooseCustom();
+    fireEvent.change(template, { target: { value: "{PREFIX}-{YYYY}" } });
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}", "LAB"), {
+      error: "The template needs a {SEQ:N} token",
+    });
+
+    expect(
+      screen.getByText(
+        "This template cannot be used: The template needs a {SEQ:N} token",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
+
+    fireEvent.change(template, { target: { value: "{PREFIX}{SEQ:4}" } });
+    deliverPreview(templatePreviewUrl("{PREFIX}{SEQ:4}", "LAB"), {
+      example: "LAB0001",
+    });
+    expect(screen.getByText("New Format: LAB0001")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeEnabled();
+  });
+
+  // catchesInversion: without clearing the example on a refused template the
+  // New Format line keeps showing the number of the last valid one.
+  it("drops the previous example once the template is refused", () => {
+    const template = chooseCustom();
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}-{SEQ:5}", "LAB"), {
+      example: "LAB-2026-00001",
+    });
+    expect(screen.getByText("New Format: LAB-2026-00001")).toBeVisible();
+
+    fireEvent.change(template, { target: { value: "{PREFIX}-{YYYY}" } });
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}", "LAB"), {
+      error: "The template needs a {SEQ:N} token",
+    });
+
+    expect(
+      screen.queryByText("New Format: LAB-2026-00001"),
+    ).not.toBeInTheDocument();
+  });
+
+  // catchesInversion: without the latest-request check the slower reply for
+  // an older template overwrites the preview of the one now typed.
+  it("ignores a late reply for a template that has since changed", () => {
+    const template = chooseCustom();
+    fireEvent.change(template, { target: { value: "{SEQ:3}" } });
+
+    deliverPreview(templatePreviewUrl("{SEQ:3}", "LAB"), { example: "001" });
+    deliverPreview(templatePreviewUrl("{PREFIX}-{YYYY}-{SEQ:5}", "LAB"), {
+      example: "LAB-2026-00001",
+    });
+
+    expect(screen.getByText("New Format: 001")).toBeVisible();
+  });
+
+  it("keeps the preview when its request fails", () => {
+    chooseCustom();
+    const url = templatePreviewUrl("{PREFIX}-{YYYY}-{SEQ:5}", "LAB");
+    deliverPreview(url, { example: "LAB-2026-00001" });
+    deliverPreview(url, undefined);
+
+    expect(screen.getByText("New Format: LAB-2026-00001")).toBeVisible();
+  });
+});
