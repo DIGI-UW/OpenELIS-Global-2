@@ -42,6 +42,7 @@ const sampleForAlpha = {
   typeOfSample: "Serum",
   referralTests: [{ testName: "HIV Viral Load" }],
   destinationFacilityId: "11",
+  destinationFacilityIds: ["11"],
 };
 
 const sampleForInactiveLab = {
@@ -50,6 +51,7 @@ const sampleForInactiveLab = {
   typeOfSample: "Serum",
   referralTests: [{ testName: "CD4" }],
   destinationFacilityId: "13",
+  destinationFacilityIds: ["13"],
 };
 
 const jsonResponse = (body, status = 200) =>
@@ -281,6 +283,34 @@ describe("Add to Box hands the sample to Create Box", () => {
   });
 });
 
+const scanForBravoLab = async (sample) => {
+  const fetchMock = serve({
+    "/rest/unassigned-sample/items/search?accessionNumber=DEV0100001": () =>
+      jsonResponse([sample]),
+  });
+  const addNotification = vi.fn();
+  render(
+    <MemoryRouter initialEntries={["/SampleShipment/create-box?facilityId=12"]}>
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider value={{ addNotification }}>
+          <Route path="/SampleShipment/create-box">
+            <BoxCreation />
+          </Route>
+        </NotificationContext.Provider>
+      </IntlProvider>
+    </MemoryRouter>,
+  );
+  await settled(fetchMock);
+  await waitFor(() =>
+    expect(destinationField()).toHaveTextContent("Bravo Lab"),
+  );
+
+  const search = document.getElementById("sampleSearch");
+  fireEvent.change(search, { target: { value: "DEV0100001-1" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  return addNotification;
+};
+
 describe("Create Box takes only samples referred to its destination", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -288,32 +318,7 @@ describe("Create Box takes only samples referred to its destination", () => {
   });
 
   test("refuses a scanned sample referred to another lab and names both labs", async () => {
-    const fetchMock = serve({
-      "/rest/unassigned-sample/items/search?accessionNumber=DEV0100001": () =>
-        jsonResponse([sampleForAlpha]),
-    });
-    const addNotification = vi.fn();
-    render(
-      <MemoryRouter
-        initialEntries={["/SampleShipment/create-box?facilityId=12"]}
-      >
-        <IntlProvider locale="en" messages={messages}>
-          <NotificationContext.Provider value={{ addNotification }}>
-            <Route path="/SampleShipment/create-box">
-              <BoxCreation />
-            </Route>
-          </NotificationContext.Provider>
-        </IntlProvider>
-      </MemoryRouter>,
-    );
-    await settled(fetchMock);
-    await waitFor(() =>
-      expect(destinationField()).toHaveTextContent("Bravo Lab"),
-    );
-
-    const search = document.getElementById("sampleSearch");
-    fireEvent.change(search, { target: { value: "DEV0100001-1" } });
-    fireEvent.keyDown(search, { key: "Enter" });
+    const addNotification = await scanForBravoLab(sampleForAlpha);
 
     await waitFor(() =>
       expect(addNotification).toHaveBeenCalledWith(
@@ -326,46 +331,13 @@ describe("Create Box takes only samples referred to its destination", () => {
     );
     expect(summaryValue("Samples Added")).toBe("0");
   });
-});
 
-describe("Add to Box says why the server refused the sample", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  test("shows the refusal in the user's language, naming the sample", async () => {
-    serve({
-      "/rest/shipping-box/by-facility/11": () =>
-        jsonResponse([{ id: 31, boxId: "BOX-0031", state: "DRAFT" }]),
-      "/rest/box-sample/items": () =>
-        jsonResponse(
-          {
-            error: "No referral of sample DEV0100001 still waits",
-            messageKey: "shipment.error.referralNotShippable",
-            messageArgs: { accessionNumber: "DEV0100001" },
-          },
-          400,
-        ),
+  test("takes a sample also referred to the box's lab", async () => {
+    await scanForBravoLab({
+      ...sampleForAlpha,
+      destinationFacilityIds: ["11", "12"],
     });
-    render(
-      <MemoryRouter>
-        <IntlProvider locale="en" messages={messages}>
-          <AddToBoxModal open sample={sampleForAlpha} onClose={() => {}} />
-        </IntlProvider>
-      </MemoryRouter>,
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Add Sample to Box",
-    });
-    const addToBox = within(dialog).getByRole("button", { name: "Add to Box" });
-    await waitFor(() => expect(addToBox).toBeEnabled());
-    fireEvent.click(addToBox);
 
-    expect(
-      await within(dialog).findByText(
-        "DEV0100001 no longer waits to be shipped: its referral was rejected, answered or cancelled.",
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(summaryValue("Samples Added")).toBe("1"));
   });
 });

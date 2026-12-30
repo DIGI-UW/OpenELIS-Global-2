@@ -67,9 +67,10 @@ const SampleAssignmentModal = ({
           response.filter(
             (sample) =>
               !destinationFacilityId ||
-              !sample.destinationFacilityId ||
-              String(sample.destinationFacilityId) ===
+              !sample.destinationFacilityIds?.length ||
+              sample.destinationFacilityIds.includes(
                 String(destinationFacilityId),
+              ),
           ),
         );
       }

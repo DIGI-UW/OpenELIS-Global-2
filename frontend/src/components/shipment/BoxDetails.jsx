@@ -56,6 +56,7 @@ const BoxDetails = () => {
   const [showAddSampleModal, setShowAddSampleModal] = useState(false);
   const [showReadyModal, setShowReadyModal] = useState(false);
   const [showSendModal, setShowSendModal] = useState(false);
+  const [showDeliveryModal, setShowDeliveryModal] = useState(false);
   const [showRemoveModal, setShowRemoveModal] = useState(false);
   const [sampleToRemove, setSampleToRemove] = useState(null);
   const [reconcileBlockCount, setReconcileBlockCount] = useState(null);
@@ -237,6 +238,45 @@ const BoxDetails = () => {
             kind: "error",
             title: intl.formatMessage({ id: "notification.error" }),
             message: refusalMessage(intl, body, "shipment.error.sendBox"),
+          });
+        }
+      },
+    );
+  };
+
+  const handleBackToDraft = () => {
+    putToOpenElisServerFullResponse(
+      `/rest/shipping-box/${boxId}/state?newState=DRAFT`,
+      null,
+      (response) => {
+        if (response?.ok) {
+          fetchBoxDetails();
+        } else {
+          addNotification({
+            kind: "error",
+            title: intl.formatMessage({ id: "notification.error" }),
+            message: intl.formatMessage({ id: "shipment.error.backToDraft" }),
+          });
+        }
+      },
+    );
+  };
+
+  const handleConfirmDelivery = () => {
+    putToOpenElisServerFullResponse(
+      `/rest/shipping-box/${boxId}/confirm-delivery`,
+      null,
+      (response) => {
+        setShowDeliveryModal(false);
+        if (response?.ok) {
+          fetchBoxDetails();
+        } else {
+          addNotification({
+            kind: "error",
+            title: intl.formatMessage({ id: "notification.error" }),
+            message: intl.formatMessage({
+              id: "shipment.error.confirmDelivery",
+            }),
           });
         }
       },
@@ -567,6 +607,9 @@ const BoxDetails = () => {
                   >
                     <FormattedMessage id="shipment.box.sendBox" />
                   </Button>
+                  <Button kind="secondary" onClick={handleBackToDraft}>
+                    <FormattedMessage id="shipment.box.backToDraft" />
+                  </Button>
                   <Button
                     kind="tertiary"
                     renderIcon={Download}
@@ -585,6 +628,15 @@ const BoxDetails = () => {
               )}
               {(box.state === "SENT" || box.state === "IN_TRANSIT") && (
                 <>
+                  {!box.inbound && !box.eqaCycleId && (
+                    <Button
+                      kind="primary"
+                      renderIcon={Checkmark}
+                      onClick={() => setShowDeliveryModal(true)}
+                    >
+                      <FormattedMessage id="shipment.box.confirmDelivery" />
+                    </Button>
+                  )}
                   <Button
                     kind="tertiary"
                     renderIcon={Download}
@@ -815,6 +867,24 @@ const BoxDetails = () => {
           <FormattedMessage
             id="shipment.box.sendSampleCount"
             values={{ count: samples.length }}
+          />
+        </p>
+      </Modal>
+
+      <Modal
+        open={showDeliveryModal}
+        modalHeading={intl.formatMessage({
+          id: "shipment.box.confirmDelivery",
+        })}
+        primaryButtonText={intl.formatMessage({ id: "label.confirm" })}
+        secondaryButtonText={intl.formatMessage({ id: "label.cancel" })}
+        onRequestSubmit={handleConfirmDelivery}
+        onRequestClose={() => setShowDeliveryModal(false)}
+      >
+        <p>
+          <FormattedMessage
+            id="shipment.box.confirmDeliveryConfirmation"
+            values={{ facility: box.destinationFacilityName }}
           />
         </p>
       </Modal>

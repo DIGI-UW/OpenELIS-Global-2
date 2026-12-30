@@ -251,8 +251,8 @@ const BoxCreation = () => {
   const refuseIfReferredElsewhere = (item) => {
     if (
       !selectedFacility ||
-      !item.destinationFacilityId ||
-      String(item.destinationFacilityId) === String(selectedFacility.id)
+      !item.destinationFacilityIds?.length ||
+      item.destinationFacilityIds.includes(String(selectedFacility.id))
     ) {
       return false;
     }

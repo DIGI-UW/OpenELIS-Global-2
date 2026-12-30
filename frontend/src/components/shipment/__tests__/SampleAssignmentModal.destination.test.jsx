@@ -15,10 +15,10 @@ vi.mock("../../utils/Utils", () => ({
 
 import SampleAssignmentModal from "../SampleAssignmentModal";
 
-const sample = (sampleItemId, accessionNumber, destinationFacilityId) => ({
+const sample = (sampleItemId, accessionNumber, ...destinationFacilityIds) => ({
   sampleItemId,
   accessionNumber,
-  destinationFacilityId,
+  destinationFacilityIds,
   referralTests: [],
 });
 
@@ -28,7 +28,8 @@ describe("SampleAssignmentModal: samples for the box's destination", () => {
     getFromOpenElisServerV2.mockResolvedValue([
       sample("1", "FOR-THIS-LAB", "11"),
       sample("2", "FOR-ANOTHER-LAB", "12"),
-      sample("3", "NO-LAB-YET", null),
+      sample("3", "NO-LAB-YET"),
+      sample("4", "FOR-BOTH-LABS", "12", "11"),
     ]);
   });
 
@@ -45,6 +46,7 @@ describe("SampleAssignmentModal: samples for the box's destination", () => {
     );
     expect(await screen.findByText("FOR-THIS-LAB")).toBeInTheDocument();
     expect(screen.getByText("NO-LAB-YET")).toBeInTheDocument();
+    expect(screen.getByText("FOR-BOTH-LABS")).toBeInTheDocument();
     expect(screen.queryByText("FOR-ANOTHER-LAB")).not.toBeInTheDocument();
   });
 });

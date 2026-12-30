@@ -3,7 +3,9 @@ package org.openelisglobal.shipment.service;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.openelisglobal.common.log.LogEvent;
+import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.referral.dao.ReferralDAO;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.shipment.dao.BoxSampleItemDAO;
@@ -63,7 +65,8 @@ public class UnassignedSampleItemServiceImpl implements UnassignedSampleItemServ
     @Override
     @Transactional(readOnly = true)
     public List<SampleItemDTO> getUnassignedByDestinationFacility(String facilityId) {
-        return getAllUnassigned().stream().filter(item -> facilityId.equals(item.getDestinationFacilityId())).toList();
+        return getAllUnassigned().stream().filter(item -> item.getDestinationFacilityIds().contains(facilityId))
+                .toList();
     }
 
     @Override
@@ -190,12 +193,12 @@ public class UnassignedSampleItemServiceImpl implements UnassignedSampleItemServ
                 if (testDTO != null) {
                     referralTests.add(testDTO);
                 }
-                if (dto.getDestinationFacilityId() == null && referral.getOrganization() != null) {
-                    dto.setDestinationFacilityId(referral.getOrganization().getId());
-                }
             }
 
             dto.setReferralTests(referralTests);
+            dto.setDestinationFacilityIds(referrals.stream().map(Referral::getOrganization).filter(Objects::nonNull)
+                    .map(Organization::getId).distinct().toList());
+            dto.setDestinationFacilityId(dto.getDestinationFacilityIds().stream().findFirst().orElse(null));
             dtos.add(dto);
         }
 
