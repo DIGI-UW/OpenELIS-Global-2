@@ -1625,6 +1625,13 @@ const AnalyzerTypeMappingEditor = ({
       result.selectedOption ||
       null;
     const fieldId = `${key}-${result.rawValue.replace(/[^a-z0-9]/gi, "-")}`;
+    const suggestedOption =
+      !readOnly &&
+      result.mappingState === "UNRESOLVED" &&
+      result.suggestedOption &&
+      resultOptions.some((option) => option.id === result.suggestedOption.id)
+        ? result.suggestedOption
+        : null;
     const pickerProps = {
       id: `result-${fieldId}`,
       size: "sm",
@@ -1681,26 +1688,47 @@ const AnalyzerTypeMappingEditor = ({
             </span>
           )}
         </div>
-        {readOnly ? (
-          <p className="analyzer-type-mapping__target-text">
-            {result.mappingState === "BOUND" ? selectedOption?.label : null}
-          </p>
-        ) : resultOptions.length > LONG_LIST ? (
-          <ComboBox
-            {...pickerProps}
-            placeholder={intl.formatMessage({
-              id: "analyzerType.mappingEditor.resultPicker.placeholder",
-            })}
-            shouldFilterItem={includesComboBoxText}
-          />
-        ) : (
-          <Dropdown
-            {...pickerProps}
-            label={intl.formatMessage({
-              id: "analyzerType.mappingEditor.resultPicker.placeholder",
-            })}
-          />
-        )}
+        <div className="analyzer-type-mapping__value-target">
+          {readOnly ? (
+            <p className="analyzer-type-mapping__target-text">
+              {result.mappingState === "BOUND" ? selectedOption?.label : null}
+            </p>
+          ) : resultOptions.length > LONG_LIST ? (
+            <ComboBox
+              {...pickerProps}
+              placeholder={intl.formatMessage({
+                id: "analyzerType.mappingEditor.resultPicker.placeholder",
+              })}
+              shouldFilterItem={includesComboBoxText}
+            />
+          ) : (
+            <Dropdown
+              {...pickerProps}
+              label={intl.formatMessage({
+                id: "analyzerType.mappingEditor.resultPicker.placeholder",
+              })}
+            />
+          )}
+          {suggestedOption && (
+            <div className="analyzer-type-mapping__suggestion">
+              <span>
+                <FormattedMessage
+                  id="analyzerType.mappingEditor.suggestion"
+                  values={{ name: suggestedOption.label }}
+                />
+              </span>
+              <Button
+                kind="ghost"
+                size="sm"
+                onClick={() =>
+                  selectResult(key, result.rawValue, suggestedOption)
+                }
+              >
+                <FormattedMessage id="analyzerType.mappingEditor.useSuggestedAnswer" />
+              </Button>
+            </div>
+          )}
+        </div>
         {!readOnly && (
           <Checkbox
             id={`exclude-result-${fieldId}`}
