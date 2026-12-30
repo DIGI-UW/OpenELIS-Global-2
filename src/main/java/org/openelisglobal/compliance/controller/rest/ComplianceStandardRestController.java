@@ -296,8 +296,6 @@ public class ComplianceStandardRestController extends BaseRestController {
 
             ParameterGroup updated = parameterGroupService.update(existing);
             return ResponseEntity.ok(new ParameterGroupListItem(updated));
-        } catch (org.hibernate.ObjectNotFoundException e) {
-            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
