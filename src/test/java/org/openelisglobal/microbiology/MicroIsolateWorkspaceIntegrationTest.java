@@ -329,6 +329,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(1, MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
                 .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
                 .filter(("Performed at " + lab.getOrganizationName() + ", lab number QM-2041-R")::equals).count());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType()) && a.getStructuredData().contains(repeatId)
+                        && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-R\"")));
     }
 
     @Test

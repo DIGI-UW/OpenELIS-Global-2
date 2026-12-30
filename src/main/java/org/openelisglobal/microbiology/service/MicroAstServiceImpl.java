@@ -381,9 +381,11 @@ public class MicroAstServiceImpl implements MicroAstService {
         run.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(run);
         snapshotRepeatOrder(source, run, scopedOrder);
+        var created = JSON.createObjectNode().put("astRunId", run.getId()).put("sourceRunId", source.getId());
+        if (lab.performingLabId() != null)
+            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy,
-                attemptType.name() + " AST run created",
-                "{\"astRunId\":\"" + run.getId() + "\",\"sourceRunId\":\"" + source.getId() + "\"}");
+                attemptType.name() + " AST run created", created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
                 lotSelections, performedBy);
         return run;
