@@ -37,7 +37,9 @@ regulation. The reference seed in this folder is the one for PP No. 22/2021.
 - **Booleans:** `true` / `false` / `1` / `0` / `yes` / `no` (case-insensitive).
 - **Idempotent re-runs:** every handler upserts by a natural key, so loading the
   same file twice updates rather than duplicates. Files whose checksum matches
-  the prior run are skipped entirely.
+  the prior run are skipped entirely. On an existing standard, a column that the
+  file leaves out keeps its stored value; a column that the file includes
+  overwrites it.
 - **Partial failures:** a single bad row is logged at WARN and skipped; the rest
   of the file still loads (FR-6-006).
 - **Pre-seeding:** every standard _created_ by a seed file is forced to
@@ -84,7 +86,7 @@ Optional columns:
 | `status`                                                                                       | `DRAFT`, `ACTIVE`, `SUPERSEDED`, `ARCHIVED`. Defaults to `ACTIVE`.                                                                                      |
 | `description`, `regulatoryContext`, `enforcementAuthority`                                     | Free-text.                                                                                                                                              |
 | `supersededById`                                                                               | Optional FK to another standard's id. Empty = none.                                                                                                     |
-| `isPreSeeded`                                                                                  | Hint only — forced to `true` on creates.                                                                                                                |
+| `isPreSeeded`                                                                                  | Hint only — forced to `true` on creates. On an existing standard, a file can set it but not clear it.                                                   |
 | `localization:<locale>`                                                                        | Reserved for translated names; currently a no-op.                                                                                                       |
 
 Example:
