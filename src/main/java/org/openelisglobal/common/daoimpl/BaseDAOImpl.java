@@ -15,6 +15,7 @@ package org.openelisglobal.common.daoimpl;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -401,10 +402,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             this.addOrder(criteriaBuilder, criteriaQuery, root, orderByMap);
 
             TypedQuery<T> typedQuery = entityManager.createQuery(criteriaQuery);
-            typedQuery.setFirstResult(startingRecNo - 1);
-            typedQuery.setMaxResults(
-                    Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"))
-                            + 1);
+            applyPageBounds(typedQuery, startingRecNo);
             return typedQuery.getResultList();
 
             // Map<String, String> aliases = new HashMap<>();
@@ -483,10 +481,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             this.addOrder(criteriaBuilder, criteriaQuery, root, orderByMap);
 
             TypedQuery<T> typedQuery = entityManager.createQuery(criteriaQuery);
-            typedQuery.setFirstResult(startingRecNo - 1);
-            typedQuery.setMaxResults(
-                    Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"))
-                            + 1);
+            applyPageBounds(typedQuery, startingRecNo);
             return typedQuery.getResultList();
 
             // Map<String, String> aliases = new HashMap<>();
@@ -508,6 +503,16 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             throw new LIMSRuntimeException("Error in " + this.getClass().getSimpleName() + " " + "getLikeOrderedPage",
                     e);
         }
+    }
+
+    /**
+     * Applies 1-based pagination bounds with a +1 lookahead sentinel row for "has
+     * next page" detection.
+     */
+    protected void applyPageBounds(Query query, int startingRecNo) {
+        int pageSize = Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
+        query.setFirstResult(Math.max(startingRecNo, 1) - 1);
+        query.setMaxResults(pageSize + 1);
     }
 
     @Override
