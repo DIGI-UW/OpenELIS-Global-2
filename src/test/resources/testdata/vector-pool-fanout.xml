@@ -36,7 +36,7 @@
 
     <test id="500" description="Species ID"
         reporting_description="Species ID" active_begin="2026-01-01 00:00:00"
-        active_end="2027-01-01 00:00:00" time_holding="0" time_wait="0"
+        active_end="2099-12-31 00:00:00" time_holding="0" time_wait="0"
         time_ta_average="0" time_ta_warning="0" time_ta_max="0" label_qty="1"
         sort_order="1" name="Species ID" local_code="VID"
         guid="vector-test-500" name_localization_id="500"

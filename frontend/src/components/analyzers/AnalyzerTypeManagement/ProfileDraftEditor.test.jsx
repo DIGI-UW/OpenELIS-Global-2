@@ -1275,3 +1275,57 @@ describe("keyboard use of the connection field rows", () => {
     });
   });
 });
+
+describe("keyboard use of the analyzer test rows", () => {
+  const testRows = () =>
+    screen.getAllByRole("group", { name: /Analyzer test \d+/ });
+  const codeInput = (row) =>
+    within(row).getByRole("textbox", { name: "Analyzer test code" });
+  const removeButton = (row) =>
+    within(row).getByRole("button", { name: "Remove analyzer test" });
+
+  it("moves focus to the code field of a test that was just added", async () => {
+    mount(astmProfile);
+    const before = testRows().length;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add analyzer test" }),
+    );
+    const rows = testRows();
+    expect(rows).toHaveLength(before + 1);
+    expect(codeInput(rows[rows.length - 1])).toHaveFocus();
+  });
+
+  it("moves focus to the test that takes the removed test's place", async () => {
+    mount(astmProfile);
+    const before = testRows().length;
+    const takenOver = codeInput(testRows()[2]).value;
+    await userEvent.click(removeButton(testRows()[1]));
+    expect(testRows()).toHaveLength(before - 1);
+    // the row that moved up into the removed slot receives focus
+    expect(codeInput(testRows()[1])).toHaveFocus();
+    expect(codeInput(testRows()[1])).toHaveValue(takenOver);
+  });
+
+  it("moves focus to the previous test when the last test is removed", async () => {
+    mount(astmProfile);
+    const rows = testRows();
+    const previous = codeInput(rows[rows.length - 2]).value;
+    await userEvent.click(removeButton(rows[rows.length - 1]));
+    const remaining = testRows();
+    const last = codeInput(remaining[remaining.length - 1]);
+    expect(last).toHaveFocus();
+    expect(last).toHaveValue(previous);
+  });
+
+  it("moves focus to Add analyzer test when the only test is removed", async () => {
+    mount(fileProfile);
+    expect(testRows()).toHaveLength(1);
+    await userEvent.click(removeButton(testRows()[0]));
+    expect(
+      screen.queryAllByRole("group", { name: /Analyzer test \d+/ }),
+    ).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "Add analyzer test" }),
+    ).toHaveFocus();
+  });
+});

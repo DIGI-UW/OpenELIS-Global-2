@@ -16,6 +16,7 @@ package org.openelisglobal.common.services;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
@@ -247,9 +248,14 @@ public class QAService {
         return false;
     }
 
+    /**
+     * The deprecated nonconforming statuses of the order or the test. An order or
+     * test with no status set is not nonconforming by status (the order's status
+     * column allows none).
+     */
     private static boolean nonconformingByDepricatedStatus(Sample sample, Analysis analysis) {
 
-        return nonconformingByDepricatedStatus(sample) || analysis.getStatusId().equals(
+        return nonconformingByDepricatedStatus(sample) || Objects.equals(analysis.getStatusId(),
                 SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.NonConforming_depricated));
     }
 
@@ -260,10 +266,8 @@ public class QAService {
     }
 
     private static boolean nonconformingByDepricatedStatus(Sample sample) {
-        boolean nonconformingStatus = false;
-        nonconformingStatus = nonconformingStatus || sample.getStatusId()
+        return sample.getStatusId() != null && sample.getStatusId()
                 .equals(SpringContext.getBean(IStatusService.class).getStatusID(OrderStatus.NonConforming_depricated));
-        return nonconformingStatus;
     }
 
     private static boolean hasOrderSampleQaEvent(Sample sample) {

@@ -43,7 +43,7 @@ public class SiteInformationFormValidator implements Validator {
         // encrypted doesn't need validation
 
         ValidationHelper.validateOptionField(form.getValueType(), "valueType", errors,
-                new String[] { "boolean", "logoUpload", "text", "freeText", "dictionary", "complex" });
+                new String[] { "boolean", "int", "logoUpload", "text", "freeText", "dictionary", "complex" });
 
         ValidationHelper.validateOptionField(form.getSiteInfoDomainName(), "siteInfoDomainName", errors,
                 new String[] { "externalConnections", "non_conformityConfiguration", "WorkplanConfiguration",
@@ -64,6 +64,10 @@ public class SiteInformationFormValidator implements Validator {
 
         if ("boolean".equals(form.getValueType())) {
             ValidationHelper.validateOptionFieldIgnoreCase(value, "value", errors, new String[] { "true", "false" });
+        }
+
+        if ("int".equals(form.getValueType()) && !value.matches("\\d{1,9}")) {
+            errors.rejectValue("value", "siteInfo.number.nonnumber", "Field must be a whole number");
         }
 
         if ("url".equals(form.getTag()) && !URL_VALIDATOR.isValid(value)) {

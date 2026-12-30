@@ -296,6 +296,25 @@ public class BatchWorkplanReadPathIntegrationTest extends BaseWebContextSensitiv
     }
 
     /**
+     * OGC-1807: a printed list of chosen tests reads those tests whatever the other
+     * filters were when each was chosen, and only while they are pending.
+     */
+    @Test
+    public void theChosenTestsFilterKeepsOnlyThoseTests() {
+        String chosen = createPendingAnalysis("ITBW90001", testInUnitA);
+        createPendingAnalysis("ITBW90002", testInUnitA);
+        String otherUnit = createPendingAnalysis("ITBW90003", testInUnitB);
+
+        PendingTestsQuery picked = new PendingTestsQuery(1, 20, null, List.of(), List.of(), List.of(), List.of(), null,
+                null, null, true, List.of(chosen, otherUnit));
+
+        assertEquals(Arrays.asList(chosen, otherUnit), pendingIds(picked, testInUnitA, testInUnitB));
+        assertEquals(2, countPending(picked, testInUnitA, testInUnitB));
+        assertEquals("a chosen test outside the caller's lab units stays hidden", List.of(chosen),
+                pendingIds(picked, testInUnitA));
+    }
+
+    /**
      * The filters offer every pending test's values, not only the loaded page's.
      */
     @Test

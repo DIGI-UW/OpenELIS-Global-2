@@ -55,4 +55,20 @@ public class SampleItemQcProfileDAOImpl extends BaseDAOImpl<SampleItemQcProfile,
             throw new LIMSRuntimeException("Error retrieving QC profiles by sample item IDs", e);
         }
     }
+
+    @Override
+    public List<SampleItemQcProfile> findDuplicatesOf(List<Integer> parentSampleItemIds) throws LIMSRuntimeException {
+        if (parentSampleItemIds == null || parentSampleItemIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        try {
+            CriteriaBuilder cb = entityManager.getCriteriaBuilder();
+            CriteriaQuery<SampleItemQcProfile> cq = cb.createQuery(SampleItemQcProfile.class);
+            Root<SampleItemQcProfile> root = cq.from(SampleItemQcProfile.class);
+            cq.where(cb.equal(root.get("qcType"), "DUPLICATE"), root.get("parentSampleItemId").in(parentSampleItemIds));
+            return entityManager.createQuery(cq).getResultList();
+        } catch (RuntimeException e) {
+            throw new LIMSRuntimeException("Error retrieving the duplicates of sample items", e);
+        }
+    }
 }

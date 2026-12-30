@@ -505,6 +505,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.SUBJECT_ON_WORKPLAN));
         configs.put(Property.NEXT_VISIT_DATE_ON_WORKPLAN.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.NEXT_VISIT_DATE_ON_WORKPLAN));
+        configs.put(Property.RESULTS_ON_WORKPLAN.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.RESULTS_ON_WORKPLAN));
         configs.put(Property.configurationName.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.configurationName));
         configs.put(Property.REQUIRE_LAB_UNIT_AT_LOGIN.toString(),
@@ -515,6 +517,8 @@ public class DisplayListController extends BaseRestController {
                 ConfigurationProperties.getInstance().getPropertyValue(Property.GPS_ENABLED));
         configs.put(Property.PATIENT_GPS_CAPTURE_ENABLED.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_GPS_CAPTURE_ENABLED));
+        configs.put(Property.PATIENT_IMAGE_UPLOAD_ENABLED.toString(),
+                ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_IMAGE_UPLOAD_ENABLED));
         configs.put(Property.GPS_ACCURACY_METERS.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.GPS_ACCURACY_METERS));
         configs.put(Property.GPS_TIMEOUT_SECONDS.toString(),
