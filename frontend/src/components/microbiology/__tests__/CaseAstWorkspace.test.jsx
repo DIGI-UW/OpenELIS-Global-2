@@ -1992,6 +1992,37 @@ it("a repeat starts at the laboratory its source run was done at and can be move
     ),
   );
 });
+it("an invalidated run's replacement starts at the laboratory the run was done at", async () => {
+  const data = workspace("RESULTS_IN");
+  data.isolates[0].runs[0].performingLabId = "7";
+  data.isolates[0].runs[0].referenceLabNumber = "QM-1";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.invalidate") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  const lab = modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]);
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  fireEvent.change(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+    { target: { value: "QM-2" } },
+  );
+  fireEvent.change(modal.getByLabelText(t("reason"), { exact: false }), {
+    target: { value: "Purity plate mixed" },
+  });
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "invalidate",
+        performingLabId: "7",
+        referenceLabNumber: "QM-2",
+      }),
+      false,
+    ),
+  );
+});
 
 const withNotTestedRepeat = (choices) => {
   const data = workspace();

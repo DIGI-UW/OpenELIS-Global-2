@@ -126,6 +126,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     private org.openelisglobal.systemuser.service.SystemUserService users;
     @Autowired
     private org.openelisglobal.role.service.RoleService roles;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
     @PersistenceContext
     private EntityManager em;
     private MicroCase c;
@@ -347,6 +349,67 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
 
         assertNull(repeat.getPerformingLabId());
         assertNull(repeat.getReferenceLabNumber());
+    }
+
+    @Test
+    public void aRunInvalidatedAndRepeatedAtAReferenceLaboratoryRecordsThatLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(
+                new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, null, null, null, null, null),
+                writer);
+        em.createQuery("update MicroAstRun set status = 'RESULTS_IN' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.clear();
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = id;
+        request.action = "invalidate";
+        request.runId = run.getId();
+        request.reason = "Purity plate mixed";
+        request.performingLabId = lab.getId();
+        request.referenceLabNumber = "QM-2041-I";
+
+        astWorkspace.act(c.getId(), request, writer, false);
+
+        var replacement = ast.getRunsForIsolate(id).stream().filter(r -> run.getId().equals(r.getSourceRunId()))
+                .findFirst().orElseThrow();
+        assertEquals(lab.getId(), replacement.getPerformingLabId());
+        assertEquals("QM-2041-I", replacement.getReferenceLabNumber());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_INVALIDATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(replacement.getId())
+                        && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-I\"")));
+    }
+
+    @Test
+    public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
+        request.categoryId = "1";
+        request.reportingUnitId = Integer.valueOf(c.getLabUnitId());
+        request.severity = "MAJOR";
+        request.description = "Inoculum density out of range";
+        request.disposition = "RETEST";
+        request.eventType = "NONCONFORMANCE";
+        request.sourceAstRunId = run.getId();
+        request.astTechnique = MicroAstTechnique.BROTH_MICRODILUTION.name();
+        request.performingLabId = lab.getId();
+        request.referenceLabNumber = "QM-2041-T";
+
+        var retest = runs.get(nonconformances.report(c.getId(), request, writer).createdAstRunId()).orElseThrow();
+
+        assertEquals(lab.getId(), retest.getPerformingLabId());
+        assertEquals("QM-2041-T", retest.getReferenceLabNumber());
     }
 
     private MicroAstRun reviewedRunHere(String isolateId, MicrobiologyTestFixtures.ReferenceData ref, String labId) {
