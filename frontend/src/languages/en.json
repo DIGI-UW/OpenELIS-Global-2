@@ -9884,6 +9884,7 @@
   "vector.collectionLot.section.trapConfiguration": "Trap Configuration",
   "vector.collectionLot.trapConfig.help": "All trap details are optional. Record them when your laboratory captures them: with the lure and the deployment window, trap reports can be compared across surveillance events.",
   "vector.collectionLot.trapType.helper": "Capture method or device used. The list follows the sample types chosen above.",
+  "vector.collectionLot.trapType.notOffered": "{name} (no longer offered)",
   "vector.collectionLot.lure": "Lure",
   "vector.collectionLot.lure.placeholder": "e.g., BG-Lure, CO₂, octenol",
   "vector.collectionLot.deploymentStart": "Deployment Start",

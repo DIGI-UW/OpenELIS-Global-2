@@ -270,5 +270,25 @@ test.describe("OGC-777 vector trap configuration", () => {
       "06:30",
     );
     await expect(temperature).toHaveValue("-20.5");
+
+    await trapType.selectOption("");
+    await page.locator("#trap-count").fill("");
+    await page.locator("#trap-nights").fill("");
+    await expect(save).toBeEnabled({ timeout: UI_TIMEOUT });
+    await save.click();
+    await expect(
+      page.getByText(/Order \S+ has been saved\./).first(),
+    ).toBeVisible({ timeout: NAV_TIMEOUT });
+
+    await page.goto(`/order/vector/enter?order=${encodeURIComponent(labNo)}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(page.locator("#trap-lure")).toHaveValue("BG-Lure and CO2", {
+      timeout: NAV_TIMEOUT,
+    });
+    await expect(trapType, "a cleared trap type stays cleared").toHaveValue("");
+    await expect(page.locator("#trap-count")).toHaveValue("");
+    await expect(page.locator("#trap-nights")).toHaveValue("");
+    await expect(temperature).toHaveValue("-20.5");
   });
 });

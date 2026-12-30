@@ -1161,13 +1161,13 @@ public class SamplePatientUpdateData {
         createObservation(getStringValue(envFields, "vecLifecycleStage"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_LIFECYCLE_STAGE),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapTypeId"),
+        createClearableObservation(getStringValue(envFields, "vecTrapTypeId"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_TYPE_ID),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapCount"),
+        createClearableObservation(getStringValue(envFields, "vecTrapCount"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_COUNT),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapNights"),
+        createClearableObservation(getStringValue(envFields, "vecTrapNights"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_NIGHTS),
                 ValueType.LITERAL);
         createObservation(getStringValue(envFields, "vecPoolingMethod"),

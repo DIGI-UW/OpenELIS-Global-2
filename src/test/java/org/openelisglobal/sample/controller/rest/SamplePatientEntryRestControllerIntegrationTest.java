@@ -890,6 +890,42 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     }
 
     /**
+     * OGC-777: the trap is one optional section of the vector order, so a later
+     * save that blanks its trap type, traps or nights clears them, as it clears the
+     * lure, and the effort they gave no longer counts. A save that leaves them out
+     * keeps them.
+     */
+    @Test
+    public void post_aLaterSaveOfAVectorOrder_clearsTheTrapFieldsItBlanks() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecTrapTypeId", "9")
+                .put("vecTrapCount", "4").put("vecTrapNights", "2").put("vecLure", "CO2");
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = vectorOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleId);
+        save(resave, 200);
+        assertEquals("9", trapDetail(sampleId, "vecTrapTypeId"));
+        assertEquals("4", trapDetail(sampleId, "vecTrapCount"));
+        assertEquals("2", trapDetail(sampleId, "vecTrapNights"));
+        assertEquals("CO2", trapDetail(sampleId, "vecLure"));
+
+        ((ObjectNode) resaveItems.get("environmentalFields")).put("vecTrapTypeId", "").put("vecTrapCount", "")
+                .put("vecTrapNights", "").put("vecLure", "");
+        save(resave, 200);
+        assertEquals(0, trapDetailCount(sampleId, "vecLure"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapTypeId"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapCount"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapNights"));
+    }
+
+    /**
      * OGC-777: a lure longer than 200 characters, a deployment time that is not a
      * date and time, and a temperature that is not a number are refused before
      * anything is stored, each with its own message.
@@ -1142,6 +1178,13 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         return jdbc.queryForObject("SELECT oh.value FROM clinlims.observation_history oh"
                 + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
                 + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", String.class, sampleId, typeName);
+    }
+
+    /** How many values the order keeps for one of its trap details. */
+    private int trapDetailCount(String sampleId, String typeName) {
+        return jdbc.queryForObject("SELECT count(*) FROM clinlims.observation_history oh"
+                + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", Integer.class, sampleId, typeName);
     }
 
     /** The clinical order with its patient left out and the decision declared. */

@@ -43,18 +43,19 @@ const Harness = ({ samples, fields = {}, isReadOnly = false }) => {
   );
 };
 
-const renderSection = (props) =>
-  render(
-    <IntlProvider locale="en" messages={messages}>
-      <ConfigurationContext.Provider
-        value={{
-          configurationProperties: { DEFAULT_DATE_LOCALE: "en-US" },
-        }}
-      >
-        <Harness {...props} />
-      </ConfigurationContext.Provider>
-    </IntlProvider>,
-  );
+const sectionTree = (props) => (
+  <IntlProvider locale="en" messages={messages}>
+    <ConfigurationContext.Provider
+      value={{
+        configurationProperties: { DEFAULT_DATE_LOCALE: "en-US" },
+      }}
+    >
+      <Harness {...props} />
+    </ConfigurationContext.Provider>
+  </IntlProvider>
+);
+
+const renderSection = (props) => render(sectionTree(props));
 
 const trapTypeOptions = () =>
   within(screen.getByLabelText("Trap Type"))
@@ -84,6 +85,54 @@ describe("TrapConfigurationSection (OGC-777)", () => {
       "Ovitrap",
     ]);
     expect(getFromOpenElisServer).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the trap type when the sample types chosen no longer offer it", async () => {
+    const fields = { vecTrapTypeId: "1" };
+    const { rerender } = renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields,
+    });
+    expect(await screen.findByText("BG-Sentinel")).toBeInTheDocument();
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("1");
+
+    rerender(
+      sectionTree({
+        samples: [{ sampleTypeId: "M" }, { sampleTypeId: "L" }],
+        fields,
+      }),
+    );
+    expect(await screen.findByText("Ovitrap")).toBeInTheDocument();
+    expect(latest.vecTrapTypeId).toBe("1");
+
+    rerender(sectionTree({ samples: [{ sampleTypeId: "L" }], fields }));
+    await vi.waitFor(() => expect(latest.vecTrapTypeId).toBe(""));
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("");
+    expect(trapTypeOptions()).toEqual(["CDC light trap", "Ovitrap"]);
+  });
+
+  it("still shows a stored trap type the list no longer offers", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/admin/vector/trap-types/7") {
+        callback({ id: 7, name: "Old CDC trap", active: false });
+        return;
+      }
+      const sampleTypeId = new URL(url, "http://x").searchParams.get(
+        "sampleTypeId",
+      );
+      callback(TRAP_TYPES[sampleTypeId] || []);
+    });
+
+    renderSection({
+      samples: [{ sampleTypeId: "M" }],
+      fields: { vecTrapTypeId: "7" },
+    });
+
+    expect(
+      await screen.findByText("Old CDC trap (no longer offered)"),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Trap Type")).toHaveValue("7");
+    expect(latest.vecTrapTypeId).toBe("7");
   });
 
   it("asks the trap type only once a sample type is chosen", () => {

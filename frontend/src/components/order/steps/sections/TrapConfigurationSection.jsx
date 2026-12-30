@@ -112,6 +112,67 @@ const TrapConfigurationSection = ({
       },
     }));
 
+  const storedTrapTypeId = fields.vecTrapTypeId
+    ? String(fields.vecTrapTypeId)
+    : "";
+  const listsLoaded = sampleTypeIds.every(
+    (sampleTypeId) => trapTypesBySampleType[sampleTypeId] !== undefined,
+  );
+  const offered = trapTypes.some(
+    (trapType) => String(trapType.id) === storedTrapTypeId,
+  );
+  const [storedTrapType, setStoredTrapType] = useState(null);
+  const lastSampleTypeIds = useRef([]);
+  const recheckTrapType = useRef(false);
+
+  useEffect(() => {
+    if (sampleTypeIds.length === 0) {
+      return;
+    }
+    const before = lastSampleTypeIds.current;
+    lastSampleTypeIds.current = sampleTypeIds;
+    if (before.length > 0 && before.join() !== sampleTypeIds.join()) {
+      recheckTrapType.current = true;
+    }
+  }, [sampleTypeIds]);
+
+  useEffect(() => {
+    if (!recheckTrapType.current || !listsLoaded) {
+      return;
+    }
+    recheckTrapType.current = false;
+    if (storedTrapTypeId && !offered) {
+      setField("vecTrapTypeId", "");
+    }
+  }, [sampleTypeIds, listsLoaded, offered, storedTrapTypeId]);
+
+  useEffect(() => {
+    if (
+      !storedTrapTypeId ||
+      !listsLoaded ||
+      offered ||
+      recheckTrapType.current ||
+      String(storedTrapType?.id) === storedTrapTypeId
+    ) {
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/admin/vector/trap-types/${storedTrapTypeId}`,
+      (response) => {
+        if (mounted.current && response && response.id !== undefined) {
+          setStoredTrapType(response);
+        }
+      },
+    );
+  }, [storedTrapTypeId, listsLoaded, offered, storedTrapType]);
+
+  const notOfferedTrapType =
+    storedTrapTypeId &&
+    !offered &&
+    String(storedTrapType?.id) === storedTrapTypeId
+      ? storedTrapType
+      : null;
+
   const start = fields.vecDeploymentStart || "";
   const end = fields.vecDeploymentEnd || "";
   const temperature = fields.vecStorageTemperatureC ?? "";
@@ -180,6 +241,15 @@ const TrapConfigurationSection = ({
             onChange={(event) => setField("vecTrapTypeId", event.target.value)}
           >
             <SelectItem value="" text="" />
+            {notOfferedTrapType && (
+              <SelectItem
+                value={storedTrapTypeId}
+                text={intl.formatMessage(
+                  { id: "vector.collectionLot.trapType.notOffered" },
+                  { name: notOfferedTrapType.name },
+                )}
+              />
+            )}
             {trapTypes.map((trapType) => (
               <SelectItem
                 key={trapType.id}
