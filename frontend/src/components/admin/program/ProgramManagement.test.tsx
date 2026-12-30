@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
-import { vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
 
 const { getFromOpenElisServer, postToOpenElisServerFullResponse, notify } =
@@ -18,7 +18,7 @@ vi.mock("../../utils/Utils", () => ({
   postToOpenElisServerFullResponse,
 }));
 
-vi.mock("../../layout/Layout", async () => {
+vi.mock("../../layout/contexts", async () => {
   const ReactModule = await import("react");
   return {
     NotificationContext: ReactModule.createContext({
@@ -44,7 +44,7 @@ const cytologyQuestionnaire = {
   ],
 };
 
-const serve = (url, callback) => {
+const serve = (url: string, callback: (response: unknown) => void) => {
   if (url === "/rest/domains") {
     callback([
       { id: "CLINICAL", labelKey: "label.domain.CLINICAL" },
@@ -131,8 +131,21 @@ const lastPostedPayload = () => {
   return JSON.parse(calls[calls.length - 1][1]);
 };
 
-const rowNamed = (name) =>
-  screen.getByText(name, { selector: "td" }).closest("tr");
+const closestElement = (element: Element, selector: string): HTMLElement => {
+  const found = element.closest(selector);
+  if (!(found instanceof HTMLElement)) {
+    throw new Error("No ancestor " + selector);
+  }
+  return found;
+};
+
+const rowNamed = (name: string): HTMLElement => {
+  const row = screen.getByText(name, { selector: "td" }).closest("tr");
+  if (!(row instanceof HTMLElement)) {
+    throw new Error("No row for " + name);
+  }
+  return row;
+};
 
 describe("ProgramManagement", () => {
   beforeEach(() => {
@@ -140,8 +153,9 @@ describe("ProgramManagement", () => {
     postToOpenElisServerFullResponse.mockReset();
     notify.mockReset();
     getFromOpenElisServer.mockImplementation(serve);
-    postToOpenElisServerFullResponse.mockImplementation((url, body, cb) =>
-      cb({ status: 200 }),
+    postToOpenElisServerFullResponse.mockImplementation(
+      (url: string, body: string, cb: (response: { status: number }) => void) =>
+        cb({ status: 200 }),
     );
   });
 
@@ -175,14 +189,15 @@ describe("ProgramManagement", () => {
   });
 
   it("loads and preserves the stored microbiology switch when other fields change", async () => {
-    getFromOpenElisServer.mockImplementation((url, callback) =>
-      serve(url, (response) =>
-        callback(
-          url === "/rest/program/5"
-            ? { ...response, showOnMicroCase: true }
-            : response,
+    getFromOpenElisServer.mockImplementation(
+      (url: string, callback: (response: unknown) => void) =>
+        serve(url, (response) =>
+          callback(
+            url === "/rest/program/5"
+              ? { ...(response as object), showOnMicroCase: true }
+              : response,
+          ),
         ),
-      ),
     );
     renderPage();
     await screen.findByText("Cytology", { selector: "td" });
@@ -211,9 +226,10 @@ describe("ProgramManagement", () => {
   it("lists active programs with domain, status and every lab unit, and reveals deactivated ones on demand", async () => {
     renderPage();
 
-    const cytology = (
-      await screen.findByText("Cytology", { selector: "td" })
-    ).closest("tr");
+    const cytology = closestElement(
+      await screen.findByText("Cytology", { selector: "td" }),
+      "tr",
+    );
     expect(within(cytology).getByText("Clinical")).toBeInTheDocument();
     expect(within(cytology).getByText("Active")).toBeInTheDocument();
     expect(within(cytology).getByText("Cytopathology")).toBeInTheDocument();
@@ -223,9 +239,10 @@ describe("ProgramManagement", () => {
 
     fireEvent.click(screen.getByRole("switch"));
 
-    const water = (
-      await screen.findByText("Water Quality", { selector: "td" })
-    ).closest("tr");
+    const water = closestElement(
+      await screen.findByText("Water Quality", { selector: "td" }),
+      "tr",
+    );
     expect(within(water).getByText("Environmental")).toBeInTheDocument();
     expect(within(water).getByText("Inactive")).toBeInTheDocument();
     expect(
@@ -251,7 +268,7 @@ describe("ProgramManagement", () => {
     expect(screen.getByDisplayValue("Nature of Specimen")).toBeInTheDocument();
 
     fireEvent.click(
-      within(heading.closest(".cds--modal")).getByRole("button", {
+      within(closestElement(heading, ".cds--modal")).getByRole("button", {
         name: "Cancel",
       }),
     );
@@ -265,7 +282,7 @@ describe("ProgramManagement", () => {
     fireEvent.click(screen.getByLabelText("Environmental"));
     const reopened = await screen.findByText("Change Program Domain?");
     fireEvent.click(
-      within(reopened.closest(".cds--modal")).getByRole("button", {
+      within(closestElement(reopened, ".cds--modal")).getByRole("button", {
         name: "Confirm",
       }),
     );
@@ -337,9 +354,10 @@ describe("ProgramManagement", () => {
       await screen.findByText(/"Cytology" has no orders/),
     ).toBeInTheDocument();
 
-    const dialog = screen
-      .getByText("Deactivate this Program?")
-      .closest(".cds--modal");
+    const dialog = closestElement(
+      screen.getByText("Deactivate this Program?"),
+      ".cds--modal",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: /Deactivate/ }));
 
     await waitFor(() =>
@@ -364,7 +382,7 @@ describe("ProgramManagement", () => {
     await screen.findByText("Cytology", { selector: "td" });
 
     fireEvent.click(screen.getByRole("button", { name: "Add Program" }));
-    const panel = screen.getByText("New Program").closest(".cds--tile");
+    const panel = closestElement(screen.getByText("New Program"), ".cds--tile");
     const submit = within(panel).getByRole("button", { name: "Submit" });
     expect(submit).toBeDisabled();
 

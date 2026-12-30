@@ -947,37 +947,25 @@ export function encodeDate(dateString: string): string {
   }
 }
 
-export function getDifferenceInDays(date1: string, date2: string): number {
-  console.log("secondDate", date2);
-
-  // Function to parse dates in DD/MM/YYYY format
-  function parseDate(dateStr: string): Date {
-    const [day, month, year] = dateStr.split("/").map(Number);
-    return new Date(year, month - 1, day); // Months are 0-based in JavaScript Date
-  }
-
-  function correctDate(firstDate: string): string {
-    // "08/05/2024" the error is 08 is not day it is month and 05 is day
-    const dateParts = firstDate.split("/");
-    if (dateParts[0].length === 4) {
-      return dateParts[1] + "/" + dateParts[0] + "/" + dateParts[2];
-    }
-    return firstDate;
-  }
-
-  // Convert the date strings to Date objects
-  const firstDate = parseDate(correctDate(date1));
-  const secondDate = parseDate(correctDate(date2));
-
-  // Calculate the difference in time (milliseconds)
-  const timeDifference = secondDate.getTime() - firstDate.getTime();
-
-  // Convert the time difference from milliseconds to days
+/**
+ * Whole days from `date1` to `date2`. Each value may be a `yyyy-MM-dd` date or a
+ * date as CustomDatePicker renders it for `dateLocale` (`dd/MM/yyyy` under
+ * fr-FR, `MM/dd/yyyy` otherwise). Returns NaN when either value is not a date.
+ */
+export function getDifferenceInDays(
+  date1: string,
+  date2: string,
+  dateLocale?: string,
+): number {
+  const toUtcDay = (value: string): number => {
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(value || "")
+      ? value
+      : displayDateToIso(value, dateLocale);
+    const [year, month, day] = iso.split("-").map(Number);
+    return Date.UTC(year, month - 1, day);
+  };
   const millisecondsPerDay = 1000 * 60 * 60 * 24;
-  const dayDifference = timeDifference / millisecondsPerDay;
-
-  // Return the rounded difference in days
-  return dayDifference;
+  return Math.round((toUtcDay(date2) - toUtcDay(date1)) / millisecondsPerDay);
 }
 
 export function formatTimestamp(timestamp: number): string {

@@ -1,6 +1,6 @@
 import React from "react";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -97,6 +97,281 @@ describe("the prior anatomic-pathology results under the patient band", () => {
         ([url]) => url === CASE_URL + "/priorResults",
       ),
     ).toHaveLength(1);
+  });
+});
+
+const SQUAMOUS_RESULTS = [
+  { id: "SQ1", value: "ASC-US" },
+  { id: "SQ2", value: "LSIL" },
+];
+const GLANDULAR_RESULTS = [
+  { id: "GL1", value: "AGC" },
+  { id: "GL2", value: "AIS" },
+];
+const DIAGNOSIS_TAG_CASES = [
+  {
+    category: "EPITHELIAL_CELL_ABNORMALITY",
+    results: [...SQUAMOUS_RESULTS, ...GLANDULAR_RESULTS],
+    pairs: [
+      ["ASC-US", "LSIL"],
+      ["AGC", "AIS"],
+    ],
+    extraLists: {
+      "/rest/displayList/CYTOLOGY_DIAGNOSIS_RESULT_EPITHELIAL_CELL_SQUAMOUS":
+        SQUAMOUS_RESULTS,
+      "/rest/displayList/CYTOLOGY_DIAGNOSIS_RESULT_EPITHELIAL_CELL_GLANDULAR":
+        GLANDULAR_RESULTS,
+    },
+  },
+  {
+    category: "NON_NEOPLASTIC_CELLULAR_VARIATIONS",
+    results: [
+      { id: "N1", value: "Metaplasia" },
+      { id: "N2", value: "Hyperkeratosis" },
+    ],
+    pairs: [["Metaplasia", "Hyperkeratosis"]],
+  },
+  {
+    category: "REACTIVE_CELLULAR_CHANGES",
+    results: [
+      { id: "R1", value: "Inflammation" },
+      { id: "R2", value: "Radiation" },
+    ],
+    pairs: [["Inflammation", "Radiation"]],
+  },
+  {
+    category: "ORGANISMS",
+    results: [
+      { id: "O1", value: "Trichomonas" },
+      { id: "O2", value: "Candida" },
+    ],
+    pairs: [["Trichomonas", "Candida"]],
+  },
+  {
+    category: "OTHER",
+    results: [
+      { id: "OT1", value: "Endometrial cells" },
+      { id: "OT2", value: "Benign atypia" },
+    ],
+    pairs: [["Endometrial cells", "Benign atypia"]],
+  },
+];
+
+describe("stable list keys", () => {
+  it("preserves select option and radio DOM identity when earlier items are removed", async () => {
+    const callbacks = {};
+    const lists = {
+      "/rest/displayList/CYTOLOGY_STATUS": [
+        { id: "PREPARING_SLIDES", value: "Preparing Slides" },
+        { id: "SCREENING", value: "Screening" },
+      ],
+      "/rest/users": [
+        { id: "10", value: "Tech One" },
+        { id: "20", value: "Tech Two" },
+      ],
+      "/rest/users/Cytopathologist": [
+        { id: "30", value: "Cyto One" },
+        { id: "40", value: "Cyto Two" },
+      ],
+      "/rest/displayList/CYTOLOGY_REPORT_TYPES": [
+        { id: "CYTOLOGY", value: "Cytology" },
+        { id: "FOLLOW_UP", value: "Follow Up" },
+      ],
+      "/rest/displayList/CYTOLOGY_SPECIMEN_ADEQUACY_SATISFACTION": [
+        { id: "SATISFACTORY_FOR_EVALUATION", value: "Satisfactory" },
+        { id: "UN_SATISFACTORY_FOR_EVALUATION", value: "Unsatisfactory" },
+      ],
+      "/rest/displayList/CYTOLOGY_SATISFACTORY_FOR_EVALUATION": [
+        { id: "ADEQ_1", value: "Endocervical present" },
+        { id: "ADEQ_2", value: "Endocervical absent" },
+      ],
+    };
+
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      callbacks[url] = callback;
+      if (url === CASE_URL) {
+        return callback({
+          labNumber: "CY6",
+          patientPK: "1",
+          lastName: "B",
+          firstName: "A",
+          status: "PREPARING_SLIDES",
+          assignedTechnicianId: "10",
+          assignedPathologistId: "30",
+          slides: [],
+          reports: [],
+          specimenAdequacy: {
+            satisfaction: "SATISFACTORY_FOR_EVALUATION",
+            values: [{ id: "ADEQ_1", value: "Endocervical present" }],
+          },
+          diagnosis: {
+            negativeDiagnosis: true,
+            diagnosisResultsMaps: [],
+          },
+        });
+      }
+      if (lists[url]) {
+        return callback(lists[url]);
+      }
+      return callback([]);
+    });
+
+    const { container } = renderCaseView();
+    await waitFor(() =>
+      expect(
+        container.querySelector('#status option[value="SCREENING"]'),
+      ).not.toBeNull(),
+    );
+
+    const statusOpt = container.querySelector(
+      '#status option[value="SCREENING"]',
+    );
+    const techOpt = container.querySelector(
+      '#assignedTechnician option[value="20"]',
+    );
+    const pathOpt = container.querySelector(
+      '#assignedPathologist option[value="40"]',
+    );
+    const reportOpt = container.querySelector(
+      '#report option[value="FOLLOW_UP"]',
+    );
+    const adequacyOpt = container.querySelector(
+      '#specimenAdequacy option[value="UN_SATISFACTORY_FOR_EVALUATION"]',
+    );
+    const radioInput = container.querySelector('input[value="ADEQ_2"]');
+    [statusOpt, techOpt, pathOpt, reportOpt, adequacyOpt, radioInput].forEach(
+      (node) => expect(node).not.toBeNull(),
+    );
+
+    act(() => {
+      Object.entries(lists).forEach(([url, items]) => {
+        callbacks[url](items.slice(1));
+      });
+    });
+
+    expect(container.querySelector('#status option[value="SCREENING"]')).toBe(
+      statusOpt,
+    );
+    expect(
+      container.querySelector('#assignedTechnician option[value="20"]'),
+    ).toBe(techOpt);
+    expect(
+      container.querySelector('#assignedPathologist option[value="40"]'),
+    ).toBe(pathOpt);
+    expect(container.querySelector('#report option[value="FOLLOW_UP"]')).toBe(
+      reportOpt,
+    );
+    expect(
+      container.querySelector(
+        '#specimenAdequacy option[value="UN_SATISFACTORY_FOR_EVALUATION"]',
+      ),
+    ).toBe(adequacyOpt);
+    expect(container.querySelector('input[value="ADEQ_2"]')).toBe(radioInput);
+  });
+
+  it.each(DIAGNOSIS_TAG_CASES)(
+    "preserves $category diagnosis tag DOM identity when an earlier tag is removed",
+    async ({ category, results, pairs, extraLists = {} }) => {
+      getFromOpenElisServer.mockImplementation((url, callback) => {
+        if (url === CASE_URL) {
+          return callback({
+            labNumber: "CY6",
+            patientPK: "1",
+            lastName: "B",
+            firstName: "A",
+            status: "PREPARING_SLIDES",
+            assignedTechnicianId: "10",
+            slides: [],
+            reports: [],
+            diagnosis: {
+              negativeDiagnosis: false,
+              diagnosisResultsMaps: [
+                {
+                  category,
+                  resultType: "DICTIONARY",
+                  results,
+                },
+              ],
+            },
+          });
+        }
+        if (extraLists[url]) {
+          return callback(extraLists[url]);
+        }
+        return callback([]);
+      });
+
+      renderCaseView();
+      await waitFor(() =>
+        expect(screen.getByText(pairs[0][1])).toBeInTheDocument(),
+      );
+
+      const tagPairs = pairs.map(([first, second]) => {
+        const secondTag = screen.getByText(second).closest(".cds--tag");
+        const firstClose = screen
+          .getByText(first)
+          .closest(".cds--tag")
+          .querySelector("button");
+        expect(secondTag).not.toBeNull();
+        expect(firstClose).not.toBeNull();
+        return { second, secondTag, firstClose };
+      });
+
+      tagPairs.forEach(({ firstClose }) => fireEvent.click(firstClose));
+
+      tagPairs.forEach(({ second, secondTag }) => {
+        expect(screen.getByText(second).closest(".cds--tag")).toBe(secondTag);
+      });
+    },
+  );
+
+  it("preserves unsatisfactory adequacy tag DOM identity when an earlier tag is removed", async () => {
+    let caseCallback;
+    const baseCase = {
+      labNumber: "CY6",
+      patientPK: "1",
+      lastName: "B",
+      firstName: "A",
+      status: "PREPARING_SLIDES",
+      assignedTechnicianId: "10",
+      slides: [],
+      reports: [],
+      specimenAdequacy: {
+        satisfaction: "UN_SATISFACTORY_FOR_EVALUATION",
+        values: [
+          { id: "U1", value: "Broken slide" },
+          { id: "U2", value: "Scant cellularity" },
+        ],
+      },
+    };
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === CASE_URL) {
+        caseCallback = callback;
+        return callback(baseCase);
+      }
+      return callback([]);
+    });
+
+    renderCaseView();
+    await waitFor(() => screen.getByText("Scant cellularity"));
+    const secondTag = screen
+      .getByText("Scant cellularity")
+      .closest(".cds--tag");
+    expect(secondTag).not.toBeNull();
+
+    act(() =>
+      caseCallback({
+        ...baseCase,
+        specimenAdequacy: {
+          ...baseCase.specimenAdequacy,
+          values: baseCase.specimenAdequacy.values.slice(1),
+        },
+      }),
+    );
+
+    expect(screen.getByText("Scant cellularity").closest(".cds--tag")).toBe(
+      secondTag,
+    );
   });
 });
 

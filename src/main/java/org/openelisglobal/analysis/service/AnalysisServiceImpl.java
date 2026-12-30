@@ -450,8 +450,8 @@ public class AnalysisServiceImpl extends AuditableBaseObjectServiceImpl<Analysis
 
     @Override
     @Transactional(readOnly = true)
-    public List<Analysis> getCollectedAnalysesForStatusIdExcludingQc(String status) {
-        return baseObjectDAO.getCollectedAnalysesForStatusIdExcludingQc(status);
+    public List<Analysis> getCollectedAnalysesForStatusIdsExcludingQc(List<String> statusIds) {
+        return baseObjectDAO.getCollectedAnalysesForStatusIdsExcludingQc(statusIds);
     }
 
     @Override

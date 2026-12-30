@@ -6,13 +6,18 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../languages/en.json";
-import { NotificationContext } from "../../layout/Layout";
+import { NotificationContext } from "../../layout/contexts";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import EOrderSearch from "../EOrderSearch";
+import type { ElectronicOrdersResponse } from "../types";
 
 vi.mock("../../utils/Utils", () => ({ getFromOpenElisServer: vi.fn() }));
 
-const pendingSearches = [];
+const mockGet = vi.mocked(getFromOpenElisServer);
+
+type SearchCallback = (response: ElectronicOrdersResponse | undefined) => void;
+
+const pendingSearches: SearchCallback[] = [];
 const addNotification = vi.fn();
 const setNotificationVisible = vi.fn();
 const setEOrders = vi.fn();
@@ -25,7 +30,9 @@ const renderSearch = () =>
         value={{
           notificationVisible: false,
           setNotificationVisible,
+          notifications: [],
           addNotification,
+          removeNotification: vi.fn(),
         }}
       >
         <EOrderSearch setEOrders={setEOrders} onPageReceived={onPageReceived} />
@@ -48,8 +55,8 @@ const searchByDate = async () => {
   await userEvent.click(screen.getAllByRole("button", { name: "Search" })[1]);
 };
 
-const answerSearch = (response) => {
-  const callback = pendingSearches.shift();
+const answerSearch = (response: ElectronicOrdersResponse | undefined) => {
+  const callback = pendingSearches.shift() as SearchCallback;
   act(() => callback(response));
 };
 
@@ -63,8 +70,8 @@ describe("EOrderSearch", () => {
     setNotificationVisible.mockReset();
     setEOrders.mockReset();
     onPageReceived.mockReset();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endPoint, callback) => {
+    mockGet.mockReset();
+    mockGet.mockImplementation((endPoint, callback) => {
       if (endPoint.startsWith("/rest/displayList/")) {
         callback([]);
       } else if (endPoint.startsWith("/rest/ElectronicOrders?")) {
