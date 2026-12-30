@@ -189,7 +189,7 @@ export default function CaseAstWorkspace({
       isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
-    if (["start", "repeat", "retest"].includes(action) && !labs)
+    if (["start", "repeat", "retest", "invalidate"].includes(action) && !labs)
       service
         .getIsolateOptions(detail.id)
         .then((config) => setLabs(config.referralOrganizations || []))
@@ -227,7 +227,7 @@ export default function CaseAstWorkspace({
       note: "",
       ...(action === "start"
         ? performingLab(isolate?.performingLab)
-        : ["repeat", "retest"].includes(action)
+        : ["repeat", "retest", "invalidate"].includes(action)
           ? performingLab(run)
           : {}),
     });
@@ -1337,6 +1337,14 @@ export default function CaseAstWorkspace({
                 onChange={(e) =>
                   setDraft({ ...draft, analyzerCardId: e.target.value })
                 }
+              />
+            )}
+            {draft.action === "invalidate" && (
+              <PerformingLabFields
+                id="case-invalidate"
+                labs={labs || []}
+                value={draft}
+                onChange={(lab) => setDraft({ ...draft, ...lab })}
               />
             )}
             {draft.action === "reading" && (

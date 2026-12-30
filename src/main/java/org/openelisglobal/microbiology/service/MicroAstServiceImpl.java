@@ -710,8 +710,10 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     @Override
     @Transactional
-    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performedBy) {
+    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performingLabId,
+            String referenceLabNumber, String performedBy) {
         requireAttemptReason(reason);
+        var lab = MicroPerformingLab.of(organizations, performingLabId, referenceLabNumber);
         MicroAstRun source = requireRun(runId);
         MicroIsolate isolate = isolateDAO.get(source.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
@@ -733,11 +735,16 @@ public class MicroAstServiceImpl implements MicroAstService {
         }
         repeat.setStatus(source.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
                 : MicroAstRunStatus.AWAITING_RESULTS.name());
+        repeat.setPerformingLabId(lab.performingLabId());
+        repeat.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(repeat);
         copyOrderedAntibiotics(source, repeat);
+        var invalidated = JSON.createObjectNode().put("astRunId", runId).put("repeatRunId", repeat.getId());
+        if (lab.performingLabId() != null)
+            invalidated.put("performingLabId", lab.performingLabId()).put("referenceLabNumber",
+                    lab.referenceLabNumber());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_INVALIDATED, performedBy,
-                "AST run invalidated and repeated",
-                "{\"astRunId\":\"" + runId + "\",\"repeatRunId\":\"" + repeat.getId() + "\"}");
+                "AST run invalidated and repeated", invalidated.toString());
         return repeat;
     }
 
