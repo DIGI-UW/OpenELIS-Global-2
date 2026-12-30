@@ -518,6 +518,29 @@ it("prints each count under its own isolate's heading, not the previous isolate'
     screen.queryByRole("table", { name: "ISO-6: E. coli" }),
   ).not.toBeInTheDocument();
 });
+it("prints each isolate's AST laboratory under that isolate's heading", async () => {
+  const data = report();
+  const [first] = data.isolates;
+  data.isolates = [
+    { ...first, astLabs: [{ name: "QMRL", number: "REF-019-RP" }] },
+    {
+      ...first,
+      id: "i2",
+      label: "ISO-2",
+      organism: "K. pneumoniae",
+      astLabs: [{ name: "QMRL", number: "REF-019-A3" }],
+    },
+  ];
+  show(undefined, undefined, data);
+  await screen.findByRole("table", { name: "ISO-2: K. pneumoniae" });
+  const ast = screen
+    .getByRole("heading", { name: t("ast") })
+    .closest("section").textContent;
+  const at = (text) => ast.indexOf(text);
+  expect(at("ISO-1: E. coli")).toBeLessThan(at("REF-019-RP"));
+  expect(at("REF-019-RP")).toBeLessThan(at("ISO-2: K. pneumoniae"));
+  expect(at("ISO-2: K. pneumoniae")).toBeLessThan(at("REF-019-A3"));
+});
 it("prints a rule note under its drug without an author", async () => {
   const data = report();
   data.isolates[0].susceptibilities[0].readingId = "ra";
