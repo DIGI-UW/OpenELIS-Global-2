@@ -130,6 +130,7 @@ public class LevelRoleSignersIntegrationTest extends BaseWebContextSensitiveTest
         for (int i = 0; i < 6; i++) {
             units.add(labUnit("QA1364 Unit " + i));
         }
+        int microscopistsBefore = signers(units.get(0)).get(MICROSCOPIST);
         for (int i = 0; i < 20; i++) {
             user(97830 + i, "Y", Map.of(units.get(i % 2), Set.of(validation, microscopist)), i % 3 == 0);
         }
@@ -163,7 +164,7 @@ public class LevelRoleSignersIntegrationTest extends BaseWebContextSensitiveTest
                             expected.get(level.roleName()).intValue(), level.signers());
                 }
             }
-            assertEquals(10, signers(units.get(0)).get(MICROSCOPIST).intValue());
+            assertEquals(10, signers(units.get(0)).get(MICROSCOPIST) - microscopistsBefore);
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
