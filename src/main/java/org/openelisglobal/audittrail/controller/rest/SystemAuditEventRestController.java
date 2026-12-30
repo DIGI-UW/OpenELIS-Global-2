@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.text.StringEscapeUtils;
+import org.apache.commons.validator.GenericValidator;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.audittrail.service.AuditEntitySnapshotService;
 import org.openelisglobal.audittrail.util.AuditFieldStringifier;
 import org.openelisglobal.audittrail.valueholder.History;
@@ -54,8 +56,6 @@ public class SystemAuditEventRestController {
 
     private static final String PATIENT_ENTITY_NAME = "PATIENT";
     private static final String PERSON_ENTITY_NAME = "PERSON";
-
-    private static final int MAX_PATIENT_SCOPED_HISTORY = 10000;
 
     @Autowired
     private HistoryService historyService;
@@ -95,13 +95,19 @@ public class SystemAuditEventRestController {
 
         List<History> events;
         long totalItems;
+        Patient scopedPatient = null;
 
         if (patientId != null && !patientId.isEmpty()) {
-            List<History> merged = fetchPatientScopedHistory(start, end, userId, action, search, patientId);
-            totalItems = merged.size();
-            int from = Math.min((safePage - 1) * safePageSize, merged.size());
-            int to = Math.min(from + safePageSize, merged.size());
-            events = merged.subList(from, to);
+            scopedPatient = resolvePatient(patientId);
+            Map<String, String> targets = buildPatientScopedTargets(patientId, scopedPatient);
+            if (targets.isEmpty()) {
+                events = Collections.emptyList();
+                totalItems = 0L;
+            } else {
+                events = historyService.getSystemEventHistory(start, end, userId, targets, action, search, safePage,
+                        safePageSize);
+                totalItems = historyService.getSystemEventHistoryCount(start, end, userId, targets, action, search);
+            }
         } else {
             List<String> refTableIds = resolveReferenceTableIds(entityType);
             events = historyService.getSystemEventHistory(start, end, userId, refTableIds, action, search, null,
@@ -111,7 +117,7 @@ public class SystemAuditEventRestController {
         }
 
         Map<String, String> userCache = new HashMap<>();
-        List<Map<String, Object>> items = buildItemsWithOldNew(events, patientId, userCache);
+        List<Map<String, Object>> items = buildItemsWithOldNew(events, scopedPatient, userCache);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("events", items);
@@ -123,35 +129,36 @@ public class SystemAuditEventRestController {
         return ResponseEntity.ok(response);
     }
 
-    /**
-     * Pulls history for a single patient by merging rows from the PATIENT table
-     * (keyed by patientId) with rows from the PERSON table (keyed by the linked
-     * personId). Both ranges are fetched independently then sorted by timestamp
-     * desc; pagination is applied in-memory by the caller. Cap is
-     * {@link #MAX_PATIENT_SCOPED_HISTORY} per source.
-     */
-    private List<History> fetchPatientScopedHistory(Timestamp start, Timestamp end, String userId, String action,
-            String search, String patientId) {
-        List<History> merged = new ArrayList<>();
+    private Patient resolvePatient(String patientId) {
+        if (patientId == null || patientId.isEmpty() || !GenericValidator.isInt(patientId)) {
+            return null;
+        }
+        try {
+            return patientService.get(patientId);
+        } catch (ObjectNotFoundException e) {
+            return null;
+        }
+    }
 
+    /**
+     * Maps the patient's {@code PATIENT} and linked {@code PERSON} reference-table
+     * IDs to their record IDs so DAO queries match both in one DB-sorted pass.
+     */
+    private Map<String, String> buildPatientScopedTargets(String patientId, Patient patient) {
+        if (patientId == null || patientId.isEmpty() || !GenericValidator.isInt(patientId)) {
+            return Collections.emptyMap();
+        }
+        Map<String, String> targets = new LinkedHashMap<>();
         String patientRefTableId = refTableNameToId.get(PATIENT_ENTITY_NAME);
         if (patientRefTableId != null) {
-            merged.addAll(historyService.getSystemEventHistory(start, end, userId,
-                    Collections.singletonList(patientRefTableId), action, search, patientId, 1,
-                    MAX_PATIENT_SCOPED_HISTORY));
+            targets.put(patientRefTableId, patientId);
         }
-
         String personRefTableId = refTableNameToId.get(PERSON_ENTITY_NAME);
-        Patient patient = patientService.get(patientId);
         String personId = patient != null && patient.getPerson() != null ? patient.getPerson().getId() : null;
-        if (personRefTableId != null && personId != null) {
-            merged.addAll(historyService.getSystemEventHistory(start, end, userId,
-                    Collections.singletonList(personRefTableId), action, search, personId, 1,
-                    MAX_PATIENT_SCOPED_HISTORY));
+        if (personRefTableId != null && personId != null && !personId.isEmpty()) {
+            targets.put(personRefTableId, personId);
         }
-
-        merged.sort((a, b) -> b.getTimestamp().compareTo(a.getTimestamp()));
-        return merged;
+        return targets;
     }
 
     /**
@@ -162,23 +169,19 @@ public class SystemAuditEventRestController {
      * (patient-scoped queries pre-load the patient + linked person); older
      * occurrences chain to the next-newer row's old value for the same field.
      */
-    private List<Map<String, Object>> buildItemsWithOldNew(List<History> events, String patientId,
+    private List<Map<String, Object>> buildItemsWithOldNew(List<History> events, Patient scopedPatient,
             Map<String, String> userCache) {
         Map<String, Map<String, String>> lastKnownNewByEntity = new HashMap<>();
-        if (patientId != null && !patientId.isEmpty()) {
-            Patient patient = patientService.get(patientId);
-            if (patient != null) {
-                String patientRefTableId = refTableNameToId.get(PATIENT_ENTITY_NAME);
-                if (patientRefTableId != null) {
-                    lastKnownNewByEntity.put(entityKey(patientRefTableId, patient.getId()),
-                            currentValuesForPatient(patient));
-                }
-                Person person = patient.getPerson();
-                String personRefTableId = refTableNameToId.get(PERSON_ENTITY_NAME);
-                if (person != null && personRefTableId != null) {
-                    lastKnownNewByEntity.put(entityKey(personRefTableId, person.getId()),
-                            currentValuesForPerson(person));
-                }
+        if (scopedPatient != null) {
+            String patientRefTableId = refTableNameToId.get(PATIENT_ENTITY_NAME);
+            if (patientRefTableId != null) {
+                lastKnownNewByEntity.put(entityKey(patientRefTableId, scopedPatient.getId()),
+                        currentValuesForPatient(scopedPatient));
+            }
+            Person person = scopedPatient.getPerson();
+            String personRefTableId = refTableNameToId.get(PERSON_ENTITY_NAME);
+            if (person != null && personRefTableId != null) {
+                lastKnownNewByEntity.put(entityKey(personRefTableId, person.getId()), currentValuesForPerson(person));
             }
         }
 
@@ -305,16 +308,11 @@ public class SystemAuditEventRestController {
 
         Timestamp start = parseStartDate(startDate);
         Timestamp end = parseEndDate(endDate);
-        List<History> events;
-        if (patientId != null && !patientId.isEmpty()) {
-            List<History> merged = fetchPatientScopedHistory(start, end, userId, action, search, patientId);
-            events = merged.size() > MAX_EXPORT_ROWS ? merged.subList(0, MAX_EXPORT_ROWS) : merged;
-        } else {
-            events = historyService.getSystemEventHistory(start, end, userId, resolveReferenceTableIds(entityType),
-                    action, search, null, 1, MAX_EXPORT_ROWS);
-        }
+        Patient scopedPatient = resolvePatient(patientId);
+        List<History> events = loadExportEvents(start, end, userId, entityType, action, search, patientId,
+                scopedPatient);
         Map<String, String> userCache = new HashMap<>();
-        List<Map<String, Object>> items = buildItemsWithOldNew(events, patientId, userCache);
+        List<Map<String, Object>> items = buildItemsWithOldNew(events, scopedPatient, userCache);
 
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         PrintWriter writer = response.getWriter();
@@ -377,16 +375,11 @@ public class SystemAuditEventRestController {
 
         Timestamp start = parseStartDate(startDate);
         Timestamp end = parseEndDate(endDate);
-        List<History> events;
-        if (patientId != null && !patientId.isEmpty()) {
-            List<History> merged = fetchPatientScopedHistory(start, end, userId, action, search, patientId);
-            events = merged.size() > MAX_EXPORT_ROWS ? merged.subList(0, MAX_EXPORT_ROWS) : merged;
-        } else {
-            events = historyService.getSystemEventHistory(start, end, userId, resolveReferenceTableIds(entityType),
-                    action, search, null, 1, MAX_EXPORT_ROWS);
-        }
+        Patient scopedPatient = resolvePatient(patientId);
+        List<History> events = loadExportEvents(start, end, userId, entityType, action, search, patientId,
+                scopedPatient);
         Map<String, String> userCache = new HashMap<>();
-        List<Map<String, Object>> items = buildItemsWithOldNew(events, patientId, userCache);
+        List<Map<String, Object>> items = buildItemsWithOldNew(events, scopedPatient, userCache);
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
 
         try {
@@ -440,6 +433,20 @@ public class SystemAuditEventRestController {
             LogEvent.logError(e);
             throw new IOException("Error generating PDF", e);
         }
+    }
+
+    private List<History> loadExportEvents(Timestamp start, Timestamp end, String userId, String entityType,
+            String action, String search, String patientId, Patient scopedPatient) {
+        if (patientId != null && !patientId.isEmpty()) {
+            Map<String, String> targets = buildPatientScopedTargets(patientId, scopedPatient);
+            if (targets.isEmpty()) {
+                return Collections.emptyList();
+            }
+            return historyService.getSystemEventHistory(start, end, userId, targets, action, search, 1,
+                    MAX_EXPORT_ROWS);
+        }
+        return historyService.getSystemEventHistory(start, end, userId, resolveReferenceTableIds(entityType), action,
+                search, null, 1, MAX_EXPORT_ROWS);
     }
 
     private List<String> resolveReferenceTableIds(String entityType) {

@@ -541,6 +541,51 @@ public class MicroReferencePackageIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aSpeciesDefaultReachesItsVariantsBesideAGenusDefault() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.80", "SPECIESVARIANTS");
+        load(fixture);
+        String genus = "Variantgenus" + suffix();
+        var species = organism(genus + " coli");
+        var serotype = organism(genus + " coli O157:H7");
+        var pathotype = organism(genus + " coli, enterohemorrhagic (EHEC)");
+        var otherSpecies = organism(genus + " fergusonii");
+        String header = "panelName,antibioticWhonetCode,defaultFor\n";
+        writePanels(header + "Synthetic genus panel VARIANTS," + fixture.antibiotic + "," + genus + "\n"
+                + "Synthetic species panel VARIANTS," + fixture.antibiotic + "," + species.getDisplayName() + "\n");
+
+        var result = reloadPanels(false);
+
+        assertFalse(result.toString(), result.hasErrors());
+        String speciesPanel = panels.findCurrentByNameIgnoreCase("Synthetic species panel VARIANTS").getId();
+        assertEquals(speciesPanel, organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(speciesPanel, organisms.get(serotype.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(speciesPanel, organisms.get(pathotype.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(panels.findCurrentByNameIgnoreCase("Synthetic genus panel VARIANTS").getId(),
+                organisms.get(otherSpecies.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
+    public void aDefaultNamingOneVariantBeatsItsSpeciesDefault() throws Exception {
+        var fixture = new ReferencePackageFixture("2099.81", "ONEVARIANT");
+        load(fixture);
+        String genus = "Onevariant" + suffix();
+        var species = organism(genus + " coli");
+        var serotype = organism(genus + " coli O157:H7");
+        String header = "panelName,antibioticWhonetCode,defaultFor\n";
+        writePanels(header + "Synthetic species panel ONEVARIANT," + fixture.antibiotic + "," + species.getDisplayName()
+                + "\nSynthetic serotype panel ONEVARIANT," + fixture.antibiotic + "," + serotype.getDisplayName()
+                + "\n");
+
+        var result = reloadPanels(false);
+
+        assertFalse(result.toString(), result.hasErrors());
+        assertEquals(panels.findCurrentByNameIgnoreCase("Synthetic species panel ONEVARIANT").getId(),
+                organisms.get(species.getId()).orElseThrow().getDefaultAstPanelId());
+        assertEquals(panels.findCurrentByNameIgnoreCase("Synthetic serotype panel ONEVARIANT").getId(),
+                organisms.get(serotype.getId()).orElseThrow().getDefaultAstPanelId());
+    }
+
+    @Test
     public void mostSpecificDefaultWinsAcrossPanelFilesWhateverTheirOrder() throws Exception {
         var fixture = new ReferencePackageFixture("2099.52", "ACROSS");
         load(fixture);

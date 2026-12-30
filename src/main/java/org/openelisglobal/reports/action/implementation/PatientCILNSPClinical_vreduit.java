@@ -155,6 +155,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             analysisList = analysisService.getAnalysesBySampleIdAndStatusId(sampleService.getId(currentSample),
                     validatedAnalysisStatusIds);
         }
+        analysisList = analysisService.withoutReorderedCancellations(analysisList);
 
         analysisList = includeIssuedMicrobiologyAnalyses(analysisList);
         List<Analysis> filteredAnalysisList = filterAnalysesForReportUser(analysisList);
@@ -484,6 +485,15 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 }
             }
         }
+        Timestamp amendedAt = SpringContext
+                .getBean(org.openelisglobal.microbiology.service.MicroReportVersionService.class)
+                .lastAmendedReleaseForOrder(currentSample.getId());
+        if (amendedAt != null) {
+            corrected = true;
+            if (correctedAt == null || amendedAt.after(correctedAt)) {
+                correctedAt = amendedAt;
+            }
+        }
         order.setCorrected(corrected);
         if (!corrected) {
             return;
@@ -540,6 +550,11 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         data.setAnalysisStatus(messages.get("dashboard.in.progress.label"));
     }
 
+    @Override
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return hasSeveralComponents(test);
+    }
+
     // addReferredTests method in both PatientClinical and PatientCILNSPClinical are
     // nearly identical and
     // should be refactored to use the same code.
@@ -551,6 +566,14 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         String performingLab = referral.getOrganization() == null ? null
                 : referral.getOrganization().getOrganizationName();
         List<ClinicalPatientData> currentSampleReportItems = new ArrayList<>();
+        if (reportsReferredTestFromItsOwnResults(currentAnalysis.getTest())) {
+            if (!parentData.getComponents().isEmpty()) {
+                parentData.setPerformingLabName(performingLab);
+            }
+            reportItems.add(parentData);
+            currentSampleReportItems.add(parentData);
+            return currentSampleReportItems;
+        }
 
         if (!referralResults.isEmpty()) {
             boolean referralTestAssigned = false;

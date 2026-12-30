@@ -53,12 +53,24 @@ public class SiteInformationForm extends BaseForm {
     // refused instead of overwriting a newer value.
     private Long lastupdated;
 
+    // OGC-556: the description is in the request's language, not the English
+    // fallback, so the edit page can keep it over an untranslated catalogue entry.
+    private boolean descriptionTranslated;
+
     public Long getLastupdated() {
         return lastupdated;
     }
 
     public void setLastupdated(Long lastupdated) {
         this.lastupdated = lastupdated;
+    }
+
+    public boolean isDescriptionTranslated() {
+        return descriptionTranslated;
+    }
+
+    public void setDescriptionTranslated(boolean descriptionTranslated) {
+        this.descriptionTranslated = descriptionTranslated;
     }
 
     public SiteInformationForm() {

@@ -150,6 +150,17 @@ public class InventoryLotRestControllerLifecycleIntegrationTest extends BaseWebC
     }
 
     @Test
+    public void testGetTotalQuantity_WithFractionalLots_ShouldKeepDecimals() throws Exception {
+        jdbcTemplate.update("UPDATE inventory_lot SET current_quantity = 100.50 WHERE id = 1000");
+        jdbcTemplate.update("UPDATE inventory_lot SET current_quantity = 0.25 WHERE id = 1001");
+
+        mockMvc.perform(get("/rest/inventory/lots/item/1000/total-quantity").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.quantity").value(100.75));
+        mockMvc.perform(get("/rest/inventory/items/1000/stock").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.quantity").value(100.75));
+    }
+
+    @Test
     public void testGetTotalQuantity_WithItemHavingNoLots_ShouldReturnZero() throws Exception {
         mockMvc.perform(get("/rest/inventory/lots/item/99999/total-quantity").contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.quantity").value(0.0));

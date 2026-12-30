@@ -174,6 +174,17 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
     @Override
     @Transactional
     public QCResult createBenchQCResult(BenchQCCaptureForm capture, int sysUserId) throws IllegalArgumentException {
+        return createBenchQCResult(capture, sysUserId, true);
+    }
+
+    @Override
+    @Transactional
+    public QCResult createRangeJudgedBenchQCResult(BenchQCCaptureForm capture, int sysUserId)
+            throws IllegalArgumentException {
+        return createBenchQCResult(capture, sysUserId, false);
+    }
+
+    private QCResult createBenchQCResult(BenchQCCaptureForm capture, int sysUserId, boolean useLotStatistics) {
 
         QCSource source = capture.source();
         if (source == null || !source.isBenchEntered()) {
@@ -220,7 +231,7 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
         // statistics yet (establishment) or when there is no number at all (RDT);
         // a null z-score is what keeps RDT runs out of Westgard evaluation.
         BigDecimal zScore = null;
-        if (controlLot != null && resultValue != null) {
+        if (useLotStatistics && controlLot != null && resultValue != null) {
             QCStatistics statistics = statisticsDAO.findLatestByControlLot(controlLot.getId());
             if (statistics != null) {
                 zScore = computeZScore(resultValue, statistics);
@@ -444,8 +455,11 @@ public class QCResultServiceImpl extends BaseObjectServiceImpl<QCResult, String>
             return null;
         }
 
-        // Get results in DESC order (as expected by RollingCalculator)
-        List<QCResult> results = resultDAO.findByControlLot(controlLot.getId());
+        // InitialRunsCalculator expects oldest-first (ASC) results; RollingCalculator
+        // expects newest-first (DESC) results.
+        List<QCResult> results = "INITIAL_RUNS".equals(calculationMethod)
+                ? resultDAO.findByControlLotIdOrderByRunDateTime(controlLot.getId())
+                : resultDAO.findByControlLot(controlLot.getId());
 
         // calculate() returns null if insufficient data for the window size
         return calculator.calculate(controlLot, results);

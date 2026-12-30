@@ -210,7 +210,11 @@ function LabUnitManagement({ intl }) {
         } else if (Array.isArray(response)) {
           resolve(response);
         } else {
-          reject(new Error("Invalid response format from lab units endpoint"));
+          reject(
+            new Error(
+              intl.formatMessage({ id: "label.labUnit.error.invalidResponse" }),
+            ),
+          );
         }
       });
     }).then((labUnitList) => {
@@ -218,7 +222,7 @@ function LabUnitManagement({ intl }) {
       setLabUnits(mapped);
       return mapped;
     });
-  }, []);
+  }, [intl]);
 
   // Load on mount, then re-sync every time we return to the list view: the
   // editor's section components (Assigned Tests, Display Order) mutate test
@@ -241,7 +245,10 @@ function LabUnitManagement({ intl }) {
         await refreshLabUnits();
       } catch (error) {
         setLoadError(
-          `Database connection failed: ${error.message}. Please ensure you are logged into OpenELIS with admin permissions and try refreshing the page.`,
+          intl.formatMessage(
+            { id: "label.labUnit.error.load" },
+            { reason: error.message },
+          ),
         );
         setLabUnits([]);
       } finally {
@@ -527,7 +534,13 @@ function LabUnitManagement({ intl }) {
               } else if (result && (result.error || result.message)) {
                 reject(new Error(result.message || result.error));
               } else {
-                reject(new Error("Save failed"));
+                reject(
+                  new Error(
+                    intl.formatMessage({
+                      id: "label.labUnit.error.saveFailed",
+                    }),
+                  ),
+                );
               }
             },
           );
@@ -568,7 +581,11 @@ function LabUnitManagement({ intl }) {
               const refusal = new Error(
                 status === 409 && !isStaleConflict(status, body)
                   ? intl.formatMessage({ id: "error.labUnit.name.duplicate" })
-                  : body?.message || `Update failed (HTTP ${status})`,
+                  : body?.message ||
+                      intl.formatMessage(
+                        { id: "label.labUnit.error.updateHttp" },
+                        { status },
+                      ),
               );
               refusal.stale = isStaleConflict(status, body);
               reject(refusal);
@@ -598,9 +615,16 @@ function LabUnitManagement({ intl }) {
         setStaleSave(true);
         return;
       }
-      const operation = view === "add" ? "create" : "update";
       setFormErrors({
-        submit: `Failed to ${operation} lab unit: ${error.message}`,
+        submit: intl.formatMessage(
+          {
+            id:
+              view === "add"
+                ? "label.labUnit.error.create"
+                : "label.labUnit.error.update",
+          },
+          { reason: error.message },
+        ),
       });
     } finally {
       setIsSubmitting(false);

@@ -48,9 +48,15 @@ const ViewAuditModal = ({ open, sample, onClose }) => {
     setLoading(true);
     setError(null);
     setMovements([]);
+    // The modal stays mounted between samples, so an answer for a sample that
+    // is no longer open must not write into the state.
+    let cancelled = false;
     getFromOpenElisServer(
       `/rest/storage/sample-items/${encodeURIComponent(sampleItemId)}/movements`,
       (data) => {
+        if (cancelled) {
+          return;
+        }
         setLoading(false);
         if (Array.isArray(data)) {
           setMovements(data);
@@ -64,6 +70,9 @@ const ViewAuditModal = ({ open, sample, onClose }) => {
         }
       },
     );
+    return () => {
+      cancelled = true;
+    };
   }, [open, sample, intl]);
 
   const headers = [

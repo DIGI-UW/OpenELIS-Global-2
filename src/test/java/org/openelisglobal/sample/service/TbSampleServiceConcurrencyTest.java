@@ -38,6 +38,7 @@ import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DefaultConfigurationProperties;
 import org.openelisglobal.internationalization.MessageUtil;
@@ -57,6 +58,8 @@ import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
 import org.openelisglobal.provider.service.ProviderService;
 import org.openelisglobal.provider.valueholder.Provider;
+import org.openelisglobal.requester.service.SampleRequesterService;
+import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.form.SampleTbEntryForm;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -78,7 +81,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 /**
  * TbSampleServiceImpl is a singleton, so two TB orders saved at the same time
  * share one instance. Each save must keep its own patient, sample and sample
- * item ids from the first step to the last (#4860).
+ * item ids from the first step to the last (#4860), its requester rows
+ * included.
  */
 @RunWith(MockitoJUnitRunner.class)
 public class TbSampleServiceConcurrencyTest {
@@ -127,15 +131,18 @@ public class TbSampleServiceConcurrencyTest {
     private DefaultConfigurationProperties configurationProperties;
     @Mock
     private MessageSource messageSource;
+    @Mock
+    private SampleRequesterService sampleRequesterService;
 
     @InjectMocks
     private TbSampleServiceImpl service;
 
     private AutowireCapableBeanFactory previousFactory;
     private Object previousMessageUtilInstance;
+    private TableIdService previousTableIds;
 
-    private final Sample sampleA = sample("sample-A");
-    private final Sample sampleB = sample("sample-B");
+    private final Sample sampleA = sample("101");
+    private final Sample sampleB = sample("102");
     private final SampleItem itemA = sampleItem("item-A");
     private final SampleItem itemB = sampleItem("item-B");
 
@@ -143,8 +150,14 @@ public class TbSampleServiceConcurrencyTest {
     public void setUp() {
         previousFactory = (AutowireCapableBeanFactory) ReflectionTestUtils.getField(SpringContext.class, "factory");
         previousMessageUtilInstance = ReflectionTestUtils.getField(MessageUtil.class, "instance");
+        previousTableIds = TableIdService.getInstance();
         ReflectionTestUtils.setField(SpringContext.class, "factory", beanFactory);
         PatientIdentityTypeMap.reset();
+        TableIdService tableIds = new TableIdService();
+        tableIds.ORGANIZATION_REQUESTER_TYPE_ID = 1;
+        tableIds.PROVIDER_REQUESTER_TYPE_ID = 2;
+        tableIds.REFERRING_ORG_TYPE_ID = "3";
+        ReflectionTestUtils.setField(TableIdService.class, "INSTANCE", tableIds);
 
         PatientIdentityType subjectType = new PatientIdentityType();
         subjectType.setId("type-subject");
@@ -191,9 +204,11 @@ public class TbSampleServiceConcurrencyTest {
         lenient().when(patientService.insert(any(Patient.class))).thenAnswer(
                 invocation -> isA(((Patient) invocation.getArgument(0)).getExternalId()) ? "patient-A" : "patient-B");
         lenient().when(sampleService.insert(any(Sample.class))).thenAnswer(
-                invocation -> isA(((Sample) invocation.getArgument(0)).getAccessionNumber()) ? "sample-A" : "sample-B");
-        lenient().when(sampleService.get("sample-A")).thenReturn(sampleA);
-        lenient().when(sampleService.get("sample-B")).thenReturn(sampleB);
+                invocation -> isA(((Sample) invocation.getArgument(0)).getAccessionNumber()) ? "101" : "102");
+        lenient().when(sampleService.get("101")).thenReturn(sampleA);
+        lenient().when(sampleService.get("102")).thenReturn(sampleB);
+        lenient().when(sampleHumanService.getProviderForSample(sampleA)).thenReturn(provider("201"));
+        lenient().when(sampleHumanService.getProviderForSample(sampleB)).thenReturn(provider("202"));
         lenient().when(sampleItemService.insert(any(SampleItem.class))).thenAnswer(
                 invocation -> ((SampleItem) invocation.getArgument(0)).getSample() == sampleA ? "item-A" : "item-B");
         lenient().when(sampleItemService.get("item-A")).thenReturn(itemA);
@@ -205,6 +220,7 @@ public class TbSampleServiceConcurrencyTest {
         PatientIdentityTypeMap.reset();
         ReflectionTestUtils.setField(SpringContext.class, "factory", previousFactory);
         ReflectionTestUtils.setField(MessageUtil.class, "instance", previousMessageUtilInstance);
+        ReflectionTestUtils.setField(TableIdService.class, "INSTANCE", previousTableIds);
     }
 
     @Test
@@ -213,7 +229,7 @@ public class TbSampleServiceConcurrencyTest {
 
         ArgumentCaptor<SampleHuman> human = ArgumentCaptor.forClass(SampleHuman.class);
         verify(sampleHumanService).insert(human.capture());
-        assertEquals("sample-A", human.getValue().getSampleId());
+        assertEquals("101", human.getValue().getSampleId());
         assertEquals("patient-A", human.getValue().getPatientId());
 
         ArgumentCaptor<SampleItem> item = ArgumentCaptor.forClass(SampleItem.class);
@@ -226,10 +242,14 @@ public class TbSampleServiceConcurrencyTest {
         verify(sampleOrganizationService).insert(organization.capture());
         assertEquals(sampleA, organization.getValue().getSample());
 
+        assertEquals(List.of("101/1/11", "101/2/201"), requesterRows());
+
         ArgumentCaptor<ObservationHistory> observations = ArgumentCaptor.forClass(ObservationHistory.class);
-        verify(observationHistoryService, times(7)).insert(observations.capture());
+        verify(observationHistoryService, times(8)).insert(observations.capture());
+        assertTrue("the request date is kept as order entry keeps it",
+                observations.getAllValues().stream().anyMatch(row -> "2026-10-01".equals(row.getValue())));
         for (ObservationHistory observation : observations.getAllValues()) {
-            assertEquals("sample-A", observation.getSampleId());
+            assertEquals("101", observation.getSampleId());
             assertEquals("patient-A", observation.getPatientId());
         }
     }
@@ -239,7 +259,7 @@ public class TbSampleServiceConcurrencyTest {
         CountDownLatch firstPaused = new CountDownLatch(1);
         CountDownLatch secondDone = new CountDownLatch(1);
         when(sampleHumanService.insert(any(SampleHuman.class))).thenAnswer(invocation -> {
-            if ("sample-A".equals(((SampleHuman) invocation.getArgument(0)).getSampleId())) {
+            if ("101".equals(((SampleHuman) invocation.getArgument(0)).getSampleId())) {
                 firstPaused.countDown();
                 assertTrue("the second save did not finish", secondDone.await(10, TimeUnit.SECONDS));
                 return "human-A";
@@ -280,12 +300,25 @@ public class TbSampleServiceConcurrencyTest {
         assertEquals("each save's referring site hangs off its own sample", Set.of(sampleA, sampleB),
                 organizationSamples);
 
+        List<String> requesters = requesterRows();
+        assertEquals("each save links its own site and provider", 4, requesters.size());
+        assertEquals(Set.of("101/1/11", "101/2/201", "102/1/11", "102/2/202"), new HashSet<>(requesters));
+
         ArgumentCaptor<ObservationHistory> observations = ArgumentCaptor.forClass(ObservationHistory.class);
-        verify(observationHistoryService, times(14)).insert(observations.capture());
+        verify(observationHistoryService, times(16)).insert(observations.capture());
         List<String> pairs = new ArrayList<>();
         observations.getAllValues().forEach(row -> pairs.add(row.getSampleId() + "/" + row.getPatientId()));
-        assertEquals(7, pairs.stream().filter("sample-A/patient-A"::equals).count());
-        assertEquals(7, pairs.stream().filter("sample-B/patient-B"::equals).count());
+        assertEquals(8, pairs.stream().filter("101/patient-A"::equals).count());
+        assertEquals(8, pairs.stream().filter("102/patient-B"::equals).count());
+    }
+
+    private List<String> requesterRows() {
+        ArgumentCaptor<SampleRequester> requesters = ArgumentCaptor.forClass(SampleRequester.class);
+        verify(sampleRequesterService, atLeastOnce()).insert(requesters.capture());
+        List<String> rows = new ArrayList<>();
+        requesters.getAllValues().forEach(
+                row -> rows.add(row.getSampleId() + "/" + row.getRequesterTypeId() + "/" + row.getRequesterId()));
+        return rows;
     }
 
     private Set<SampleItem> analysisItems() {
@@ -326,6 +359,14 @@ public class TbSampleServiceConcurrencyTest {
         return item;
     }
 
+    private static Provider provider(String personId) {
+        Person person = new Person();
+        person.setId(personId);
+        Provider provider = new Provider();
+        provider.setPerson(person);
+        return provider;
+    }
+
     private static AddressPart addressPart(String id) {
         AddressPart part = new AddressPart();
         part.setId(id);
@@ -348,7 +389,7 @@ public class TbSampleServiceConcurrencyTest {
         form.setReceivedDate("2026-10-02");
         form.setTbSpecimenNature("sputum-nature");
         form.setNewSelectedTests(List.of("test-1"));
-        form.setReferringSiteCode("site-01");
+        form.setReferringSiteCode("11");
         form.setSysUserId("user-1");
         form.setTbOrderReason("1478");
         form.setTbDiagnosticReason("1480");

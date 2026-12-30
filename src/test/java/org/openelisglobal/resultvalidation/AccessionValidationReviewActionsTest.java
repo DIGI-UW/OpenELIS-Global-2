@@ -285,6 +285,23 @@ public class AccessionValidationReviewActionsTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void autoValidated_leavesOutAResultAValidatorSignedForAlone() throws Exception {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = ?, released_date = NULL WHERE id = 102",
+                Integer.valueOf(statusService.getStatusID(AnalysisStatus.Finalized)));
+        try {
+            jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                    + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                    + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'John Doe',"
+                    + " 'VALIDATED_AND_RELEASED', NOW(), 'VALIDATION', 102, 1, 'LOCAL')");
+
+            mockMvc.perform(get("/rest/AccessionValidation/auto-validated").param("accessionNumber", ACCESSION)
+                    .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        } finally {
+            jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature");
+        }
+    }
+
+    @Test
     public void autoValidated_unknownAccession_returns404() throws Exception {
         mockMvc.perform(
                 get("/rest/AccessionValidation/auto-validated").param("accessionNumber", "NOPE").session(session))

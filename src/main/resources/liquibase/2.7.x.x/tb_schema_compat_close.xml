@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <!--
+        Undoes what tb_schema_compat_open.xml did in this database, and only
+        then: the English and French names the TB setup changesets wrote go to
+        localization_value, the decimal places to reporting_decimal_places, and
+        the old columns are dropped again.
+    -->
+    <changeSet author="openelisglobal" id="OGC-1738-tb-schema-compat-close" context="ci_TB">
+        <preConditions onFail="MARK_RAN">
+            <sqlCheck expectedResult="1">
+                SELECT count(*) FROM clinlims.databasechangelog
+                WHERE id = 'OGC-1738-tb-schema-compat-open' AND exectype = 'EXECUTED'
+            </sqlCheck>
+        </preConditions>
+        <sql splitStatements="false">
+            DO $$
+            BEGIN
+                INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated)
+                  SELECT nextval('clinlims.localization_value_seq'), l.id, 'en', l.english, now()
+                  FROM clinlims.localization l WHERE l.english IS NOT NULL AND l.english != ''
+                ON CONFLICT (localization_id, locale) DO UPDATE SET value = EXCLUDED.value, last_updated = now()
+                  WHERE clinlims.localization_value.value IS DISTINCT FROM EXCLUDED.value;
+                INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated)
+                  SELECT nextval('clinlims.localization_value_seq'), l.id, 'fr', l.french, now()
+                  FROM clinlims.localization l WHERE l.french IS NOT NULL AND l.french != ''
+                ON CONFLICT (localization_id, locale) DO UPDATE SET value = EXCLUDED.value, last_updated = now()
+                  WHERE clinlims.localization_value.value IS DISTINCT FROM EXCLUDED.value;
+                ALTER TABLE clinlims.localization DROP COLUMN english;
+                ALTER TABLE clinlims.localization DROP COLUMN french;
+                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'clinlims'
+                        AND table_name = 'test_result' AND column_name = 'reporting_decimal_places') THEN
+                    UPDATE clinlims.test_result SET reporting_decimal_places = significant_digits
+                      WHERE significant_digits IS NOT NULL;
+                    ALTER TABLE clinlims.test_result DROP COLUMN significant_digits;
+                END IF;
+            END $$;
+        </sql>
+    </changeSet>
+
+</databaseChangeLog>

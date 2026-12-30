@@ -13,6 +13,12 @@ public interface UnitOfMeasureService extends BaseObjectService<UnitOfMeasure, S
 
     List<UnitOfMeasure> getUnitOfMeasuresByType(String uomType);
 
+    /**
+     * Offers the unit for one more use, such as {@code SAMPLE_COLLECTION}; a use it
+     * already has is left as it is.
+     */
+    void addType(String uomId, String uomType);
+
     void refreshNames();
 
     Localization getLocalizationForUnitOfMeasure(String id);

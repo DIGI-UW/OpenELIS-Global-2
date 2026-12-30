@@ -58,7 +58,8 @@
 
     <electronic_order id="2" external_id="EXT654321"
         patient_id="1002" status_id="1" order_timestamp="2024-03-04 12:00:00"
-        data="Order details for EXT654321" lastupdated="2025-05-01 00:00:00" />
+        data="Order details for EXT654321; sample EXT123456.01"
+        lastupdated="2025-05-01 00:00:00" />
 
     <electronic_order id="3" external_id="EXT789012"
         patient_id="1003" status_id="3" order_timestamp="2024-03-02 12:00:00"

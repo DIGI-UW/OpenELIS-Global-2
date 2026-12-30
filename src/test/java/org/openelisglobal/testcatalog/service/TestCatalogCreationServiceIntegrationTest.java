@@ -142,6 +142,21 @@ public class TestCatalogCreationServiceIntegrationTest extends BaseWebContextSen
     }
 
     @Test
+    public void aNewTestIsReportableLikeOneLoadedFromTheCatalogFile() {
+        TestCatalogCreationService.CreateTestParams params = new TestCatalogCreationService.CreateTestParams();
+        params.name = "ReportableIT " + UUID.randomUUID();
+        params.reportingName = params.name;
+        params.code = CODE;
+        params.sampleTypeId = String.valueOf(SAMPLE_TYPE_ID);
+        params.domain = "CLINICAL";
+
+        createdTestId = creationService.createInactiveTest(params, "1");
+
+        assertEquals("Y", jdbc.queryForObject("SELECT is_reportable FROM clinlims.test WHERE id = ?", String.class,
+                Long.parseLong(createdTestId)));
+    }
+
+    @Test
     public void createInactiveTest_activatesAssignedInactiveLabUnit() {
         // Seed an inactive lab unit (test section) with its required name localization.
         Localization sectionName = LocalizationServiceImpl.createNewLocalization("CreateIT-Sec", "CreateIT-Sec",

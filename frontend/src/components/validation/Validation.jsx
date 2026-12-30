@@ -15,6 +15,7 @@ import {
 import { Copy, Launch, WarningAltFilled } from "@carbon/icons-react";
 import DataTable from "react-data-table-component";
 import { displayRange } from "../common/rangeNotApplied";
+import NoPatientTag from "../common/NoPatientTag";
 import { FormattedMessage, useIntl } from "react-intl";
 import { NotificationKinds } from "../common/CustomNotification";
 import {
@@ -59,7 +60,7 @@ import {
   parseLabNumberSearch,
   searchFromLocation,
 } from "./validationSearch";
-import { flagFor } from "./validationReview";
+import { displayResult, flagFor } from "./validationReview";
 import { FlagChip, accentClass } from "../resultPage/unified/flags";
 import "../resultPage/unified/unified-results.scss";
 
@@ -125,6 +126,7 @@ const Validation = (props) => {
   const [bulkMode, setBulkMode] = useState("release");
   const [showWaiting, setShowWaiting] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [notePendingRowIds, setNotePendingRowIds] = useState([]);
   const [bulkEsigEnabled, setBulkEsigEnabled] = useState(false);
   const [expandedRowIds, setExpandedRowIds] = useState([]);
   // OGC-1030 (FR-A4): auto-validated rows live behind a toggle, read-only.
@@ -193,6 +195,11 @@ const Validation = (props) => {
       case "rangeNotApplied":
         return intl.formatMessage(
           { id: "label.validation.emptyState.rangeNotApplied" },
+          { count: reason.count },
+        );
+      case "noPatient":
+        return intl.formatMessage(
+          { id: "label.validation.emptyState.noPatient" },
           { count: reason.count },
         );
       case "noReference":
@@ -455,6 +462,20 @@ const Validation = (props) => {
     jpSet(form, "resultList[" + rowId + "].noteContext", "VALIDATION");
   };
 
+  /**
+   * OGC-1684: a row whose note holds a phrase code waiting for the phrases
+   * keeps the bulk release waiting, so it never sends the code.
+   */
+  const handleRowNotePendingChange = (rowId, pending) => {
+    setNotePendingRowIds((ids) =>
+      pending
+        ? ids.includes(rowId)
+          ? ids
+          : [...ids, rowId]
+        : ids.filter((id) => id !== rowId),
+    );
+  };
+
   const toggleExpanded = (rowId) => {
     setExpandedRowIds((ids) =>
       ids.includes(rowId) ? ids.filter((id) => id !== rowId) : [...ids, rowId],
@@ -640,6 +661,13 @@ const Validation = (props) => {
                 <>
                   {row.patientName} <br></br>
                   {row.patientInfo}
+                  {row.noPatientReasonCode && (
+                    <NoPatientTag
+                      size="sm"
+                      reasonCode={row.noPatientReasonCode}
+                      reason={row.noPatientReason}
+                    />
+                  )}
                 </>
               )}
               <br></br>
@@ -670,6 +698,19 @@ const Validation = (props) => {
               >
                 <Tag type="red" size="sm">
                   <FormattedMessage id="label.validation.review.qc.FAIL" />
+                </Tag>
+              </DefinitionTooltip>
+            )}
+            {row.priorityAlert && (
+              <DefinitionTooltip
+                definition={intl.formatMessage({
+                  id: "label.delivery.validation.priorityTag.tooltip",
+                })}
+                align="bottom"
+                openOnHover
+              >
+                <Tag type="magenta" size="sm" data-testid="priority-alert-tag">
+                  <FormattedMessage id="label.delivery.validation.priorityTag" />
                 </Tag>
               </DefinitionTooltip>
             )}
@@ -1025,7 +1066,7 @@ const Validation = (props) => {
                         : row.accessionNumber}
                     </td>
                     <td>{row.testName}</td>
-                    <td>{row.displayResult ?? row.result}</td>
+                    <td>{displayResult(row)}</td>
                     <td>{row.normalRange}</td>
                   </tr>
                 ))}
@@ -1069,6 +1110,7 @@ const Validation = (props) => {
                   }
                   disabled={
                     bulkBusy ||
+                    notePendingRowIds.length > 0 ||
                     bulkRows.length === 0 ||
                     (bulkMode === "release" && !qcAckSatisfied)
                   }
@@ -1217,6 +1259,7 @@ const Validation = (props) => {
                 },
                 onActionDone: handleRowActionDone,
                 onNoteChange: handleRowNoteChange,
+                onNotePendingChange: handleRowNotePendingChange,
                 onStale: handleStale,
                 onQcHold: handleQcHold,
               }}
@@ -1388,7 +1431,7 @@ const Validation = (props) => {
                               : row.accessionNumber}
                           </td>
                           <td>{row.testName}</td>
-                          <td>{row.displayResult ?? row.result}</td>
+                          <td>{displayResult(row)}</td>
                           <td>{row.normalRange}</td>
                           <td>{row.autoReleasedAt || row.resultDate}</td>
                           <td>{row.autoReleasedBy}</td>

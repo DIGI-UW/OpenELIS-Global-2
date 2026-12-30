@@ -31,6 +31,12 @@ public interface TestReflexService extends BaseObjectService<TestReflex, String>
 
     List<TestReflex> getTestReflexsByAnalyteAndTest(String analyteId, String testId);
 
+    /**
+     * Validate a reflex rule before saving it via the REST API. Throws
+     * {@link ReflexRuleViolation} with a message key and arguments on failure.
+     */
+    void validateRule(ReflexRule reflexRule);
+
     void saveOrUpdateReflexRule(ReflexRule reflexRule);
 
     List<ReflexRule> getAllReflexRules();

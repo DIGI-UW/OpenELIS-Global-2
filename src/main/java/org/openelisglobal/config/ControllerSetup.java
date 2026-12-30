@@ -11,6 +11,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.propertyeditor.CaseInsensitiveEnumPropertyEditor;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.AuthType;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.ProgrammedConnection;
+import org.openelisglobal.microbiology.service.MicroCaseLockedException;
 import org.openelisglobal.program.service.InvalidClinicalAttachmentException;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.beans.propertyeditors.URIEditor;
@@ -79,6 +80,12 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
         return ResponseEntity.badRequest().body(body);
     }
 
+    @ExceptionHandler(MicroCaseLockedException.class)
+    protected ResponseEntity<Map<String, Object>> handleLockedMicrobiologyCase(MicroCaseLockedException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
+                "MICROBIOLOGY_CASE_LOCKED", "message", ex.getMessage()));
+    }
+
     @ExceptionHandler(value = { RuntimeException.class })
     protected ResponseEntity<Object> handleRuntimeException(RuntimeException ex, WebRequest request) {
         LogEvent.logError(ex);
@@ -136,8 +143,19 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
         body.put("status", status.value());
 
         // Get all errors
-        Map<String, String> errors = ex.getBindingResult().getFieldErrors().stream()
-                .collect(Collectors.toMap(FieldError::getField, FieldError::getDefaultMessage));
+        Map<String, String> errors = new LinkedHashMap<>();
+        for (FieldError fieldError : ex.getBindingResult().getFieldErrors()) {
+            String message = fieldError.getDefaultMessage() != null ? fieldError.getDefaultMessage() : "";
+            errors.merge(fieldError.getField(), message, (existing, replacement) -> {
+                if (existing.isEmpty()) {
+                    return replacement;
+                }
+                if (replacement.isEmpty() || existing.equals(replacement)) {
+                    return existing;
+                }
+                return existing + "; " + replacement;
+            });
+        }
 
         // Get all errors
         List<String> globalErrors = ex.getBindingResult().getGlobalErrors().stream().map(x -> x.getDefaultMessage())

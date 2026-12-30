@@ -77,6 +77,12 @@ public interface QCResultService extends BaseObjectService<QCResult, String> {
     QCResult createBenchQCResult(BenchQCCaptureForm capture, int sysUserId) throws IllegalArgumentException;
 
     /**
+     * No z-score from the lot's statistics, so no Levey-Jennings point and no
+     * Westgard rules.
+     */
+    QCResult createRangeJudgedBenchQCResult(BenchQCCaptureForm capture, int sysUserId) throws IllegalArgumentException;
+
+    /**
      * Record an analyzer control that reported an answer rather than a number,
      * already judged PASS or FAIL against its Test Catalog QC target. It carries no
      * value and so no z-score and no Westgard evaluation; a FAIL raises the QC-fail

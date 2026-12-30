@@ -21,6 +21,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,10 +50,10 @@ import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
-import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
@@ -83,6 +84,10 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimit.valueholder.ResultLimitSelection;
 import org.openelisglobal.resultlimits.valueholder.ResultLimit;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -101,6 +106,7 @@ import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.openelisglobal.unitofmeasure.service.UnitOfMeasureService;
 import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 public abstract class PatientReport extends Report {
 
@@ -152,6 +158,11 @@ public abstract class PatientReport extends Report {
     protected String completionDate;
     protected Sample currentSample;
     protected Patient currentPatient;
+    /**
+     * The no-patient decision of the current sample when it has no patient: an
+     * order taken without one on purpose (OGC-1239). Null otherwise.
+     */
+    protected SampleOrderOverride currentNoPatientDecision;
     protected Boolean onlyResultsForReportBySite = false;
 
     protected static final NoteType[] FILTER = { NoteType.EXTERNAL, NoteType.REJECTION_REASON,
@@ -366,7 +377,8 @@ public abstract class PatientReport extends Report {
                 sampleCompleteMap.put(convertToAlphaNumericDisplay(sample), Boolean.TRUE);
                 findCompletionDate();
                 findPatientFromSample();
-                if (currentPatient == null) {
+                findNoPatientDecision();
+                if (!hasSubject()) {
                     continue;
                 }
                 findContactInfo();
@@ -438,13 +450,18 @@ public abstract class PatientReport extends Report {
         completionDate = date == null ? null : DateUtil.convertSqlDateToStringDate(date);
     }
 
+    /**
+     * The current order's patient department and commune. They are cleared first,
+     * so an order with no patient, printed after one with a patient in the same
+     * run, does not carry that patient's address (OGC-1239 review).
+     */
     private void findPatientInfo() {
+        patientDept = "";
+        patientCommune = "";
         if (patientService.getPerson(currentPatient) == null) {
             return;
         }
 
-        patientDept = "";
-        patientCommune = "";
         if (ADDRESS_DEPT_ID != null) {
             PersonAddress deptAddress = addressService
                     .getByPersonIdAndPartId(patientService.getPerson(currentPatient).getId(), ADDRESS_DEPT_ID);
@@ -654,7 +671,58 @@ public abstract class PatientReport extends Report {
         return identity;
     }
 
+    /**
+     * Looks up the no-patient decision of the current sample when it has no
+     * patient, so an order taken without one prints instead of being skipped.
+     */
+    protected void findNoPatientDecision() {
+        currentNoPatientDecision = currentPatient != null || currentSample == null ? null
+                : SpringContext.getBean(SampleOrderOverrideService.class)
+                        .findBySampleIdAndType(Long.valueOf(currentSample.getId()), OverrideType.NO_PATIENT)
+                        .orElse(null);
+    }
+
+    /**
+     * Whether the current sample is reported: it has a patient, or it was taken
+     * without one on purpose. Any other sample without a patient (an environmental
+     * one) has no patient report.
+     */
+    protected boolean hasSubject() {
+        return currentPatient != null || currentNoPatientDecision != null;
+    }
+
+    /**
+     * The screens' labels in the reader's language, for what the report prints as
+     * the screens show it: every language the interface ships, and a site's
+     * reworded labels.
+     */
+    private static UiMessages screenLabels() {
+        return UiMessages.cached(LocaleContextHolder.getLocale());
+    }
+
+    /**
+     * What stands in for the patient's name on an order taken without one, in the
+     * words of the tag the order screens show: "No patient (EQA)" for an EQA panel,
+     * otherwise "No patient" with the reason the user recorded. A decision saved
+     * without a reason stores its code as the reason, which is not printed as if
+     * typed.
+     */
+    static String noPatientName(SampleOrderOverride decision, UiMessages labels) {
+        if (decision.getReasonCode() == OverrideReasonCode.EQA) {
+            return labels.get("order.noPatient.badge.eqa");
+        }
+        String reason = decision.getReason() == null ? "" : decision.getReason().trim();
+        boolean typed = !reason.isEmpty()
+                && (decision.getReasonCode() == null || !reason.equals(decision.getReasonCode().name()));
+        String label = labels.get("order.noPatient.badge");
+        return typed ? label + ": " + reason : label;
+    }
+
     protected void setPatientName(ClinicalPatientData data) {
+        if (currentPatient == null && currentNoPatientDecision != null) {
+            data.setPatientName(noPatientName(currentNoPatientDecision, screenLabels()));
+            return;
+        }
         data.setPatientName(patientService.getLastFirstName(currentPatient));
         data.setFirstName(patientService.getFirstName(currentPatient));
         data.setLastName(patientService.getLastName(currentPatient));
@@ -682,7 +750,7 @@ public abstract class PatientReport extends Report {
         if (SpringContext.getBean(IStatusService.class).matches(analysisService.getStatusId(currentAnalysis),
                 AnalysisStatus.Canceled)) {
             data.setResult(MessageUtil.getMessage("report.test.status.canceled"));
-        } else if (currentAnalysis.isReferredOut()) {
+        } else if (currentAnalysis.isReferredOut() && !reportsReferredTestFromItsOwnResults(test)) {
             setReferredOutResult(data);
             return;
             /*
@@ -732,6 +800,15 @@ public abstract class PatientReport extends Report {
 
     protected void setReferredOutResult(ClinicalPatientData data) {
         data.setResult(MessageUtil.getMessage("report.test.status.inProgress"));
+    }
+
+    protected boolean reportsReferredTestFromItsOwnResults(Test test) {
+        return false;
+    }
+
+    protected static boolean hasSeveralComponents(Test test) {
+        return SpringContext.getBean(TestResultComponentService.class).getActiveComponentsByTestId(test.getId())
+                .size() > 1;
     }
 
     /**
@@ -813,15 +890,7 @@ public abstract class PatientReport extends Report {
         try {
             if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())
                     && !GenericValidator.isBlankOrNull(result.getValue())) {
-                if (result.getMinNormal() != null & result.getMaxNormal() != null
-                        && (result.getMinNormal() != 0.0 || result.getMaxNormal() != 0.0)) {
-                    double reported = Double.valueOf(StringUtil.getActualNumericValue(result.getValue()));
-                    if (reported < result.getMinNormal()) {
-                        flag = "B";
-                    } else if (reported > result.getMaxNormal()) {
-                        flag = "E";
-                    }
-                }
+                flag = ResultAlertFlags.normalLetter(result);
                 String critical = criticalAlertFlag(result);
                 if (!GenericValidator.isBlankOrNull(critical)) {
                     flag = critical;
@@ -865,26 +934,52 @@ public abstract class PatientReport extends Report {
 
     /**
      * Appends the reason no reference range was applied when the patient's sex or
-     * birth date is missing and the test has a range that depends on it. Evaluated
-     * when the report is built, so recording the missing value later removes it.
+     * birth date is missing and the test has a range that depends on it, or when
+     * the order has no patient and every range of the test depends on one, in the
+     * words the Results and Validation screens show. Evaluated when the report is
+     * built, so recording the missing value later removes it. Every result with a
+     * value is checked, since each part of a multi-part test has its own ranges; a
+     * part left off the report is skipped, and a reason shared by several parts is
+     * given once.
      */
     protected String withRangeNotAppliedNote(String note, List<Result> resultList) {
-        if (currentAnalysis == null || currentPatient == null || resultList == null || resultList.isEmpty()
-                || resultList.stream().allMatch(result -> GenericValidator.isBlankOrNull(result.getValue()))) {
+        if (currentAnalysis == null || !hasSubject() || resultList == null) {
             return note;
         }
-        try {
-            ResultLimitSelection selection = SpringContext.getBean(ResultLimitService.class)
-                    .selectResultLimitForResult(currentAnalysis, resultList.get(0), currentPatient, null);
-            if (!selection.isRangeNotApplied()) {
-                return note;
+        ResultLimitService resultLimitService = SpringContext.getBean(ResultLimitService.class);
+        Set<String> reasons = new LinkedHashSet<>();
+        for (Result result : resultList) {
+            if (result == null || GenericValidator.isBlankOrNull(result.getValue())) {
+                continue;
             }
-            String reason = MessageUtil.getMessage(selection.getReason().getMessageKey());
-            return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
-        } catch (RuntimeException e) {
-            LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
+            try {
+                if (isLeftOffReport(result)) {
+                    continue;
+                }
+                ResultLimitSelection selection = resultLimitService.selectResultLimitForResult(currentAnalysis, result,
+                        currentPatient, null);
+                if (selection.isRangeNotApplied()) {
+                    reasons.add(screenLabels().get(selection.getReason().getMessageKey()));
+                }
+            } catch (RuntimeException e) {
+                LogEvent.logError("No range-not-applied note for analysis " + currentAnalysis.getId(), e);
+            }
+        }
+        if (reasons.isEmpty()) {
             return note;
         }
+        String reason = String.join("<br/>", reasons);
+        return GenericValidator.isBlankOrNull(note) ? reason : note + "<br/>" + reason;
+    }
+
+    /** A non-primary part flagged not to print (OGC-1127) is not on the report. */
+    private boolean isLeftOffReport(Result result) {
+        String componentId = result.getTestResult() == null ? null : result.getTestResult().getComponentId();
+        if (componentId == null) {
+            return false;
+        }
+        TestResultComponent component = SpringContext.getBean(TestResultComponentService.class).get(componentId);
+        return component != null && !component.getIsPrimary() && !component.getShowOnReport();
     }
 
     /**
@@ -900,7 +995,7 @@ public abstract class PatientReport extends Report {
         try {
             ResultLimit limit = SpringContext.getBean(ResultLimitService.class).getResultLimitForResult(currentAnalysis,
                     result, currentPatient);
-            return ResultAlertFlags.criticalLetter(limit, StringUtil.getActualNumericValue(result.getValue()));
+            return ResultAlertFlags.criticalLetter(limit, result.getValue());
         } catch (RuntimeException e) {
             LogEvent.logError("No critical alert flag for analysis " + currentAnalysis.getId() + ", result "
                     + result.getId() + ": the report prints the value without it", e);
@@ -1060,9 +1155,8 @@ public abstract class PatientReport extends Report {
      * component carries its own unit, and its own range for the patient's age and
      * sex, this specimen and that component — resolved through the same selection
      * Results Entry and Validation use, so all three agree. A component without a
-     * result is left out (OGC-1608), unless the test is not released yet and the
-     * component is required: it then prints as in progress, since the test is held
-     * open until it is resulted.
+     * result is left out (OGC-1608), unless the test is not released yet and still
+     * waits on the component, a required one: it then prints as in progress.
      */
     private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
             ClinicalPatientData data) {
@@ -1074,7 +1168,7 @@ public abstract class PatientReport extends Report {
      *                      validated one by one, so a component prints its value
      *                      only once it was validated on its own and otherwise
      *                      prints its own status: awaiting validation with a value,
-     *                      in progress without one when it is required
+     *                      in progress without one when the test waits on it
      */
     private void buildMultiComponentRow(List<Result> resultList, List<TestResultComponent> components,
             ClinicalPatientData data, boolean validatedOnly) {
@@ -1087,6 +1181,8 @@ public abstract class PatientReport extends Report {
         StringBuilder ranges = new StringBuilder();
         List<String> alerts = new ArrayList<>();
         List<ReportComponentLine> lines = new ArrayList<>();
+        Set<String> awaitedComponentIds = validatedOnly ? requiredComponentsWithoutResult(resultList, components)
+                : Set.of();
         for (TestResultComponent component : components) {
             // OGC-1127: a component flagged not to print is omitted from the report.
             // The primary is always kept so the test never renders with no result.
@@ -1104,7 +1200,7 @@ public abstract class PatientReport extends Report {
                             !hasReceivedLog(component, components, resultList));
             String status = null;
             if (GenericValidator.isBlankOrNull(componentValue)) {
-                if (!validatedOnly || !component.getIsRequired()) {
+                if (!awaitedComponentIds.contains(component.getId())) {
                     continue;
                 }
                 status = componentInProgressText();
@@ -1122,8 +1218,7 @@ public abstract class PatientReport extends Report {
             Result first = componentResults.get(0);
             ResultLimit limit = resultLimitService.getResultLimitForResult(currentAnalysis, first, currentPatient,
                     component.getId());
-            String letter = ResultAlertFlags.componentLetter(limit, first.getResultType(),
-                    StringUtil.getActualNumericValue(first.getValue()));
+            String letter = ResultAlertFlags.componentLetter(limit, first.getResultType(), first.getValue());
             alerts.add(letter);
             results.append(component.getLocalizedLabel()).append(": ").append(componentValue);
             if (!letter.isEmpty()) {
@@ -1228,6 +1323,26 @@ public abstract class PatientReport extends Report {
         return components.stream().filter(source -> sourceCode.equals(source.getCode()))
                 .anyMatch(source -> results.stream().anyMatch(result -> belongsToComponent(result, source)
                         && !GenericValidator.isBlankOrNull(result.getEnteredValue())));
+    }
+
+    /**
+     * The required components the test still waits on (OGC-1608), as Results Entry
+     * and Validation decide it.
+     */
+    private Set<String> requiredComponentsWithoutResult(List<Result> resultList, List<TestResultComponent> components) {
+        if (components.isEmpty()) {
+            return Set.of();
+        }
+        Map<String, String> componentResults = new HashMap<>();
+        for (TestResultComponent component : components) {
+            resultList.stream()
+                    .filter(result -> belongsToComponent(result, component)
+                            && !GenericValidator.isBlankOrNull(result.getValue()))
+                    .findFirst().ifPresent(result -> componentResults.put(component.getId(), result.getValue()));
+        }
+        return SpringContext.getBean(TestResultComponentService.class)
+                .getRequiredComponentsWithoutResult(components.get(0).getTestId(), componentResults).stream()
+                .map(TestResultComponent::getId).collect(Collectors.toSet());
     }
 
     private boolean belongsToComponent(Result result, TestResultComponent component) {
@@ -1384,8 +1499,11 @@ public abstract class PatientReport extends Report {
         data.setHealthDistrict(getLazyPatientIdentity(currentPatient, healthDistrict,
                 PatientServiceImpl.getPatientHealthDistrictIdentity()));
 
-        data.setLabOrderType(observationHistoryService.getValueForSample(ObservationType.PROGRAM,
-                sampleService.getId(currentSample)));
+        String orderProgram = observationHistoryService.getValueForSample(ObservationType.PROGRAM,
+                sampleService.getId(currentSample));
+        data.setLabOrderType(GenericValidator.isBlankOrNull(orderProgram)
+                ? microbiologyReports().programNames(sampleService.getId(currentSample))
+                : orderProgram);
         data.setTestName(testName);
         data.setPatientSiteNumber(observationHistoryService.getValueForSample(ObservationType.REFERRERS_PATIENT_ID,
                 sampleService.getId(currentSample)));

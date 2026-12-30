@@ -3,6 +3,7 @@ import ExtensionSlot from "../../modules/ExtensionSlot";
 import { Grid, Column, Section, Stack, Tag } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import AsyncAvatar from "../patient/photoManagement/photoAvatar/AyncAvatar";
+import NoPatientTag from "./NoPatientTag";
 import "./patientHeader.scss";
 
 /**
@@ -19,6 +20,10 @@ import "./patientHeader.scss";
  * statusTag can technically be given interactive content; callers are expected
  * to pass a non-interactive status element only, since this band is specified
  * as display-only.
+ *
+ * noPatient, given for an order taken without a patient ({ reasonCode, reason }
+ * as the order read-back carries them), adds a tag saying so and why under
+ * "No Patient Information Available" (OGC-1239).
  */
 const PatientHeader = (props) => {
   const {
@@ -40,6 +45,7 @@ const PatientHeader = (props) => {
     isOrderPage = false,
     statusTag = null,
     assignedStaff = [],
+    noPatient = null,
     className = "patient-header",
   } = props;
   const intl = useIntl();
@@ -208,6 +214,12 @@ const PatientHeader = (props) => {
                         <FormattedMessage id="patient.label.nopatientid" />
                       )}
                     </div>
+                    {noPatient && (
+                      <NoPatientTag
+                        reasonCode={noPatient.reasonCode}
+                        reason={noPatient.reason}
+                      />
+                    )}
                   </Column>
                 </Grid>
               </div>

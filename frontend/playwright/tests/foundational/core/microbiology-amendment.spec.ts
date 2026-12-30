@@ -82,6 +82,7 @@ test.describe("Microbiology final-report amendments", () => {
         name: "Organism",
         exact: true,
       });
+      await expect(organism).toHaveValue(/Escherichia coli/);
       await organism.fill("Klebsiella pneumoniae (UAT)");
       await expect(
         dialog.getByRole("option", { name: /Klebsiella pneumoniae \(UAT\)/ }),

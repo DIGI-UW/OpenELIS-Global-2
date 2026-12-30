@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.validator.GenericValidator;
@@ -33,6 +34,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.rest.provider.bean.PatientInfoBean;
@@ -54,6 +56,7 @@ import org.openelisglobal.eqa.service.SampleEQAService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
+import org.openelisglobal.orderentry.service.OrderPatientMessageService;
 import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.openelisglobal.panel.service.PanelService;
@@ -85,6 +88,7 @@ import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralSubcontract;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.OrderProgressService;
 import org.openelisglobal.sample.service.SampleComplianceStandardService;
 import org.openelisglobal.sample.service.SampleLabUnitScopeService;
@@ -140,11 +144,15 @@ public class OrderSearchRestController extends BaseRestController {
     @Lazy
     @Autowired
     private ContainerTypeService containerTypeService;
+    @Autowired
+    private OrderPatientMessageService orderPatientMessageService;
     @Lazy
     @Autowired
     private FhirTransformService fhirTransformService;
     @Autowired
     private SampleService sampleService;
+    @Autowired
+    private ClinicalFindingService clinicalFindingService;
 
     @Autowired
     private SampleItemService sampleItemService;
@@ -614,7 +622,14 @@ public class OrderSearchRestController extends BaseRestController {
                         + patientService.getLastName(orderPatient)).trim();
                 orderData.put("patientName", patientName);
             } else {
-                orderData.put("patientName", "---");
+                Optional<SampleOrderOverride> decision = sampleOrderOverrideService
+                        .findBySampleIdAndType(Long.valueOf(sample.getId()), OverrideType.NO_PATIENT);
+                orderData.put("patientName", decision.isPresent() ? null : "---");
+                decision.ifPresent(override -> {
+                    orderData.put("noPatientReasonCode",
+                            override.getReasonCode() == null ? null : override.getReasonCode().name());
+                    orderData.put("noPatientReason", override.getReason());
+                });
             }
         }
 
@@ -732,6 +747,7 @@ public class OrderSearchRestController extends BaseRestController {
                 Map<String, Object> orderData = new HashMap<>();
                 orderData.put("patientProperties", patientData);
                 orderData.put("patientUpdateStatus", "UPDATE");
+                orderData.put("patientMessageChoices", orderPatientMessageService.choicesFor(sample.getId()));
                 response.put("orderData", orderData);
             }
 
@@ -1381,6 +1397,21 @@ public class OrderSearchRestController extends BaseRestController {
     }
 
     /**
+     * The informed consent recorded on the order, in the shape the save takes back:
+     * a step that reopens the order shows the consent as given instead of asking
+     * for it again, and its next save keeps the record as it is (OGC-1239).
+     */
+    private void putConsent(Map<String, Object> sampleOrderItems, Sample sample) {
+        sampleOrderItems.put("consentGiven", Boolean.TRUE.equals(sample.getConsentGiven()));
+        sampleOrderItems.put("consentFormReference",
+                sample.getConsentFormReference() == null ? "" : sample.getConsentFormReference());
+        sampleOrderItems.put("consentRecordedBy",
+                sample.getConsentRecordedBy() == null ? "" : sample.getConsentRecordedBy());
+        sampleOrderItems.put("consentRecordedAt", sample.getConsentRecordedAt() == null ? ""
+                : DateUtil.convertTimestampToStringDate(sample.getConsentRecordedAt()));
+    }
+
+    /**
      * Build sampleOrderItems with all order-level data including: - Lab number and
      * dates - Provider/Requester info from SampleHuman (provider) and
      * SampleRequester (organization) - Referring site (organization) info - Program
@@ -1401,6 +1432,7 @@ public class OrderSearchRestController extends BaseRestController {
 
         String sampleId = sample.getId();
         putEqaAndNoPatient(sampleOrderItems, sampleId);
+        putConsent(sampleOrderItems, sample);
 
         // Provider - get from SampleHuman.providerId via
         // sampleHumanService.getProviderForSample()
@@ -1438,9 +1470,9 @@ public class OrderSearchRestController extends BaseRestController {
             sampleOrderItems.put("referringSiteId", referringSite.getId());
             sampleOrderItems.put("referringSiteName", referringSite.getOrganizationName());
             sampleOrderItems.put("referringSiteCode", referringSite.getShortName());
-            sampleOrderItems.put("referringSitePhone", referringSite.getPhone());
-            sampleOrderItems.put("referringSiteFax", referringSite.getFax());
-            sampleOrderItems.put("referringSiteEmail", referringSite.getEmail());
+            sampleOrderItems.put("referringSitePhone", requesterService.getSitePhoneForOrder(referringSite));
+            sampleOrderItems.put("referringSiteFax", requesterService.getSiteFaxForOrder(referringSite));
+            sampleOrderItems.put("referringSiteEmail", requesterService.getSiteEmailForOrder(referringSite));
         }
 
         if (department != null) {
@@ -1584,6 +1616,7 @@ public class OrderSearchRestController extends BaseRestController {
         if (provisionalDiagnosis != null) {
             sampleOrderItems.put("provisionalClinicalDiagnosis", provisionalDiagnosis);
         }
+        sampleOrderItems.put("clinicalFindings", clinicalFindingService.getForSample(sampleId));
 
         // Priority (from sample entity if available)
         if (sample.getPriority() != null) {

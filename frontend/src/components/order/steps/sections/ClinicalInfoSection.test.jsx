@@ -7,9 +7,11 @@ import { vi } from "vitest";
 import messages from "../../../../languages/en.json";
 import { ConfigurationContext } from "../../../layout/Layout";
 import ClinicalInfoSection from "./ClinicalInfoSection";
+import { getFromOpenElisServerV2 } from "../../../utils/Utils";
 
 vi.mock("../../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
+  getFromOpenElisServerV2: vi.fn(),
 }));
 
 /**
@@ -179,5 +181,93 @@ describe("ClinicalInfoSection sampling location", () => {
       testLocationCode: "1303",
       otherLocationCode: "",
     });
+  });
+});
+
+describe("ClinicalInfoSection clinical findings (OGC-1686)", () => {
+  const renderWith = (sampleOrderItems, isReadOnly = false) => {
+    const setOrderData = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <ClinicalInfoSection
+            orderData={{ sampleOrderItems }}
+            setOrderData={setOrderData}
+            isReadOnly={isReadOnly}
+          />
+        </ConfigurationContext.Provider>
+      </IntlProvider>,
+    );
+    return setOrderData;
+  };
+
+  it("searches the clinical findings list and puts the picked finding on the order", async () => {
+    getFromOpenElisServerV2.mockResolvedValue({
+      matches: [
+        {
+          dictionaryId: "7",
+          name: "Cough",
+          code: "49727002",
+          system: "http://snomed.info/sct",
+          matchedOn: "NAME",
+          matchedText: "Cough",
+          seenCount: 0,
+          active: true,
+          extra: "not sent",
+        },
+      ],
+      total: 1,
+    });
+    const setOrderData = renderWith({
+      clinicalFindings: [
+        { dictionaryId: "", code: "", system: "", display: "Malaise" },
+      ],
+    });
+
+    await userEvent.type(
+      screen.getByRole("combobox", { name: "Clinical findings" }),
+      "cou",
+    );
+    await userEvent.click(await screen.findByRole("option", { name: /Cough/ }));
+
+    expect(getFromOpenElisServerV2).toHaveBeenCalledWith(
+      "/rest/clinical-findings/search?text=cou&page=0&pageSize=20&seenOnly=false",
+    );
+    const next = setOrderData.mock.calls.at(-1)[0]({
+      sampleOrderItems: { labNo: "DEV01" },
+    });
+    expect(next.sampleOrderItems).toEqual({
+      labNo: "DEV01",
+      clinicalFindings: [
+        { dictionaryId: "", code: "", system: "", display: "Malaise" },
+        {
+          dictionaryId: "7",
+          code: "49727002",
+          system: "http://snomed.info/sct",
+          display: "Cough",
+        },
+      ],
+    });
+  });
+
+  it("shows a read-only order's findings without the search", () => {
+    renderWith(
+      {
+        clinicalFindings: [
+          {
+            dictionaryId: "7",
+            code: "49727002",
+            system: "http://snomed.info/sct",
+            display: "Cough",
+          },
+        ],
+      },
+      true,
+    );
+
+    expect(screen.getByText("Cough (SNOMED CT 49727002)")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Clinical findings" }),
+    ).toBeNull();
   });
 });

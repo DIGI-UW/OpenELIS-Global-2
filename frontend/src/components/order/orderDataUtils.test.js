@@ -2,7 +2,81 @@ import { describe, expect, it } from "vitest";
 import {
   buildLoadedOrderData,
   buildSubmissionSampleOrderItems,
+  withSavedProvider,
+  withSavedSite,
 } from "./orderDataUtils";
+
+describe("withSavedProvider (OGC-1239)", () => {
+  it("names the stored provider when the typed name matches it, spaces aside", () => {
+    const typed = {
+      providerPersonId: "",
+      providerFirstName: " Lydia",
+      providerLastName: "Walkera ",
+    };
+
+    expect(
+      withSavedProvider(typed, {
+        providerPersonId: 575,
+        providerFirstName: "Lydia",
+        providerLastName: "Walkera",
+      }),
+    ).toEqual({ ...typed, providerPersonId: "575" });
+  });
+
+  it("hands back the same fields when there is nothing to adopt", () => {
+    const typed = {
+      providerPersonId: "",
+      providerFirstName: "Lydia",
+      providerLastName: "Walkera",
+    };
+
+    expect(withSavedProvider(typed, undefined)).toBe(typed);
+    expect(withSavedProvider(typed, { providerPersonId: "" })).toBe(typed);
+  });
+});
+
+describe("withSavedSite (OGC-1506 FR-B8)", () => {
+  it("names the site a save created when its name matches the one typed, spaces aside", () => {
+    const typed = {
+      referringSiteId: "",
+      referringSiteName: "",
+      newRequesterName: " Brand New Clinic",
+      referringSiteEmail: "new@example.org",
+    };
+
+    expect(
+      withSavedSite(typed, {
+        referringSiteId: 77,
+        referringSiteName: "Brand New Clinic",
+      }),
+    ).toEqual({
+      ...typed,
+      referringSiteId: "77",
+      referringSiteName: "Brand New Clinic",
+      newRequesterName: "",
+    });
+  });
+
+  it("hands back the same fields when there is nothing to adopt", () => {
+    const typed = { referringSiteId: "", newRequesterName: "Brand New Clinic" };
+    const picked = { referringSiteId: "12", newRequesterName: "" };
+
+    expect(withSavedSite(typed, undefined)).toBe(typed);
+    expect(withSavedSite(typed, { referringSiteId: "" })).toBe(typed);
+    expect(
+      withSavedSite(typed, {
+        referringSiteId: "78",
+        referringSiteName: "Another Clinic",
+      }),
+    ).toBe(typed);
+    expect(
+      withSavedSite(picked, {
+        referringSiteId: "77",
+        referringSiteName: "Brand New Clinic",
+      }),
+    ).toBe(picked);
+  });
+});
 
 describe("buildLoadedOrderData", () => {
   it("carries the lab number and resets the patient update status", () => {

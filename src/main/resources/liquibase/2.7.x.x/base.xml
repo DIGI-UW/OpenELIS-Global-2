@@ -19,10 +19,12 @@
     <include relativeToChangelogFile="true" file="add_patient_upid.xml"/>
     <include relativeToChangelogFile="true" file="extend_person_state_column.xml"/>
     <include relativeToChangelogFile="true" file="add_recency_testing.xml"/>
+    <include relativeToChangelogFile="true" file="tb_schema_compat_open.xml"/>
     <include relativeToChangelogFile="true" file="add_tb_samples.xml"/>
     <include relativeToChangelogFile="true" file="add_tb_dictionary_infos.xml"/>
     <include relativeToChangelogFile="true" file="add_tb_tests.xml"/>
     <include relativeToChangelogFile="true" file="add_tb_observation_type.xml"/>
+    <include relativeToChangelogFile="true" file="tb_schema_compat_close.xml"/>
     <include relativeToChangelogFile="true" file="activate_result_modifer_role.xml"/>
     <include relativeToChangelogFile="true" file="add_loinc_code.xml"/>
     <include relativeToChangelogFile="true" file="add_hpv_testing.xml"/>

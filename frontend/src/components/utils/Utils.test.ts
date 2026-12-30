@@ -162,6 +162,21 @@ describe("fetchFromOpenElisServer", () => {
     ).rejects.toThrow("Request failed (500): /rest/TestActivation");
     expect(json).not.toHaveBeenCalled();
   });
+
+  it("names the HTTP status on the rejection, so a caller can read 404 as none on file", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        headers: new Headers({ "content-type": "application/json" }),
+      }),
+    );
+
+    await expect(
+      fetchFromOpenElisServer("/rest/eqa/cycles/31/receipt"),
+    ).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 describe("labNumberForSearch", () => {

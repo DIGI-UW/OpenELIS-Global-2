@@ -289,13 +289,14 @@ const renderHeader = (options = {}) => {
     sessionDetails = mockUserSessionDetails,
     logout = vi.fn(),
     showSideNav = true,
+    notifications = [],
   } = options;
   const mockGetFromServer = getFromOpenElisServer;
   mockGetFromServer.mockImplementation((url, callback) => {
     if (url === "/rest/menu") {
       callback(menuData);
     } else if (url.includes("/notifications")) {
-      callback([]);
+      callback(notifications);
     } else if (url === "/rest/database-cleaning/status") {
       callback({ trainingInstallation: false });
     }
@@ -624,6 +625,32 @@ describe("Header Component - M2b Enhancement Tests", () => {
       await waitFor(() => {
         const notificationIcon = container.querySelector("#notification-Icon");
         expect(notificationIcon).toBeTruthy();
+      });
+    });
+
+    test("notification icon is named Notifications when nothing is unread", async () => {
+      const { container } = renderHeader();
+      await waitFor(() => {
+        expect(
+          container
+            .querySelector("#notification-Icon")
+            .getAttribute("aria-label"),
+        ).toBe("Notifications");
+      });
+    });
+
+    test("notification icon name includes the visible unread count (OGC-1782)", async () => {
+      const { container } = renderHeader({
+        notifications: [
+          { id: "1", message: "a", readAt: null },
+          { id: "2", message: "b", readAt: null },
+          { id: "3", message: "c", readAt: "2026-12-18T10:00:00Z" },
+        ],
+      });
+      await waitFor(() => {
+        const icon = container.querySelector("#notification-Icon");
+        expect(icon.textContent).toContain("2");
+        expect(icon.getAttribute("aria-label")).toBe("Notifications, 2 unread");
       });
     });
 
@@ -1109,5 +1136,207 @@ describe("OEHeader menu items whose children are all deactivated", () => {
       return el;
     });
     expect(submenu).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("SlideOver keyboard focus and unique IDs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorageMock.clear();
+    document.body.style.overflow = "";
+  });
+
+  test("manages focus, Escape dismissal, body scroll lock, and unique #close-slide-over for Help", async () => {
+    renderHeader();
+
+    const helpButton = await waitFor(() => {
+      const el = document.getElementById("user-Help");
+      expect(el).toBeTruthy();
+      return el;
+    });
+
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+
+    // Close button path
+    helpButton.focus();
+    fireEvent.click(helpButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelectorAll(".slide-over-title")).toHaveLength(1);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.click(document.getElementById("close-slide-over"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Backdrop click path
+    fireEvent.click(helpButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.click(document.querySelector(".slide-over-backdrop"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Escape key path
+    fireEvent.click(helpButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
+  test("manages focus, Escape dismissal, body scroll lock, and unique #close-slide-over for Notifications", async () => {
+    renderHeader();
+
+    const notificationButton = await waitFor(() => {
+      const el = document.getElementById("notification-Icon");
+      expect(el).toBeTruthy();
+      return el;
+    });
+
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+
+    // Close button path
+    notificationButton.focus();
+    fireEvent.click(notificationButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      "Notifications",
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    fireEvent.click(document.getElementById("close-slide-over"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(notificationButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Backdrop click path
+    fireEvent.click(notificationButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.click(document.querySelector(".slide-over-backdrop"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(notificationButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Escape key path
+    fireEvent.click(notificationButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(notificationButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    await waitFor(() => {
+      expect(getFromOpenElisServerV2).toHaveBeenCalledWith(
+        "/rest/notification/pnconfig",
+      );
+    });
+  });
+
+  test("switching directly between Help and Notifications keeps one #close-slide-over and restores focus to the active trigger", async () => {
+    renderHeader();
+
+    const helpButton = await waitFor(() => {
+      const el = document.getElementById("user-Help");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    const notificationButton = document.getElementById("notification-Icon");
+
+    // Open Help -> switch directly to Notifications
+    helpButton.focus();
+    fireEvent.click(helpButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["banner.menu.help"],
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+
+    notificationButton.focus();
+    fireEvent.click(notificationButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      "Notifications",
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Close Notifications -> returns to Notifications button
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(notificationButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    // Open Notifications -> switch directly to Help
+    fireEvent.click(notificationButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+
+    helpButton.focus();
+    fireEvent.click(helpButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(1);
+    expect(document.querySelector(".slide-over-title")).toHaveTextContent(
+      messages["banner.menu.help"],
+    );
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Close Help -> returns to Help button
+    fireEvent.click(document.getElementById("close-slide-over"));
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(helpButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
+
+    await waitFor(() => {
+      expect(getFromOpenElisServerV2).toHaveBeenCalledWith(
+        "/rest/notification/pnconfig",
+      );
+    });
+  });
+
+  test("switching from Help to the user panel does not steal focus back to Help", async () => {
+    renderHeader();
+
+    const helpButton = await waitFor(() => {
+      const el = document.getElementById("user-Help");
+      expect(el).toBeTruthy();
+      return el;
+    });
+    const userButton = document.getElementById("user-Icon");
+
+    helpButton.focus();
+    fireEvent.click(helpButton);
+    expect(document.activeElement).toBe(
+      document.getElementById("close-slide-over"),
+    );
+
+    userButton.focus();
+    fireEvent.click(userButton);
+    expect(document.querySelectorAll("#close-slide-over")).toHaveLength(0);
+    expect(document.activeElement).toBe(userButton);
+    expect(document.body.style.overflow).not.toBe("hidden");
   });
 });

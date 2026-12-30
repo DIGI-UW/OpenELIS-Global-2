@@ -107,3 +107,19 @@ test("a writable case with no purpose can set purpose and program", async () => 
     }),
   );
 });
+
+test("environmental header names the order's requester, organisation and phone", async () => {
+  mount({
+    getCase: vi.fn().mockResolvedValue({
+      ...detail,
+      requesterName: "Qaenv Requester",
+      requesterOrganization: "Gerehu General Hospital",
+      requesterPhone: "555-0100",
+    }),
+  });
+  expect(
+    await screen.findByText(
+      "Requester: Qaenv Requester · Gerehu General Hospital · 555-0100",
+    ),
+  ).toBeTruthy();
+});

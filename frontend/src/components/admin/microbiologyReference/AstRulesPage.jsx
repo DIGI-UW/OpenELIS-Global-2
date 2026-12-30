@@ -18,6 +18,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabTimestamp } from "../../microbiology/MicrobiologyTime";
 import config from "../../../config.json";
 import OrganismPicker, {
   OrganismName,
@@ -101,6 +102,7 @@ const displayValue = (value) => {
 
 export default function AstRulesPage() {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (key) =>
     intl.formatMessage({ id: `microbiology.admin.astRules.${key}` });
   const indication = (key) =>
@@ -767,12 +769,7 @@ export default function AstRulesPage() {
           <Stack gap={5}>
             {history.entries.map((entry, index) => (
               <div key={entry.revision || index}>
-                <p>
-                  {intl.formatDate(new Date(entry.changedAt), {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </p>
+                <p>{labTimestamp(entry.changedAt)}</p>
                 <p>{entry.changedByName}</p>
                 {changes(entry).map((change) => (
                   <p key={change.key}>{change.message}</p>

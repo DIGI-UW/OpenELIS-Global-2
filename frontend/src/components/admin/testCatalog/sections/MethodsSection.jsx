@@ -28,7 +28,7 @@ import {
 import { requestFailed } from "../../../utils/requestOutcome";
 import { clearMethodChoices } from "../../../resultPage/unified/methodChoices";
 
-const CODE_REGEX = /^[A-Z0-9]{3,10}$/;
+const CODE_REGEX = /^[A-Z0-9-]{2,16}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const failureMessageKey = (res, conflictKey) => {
@@ -452,7 +452,7 @@ export default function MethodsSection({ testId }) {
           >
             <DatePickerInput
               id="inline-effective-date"
-              placeholder="YYYY-MM-DD"
+              placeholder={intl.formatMessage({ id: "label.dateMask.isoDate" })}
               onChange={(event) => {
                 const typed = event.target.value.trim();
                 setCreateEffectiveDate(ISO_DATE.test(typed) ? typed : "");
@@ -589,7 +589,9 @@ export default function MethodsSection({ testId }) {
             >
               <DatePickerInput
                 id="link-effective-date"
-                placeholder="YYYY-MM-DD"
+                placeholder={intl.formatMessage({
+                  id: "label.dateMask.isoDate",
+                })}
                 onChange={(event) => {
                   const typed = event.target.value.trim();
                   setLinkEffectiveDate(ISO_DATE.test(typed) ? typed : "");

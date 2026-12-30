@@ -174,6 +174,38 @@ describe("SamplesCollectionSection receipt and handling (OGC-1424, FR-B23, FR-C9
   });
 });
 
+describe("SamplesCollectionSection Remove (OGC-1745)", () => {
+  const unsaved = { ...sample, index: 1, sampleItemId: undefined };
+
+  test("a sample saved on the order cannot be removed here, and says why", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples: [sample, unsaved], setSamples });
+
+    const [savedRemove] = screen.getAllByText(
+      messages["collect.sample.remove"],
+    );
+    expect(savedRemove.closest("[title]")?.getAttribute("title") ?? "").toEqual(
+      messages["sample.remove.savedSample"],
+    );
+    fireEvent.click(savedRemove);
+
+    expect(setSamples).not.toHaveBeenCalled();
+  });
+
+  test("a sample not saved yet can still be removed", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples: [sample, unsaved], setSamples });
+
+    const [, unsavedRemove] = screen.getAllByText(
+      messages["collect.sample.remove"],
+    );
+    expect(unsavedRemove.closest("[title]")).toBeNull();
+    fireEvent.click(unsavedRemove);
+
+    expect(setSamples).toHaveBeenCalledWith([{ ...sample, index: 0 }]);
+  });
+});
+
 describe("SamplesCollectionSection help text (OGC-1443)", () => {
   test("points at the controls the page has, never at the removed Print More Sample Labels", () => {
     const missing = vi.spyOn(console, "error");
@@ -192,5 +224,48 @@ describe("SamplesCollectionSection help text (OGC-1443)", () => {
       ),
     ).toBe(false);
     missing.mockRestore();
+  });
+});
+
+describe("SamplesCollectionSection removing a sample with QC samples after it", () => {
+  const typed = (tag, extra = {}) => ({
+    ...sample,
+    sampleItemId: undefined,
+    tag,
+    ...extra,
+  });
+  // A, B, C and D, a field duplicate of B
+  const samples = [
+    typed("A"),
+    typed("B"),
+    typed("C"),
+    typed("D", { qcMetadata: { qcType: "DUPLICATE", parentSampleIndex: 1 } }),
+  ];
+
+  test("a field duplicate keeps its parent when an earlier sample is removed", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples, setSamples });
+
+    fireEvent.click(
+      screen.getAllByText(messages["collect.sample.remove"] || "Remove")[0],
+    );
+
+    const left = setSamples.mock.calls.at(-1)[0];
+    expect(left.map((s) => s.tag)).toEqual(["B", "C", "D"]);
+    expect(left[left[2].qcMetadata.parentSampleIndex].tag).toBe("B");
+  });
+
+  test("a field duplicate goes with its parent", () => {
+    const setSamples = vi.fn();
+    renderSection({ samples, setSamples });
+
+    fireEvent.click(
+      screen.getAllByText(messages["collect.sample.remove"] || "Remove")[1],
+    );
+
+    expect(setSamples.mock.calls.at(-1)[0].map((s) => s.tag)).toEqual([
+      "A",
+      "C",
+    ]);
   });
 });

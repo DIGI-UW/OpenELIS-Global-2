@@ -1,6 +1,7 @@
 package org.openelisglobal.inventory.controller.rest;
 
 import java.util.List;
+import org.hibernate.ObjectNotFoundException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.inventory.service.InventoryUsageService;
@@ -31,6 +32,10 @@ public class InventoryUsageRestController extends BaseRestController {
                 return ResponseEntity.notFound().build();
             }
             return ResponseEntity.ok(usage);
+        } catch (NumberFormatException e) {
+            return ResponseEntity.badRequest().build();
+        } catch (ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (Exception e) {
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

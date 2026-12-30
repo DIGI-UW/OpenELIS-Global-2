@@ -90,6 +90,9 @@ test("offers only eligible culture lots and retains exact culture and AST proven
   await dialog
     .getByRole("combobox", { name: "Clinical indication", exact: true })
     .selectOption("NOT_STATED");
+  await dialog
+    .getByRole("combobox", { name: "Technique", exact: true })
+    .selectOption("BROTH_MICRODILUTION");
   await expect(dialog.getByLabel(/Reason/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: LONG_TIMEOUT });

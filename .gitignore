@@ -3,6 +3,8 @@
 *.DS_Store
 # Package Files #
 *.war
+# Tomcat's root application, copied into the images.
+!install/tomcat-resources/ROOT.war
 *.ear
 
 #local use files
@@ -29,11 +31,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-#Developer specific docker-compose
-/docker-compose.yml
-dev/
-# Track only the explicit test login fixture; other local dev files stay ignored.
-!/dev/
+# Local developer files. Only the test login fixture is tracked.
 /dev/*
 !/dev/initial-admin-password
 # Additional build files
@@ -45,12 +43,15 @@ src/main/resources/adminPassword.txt
 Patient/*
 volume/database/data
 volume/letsencrypt/
-tools/Liquibase-Outdated
 volume/tomcat/*
+# The server configurations the compose files mount.
+!volume/tomcat/oe_server.xml
+!volume/tomcat/hapi_server.xml
 volume/database/data*/*
 volume/logs/*
 volume/ocl/*
 volume/odoo/*
+!volume/odoo/odoo-test-product-mapping.csv
 .specify/temp/
 .specify/audit-reports/*.md
 volume/branding/*
@@ -73,6 +74,7 @@ volume/lucene/*
 !.cursor/rules/
 !.cursor/worktrees.json
 .claude/*
+!.claude/settings.json
 **/*checksum*.properties
 **/*checksums*.properties
 
@@ -133,7 +135,6 @@ e2e-evidence-*.zip
 # Miscellaneous dev artifacts
 .devin/
 volume/properties/TotalSystemConfiguration.properties
-volume/properties/SystemConfiguration.properties
 volume/properties/ChangedSystemConfiguration.properties
 
 # Loose debug screenshots in the repo root (subdirectory assets are unaffected).
@@ -148,6 +149,7 @@ docs/debug-local/
 # Playwright MCP / Java build metadata
 .playwright-mcp/
 META-INF/
+!src/main/webapp/META-INF/
 # The module contracts ship their manifest schema as a META-INF resource.
 !module-contracts/openelis-module-api/src/main/resources/META-INF/
 !module-test/src/test/resources/META-INF/

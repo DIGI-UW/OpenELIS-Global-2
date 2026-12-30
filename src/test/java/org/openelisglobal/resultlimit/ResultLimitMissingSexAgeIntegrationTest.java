@@ -13,6 +13,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.resultlimit.valueholder.ResultLimitSelection;
@@ -25,7 +26,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * A patient with no recorded sex or birth date gets only a range that does not
  * depend on the missing value. Borrowing a sex- or age-specific range (the male
  * haemoglobin range for a woman whose sex was not recorded) is never done; when
- * nothing applies the selection says which missing value mattered.
+ * nothing applies the selection says which missing value mattered. Without a
+ * patient at all, only a range scoped to neither applies.
  */
 public class ResultLimitMissingSexAgeIntegrationTest extends BaseWebContextSensitiveTest {
 
@@ -169,11 +171,57 @@ public class ResultLimitMissingSexAgeIntegrationTest extends BaseWebContextSensi
                 selection.isRangeNotApplied());
     }
 
+    /**
+     * An order taken without a patient (OGC-1239): when every range of the test is
+     * scoped to a sex or an age band, the result is not evaluated and says so,
+     * rather than showing a blank range.
+     */
     @Test
-    public void noPatientKeepsTheNoPatientBehaviour() {
-        ResultLimitSelection selection = select(SEX_TEST_ID, null);
-        assertFalse(selection.hasResultLimit());
+    public void noPatientAndOnlyScopedRangesIsNotEvaluated() {
+        for (long testId : new long[] { SEX_TEST_ID, AGE_TEST_ID, NEUTRAL_TEST_ID, BOTH_TEST_ID }) {
+            ResultLimitSelection selection = select(testId, null);
+            assertFalse("test " + testId, selection.hasResultLimit());
+            assertTrue("test " + testId, selection.isRangeNotApplied());
+            assertEquals("test " + testId, RangeNotAppliedReason.NO_PATIENT, selection.getReason());
+        }
+        assertEquals("result.rangeNotApplied.noPatient", RangeNotAppliedReason.NO_PATIENT.getMessageKey());
+    }
+
+    /**
+     * The screens and the patient report print each reason from the interface's
+     * catalogue, so every reason needs its label there.
+     */
+    @Test
+    public void everyReasonHasALabelTheScreensAndTheReportShare() {
+        for (RangeNotAppliedReason reason : RangeNotAppliedReason.values()) {
+            if (reason != RangeNotAppliedReason.NONE) {
+                assertTrue(reason.name(), UiMessages.defines(reason.getMessageKey()));
+            }
+        }
+    }
+
+    @Test
+    public void noPatientStillGetsTheUniversalRange() {
+        ResultLimitSelection selection = select(MIXED_TEST_ID, null);
+        assertTrue(selection.hasResultLimit());
         assertFalse(selection.isRangeNotApplied());
+        assertEquals(1.0, selection.getResultLimit().getLowNormal(), 0.0);
+    }
+
+    @Test
+    public void noPatientSurvivesCombiningTheSpecimenAndSharedRanges() {
+        ResultLimitSelection notEvaluated = new ResultLimitSelection(new ResultLimit(),
+                RangeNotAppliedReason.NO_PATIENT);
+        assertEquals(RangeNotAppliedReason.NO_PATIENT, notEvaluated.combinedWith(notEvaluated).getReason());
+    }
+
+    @Test
+    public void noPatientWithoutAnyRangeHasNothingToEvaluate() {
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setId("95399");
+        Analysis analysis = new Analysis();
+        analysis.setTest(test);
+        assertFalse(resultLimitService.selectResultLimitForResult(analysis, null, null, null).isRangeNotApplied());
     }
 
     @Test

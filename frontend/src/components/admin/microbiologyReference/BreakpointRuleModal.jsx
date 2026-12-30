@@ -167,7 +167,10 @@ const BreakpointRuleForm = ({
             value={draft.method}
             onChange={(event) => update("method", event.target.value)}
           >
-            <SelectItem value="MIC" text="MIC" />
+            <SelectItem
+              value="MIC"
+              text={intl.formatMessage({ id: "microbiology.enum.MIC" })}
+            />
             <SelectItem
               value="ZONE"
               text={intl.formatMessage({
@@ -183,7 +186,10 @@ const BreakpointRuleForm = ({
             value={draft.breakpointType}
             onChange={(event) => update("breakpointType", event.target.value)}
           >
-            <SelectItem value="MIC" text="MIC" />
+            <SelectItem
+              value="MIC"
+              text={intl.formatMessage({ id: "microbiology.enum.MIC" })}
+            />
             <SelectItem
               value="ZONE"
               text={intl.formatMessage({

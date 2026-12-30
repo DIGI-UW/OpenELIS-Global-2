@@ -1,6 +1,5 @@
 package org.openelisglobal.testresultcomponent.service;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.openelisglobal.common.service.BaseObjectService;
@@ -17,12 +16,18 @@ public interface TestResultComponentService extends BaseObjectService<TestResult
     TestResultComponent getByTestIdAndCode(String testId, String code);
 
     /**
-     * OGC-1608: the active required components of a test that are not among the
-     * components holding a result. While one remains the test is not complete: it
-     * is not released, and the patient report prints the component as in progress.
+     * OGC-1608: the active required components of a test that hold no result. While
+     * one remains the test is not complete: it is not released, and the patient
+     * report prints the component as in progress. A number that an instrument
+     * mapping in force sends with a call is not awaited once that call holds a
+     * normal answer, such as not detected: the instrument sends no number with it.
+     *
+     * @param resultByComponentId the value each component holds (a dictionary
+     *                            answer by its id); a component without a result is
+     *                            left out
      */
     List<TestResultComponent> getRequiredComponentsWithoutResult(String testId,
-            Collection<String> componentIdsWithResult);
+            Map<String, String> resultByComponentId);
 
     /**
      * Reconciles a test's active components to the desired set: a desired component

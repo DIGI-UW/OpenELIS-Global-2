@@ -11,9 +11,19 @@
  * load started is the user's edit, and it wins: the load used to rebuild every
  * sample from the snapshot taken at mount and dropped a quantity or unit typed
  * in the meantime.
+ *
+ * The order's own load merges its collected samples with every request, so
+ * once a sample there carries its sample item, that list is complete and is
+ * kept. This load pairs requests with cards by position, and arriving after
+ * that list it folded a pending request into the collected sample at its index:
+ * an order with one sample prepared and another still requested showed one
+ * sample and lost the other's tests (OGC-1239).
  */
-export const samplesFromPendingRequests = (requestSamples, atLoad, current) =>
-  requestSamples.map((requestSample, index) => {
+export const samplesFromPendingRequests = (requestSamples, atLoad, current) => {
+  if ((current || []).some((sample) => sample?.sampleItemId)) {
+    return current;
+  }
+  return requestSamples.map((requestSample, index) => {
     const before = atLoad[index];
     const merged =
       before && before.sampleTypeId === requestSample.sampleTypeId
@@ -35,3 +45,4 @@ export const samplesFromPendingRequests = (requestSamples, atLoad, current) =>
     );
     return { ...merged, ...edited };
   });
+};
