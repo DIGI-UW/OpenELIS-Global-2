@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,7 +17,12 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
+import org.openelisglobal.validationpolicy.form.LabUnitPoliciesView;
+import org.openelisglobal.validationpolicy.form.LabUnitPolicyForm;
+import org.openelisglobal.validationpolicy.form.LabUnitPolicyView;
 import org.openelisglobal.validationpolicy.form.LevelRoleOption;
+import org.openelisglobal.validationpolicy.form.ValidationPolicyForm;
+import org.openelisglobal.validationpolicy.form.ValidationPolicyView;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -115,6 +121,62 @@ public class LevelRoleSignersIntegrationTest extends BaseWebContextSensitiveTest
         } finally {
             statistics.setStatisticsEnabled(enabled);
         }
+    }
+
+    @Test
+    public void theLabUnitListCountsEveryOverrideInOnePass() {
+        validationPolicyService.saveLabWideDefault(new ValidationPolicyForm("ALL", 1, null), "1");
+        List<String> units = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            units.add(labUnit("QA1364 Unit " + i));
+        }
+        for (int i = 0; i < 20; i++) {
+            user(97830 + i, "Y", Map.of(units.get(i % 2), Set.of(validation, microscopist)), i % 3 == 0);
+        }
+        List<Integer> twoLevels = List.of(Integer.valueOf(validation), Integer.valueOf(microscopist));
+        Statistics statistics = entityManager.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean enabled = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        try {
+            validationPolicyService.addLabUnitOverride(new LabUnitPolicyForm(units.get(0), "ALL", 2, twoLevels), "1");
+            validationPolicyService.getLabUnitPolicies();
+            statistics.clear();
+            validationPolicyService.getLabUnitPolicies();
+            long oneOverride = statistics.getPrepareStatementCount();
+            for (int i = 1; i < units.size(); i++) {
+                validationPolicyService.addLabUnitOverride(new LabUnitPolicyForm(units.get(i), "ALL", 2, twoLevels),
+                        "1");
+            }
+            statistics.clear();
+            LabUnitPoliciesView view = validationPolicyService.getLabUnitPolicies();
+            long sixOverrides = statistics.getPrepareStatementCount();
+
+            assertTrue("listing six overrides took " + sixOverrides + " statements, one took " + oneOverride,
+                    sixOverrides <= 2 * oneOverride);
+            for (LabUnitPolicyView override : view.overrides()) {
+                if (!units.contains(override.testSectionId())) {
+                    continue;
+                }
+                Map<String, Integer> expected = signers(override.testSectionId());
+                for (ValidationPolicyView.Level level : override.levelRoles()) {
+                    assertEquals(override.labUnitName() + ": " + level.roleName(),
+                            expected.get(level.roleName()).intValue(), level.signers());
+                }
+            }
+            assertEquals(10, signers(units.get(0)).get(MICROSCOPIST).intValue());
+        } finally {
+            statistics.setStatisticsEnabled(enabled);
+        }
+    }
+
+    private String labUnit(String name) {
+        Long localizationId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.localization_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.localization (id, description) VALUES (?, ?)", localizationId, name);
+        Long id = jdbcTemplate.queryForObject("SELECT nextval('clinlims.test_section_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.test_section (id, name, description, is_external, is_active,"
+                + " lastupdated, sort_order, name_localization_id, domain) VALUES (?, ?, ?, 'N', 'Y', now(), 1, ?,"
+                + " 'CLINICAL')", id, name, name, localizationId);
+        return String.valueOf(id);
     }
 
     private void assertSigners(String scope, Map<String, Integer> before, Map<String, Integer> after, int validators,

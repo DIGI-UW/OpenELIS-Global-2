@@ -2,6 +2,7 @@ package org.openelisglobal.validationpolicy.service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -82,8 +83,12 @@ public class ValidationPolicyServiceImpl implements ValidationPolicyService {
         List<LabUnitPoliciesView.LabUnit> labUnits = testSectionService.getAllActiveTestSections().stream()
                 .map(unit -> new LabUnitPoliciesView.LabUnit(unit.getId(), labUnitName(unit), unit.getDomain()))
                 .toList();
-        List<LabUnitPolicyView> overrides = validationPolicyDAO.findLabUnitOverrides().stream().map(this::toLabUnitView)
-                .toList();
+        List<ValidationPolicy> stored = validationPolicyDAO.findLabUnitOverrides();
+        Map<String, List<Integer>> roleIdsByLabUnit = new LinkedHashMap<>();
+        stored.forEach(policy -> roleIdsByLabUnit.put(policy.getTestSectionId().toString(), levelRoleIds(policy)));
+        Map<String, Map<Integer, Integer>> signers = analysisReviewService.signerCountsByLabUnit(roleIdsByLabUnit);
+        List<LabUnitPolicyView> overrides = stored.stream()
+                .map(policy -> toLabUnitView(policy, signers.get(policy.getTestSectionId().toString()))).toList();
         return new LabUnitPoliciesView(labUnits, overrides);
     }
 
@@ -343,13 +348,24 @@ public class ValidationPolicyServiceImpl implements ValidationPolicyService {
                 StringUtils.trimToEmpty(unit.getTestSectionName()));
     }
 
-    private List<ValidationPolicyView.Level> levels(ValidationPolicy policy) {
-        String labUnitId = policy.getTestSectionId() == null ? null : policy.getTestSectionId().toString();
+    private static List<Integer> levelRoleIds(ValidationPolicy policy) {
         List<Integer> roleIds = new ArrayList<>();
         for (int level = 1; level <= policy.getReviewLevels(); level++) {
             roleIds.add(policy.getLevelRoleIds().get(level));
         }
-        Map<Integer, Integer> signers = analysisReviewService.signerCounts(labUnitId, roleIds);
+        return roleIds;
+    }
+
+    private List<ValidationPolicyView.Level> levels(ValidationPolicy policy) {
+        String labUnitId = policy.getTestSectionId() == null ? null : policy.getTestSectionId().toString();
+        return levels(policy, analysisReviewService.signerCounts(labUnitId, levelRoleIds(policy)));
+    }
+
+    /**
+     * The policy's levels, with the signer counts already read for its lab unit.
+     */
+    private List<ValidationPolicyView.Level> levels(ValidationPolicy policy, Map<Integer, Integer> signers) {
+        List<Integer> roleIds = levelRoleIds(policy);
         List<ValidationPolicyView.Level> levels = new ArrayList<>();
         for (int level = 1; level <= roleIds.size(); level++) {
             Integer roleId = roleIds.get(level - 1);
@@ -361,11 +377,16 @@ public class ValidationPolicyServiceImpl implements ValidationPolicyService {
     }
 
     private LabUnitPolicyView toLabUnitView(ValidationPolicy policy) {
+        return toLabUnitView(policy,
+                analysisReviewService.signerCounts(policy.getTestSectionId().toString(), levelRoleIds(policy)));
+    }
+
+    private LabUnitPolicyView toLabUnitView(ValidationPolicy policy, Map<Integer, Integer> signers) {
         String testSectionId = policy.getTestSectionId().toString();
         Optional<TestSection> unit = testSectionService.getMatch("id", testSectionId);
         return new LabUnitPolicyView(policy.getId(), testSectionId, unit.map(this::labUnitName).orElse(testSectionId),
                 unit.map(TestSection::getDomain).orElse(null), policy.getReviewTrigger().name(),
-                policy.getReviewLevels(), levels(policy), policy.isActive(),
+                policy.getReviewLevels(), levels(policy, signers == null ? Map.of() : signers), policy.isActive(),
                 StaleSaveGuard.token(policy.getLastupdated()));
     }
 

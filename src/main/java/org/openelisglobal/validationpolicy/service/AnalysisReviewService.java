@@ -74,6 +74,14 @@ public interface AnalysisReviewService {
     Map<Integer, Integer> signerCounts(String labUnitId, Collection<Integer> roleIds);
 
     /**
+     * {@link #signerCounts} for several lab units at once (null for the lab-wide
+     * default), each unit's roles counted as there; the users are read once for all
+     * of them, so a list of lab unit overrides costs one pass.
+     */
+    Map<String, Map<Integer, Integer>> signerCountsByLabUnit(
+            Map<String, ? extends Collection<Integer>> roleIdsByLabUnit);
+
+    /**
      * The analyses each e-signature signed a review level of, by signature id.
      * Sign-offs are recorded while sequential sign-off is on, so a signature given
      * with it off has no entry.

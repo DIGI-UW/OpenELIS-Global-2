@@ -7,6 +7,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -176,47 +177,66 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
     @Override
     @Transactional(readOnly = true)
     public Map<Integer, Integer> signerCounts(String labUnitId, Collection<Integer> roleIds) {
+        Map<String, Collection<Integer>> one = new LinkedHashMap<>();
+        one.put(labUnitId, roleIds);
+        return signerCountsByLabUnit(one).get(labUnitId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Map<Integer, Integer>> signerCountsByLabUnit(
+            Map<String, ? extends Collection<Integer>> roleIdsByLabUnit) {
         Lookups lookups = new Lookups();
-        Map<Integer, Integer> counts = new HashMap<>();
-        List<Role> roles = new ArrayList<>();
-        for (Integer roleId : roleIds) {
-            counts.put(roleId, 0);
-            Role role = lookups.role(roleId);
-            if (role != null && !roles.contains(role)) {
-                roles.add(role);
+        Map<String, Map<Integer, Integer>> counts = new LinkedHashMap<>();
+        Map<String, List<Role>> rolesByLabUnit = new LinkedHashMap<>();
+        for (Map.Entry<String, ? extends Collection<Integer>> unit : roleIdsByLabUnit.entrySet()) {
+            Map<Integer, Integer> unitCounts = new HashMap<>();
+            List<Role> roles = new ArrayList<>();
+            for (Integer roleId : unit.getValue()) {
+                unitCounts.put(roleId, 0);
+                Role role = lookups.role(roleId);
+                if (role != null && !roles.contains(role)) {
+                    roles.add(role);
+                }
             }
+            counts.put(unit.getKey(), unitCounts);
+            rolesByLabUnit.put(unit.getKey(), roles);
         }
         Role validation = lookups.role(lookups.validationRoleId());
-        if (roles.isEmpty() || validation == null) {
+        if (validation == null || rolesByLabUnit.values().stream().allMatch(List::isEmpty)) {
             return counts;
         }
         List<String> labUnitRoleIds = new ArrayList<>(List.of(validation.getId()));
-        roles.stream().filter(role -> Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId()))
-                .map(Role::getId).filter(id -> !labUnitRoleIds.contains(id)).forEach(labUnitRoleIds::add);
+        rolesByLabUnit.values().stream().flatMap(List::stream)
+                .filter(role -> Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())).map(Role::getId)
+                .filter(id -> !labUnitRoleIds.contains(id)).forEach(labUnitRoleIds::add);
         for (SystemUser user : systemUserService.getAllSystemUsers()) {
             if (!"Y".equals(user.getIsActive())) {
                 continue;
             }
             Map<String, Set<String>> permitted = labUnitAccess.permittedLabUnitIdsByRoleId(user.getId(),
                     labUnitRoleIds);
-            if (!covers(permitted.get(validation.getId()), labUnitId)) {
-                continue;
-            }
             Set<String> userRoleIds = null;
-            for (Role role : roles) {
-                boolean canSign;
-                if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
-                    canSign = true;
-                } else if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
-                    canSign = covers(permitted.get(role.getId()), labUnitId);
-                } else {
-                    if (userRoleIds == null) {
-                        userRoleIds = new HashSet<>(userRoleService.getRoleIdsForUser(user.getId()));
-                    }
-                    canSign = userRoleIds.contains(role.getId());
+            for (Map.Entry<String, List<Role>> unit : rolesByLabUnit.entrySet()) {
+                String labUnitId = unit.getKey();
+                if (!covers(permitted.get(validation.getId()), labUnitId)) {
+                    continue;
                 }
-                if (canSign) {
-                    counts.merge(Integer.valueOf(role.getId()), 1, Integer::sum);
+                for (Role role : unit.getValue()) {
+                    boolean canSign;
+                    if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
+                        canSign = true;
+                    } else if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
+                        canSign = covers(permitted.get(role.getId()), labUnitId);
+                    } else {
+                        if (userRoleIds == null) {
+                            userRoleIds = new HashSet<>(userRoleService.getRoleIdsForUser(user.getId()));
+                        }
+                        canSign = userRoleIds.contains(role.getId());
+                    }
+                    if (canSign) {
+                        counts.get(labUnitId).merge(Integer.valueOf(role.getId()), 1, Integer::sum);
+                    }
                 }
             }
         }
