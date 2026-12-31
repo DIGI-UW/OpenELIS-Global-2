@@ -245,6 +245,7 @@ describe("OGC-1200 FR-B4 Batch these", () => {
         kind: "info",
         message:
           "Batch Batch A created. Its QC layout holds fewer samples than you chose, so the rest went to Batch A (2), Batch A (3).",
+        timeout: 0,
       }),
     );
     expect(setNotificationVisible).toHaveBeenCalledWith(true);

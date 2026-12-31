@@ -30,11 +30,20 @@
   grid-template-columns: 9rem 10rem 1fr auto;
   align-items: end;
   gap: 1rem;
+
+  > :last-child {
+    grid-column: 4;
+  }
 }
 
 .qcLayoutTest {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
-  margin-right: 0.75rem;
+
+  .cds--tag {
+    flex-shrink: 0;
+    margin: 0;
+  }
 }

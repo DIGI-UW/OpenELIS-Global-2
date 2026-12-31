@@ -92,6 +92,7 @@ const BatchTheseBar: React.FC<BatchTheseBarProps> = ({
                 names: continued.map((batch) => batch.name).join(", "),
               },
             ),
+            timeout: 0,
           });
           notifications?.setNotificationVisible?.(true);
         }

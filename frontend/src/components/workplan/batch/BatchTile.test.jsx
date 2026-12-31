@@ -302,6 +302,18 @@ describe("BatchTile NCE tag", () => {
   });
 });
 
+describe("BatchTile QC layout", () => {
+  it("names the QC layout the batch was created with", () => {
+    renderTile({ ...draftBatch("PASS"), qcLayoutName: "Plate 8" });
+    expect(screen.getByText("QC layout Plate 8")).toBeInTheDocument();
+  });
+
+  it("names no layout for a batch placed by its test's rules", () => {
+    renderTile({ ...draftBatch("PASS"), qcLayoutName: null });
+    expect(screen.queryByText(/QC layout/)).not.toBeInTheDocument();
+  });
+});
+
 describe("BatchTile setup", () => {
   it("offers the reagent's usable lots with the first-expiry lot suggested and saves the choice", async () => {
     putToOpenElisServerFullResponse.mockImplementation(
