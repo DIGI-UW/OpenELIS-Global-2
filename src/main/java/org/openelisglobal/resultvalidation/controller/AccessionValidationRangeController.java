@@ -197,6 +197,7 @@ public class AccessionValidationRangeController extends BaseResultValidationCont
         } else {
             paging.page(request, form, Integer.parseInt(newPage));
         }
+        SpringContext.getBean(ResultsValidationUtility.class).markServedRows(form.getResultList());
 
         addFlashMsgsToRequest(request);
         return findForward(FWD_SUCCESS, form);

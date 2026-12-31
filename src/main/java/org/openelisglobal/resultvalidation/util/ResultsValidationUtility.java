@@ -961,9 +961,24 @@ public class ResultsValidationUtility {
             }
         }
 
-        markRunQc(analysisResultList);
-        markClearLane(analysisResultList);
         return analysisResultList;
+    }
+
+    /**
+     * The signals of the rows a caller serves: the verdict of the run each result
+     * came from (OGC-1200 FR-G3) and, from it, the clear lane (OGC-1226). Callers
+     * mark the rows they serve, the page shown or the analyses a bulk action names,
+     * never the whole queue: the run lookup costs several queries per run, and a
+     * Lab Unit queue of 1800 results, each in its own run of one, took four minutes
+     * and timed out at the proxy. Marking again is harmless: the outcome is the
+     * same.
+     */
+    public void markServedRows(List<AnalysisItem> rows) {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        markRunQc(rows);
+        markClearLane(rows);
     }
 
     /**

@@ -2,6 +2,7 @@ package org.openelisglobal.resultvalidation;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -28,6 +29,8 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
+import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
@@ -220,6 +223,40 @@ public class AccessionValidationQcAckQueueTest extends BaseWebContextSensitiveTe
 
         assertEquals(Map.of(BLANK_ID, "VAL-QCQ-001"), qcFailures("testSectionId", "1"));
         assertEquals(Map.of(DUPLICATE_ID, "VAL-QCQ-003"), qcFailures("testSectionId", "1", "page", "2"));
+    }
+
+    @Test
+    public void onlyTheServedPageIsLookedUpInItsRunsAndALaterPageGetsItsOwn() throws Exception {
+        pagingProperties.setValidationPageSize(1);
+        long firstRun = runOf("300");
+        long lastRun = runOf("320");
+
+        mockMvc.perform(get("/rest/AccessionValidation").param("testSectionId", "1").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='300')].runQc.runId").value((int) firstRun));
+        assertNull("a row on a page not served is not looked up in its run", cachedRow("320").getRunQc());
+
+        mockMvc.perform(
+                get("/rest/AccessionValidation").param("testSectionId", "1").param("page", "2").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='320')].runQc.runId").value((int) lastRun))
+                .andExpect(jsonPath("$.resultList[?(@.analysisId=='320')].runQc.verdict").value("NOT_REQUIRED"));
+    }
+
+    private long runOf(String analysisId) {
+        long runId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.result_run (id, source, state, opened_at, last_activity_at)"
+                + " VALUES (?, 'ANALYZER', 'OPEN', now(), now())", runId);
+        jdbcTemplate.update("UPDATE clinlims.result SET run_id = ? WHERE analysis_id = ?::numeric", runId, analysisId);
+        return runId;
+    }
+
+    @SuppressWarnings("unchecked")
+    private AnalysisItem cachedRow(String analysisId) {
+        List<List<AnalysisItem>> pages = (List<List<AnalysisItem>>) session
+                .getAttribute(ResultValidationPaging.RESULT_VALIDATION_SESSION_CACHE);
+        return pages.stream().flatMap(List::stream).filter(row -> analysisId.equals(row.getAnalysisId())).findFirst()
+                .orElseThrow();
     }
 
     @Test

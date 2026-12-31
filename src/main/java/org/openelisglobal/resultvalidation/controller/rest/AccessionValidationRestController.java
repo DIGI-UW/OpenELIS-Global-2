@@ -297,8 +297,9 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         // ResultsValidationUtility.populatePatientInfo() with a per-sample cache,
         // avoiding the N+1 lookups the old per-row loop had here.
 
-        form.setQcFailureList(SpringContext.getBean(ResultsValidationUtility.class)
-                .findUnacknowledgedQcFailures(form.getResultList()));
+        ResultsValidationUtility servedRows = SpringContext.getBean(ResultsValidationUtility.class);
+        servedRows.markServedRows(form.getResultList());
+        form.setQcFailureList(servedRows.findUnacknowledgedQcFailures(form.getResultList()));
 
         SpringContext.getBean(org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy.class)
                 .decorateRows(form.getResultList(), getSysUserId(request));
@@ -1761,7 +1762,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     /**
      * The same three ways the page loads its queue (lab unit / accession / test
      * date, ranged or not), filtered by the validator's lab-unit roles exactly as
-     * the GET is.
+     * the GET is. The run QC and clear lane are marked on the rows of the analyses
+     * the request names, the rows the bulk action decides on.
      */
     private List<AnalysisItem> loadValidationRows(BulkReleaseRequest body) {
         ResultsValidationUtility resultsValidationUtility = SpringContext.getBean(ResultsValidationUtility.class);
@@ -1784,6 +1786,11 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         List<AnalysisItem> visible = userService.filterAnalysisResultsByLabUnitRoles(getSysUserId(request), rows,
                 Constants.ROLE_VALIDATION);
         markQcHolds(visible);
+        Set<String> named = body.getRows() == null ? Set.of()
+                : body.getRows().stream().filter(Objects::nonNull).map(AnalysisItem::getAnalysisId)
+                        .filter(Objects::nonNull).collect(Collectors.toSet());
+        resultsValidationUtility
+                .markServedRows(visible.stream().filter(row -> named.contains(row.getAnalysisId())).toList());
         SpringContext.getBean(org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy.class)
                 .decorateRows(visible, getSysUserId(request));
         return visible;
