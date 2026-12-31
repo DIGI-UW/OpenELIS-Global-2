@@ -41,6 +41,7 @@ const AmendmentHistoryPanel = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [announcement, setAnnouncement] = useState("");
+  const ownStateChange = useRef(false);
 
   const amendmentOpen = finalReleaseState === "AMENDMENT_IN_PROGRESS";
   const finalReleased = finalReleaseState === "FINAL_RELEASED";
@@ -78,7 +79,15 @@ const AmendmentHistoryPanel = ({
     return () => {
       mounted = false;
     };
-  }, [active, caseId, service]);
+  }, [active, caseId, service, finalReleaseState]);
+
+  useEffect(() => {
+    if (ownStateChange.current) {
+      ownStateChange.current = false;
+    } else {
+      setAnnouncement("");
+    }
+  }, [finalReleaseState]);
 
   const runAction = (operation, successMessageId) => {
     setSaving(true);
@@ -90,6 +99,7 @@ const AmendmentHistoryPanel = ({
           throw response;
         }
         setReason("");
+        ownStateChange.current = true;
         return loadHistory()
           .catch(() => setError(HISTORY_LOAD_FAILED))
           .then(() => onCaseUpdated?.());

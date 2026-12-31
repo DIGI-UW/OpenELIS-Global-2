@@ -42,29 +42,30 @@ import {
   typePhraseCode,
 } from "./phraseFields";
 
-const renderPanel = ({
+const panel = ({
   finalReleaseState = "FINAL_RELEASED",
   service,
   onCaseUpdated = vi.fn(),
   readiness = { finalReleaseReady: true, blockers: [] },
-} = {}) =>
-  render(
-    <IntlProvider locale="en" messages={messages}>
-      <AmendmentHistoryPanel
-        caseId="case-1"
-        finalReleaseState={finalReleaseState}
-        detail={{
-          id: "case-1",
-          sampleItemId: "55",
-          canValidate: true,
-          amendmentOpen: finalReleaseState === "AMENDMENT_IN_PROGRESS",
-        }}
-        readiness={readiness}
-        service={service}
-        onCaseUpdated={onCaseUpdated}
-      />
-    </IntlProvider>,
-  );
+} = {}) => (
+  <IntlProvider locale="en" messages={messages}>
+    <AmendmentHistoryPanel
+      caseId="case-1"
+      finalReleaseState={finalReleaseState}
+      detail={{
+        id: "case-1",
+        sampleItemId: "55",
+        canValidate: true,
+        amendmentOpen: finalReleaseState === "AMENDMENT_IN_PROGRESS",
+      }}
+      readiness={readiness}
+      service={service}
+      onCaseUpdated={onCaseUpdated}
+    />
+  </IntlProvider>
+);
+
+const renderPanel = (props) => render(panel(props));
 
 const baseService = () => ({
   getCaseAmendments: vi.fn().mockResolvedValue([]),
@@ -192,6 +193,51 @@ describe("AmendmentHistoryPanel", () => {
     );
     await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
     expect(screen.getByRole("heading", { name: "Amendments" })).toHaveFocus();
+  });
+
+  it("reloads the history and drops its old notice when the case is released elsewhere", async () => {
+    const user = userEvent.setup();
+    const service = baseService();
+    const onCaseUpdated = vi.fn();
+    service.openCaseAmendment.mockResolvedValue({
+      id: "amendment-1",
+      sequenceNumber: 1,
+      status: "OPEN",
+      reason: "Correct organism identification",
+    });
+    const { rerender } = renderPanel({ service, onCaseUpdated });
+
+    await user.type(
+      await screen.findByLabelText("Amendment reason"),
+      "Correct organism identification",
+    );
+    await user.click(screen.getByRole("button", { name: "Open amendment" }));
+    const opened = messages["microbiology.amendment.opened"];
+    expect(await screen.findByText(opened)).toBeInTheDocument();
+
+    rerender(
+      panel({
+        finalReleaseState: "AMENDMENT_IN_PROGRESS",
+        service,
+        onCaseUpdated,
+      }),
+    );
+    expect(screen.getByText(opened)).toBeInTheDocument();
+
+    service.getCaseReportVersions.mockResolvedValue([
+      {
+        id: "version-2",
+        versionNumber: 2,
+        releaseType: "AMENDED_FINAL",
+        content: "Klebsiella pneumoniae: Ciprofloxacin R",
+      },
+    ]);
+    rerender(
+      panel({ finalReleaseState: "FINAL_RELEASED", service, onCaseUpdated }),
+    );
+
+    expect(await screen.findByText("Version 2")).toBeInTheDocument();
+    expect(screen.queryByText(opened)).not.toBeInTheDocument();
   });
 
   it("renders amendment and immutable report-version history", async () => {
