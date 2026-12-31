@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <localization id="800" description="VectorAdminMosquito" />
+    <localization_value id="800" localization_id="800"
+        locale="en" value="Mosquito" />
+    <localization id="801" description="VectorAdminTick" />
+    <localization_value id="801" localization_id="801"
+        locale="en" value="Tick" />
+
+    <type_of_sample id="800" description="Mosquito"
+        domain="V" local_abbrev="mosq" is_active="true" sort_order="1"
+        name_localization_id="800" display_key="sample.type.Mosquito"
+        lastupdated="2026-05-18 00:00:00" />
+    <type_of_sample id="801" description="Tick" domain="V"
+        local_abbrev="tick" is_active="true" sort_order="2"
+        name_localization_id="801" display_key="sample.type.Tick"
+        lastupdated="2026-05-18 00:00:00" />
+</dataset>
