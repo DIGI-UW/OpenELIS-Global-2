@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -118,6 +119,29 @@ public class AccreditationReportServiceImpl implements AccreditationReportServic
             }
         }
         return inScope;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Set<String>> testsInScopeByBody(Collection<String> testIds, LocalDate asOf) {
+        Map<String, Set<String>> byBody = new LinkedHashMap<>();
+        if (testIds == null || testIds.isEmpty()) {
+            return byBody;
+        }
+        LocalDate evaluationDate = asOf == null ? LocalDate.now() : asOf;
+        Map<Long, Set<String>> testsByBodyId = new HashMap<>();
+        for (TestAccreditation enrollment : testAccreditationDAO.getByTestIds(new HashSet<>(testIds))) {
+            testsByBodyId.computeIfAbsent(enrollment.getAccreditingBodyId(), id -> new HashSet<>())
+                    .add(enrollment.getTestId());
+        }
+        for (AccreditingBody body : accreditingBodyDAO.getAllOrdered()) {
+            Set<String> tests = testsByBodyId.get(body.getId());
+            if (tests != null && AccreditationStatus.of(body.getActive(), body.getExpiresOn(), evaluationDate)
+                    .isValidForReporting()) {
+                byBody.computeIfAbsent(body.getName(), name -> new HashSet<>()).addAll(tests);
+            }
+        }
+        return byBody;
     }
 
     /**
