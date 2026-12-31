@@ -11,6 +11,8 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.openelisglobal.analyzer.service.AnalyzerMethodCoverageService;
+import org.openelisglobal.analyzer.service.AnalyzerMethodCoverageService.MethodAnalyzer;
 import org.openelisglobal.audittrail.dao.AuditTrailService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
@@ -43,15 +45,21 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
     @Autowired
     private AuditTrailService auditTrailService;
 
+    @Autowired
+    private AnalyzerMethodCoverageService coverageService;
+
     @Override
     @Transactional(readOnly = true)
-    public List<MethodCatalogItem> getCatalog(String source, String q, boolean activeOnly) {
+    public List<MethodCatalogItem> getCatalog(String source, String q, boolean activeOnly, String analyzerId) {
         Map<String, Integer> linkedTests = methodService.countLinkedTestsByMethod();
+        Map<String, List<MethodAnalyzer>> analyzers = coverageService.analyzersByPluginId();
         String term = q == null ? "" : q.trim().toLowerCase(Locale.ROOT);
         List<MethodCatalogItem> items = new ArrayList<>();
         for (Method method : methodService.getAll()) {
-            MethodCatalogItem item = toItem(method, linkedTests);
-            if ((source == null || source.isBlank() || source.equalsIgnoreCase(item.source))
+            MethodCatalogItem item = toItem(method, linkedTests, analyzers);
+            if ((analyzerId == null || analyzerId.isBlank()
+                    || item.analyzers.stream().anyMatch(analyzer -> analyzer.id().equals(analyzerId.trim())))
+                    && (source == null || source.isBlank() || source.equalsIgnoreCase(item.source))
                     && (!activeOnly || item.active) && (contains(item.code, term) || contains(item.name, term)
                             || contains(item.nameEnglish, term) || contains(item.nameFrench, term))) {
                 items.add(item);
@@ -68,10 +76,12 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
     @Override
     @Transactional(readOnly = true)
     public MethodCatalogItem getItem(String methodId) {
-        return toItem(methodService.get(methodId), methodService.countLinkedTestsByMethod());
+        return toItem(methodService.get(methodId), methodService.countLinkedTestsByMethod(),
+                coverageService.analyzersByPluginId());
     }
 
-    private MethodCatalogItem toItem(Method method, Map<String, Integer> linkedTests) {
+    private MethodCatalogItem toItem(Method method, Map<String, Integer> linkedTests,
+            Map<String, List<MethodAnalyzer>> analyzers) {
         Localization names = method.getLocalization();
         MethodCatalogItem item = new MethodCatalogItem();
         item.id = method.getId();
@@ -82,6 +92,9 @@ public class MethodCatalogServiceImpl implements MethodCatalogService {
         item.source = method.getSource();
         item.linkedTestCount = linkedTests.getOrDefault(method.getId(), 0);
         item.active = IActionConstants.YES.equals(method.getIsActive());
+        if (method.getPluginId() != null) {
+            item.analyzers = analyzers.getOrDefault(method.getPluginId(), List.of());
+        }
         return item;
     }
 

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.method.valueholder.Method;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.*;
 import org.openelisglobal.microbiology.valueholder.*;
@@ -148,8 +149,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     public MicroIsolateWorkspaceForm.Options options(String caseId) {
         var c = requireCase(caseId);
         var f = new MicroIsolateWorkspaceForm.Options();
-        f.methods = methods.getAllActiveMethods().stream().map(m -> new IdValuePair(m.getId(), m.getMethodName()))
-                .toList();
+        f.methods = methods.getAllActiveMethods().stream().filter(m -> !Method.SOURCE_PLUGIN.equals(m.getSource()))
+                .map(m -> new IdValuePair(m.getId(), m.getMethodName())).toList();
         f.sampleTypes = sampleTypes.getAll().stream().filter(t -> t.getIsActive() && t.isMicrobiologyIsolate())
                 .map(t -> new IdValuePair(t.getId(), t.getDescription())).toList();
         f.originalSpecimenTypes = sampleTypes.getAll().stream()

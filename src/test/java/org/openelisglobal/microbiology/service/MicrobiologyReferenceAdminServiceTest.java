@@ -184,8 +184,13 @@ public class MicrobiologyReferenceAdminServiceTest {
         culture.setId("method-1");
         culture.setMethodName("Routine culture");
         culture.setCode("CULT");
-        when(methodService.getAllActiveMethods()).thenReturn(List.of(culture));
+        Method analyzerMethod = new Method();
+        analyzerMethod.setId("method-2");
+        analyzerMethod.setMethodName("Analyzer model");
+        analyzerMethod.setSource(Method.SOURCE_PLUGIN);
+        when(methodService.getAllActiveMethods()).thenReturn(List.of(analyzerMethod, culture));
 
+        assertEquals("analyzer methods are left out", 1, service.getOptions("methods").size());
         assertEquals("method-1", service.getOptions("methods").get(0).id);
         assertEquals("Routine culture", service.getOptions("methods").get(0).label);
     }

@@ -19,13 +19,17 @@ public final class AnalyzerTestProfileCatalog {
      */
     public static final String ADOPTABLE_PROFILE_ID = "test.adoptable";
     public static final String ADOPTABLE_RECOGNITION_FINGERPRINT = "sha256:" + "6".repeat(64);
+    /** The adoptable profile again, for an analyzer model. */
+    public static final String MODEL_PROFILE_ID = "test.with-model";
+    public static final String MODEL = "Test Model 9000";
 
     private AnalyzerTestProfileCatalog() {
     }
 
     public static BridgeProfileCatalog catalog() {
-        return new BridgeProfileCatalog("1.0", PROFILE_FINGERPRINT, List.of(astmProfile(), hl7Profile(),
-                unknownCapableProfile(), mockHematologyProfile(), adoptableProfile(1), adoptableProfile(2)));
+        return new BridgeProfileCatalog("1.0", PROFILE_FINGERPRINT,
+                List.of(astmProfile(), hl7Profile(), unknownCapableProfile(), mockHematologyProfile(),
+                        adoptableProfile(1), adoptableProfile(2), modelProfile(1), modelProfile(2)));
     }
 
     public static String adoptableFingerprint(int revision) {
@@ -51,6 +55,14 @@ public final class AnalyzerTestProfileCatalog {
         return new BridgeProfileCatalog.ProfileRevision(profile, JsonNodeFactory.instance.objectNode(),
                 new BridgeProfileCatalog.ControlRecognitionSummary(ADOPTABLE_RECOGNITION_FINGERPRINT, "RULES", null,
                         false, List.of()));
+    }
+
+    private static BridgeProfileCatalog.ProfileRevision modelProfile(int revision) {
+        BridgeProfileCatalog.ProfileRevision base = adoptableProfile(revision);
+        ObjectNode profile = (ObjectNode) base.profile();
+        ((ObjectNode) profile.path("profileMeta")).put("id", MODEL_PROFILE_ID);
+        profile.put("model", MODEL);
+        return base;
     }
 
     private static BridgeProfileCatalog.ProfileRevision unknownCapableProfile() {

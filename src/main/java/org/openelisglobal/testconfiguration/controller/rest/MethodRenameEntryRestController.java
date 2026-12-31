@@ -87,6 +87,9 @@ public class MethodRenameEntryRestController extends BaseController {
         } catch (ObjectNotFoundException e) {
             return refusal(HttpStatus.NOT_FOUND, "notFound", "No method with this id.");
         }
+        if (Method.SOURCE_PLUGIN.equals(method.getSource())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("reason", "METHOD_READ_ONLY"));
+        }
         if (nameTakenByAnotherMethod(methodId, nameEnglish, nameFrench)) {
             return refusal(HttpStatus.CONFLICT, "duplicate", "A method with this name already exists.");
         }

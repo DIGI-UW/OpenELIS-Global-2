@@ -1,6 +1,7 @@
 package org.openelisglobal.method.service;
 
 import java.util.List;
+import org.openelisglobal.analyzer.service.AnalyzerMethodCoverageService.MethodAnalyzer;
 import org.openelisglobal.method.valueholder.Method;
 
 /** The master list of methods an administrator manages (#3481). */
@@ -15,10 +16,15 @@ public interface MethodCatalogService {
         public String source;
         public int linkedTestCount;
         public boolean active;
+        /** The analyzers of the model the method is for. */
+        public List<MethodAnalyzer> analyzers = List.of();
     }
 
-    /** Every filter is optional; q matches part of a code or a name. */
-    List<MethodCatalogItem> getCatalog(String source, String q, boolean activeOnly);
+    /**
+     * Every filter is optional; q matches part of a code or a name, and analyzerId
+     * leaves the method of that analyzer's model.
+     */
+    List<MethodCatalogItem> getCatalog(String source, String q, boolean activeOnly, String analyzerId);
 
     MethodCatalogItem getItem(String methodId);
 
