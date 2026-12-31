@@ -403,6 +403,69 @@ describe("Report Management: the Patient Status Report row", () => {
     expect(screen.queryByTestId("patient-report-settings")).toBeNull();
   });
 
+  it("marks every edited line someone else changed, not only the one the server refused first", async () => {
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback(answer(409)),
+    );
+    await renderAndOpen();
+    typeInto("Lab director name", "Dr. Mine");
+    typeInto("Lab director title", "MD, Mine");
+    served = settingsList({
+      labDirectorName: "Dr. Theirs",
+      "labDirectorName@": 21,
+      labDirectorTitle: "PhD, Theirs",
+      "labDirectorTitle@": 31,
+    });
+
+    await act(async () => {
+      fireEvent.click(rowSave());
+    });
+
+    expect(postToOpenElisServerFullResponse).toHaveBeenCalledTimes(1);
+    expect(within(row()).getByLabelText("Lab director name")).toHaveValue(
+      "Dr. Mine",
+    );
+    expect(within(row()).getByLabelText("Lab director title")).toHaveValue(
+      "MD, Mine",
+    );
+    expect(
+      within(row()).getByText("Someone else saved: Dr. Theirs"),
+    ).toBeInTheDocument();
+    expect(
+      within(row()).getByText("Someone else saved: PhD, Theirs"),
+    ).toBeInTheDocument();
+  });
+
+  it("marks a later line someone else changed when an earlier one is refused for markup", async () => {
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback(
+        answer(400, {
+          error:
+            "Settings take plain text. Remove the markup, such as <br>, and save again.",
+        }),
+      ),
+    );
+    await renderAndOpen();
+    typeInto("Lab name", "My<br>Lab");
+    typeInto("Lab director title", "MD, Mine");
+    served = settingsList({
+      labDirectorTitle: "PhD, Theirs",
+      "labDirectorTitle@": 31,
+    });
+
+    await act(async () => {
+      fireEvent.click(rowSave());
+    });
+
+    expect(within(row()).getByLabelText("Lab name")).toHaveValue("My<br>Lab");
+    expect(
+      within(row()).queryByText(/Someone else saved: Central Lab/),
+    ).toBeNull();
+    expect(
+      within(row()).getByText("Someone else saved: PhD, Theirs"),
+    ).toBeInTheDocument();
+  });
+
   it("says when someone else cleared a line meanwhile", async () => {
     postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
       callback(answer(409)),

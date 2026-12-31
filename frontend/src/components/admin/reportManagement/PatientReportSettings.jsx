@@ -70,7 +70,10 @@ const loadActiveBodies = () =>
  * history of these settings. Closing the row, following one of its links,
  * leaving through the menu or reloading with unsaved header lines asks first.
  * A line someone else saved meanwhile keeps the text typed here and shows
- * theirs under it, so a second Save is a deliberate choice (AS-26, AS-43).
+ * theirs under it, so a second Save is a deliberate choice (AS-26, AS-43):
+ * after a refused save every edited line not yet saved is compared with the
+ * version reloaded, so each one changed elsewhere is marked, not only the
+ * line the server refused.
  */
 export default function PatientReportSettings({ onClose }) {
   const intl = useIntl();
@@ -94,8 +97,14 @@ export default function PatientReportSettings({ onClose }) {
             setStored(settings);
             setLoadFailed(false);
           }
+          return settings;
         },
-        () => open.current && setLoadFailed(true),
+        () => {
+          if (open.current) {
+            setLoadFailed(true);
+          }
+          return null;
+        },
       ),
     [],
   );
@@ -131,6 +140,7 @@ export default function PatientReportSettings({ onClose }) {
   const save = async () => {
     setSaving(true);
     setNotice(null);
+    const before = stored;
     const { saved, failure } = await saveInOrder(changed, stored, valueOf);
     if (!open.current) {
       return;
@@ -146,10 +156,22 @@ export default function PatientReportSettings({ onClose }) {
       return;
     }
     setDraft((previous) => withoutSaved(previous, saved, null));
-    if (failure.status === 409) {
-      setMeanwhile((previous) => ({ ...previous, [failure.name]: true }));
+    const fresh = await reload();
+    const savedNames = saved.map((entry) => entry.name);
+    const changedElsewhere = changed.filter(
+      (name) =>
+        (failure.status === 409 && name === failure.name) ||
+        (!savedNames.includes(name) &&
+          fresh?.[name] &&
+          (fresh[name].lastupdated !== before[name].lastupdated ||
+            fresh[name].value !== before[name].value)),
+    );
+    if (open.current && changedElsewhere.length > 0) {
+      setMeanwhile((previous) => ({
+        ...previous,
+        ...Object.fromEntries(changedElsewhere.map((name) => [name, true])),
+      }));
     }
-    await reload();
     if (open.current) {
       setNotice(failureText(intl, failure, saved, labelOf, KEEPS_YOURS));
       setSaving(false);
