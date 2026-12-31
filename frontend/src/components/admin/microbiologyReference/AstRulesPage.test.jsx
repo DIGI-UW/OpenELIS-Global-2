@@ -6,6 +6,7 @@ vi.mock("./api", () => ({
   saveReportingRuleSettings: vi.fn(),
   getReferenceOptions: vi.fn(),
   getInterpretationRules: vi.fn(),
+  getInterpretationRuleHistory: vi.fn(),
   saveInterpretationRule: vi.fn(),
   previewReportingRules: vi.fn(),
 }));
@@ -18,12 +19,14 @@ vi.mock("../../microbiology/OrganismSearch", async (original) => ({
 }));
 
 import React from "react";
+import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import {
+  getInterpretationRuleHistory,
   getInterpretationRules,
   getReferenceOptions,
   getReportingRuleHistory,
@@ -63,6 +66,7 @@ const options = {
     { id: "Enterobacterales", label: "Enterobacterales" },
   ],
   "specimen-types": [{ id: "7", label: "Blood" }],
+  "requesting-locations": [{ id: "w3", label: "Ward 3" }],
 };
 const show = () =>
   render(
@@ -99,6 +103,7 @@ beforeEach(() => {
       interpretation: "RESISTANT",
       source: "EUCAST expected phenotypes",
       active: true,
+      version: 3,
     },
   ]);
   getReferenceOptions.mockImplementation((resource) =>
@@ -141,6 +146,76 @@ it("offers the laboratory's organism groups, not the reference package's", async
   expect(
     within(groups).queryByRole("option", { name: "Package group" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the locations or wards a rule is limited to, and Any location otherwise", async () => {
+  getReportingRules.mockResolvedValue([
+    rule,
+    {
+      ...rule,
+      id: "r2",
+      antibioticId: "amk",
+      antibioticName: "Amikacin",
+      locationIds: ["w3"],
+      locationNames: ["Ward 3"],
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  expect(
+    within(table).getByRole("columnheader", { name: "Locations or wards" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("Any location")).toBeInTheDocument();
+  expect(within(table).getByText("Ward 3")).toBeInTheDocument();
+});
+
+it("limits a new rule to a chosen ward", async () => {
+  saveReportingRule.mockResolvedValue({});
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Organism group"), {
+    target: { value: "Enterobacterales" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await user.click(await screen.findByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w3"] }),
+    ),
+  );
+});
+
+it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w9"], locationNames: ["Closed ward"] },
+  ]);
+  saveReportingRule.mockResolvedValue({});
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  fireEvent.click(within(table).getByRole("button", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  expect(
+    await screen.findByRole("option", { name: "Closed ward" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await user.click(screen.getByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w9", "w3"] }),
+    ),
+  );
 });
 
 it("adds a rule and reloads the table", async () => {
@@ -230,7 +305,7 @@ it("names each rule's indication in the list", async () => {
   const indicationOf = (antibiotic) =>
     within(within(table).getByText(antibiotic).closest("tr")).getAllByRole(
       "cell",
-    )[2].textContent;
+    )[3].textContent;
   expect({
     Ceftriaxone: indicationOf("Ceftriaxone"),
     Amikacin: indicationOf("Amikacin"),
@@ -515,6 +590,34 @@ it("limits a rule note to 1,000 characters and counts them", async () => {
   expect(within(dialog).getByText("0/1000")).toBeInTheDocument();
 });
 
+it("shows how an interpretation rule changed in its history", async () => {
+  getInterpretationRuleHistory.mockResolvedValue([
+    {
+      revision: 2,
+      changedAt: "2026-12-20T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before: '{"source":"EUCAST expected phenotypes","active":true}',
+      after: '{"source":"EUCAST expected phenotypes 2026","active":true}',
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", {
+    name: "Interpretation rules",
+  });
+  fireEvent.click(
+    within(table).getByRole("button", { name: "History Ampicillin" }),
+  );
+  expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
+  expect(getInterpretationRuleHistory).toHaveBeenCalledWith("i1");
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Version 2")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText(/EUCAST expected phenotypes 2026/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Active/)).not.toBeInTheDocument();
+});
+
 it("lists interpretation rules on the same page", async () => {
   show();
   const table = await screen.findByRole("table", {
@@ -526,6 +629,10 @@ it("lists interpretation rules on the same page", async () => {
   expect(
     within(table).getByText("EUCAST expected phenotypes"),
   ).toBeInTheDocument();
+  expect(
+    within(table).getByRole("columnheader", { name: "Version" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("3")).toBeInTheDocument();
 });
 
 it("adds an always resistant rule", async () => {

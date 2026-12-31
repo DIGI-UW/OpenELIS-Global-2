@@ -193,11 +193,7 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
                 return;
             MicroCase source = cases.getForUpdate(parent.getCaseId());
             membership.addSample(source.getId(), analysis.getSampleItem().getId(), actor);
-            var link = caseAnalyses.linkAnalysis(source, analysis, null);
-            link.setCaseRole(MicroCaseRole.DIRECT);
-            link.setCollectedInSets(false);
-            link.setPlacement("INITIAL");
-            links.update(link);
+            caseAnalyses.linkAnalysis(source, analysis, null, MicroCaseRole.DIRECT, false);
             return;
         }
         MicroCaseRoutingRule.requireCatalog(test);
@@ -210,11 +206,7 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
                 sites.resolve(sample.getSample(), sample.getCollectionLocationId(), test));
         membership.addSample(owner.getId(), sample.getId(), actor);
         receivedIsolates.receive(owner.getId(), sample, actor);
-        MicroCaseAnalysis link = caseAnalyses.linkAnalysis(owner, analysis, null);
-        link.setCaseRole(role(test));
-        link.setCollectedInSets(test.isCollectedInSets());
-        link.setPlacement("INITIAL");
-        links.update(link);
+        caseAnalyses.linkAnalysis(owner, analysis, null, role(test), test.isCollectedInSets());
     }
 
     @Override

@@ -66,6 +66,7 @@ public class MicroCaseAmendmentRestController extends MicrobiologyRestController
         form.reason = amendment.getReason();
         form.openedAt = amendment.getOpenedAt();
         form.openedBy = amendment.getOpenedBy();
+        form.openedByDisplay = amendmentService.userDisplay(amendment.getOpenedBy());
         form.closedAt = amendment.getClosedAt();
         form.closedBy = amendment.getClosedBy();
         form.closingReason = amendment.getClosingReason();

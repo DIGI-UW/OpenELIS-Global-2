@@ -1979,3 +1979,39 @@
     margin-bottom: var(--cds-spacing-03);
   }
 }
+
+// OGC-777: the trap a vector collection used, asked once per order.
+.trap-configuration-section {
+  .trap-configuration-help {
+    margin-bottom: 1rem;
+    font-size: var(--cds-body-compact-01-font-size, 0.875rem);
+    color: var(--cds-text-secondary);
+  }
+
+  .trap-configuration-grid {
+    padding-inline: 0;
+    row-gap: 1rem;
+  }
+
+  .cds--time-picker,
+  .cds--time-picker__input,
+  .cds--time-picker__input-field {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .trap-temperature {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+
+    .cds--form-item {
+      flex: 1;
+    }
+  }
+
+  .trap-temperature-unit {
+    margin-top: 2.125rem;
+    color: var(--cds-text-secondary);
+  }
+}

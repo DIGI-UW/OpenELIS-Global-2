@@ -58,7 +58,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
         if (live) setDestinations(data.rows);
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("microbiology.case.loadError");
       });
     return () => {
       live = false;
@@ -81,7 +81,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("microbiology.case.loadError");
       });
     return () => {
       live = false;
@@ -99,7 +99,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
         if (live) setRows(data);
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("microbiology.incoming.loadError");
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -172,7 +172,7 @@ export default function CaseIncomingWorkspace({ detail, service, onChanged }) {
       {error && !selected && (
         <InlineNotification
           kind="error"
-          title={t("microbiology.incoming.error")}
+          title={t(error === true ? "microbiology.incoming.error" : error)}
           hideCloseButton
         />
       )}

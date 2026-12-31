@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
@@ -289,6 +306,28 @@ describe("MVP microbiology case workspace", () => {
     );
     await screen.findByText("TB lab");
     expect(screen.queryByText("Culture lab")).toBeNull();
+  });
+  test("keeps Transfer case disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      renderPage(
+        <CaseViewShell
+          service={{ getCase: vi.fn().mockResolvedValue(shell) }}
+          caseId="case-1"
+        />,
+      );
+      await screen.findByText("Test Patient");
+      fireEvent.change(screen.getByLabelText("Destination lab unit"), {
+        target: { value: "11" },
+      });
+      expect(
+        screen.getByRole("button", { name: "Transfer case" }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
   });
   test("a completed transfer cannot overwrite a different case after navigation", async () => {
     let finish;
@@ -761,6 +800,7 @@ describe("case bar", () => {
         [],
         [],
         [],
+        null,
       ),
     );
     await waitFor(() => expect(service.getCase).toHaveBeenCalledTimes(2));

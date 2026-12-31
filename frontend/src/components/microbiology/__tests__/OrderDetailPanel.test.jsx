@@ -1,3 +1,10 @@
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 vi.mock("../../common/textMacro/TextMacroService", () => ({
   getTextMacros: vi.fn(() => Promise.resolve([])),
 }));
@@ -8,6 +15,8 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import OrderDetailPanel from "../OrderDetailPanel";
+import MicrobiologyService from "../MicrobiologyService";
+import { getFromOpenElisServer } from "../../utils/Utils";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -176,4 +185,31 @@ describe("OrderDetailPanel", () => {
       screen.queryByRole("button", { name: "Save order detail" }),
     ).not.toBeInTheDocument();
   });
+});
+it("says the patient origins could not be loaded instead of a save failure", async () => {
+  renderPanel({
+    service: {
+      getPatientOrigins: vi.fn().mockRejectedValue(new Error("offline")),
+    },
+  });
+  expect(
+    await screen.findByText("Unable to load microbiology case"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.case.contextSaveError"]),
+  ).toBeNull();
+});
+
+it("says the patient origins could not be loaded when the server gives no answer", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    renderPanel({ service: MicrobiologyService });
+    expect(
+      await screen.findByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });

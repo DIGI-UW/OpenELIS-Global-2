@@ -112,6 +112,13 @@ public class MicroCaseContextService {
     public record Requester(String name, String organization, String phone) {
     }
 
+    public List<String> requestingLocationIds(String sampleId) {
+        var order = samples.get(sampleId);
+        return java.util.stream.Stream.of(tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID, tableIds.REFERRING_ORG_TYPE_ID)
+                .map(type -> samples.getOrganizationRequester(order, type)).filter(Objects::nonNull)
+                .map(org.openelisglobal.organization.valueholder.Organization::getId).toList();
+    }
+
     public Requester requester(String sampleId) {
         var order = samples.get(sampleId);
         var person = samples.getPersonRequester(order, tableIds.REQUESTOR_CONTACT_REQUESTER_TYPE_ID);

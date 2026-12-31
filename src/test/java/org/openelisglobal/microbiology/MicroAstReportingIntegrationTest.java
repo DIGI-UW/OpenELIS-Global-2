@@ -11,7 +11,9 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroAstRunForm;
 import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
+import org.openelisglobal.microbiology.form.MicroBreakpointRuleAdminForm;
 import org.openelisglobal.microbiology.form.MicroCaseReadinessForm;
 import org.openelisglobal.microbiology.form.MicroDstForm;
 import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.AstNotPerformed;
@@ -36,6 +38,10 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     @Autowired
     private MicroAntibioticDAO antibiotics;
     @Autowired
+    private MicroBreakpointImportService breakpointImport;
+    @Autowired
+    private MicroBreakpointStandardDAO standards;
+    @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
     private MicroCaseTimelineService timeline;
@@ -51,6 +57,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     private MicroAstRunAntibioticDAO runAntibiotics;
     @Autowired
     private MicroReportingRuleService reportingRules;
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroReportingRuleDAO reportingRuleDAO;
     @Autowired
     private MicroAstResponseService astResponses;
     @Autowired
@@ -89,6 +97,8 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     private org.openelisglobal.organization.service.OrganizationService organizationService;
     @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
+    @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
     @Autowired
     private MicroAstWorkspaceService workspace;
     @Autowired
@@ -154,6 +164,32 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 fixtures.defaultUserId());
         isolate = isolate("ISO-1");
         em.flush();
+    }
+
+    @Test
+    public void theReportSaysWhichIndicationEachInterpretationsBreakpointIsFor() {
+        var rule = rules.getAll().stream().filter(r -> drugB.equals(r.getAntibioticId())).findFirst().orElseThrow();
+        rule.setSiteOfInfection("Intravenous");
+        rules.update(rule);
+        var run = start(isolate);
+        var entered = enter(run, "4");
+        var overridden = rules.get(readings.get(entered.get(0).getId()).orElseThrow().getBreakpointRuleId())
+                .orElseThrow();
+        overridden.setSiteOfInfection("Intravenous");
+        rules.update(overridden);
+        ast.overrideReading(entered.get(0).getId(), MicroAstInterpretation.RESISTANT, "Local SOP", validator);
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var report = reports.preview(c.getId());
+
+        var byAgent = report.isolates.get(0).susceptibilities().stream().collect(java.util.stream.Collectors.toMap(
+                org.openelisglobal.microbiology.form.MicroPatientReportForm.Susceptibility::antibioticId, s -> s));
+        assertEquals("Intravenous", byAgent.get(drugB).breakpointSiteOfInfection());
+        assertNull(byAgent.get(reference.antibiotic().getId()).breakpointSiteOfInfection());
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .anyMatch(row -> row.isGrid() && "Susceptible (Intravenous)".equals(row.getInterpretation())));
     }
 
     @Test
@@ -1219,6 +1255,185 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aReportingRuleForAWardAppliesToOrdersFromThatWardAndNotFromAnother() {
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupDepartment = tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID;
+        var department = organizationTypes.getOrganizationTypeByName("dept");
+        if (department == null) {
+            department = new org.openelisglobal.organization.valueholder.OrganizationType();
+            department.setName("dept");
+            department.setSysUserId(writer);
+            organizationTypes.insert(department);
+        }
+        tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = department.getId();
+        try {
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), department.getId());
+            var ward5 = ward("Ward 5 " + UUID.randomUUID(), department.getId());
+            var everywhere = reportingRule(reference.organism().getId(), null, List.of(), "ALWAYS");
+            var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+            form.locationIds = List.of(ward3.getId());
+            var onWard3 = reportingRules.save(form, writer);
+            em.flush();
+
+            var fromWard5 = orderedFrom(ward5);
+            var first = start(isolate);
+            enter(first, "4");
+            assertEquals(everywhere.getId(), agent(first, drugB).getReportRuleId());
+
+            sampleRequesters.delete(fromWard5);
+            orderedFrom(ward3);
+            var second = start(isolate("ISO-2"));
+            enter(second, "4");
+            assertEquals(onWard3.getId(), agent(second, drugB).getReportRuleId());
+            assertFalse(agent(second, drugB).isReported());
+        } finally {
+            tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = startupDepartment;
+        }
+    }
+
+    private <T> T withLocationTypes(java.util.function.BiFunction<String, String, T> body) {
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupSite = tableIds.REFERRING_ORG_TYPE_ID;
+        String startupDepartment = tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID;
+        tableIds.REFERRING_ORG_TYPE_ID = locationType("referring clinic");
+        tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = locationType("dept");
+        try {
+            return body.apply(tableIds.REFERRING_ORG_TYPE_ID, tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID);
+        } finally {
+            tableIds.REFERRING_ORG_TYPE_ID = startupSite;
+            tableIds.REFERRING_ORG_DEPARTMENT_TYPE_ID = startupDepartment;
+        }
+    }
+
+    private String locationType(String name) {
+        var type = organizationTypes.getOrganizationTypeByName(name);
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName(name);
+            type.setSysUserId(writer);
+            organizationTypes.insert(type);
+        }
+        return type.getId();
+    }
+
+    private MicroReportingRule ruleWithId(String id, List<String> sampleTypeIds, List<String> locationIds,
+            String behavior) {
+        var rule = new MicroReportingRule();
+        rule.setId(id);
+        rule.setAntibioticId(drugB);
+        rule.setOrganismId(reference.organism().getId());
+        rule.setReportBehavior(behavior);
+        rule.setSampleTypeIds(new java.util.HashSet<>(sampleTypeIds));
+        rule.setLocationIds(new java.util.HashSet<>(locationIds));
+        rule.setActive(true);
+        rule.setSysUserId(writer);
+        reportingRuleDAO.insert(rule);
+        em.flush();
+        return rule;
+    }
+
+    @Test
+    public void aSampleTypeRuleForAnyLocationBeatsAWardRuleForAnySampleType() {
+        withLocationTypes((siteType, departmentType) -> {
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), departmentType);
+            ruleWithId("00000000-0000-0000-0000-00000000a001", List.of(), List.of(ward3.getId()), "DONT_REPORT");
+            var forSample = ruleWithId("ffffffff-ffff-ffff-ffff-ffffffffa002", List.of(sampleTypeId), List.of(),
+                    "ALWAYS");
+            orderedFrom(ward3);
+            var run = start(isolate);
+            enter(run, "4");
+            assertEquals(forSample.getId(), agent(run, drugB).getReportRuleId());
+            return null;
+        });
+    }
+
+    @Test
+    public void aRuleForTheOrdersWardBeatsARuleForItsReferringSite() {
+        withLocationTypes((siteType, departmentType) -> {
+            var site = ward("Hospital A " + UUID.randomUUID(), siteType);
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), departmentType);
+            ruleWithId("00000000-0000-0000-0000-00000000b001", List.of(), List.of(site.getId()), "ALWAYS");
+            var forWard = ruleWithId("ffffffff-ffff-ffff-ffff-ffffffffb002", List.of(), List.of(ward3.getId()),
+                    "DONT_REPORT");
+            orderedFrom(site);
+            orderedFrom(ward3);
+            var run = start(isolate);
+            enter(run, "4");
+            assertEquals(forWard.getId(), agent(run, drugB).getReportRuleId());
+            return null;
+        });
+    }
+
+    @Test
+    public void aRuleThatWouldTieWithAnotherAtTheSameWardIsRefused() {
+        withLocationTypes((siteType, departmentType) -> {
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), departmentType);
+            var first = reportingRuleForm(reference.organism().getId(), null, List.of(), "ALWAYS");
+            first.locationIds = List.of(ward3.getId());
+            reportingRules.saveWithoutGroupConflict(first, writer);
+            em.flush();
+            var second = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+            second.locationIds = List.of(ward3.getId());
+            assertEquals("REPORTING_RULE_TIE", assertThrows(IllegalArgumentException.class,
+                    () -> reportingRules.saveWithoutGroupConflict(second, writer)).getMessage());
+            return null;
+        });
+    }
+
+    @Test
+    public void aRuleKeepsAWardThatWasDeactivatedWhenItIsEdited() {
+        withLocationTypes((siteType, departmentType) -> {
+            var ward3 = ward("Ward 3 " + UUID.randomUUID(), departmentType);
+            var form = reportingRuleForm(reference.organism().getId(), null, List.of(), "DONT_REPORT");
+            form.locationIds = List.of(ward3.getId());
+            var saved = reportingRules.save(form, writer);
+            em.flush();
+            var closed = organizationService.get(ward3.getId());
+            closed.setIsActive("N");
+            organizationService.update(closed);
+            em.flush();
+
+            var edit = reportingRules.getRules().stream().filter(r -> saved.getId().equals(r.id)).findFirst()
+                    .orElseThrow();
+            edit.reportBehavior = "ALWAYS";
+            reportingRules.save(edit, writer);
+            em.flush();
+
+            var after = reportingRules.getRules().stream().filter(r -> saved.getId().equals(r.id)).findFirst()
+                    .orElseThrow();
+            assertEquals(List.of(ward3.getId()), after.locationIds);
+            assertEquals(List.of(ward3.getOrganizationName()), after.locationNames);
+            return null;
+        });
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization ward(String name, String typeId) {
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName(name);
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        ward.setSysUserId(writer);
+        organizationService.insert(ward);
+        organizationService.linkOrganizationAndType(ward, typeId);
+        em.flush();
+        em.clear();
+        return ward;
+    }
+
+    private org.openelisglobal.requester.valueholder.SampleRequester orderedFrom(
+            org.openelisglobal.organization.valueholder.Organization ward) {
+        var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+        requester.setSampleId(Long.parseLong(c.getSampleId()));
+        requester.setRequesterId(ward.getId());
+        requester.setRequesterTypeId(
+                org.openelisglobal.common.services.TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+        requester.setSysUserId(writer);
+        sampleRequesters.insert(requester);
+        em.flush();
+        return requester;
+    }
+
+    @Test
     public void dontReportRuleLeavesTheDrugUntickedButKeepsItForWhonet() {
         var dontReport = reportingRule(reference.organism().getId(), null, List.of(), "DONT_REPORT");
         var run = start(isolate);
@@ -1572,6 +1787,46 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void anAlwaysResistantRuleStartsAtVersionOneAndEachChangeAddsAVersionToItsHistory() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        assertEquals(1, rule.getVersion());
+
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        interpretationRules.save(form, writer);
+        em.flush();
+
+        assertEquals(Integer.valueOf(2), interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id))
+                .findFirst().orElseThrow().version);
+        var history = interpretationRules.getHistory(rule.getId());
+        assertEquals(List.of(2, 1), history.stream().map(h -> h.revision).toList());
+        assertNull(history.get(1).before);
+        assertTrue(history.get(0).before.contains("EUCAST expected phenotypes\""));
+        assertTrue(history.get(0).after.contains("EUCAST expected phenotypes 2026"));
+    }
+
+    @Test
+    public void aReadingAnAlwaysResistantRuleForcesRecordsTheRuleVersion() {
+        var rule = alwaysResistant(reference.organism().getId(), null);
+        var form = interpretationRules.getRules().stream().filter(r -> rule.getId().equals(r.id)).findFirst()
+                .orElseThrow();
+        form.source = "EUCAST expected phenotypes 2026";
+        interpretationRules.save(form, writer);
+        em.flush();
+        var run = start(isolate);
+
+        var reading = readings.get(enter(run, "4").get(1).getId()).orElseThrow();
+
+        assertEquals(Integer.valueOf(2), reading.getOverrideRuleVersion());
+        assertTrue(reading.getOverrideReason(), reading.getOverrideReason().endsWith("(v2)"));
+        var event = ast.getOverrideHistoryForRun(run.getId()).stream().filter(e -> reading.getId().equals(e.readingId))
+                .findFirst().orElseThrow();
+        assertEquals(Integer.valueOf(2), event.ruleVersion);
+    }
+
+    @Test
     public void alwaysResistantRuleOverridesAMeasuredSusceptibleReadingAndBlocksReviewUntilChecked() {
         var rule = alwaysResistant(reference.organism().getId(), null);
         var run = start(isolate);
@@ -1612,6 +1867,30 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var reading = readings.get(entered.get(1).getId()).orElseThrow();
         assertNull(reading.getOverrideInterpretation());
         assertNull(reading.getOverrideRuleId());
+        assertNull(reading.getOverrideRuleVersion());
+    }
+
+    @Test
+    public void reapplyingRulesAfterTheOrganismChangedRevertsTheRuleOverrideNamingItsVersion() {
+        var escherichia = fixtures.createOrganism("Escherichia " + UUID.randomUUID(), "Enterobacterales",
+                reference.panel().getId());
+        alwaysResistant(reference.organism().getId(), null);
+        var run = start(isolate);
+        var reading = enter(run, "4").get(1);
+        var changed = isolates.get(isolate).orElseThrow();
+        changed.setOrganismId(escherichia.getId());
+        isolates.update(changed);
+        em.flush();
+
+        ast.reapplyRulesForIsolate(isolate, validator);
+        em.flush();
+        em.clear();
+
+        assertNull(readings.get(reading.getId()).orElseThrow().getOverrideRuleVersion());
+        var revert = ast.getOverrideHistoryForRun(run.getId()).stream()
+                .filter(e -> reading.getId().equals(e.readingId) && "REVERT".equals(e.action)).findFirst()
+                .orElseThrow();
+        assertEquals(Integer.valueOf(1), revert.ruleVersion);
     }
 
     @Test
@@ -1872,6 +2151,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
         assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleId());
+        assertNull(readings.get(entered.get(1).getId()).orElseThrow().getOverrideRuleVersion());
         ast.reviewRun(run.getId(), validator);
     }
 
@@ -1977,7 +2257,7 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         var expert = result.rows.stream().filter(r -> drugB.equals(r.antibioticId)).findFirst().orElseThrow();
         assertEquals("SUSCEPTIBLE", expert.measured);
         assertEquals("RESISTANT", expert.interpretation);
-        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R",
+        assertEquals("Expert rule: " + reference.organism().getDisplayName() + ", Second agent always R (v1)",
                 expert.expertRule);
         assertEquals(rule.getId(), expert.reportRuleId);
         assertTrue(expert.reported);
@@ -2269,6 +2549,111 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.clear();
         assertEquals(reference.panel().getName() + " v" + reference.panel().getVersionNumber(),
                 astResponses.toRunForm(runs.get(run.getId()).orElseThrow()).panelLabel);
+    }
+
+    @Test
+    public void aWhoCriticalConcentrationLoadedAsConfigurationReadsAtTheConcentrationTested() {
+        var run = ast.startRun(isolate, null, criticalConcentrationOfFive("WHO"), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), writer);
+
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("5"), writer)
+                        .getInterpretation());
+        assertEquals("RESISTANT",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                        .getInterpretation());
+    }
+
+    @Test
+    public void theSameCutOffLoadedAsClsiIsStillReadAtTheNextDilution() {
+        var run = ast.startRun(isolate, null, criticalConcentrationOfFive("CLSI"), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), writer);
+
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.getId(), reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                        .getInterpretation());
+    }
+
+    @Test
+    public void anMgitRunStartedFromTheWorkspaceReadsAtTheWhoCriticalConcentration() {
+        var run = startFromWorkspace("MGIT", criticalConcentrationOfFive("WHO"));
+
+        assertEquals("MGIT", run.technique);
+        assertEquals("SUSCEPTIBLE",
+                ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("5"), writer)
+                        .getInterpretation());
+        assertEquals("RESISTANT", ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("6"), writer)
+                .getInterpretation());
+    }
+
+    @Test
+    public void aProportionRunReadsAgainstTheCutOffSetForItsMethod() {
+        var lj = new MicroBreakpointRuleAdminForm();
+        lj.organismId = reference.organism().getId();
+        lj.antibioticId = reference.antibiotic().getId();
+        lj.method = "LJ";
+        lj.breakpointType = "MIC";
+        lj.susceptibleValue = new BigDecimal("1");
+        lj.resistantValue = new BigDecimal("1");
+        lj.resistantInclusive = false;
+        lj.units = "mg/L";
+        String ljRuleId = breakpointAdminService.saveRule(reference.standard().getId(), null, lj, writer).id;
+        var run = startFromWorkspace("LJ", reference.standard().getId());
+
+        var reading = ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("2"), writer);
+
+        assertEquals(ljRuleId, reading.getBreakpointRuleId());
+        assertEquals("RESISTANT", reading.getInterpretation());
+    }
+
+    private MicroAstRunForm startFromWorkspace(String technique, String standardId) {
+        var start = new MicroAstWorkspaceForm.Action();
+        start.isolateId = isolate;
+        start.action = "start";
+        start.technique = technique;
+        start.breakpointStandardId = standardId;
+        return workspace.act(c.getId(), start, writer, false).isolates.stream().flatMap(i -> i.runs().stream())
+                .filter(r -> technique.equals(r.technique)).findFirst().orElseThrow();
+    }
+
+    @Test
+    public void aCsvRowNamingATechniqueKeepsItAsTheRuleMethod() {
+        String standardId = standardFromCsv("WHO", "ETEST,,MIC,1,,,4,mg/L,true,",
+                "DISK_DIFFUSION,,ZONE,20,,,17,mm,true,30ug");
+
+        assertEquals(Set.of("ETEST", "DISK_DIFFUSION"), rules.getByStandardId(standardId).stream()
+                .map(MicroBreakpointRule::getMethod).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    public void anMgitRunReadsTheMgitCutOffLoadedBesideTheGeneralOne() {
+        String standardId = standardFromCsv("WHO", "MIC,,MIC,5,,,5,mg/L,false,", "MGIT,,MIC,1,,,1,mg/L,false,");
+        var run = startFromWorkspace("MGIT", standardId);
+
+        assertEquals("RESISTANT", ast.recordReading(run.id, reference.antibiotic().getId(), new BigDecimal("2"), writer)
+                .getInterpretation());
+    }
+
+    private String criticalConcentrationOfFive(String publisher) {
+        return standardFromCsv(publisher, "MIC,,MIC,5,,,5,mg/L,false,");
+    }
+
+    private String standardFromCsv(String publisher, String... methodRows) {
+        String version = "2024-" + UUID.randomUUID().toString().substring(0, 8);
+        String prefix = publisher + "," + version + "," + reference.organism().getDisplayName() + ","
+                + antibiotics.get(reference.antibiotic().getId()).orElseThrow().getWhonetCode() + ",";
+        StringBuilder csv = new StringBuilder("publisher,version,organism_or_group,antibiotic_whonet_code,method,"
+                + "specimen_type_id,breakpoint_type,susceptible_value,intermediate_lower_value,"
+                + "intermediate_upper_value,resistant_value,units,resistant_inclusive,disk_content\n");
+        for (String row : methodRows) {
+            csv.append(prefix).append(row).append('\n');
+        }
+        breakpointImport.applyConfiguration(csv.toString(), writer);
+        var standard = standards.findByAuthorityAndVersion(publisher, version).orElseThrow();
+        standard.setIsActive("Y");
+        standard.setLifecycleStatus("ACTIVE");
+        standards.update(standard);
+        return standard.getId();
     }
 
     private void cancel(MicroAstRun run) {

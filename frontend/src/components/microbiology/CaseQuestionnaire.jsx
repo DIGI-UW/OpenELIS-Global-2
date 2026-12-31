@@ -13,6 +13,7 @@ import {
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import { labDateTimeInput, labInputInstant } from "./MicrobiologyTime";
+import { useOnline } from "./OfflineNotice";
 
 const valueOf = (answer) =>
   Object.entries(answer || {}).find(([key]) => key.startsWith("value"))?.[1];
@@ -60,6 +61,7 @@ export default function CaseQuestionnaire({ detail, service, onSaved }) {
     [answers, setAnswers] = useState({}),
     [error, setError] = useState(false),
     [saving, setSaving] = useState(false);
+  const online = useOnline();
   useEffect(() => {
     let live = true;
     setData(null);
@@ -384,7 +386,10 @@ export default function CaseQuestionnaire({ detail, service, onSaved }) {
             )}
             {(data.questionnaire.item || []).map(renderItem)}
             {detail.canWrite && (
-              <Button disabled={saving || repeatedGroups} onClick={save}>
+              <Button
+                disabled={saving || repeatedGroups || !online}
+                onClick={save}
+              >
                 {t("microbiology.case.saveQuestions")}
               </Button>
             )}

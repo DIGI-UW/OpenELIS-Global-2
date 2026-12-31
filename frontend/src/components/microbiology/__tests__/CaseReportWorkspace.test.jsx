@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
@@ -67,7 +84,7 @@ const show = (
   };
   render(
     <UserSessionDetailsContext.Provider
-      value={{ userSessionDetails: { roles } }}
+      value={{ userSessionDetails: { roles, userId: "1" } }}
     >
       <IntlProvider locale="en" messages={messages}>
         <CaseReportWorkspace
@@ -159,6 +176,22 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[2]).toHaveTextContent("CLSI 2026Endocarditis");
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
+});
+it("names the site of infection an interpretation's breakpoint is for", async () => {
+  const data = report();
+  const [ampicillin] = data.isolates[0].susceptibilities;
+  data.isolates[0].susceptibilities = [
+    { ...ampicillin, breakpointSiteOfInfection: "Intravenous" },
+    { ...ampicillin, antibioticId: "b" },
+  ];
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(
+    within(rows[1]).getByText("Susceptible (Intravenous)"),
+  ).toBeInTheDocument();
+  expect(within(rows[2]).getByText("Susceptible")).toBeInTheDocument();
 });
 it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
   show(undefined, undefined, {
@@ -302,6 +335,7 @@ it("asks to confirm the exact waiting incoming results in the final release dial
       ["incoming-1"],
       [],
       [],
+      null,
     ),
   );
 });
@@ -436,6 +470,57 @@ it("offers no partial release before any result is validated", async () => {
   expect(
     await screen.findByRole("button", { name: t("partialRelease") }),
   ).toBeDisabled();
+});
+it("keeps the report result selection disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReportWorkspace
+          detail={{ id: "c1", canWrite: true, canValidate: true }}
+          service={{
+            getReport: vi.fn().mockResolvedValue(report()),
+            getReportVersions: vi.fn().mockResolvedValue([]),
+            getReadiness: vi
+              .fn()
+              .mockResolvedValue({ blockers: [], finalReleaseReady: false }),
+            getTests: vi.fn().mockResolvedValue([
+              {
+                analysisId: "t1",
+                testName: "Gram stain",
+                reportable: true,
+                selectedForReport: true,
+              },
+            ]),
+          }}
+        />
+      </IntlProvider>,
+    );
+    expect(await screen.findByLabelText("Gram stain")).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+it("says the report section could not be loaded instead of a save failure", async () => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReportWorkspace
+        detail={{ id: "c1", canWrite: true, canValidate: true }}
+        service={{
+          getReport: vi.fn().mockRejectedValue(new Error("offline")),
+          getReadiness: vi.fn().mockResolvedValue({ blockers: [] }),
+          getReportVersions: vi.fn().mockResolvedValue([]),
+          getTests: vi.fn().mockResolvedValue([]),
+        }}
+      />
+    </IntlProvider>,
+  );
+  expect(
+    await screen.findByText("Unable to load microbiology case"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(t("saveError"))).toBeNull();
 });
 it("names a susceptible-dose dependent result on the report", async () => {
   const data = report();

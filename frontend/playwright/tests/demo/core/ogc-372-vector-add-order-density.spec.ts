@@ -98,15 +98,15 @@ test.describe("OGC-372: Vector add-order → collection density", () => {
 
     await test.step("Enter Quantity in Pool + Traps + Nights (trap-effort)", async () => {
       await page.locator("#collectedVolume-0").fill(String(quantity));
-      await page.locator("#trapCount-0").fill(String(traps));
-      await page.locator("#trapNights-0").fill(String(nights));
+      await page.locator("#trap-count").fill(String(traps));
+      await page.locator("#trap-nights").fill(String(nights));
       // Confirm the values committed to the inputs before saving (guards against
       // a lost onChange dropping the trap-effort from the payload).
       await expect(page.locator("#collectedVolume-0")).toHaveValue(
         String(quantity),
       );
-      await expect(page.locator("#trapCount-0")).toHaveValue(String(traps));
-      await expect(page.locator("#trapNights-0")).toHaveValue(String(nights));
+      await expect(page.locator("#trap-count")).toHaveValue(String(traps));
+      await expect(page.locator("#trap-nights")).toHaveValue(String(nights));
       // A vector sample needs a test before the order can be saved (OGC-1060).
       await page.locator("#testSearch-0").fill("Malaria");
       await page.locator('label[for^="test-0-"]').first().click();

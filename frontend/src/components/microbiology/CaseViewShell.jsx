@@ -1,5 +1,6 @@
 import { labTimeZone } from "./MicrobiologyTime";
 import { useLabTimestamp } from "./MicrobiologyTime";
+import { useOnline } from "./OfflineNotice";
 import {
   MICROBIOLOGY_CASE_READY_MARK,
   markMicrobiologyReady,
@@ -61,6 +62,7 @@ export default function CaseViewShell({
 }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext) || {};
   const canCorrectSamples = hasRole(userSessionDetails, Roles.RECEPTION);
@@ -691,7 +693,7 @@ export default function CaseViewShell({
                           ))}
                         </Select>
                         <Button
-                          disabled={!destination || saving}
+                          disabled={!destination || saving || !online}
                           onClick={transfer}
                         >
                           {t("microbiology.case.transfer")}

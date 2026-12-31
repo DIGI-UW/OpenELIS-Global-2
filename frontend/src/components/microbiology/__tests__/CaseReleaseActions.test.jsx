@@ -1,10 +1,28 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseReleaseActions from "../CaseReleaseActions";
+import { executeSignature, isEsigEnabled } from "../../esignature/api";
 
 const newerAttempt =
   "1 agent has a newer validated attempt than the result on the report. Release anyway.";
@@ -90,6 +108,7 @@ it("asks to confirm release when validated AST results are not selected for repo
       [],
       [],
       [],
+      null,
     ),
   );
 });
@@ -135,6 +154,7 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
       [],
       ["r2"],
       [],
+      null,
     ),
   );
 });
@@ -158,6 +178,7 @@ it("warns about a newer attempt another session validated after the page loaded"
       [],
       ["r2"],
       [],
+      null,
     ),
   );
 });
@@ -201,6 +222,7 @@ it("asks again when another session validates a newer attempt while the dialog i
       [],
       ["r3"],
       [],
+      null,
     ),
   );
 });
@@ -277,6 +299,7 @@ it("offers the reason recorded at the last release", async () => {
       [],
       [],
       [previous],
+      null,
     ),
   );
 });
@@ -321,6 +344,7 @@ it("releases a significant isolate without AST once a complete reason is given",
           note: null,
         },
       ],
+      null,
     ),
   );
 });
@@ -413,6 +437,195 @@ it("needs both the newer-attempt confirmation and a reason before releasing, and
           note: null,
         },
       ],
+      null,
     ),
   );
+});
+
+const caseShell = { id: "c1", canValidate: true, sampleItemId: "55" };
+
+const renderSigned = (readiness) => {
+  isEsigEnabled.mockResolvedValue({ enabled: true });
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi.fn().mockResolvedValue(readiness),
+    releaseReport: vi.fn().mockResolvedValue({}),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={caseShell}
+        service={service}
+        readiness={readiness}
+      />
+    </IntlProvider>,
+  );
+  return service;
+};
+
+const releaseButton = () =>
+  screen.getByRole("button", {
+    name: messages["microbiology.m6.finalRelease"],
+  });
+
+const sign = async () => {
+  const password = await screen.findByLabelText("Password");
+  fireEvent.change(password, { target: { value: "adminADMIN!" } });
+  fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+};
+
+it("moves focus into the release dialog when it opens", async () => {
+  const readiness = { finalReleaseReady: true, blockers: [] };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={caseShell}
+        service={{
+          getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+          getReportVersions: vi.fn().mockResolvedValue([]),
+          getReadiness: vi.fn().mockResolvedValue(readiness),
+          releaseReport: vi.fn(),
+        }}
+        readiness={readiness}
+      />
+    </IntlProvider>,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  releaseButton().focus();
+  fireEvent.click(releaseButton());
+
+  const dialog = await screen.findByRole("dialog");
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement));
+});
+
+describe("with e-signatures on", () => {
+  afterEach(() =>
+    isEsigEnabled.mockReset().mockResolvedValue({ enabled: false }),
+  );
+
+  it("Release opens the sign dialog as the confirmation and releases with that signature", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+
+    fireEvent.click(releaseButton());
+    await screen.findByLabelText("Password");
+    expect(
+      screen.queryByText(messages["microbiology.release.final.confirmTitle"]),
+    ).not.toBeInTheDocument();
+    await sign();
+
+    await waitFor(() =>
+      expect(executeSignature).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recordType: "REPORT",
+          recordId: 55,
+          signatureMeaning: "VALIDATED_AND_RELEASED",
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "c1",
+        "final",
+        [],
+        [],
+        [],
+        9,
+      ),
+    );
+  });
+
+  it("closes the confirm dialog before the sign dialog opens when results need confirming", async () => {
+    const service = renderSigned({
+      finalReleaseReady: true,
+      blockers: [],
+      pendingIncomingIds: ["i1"],
+    });
+
+    fireEvent.click(releaseButton());
+    fireEvent.click(
+      await screen.findByLabelText(
+        messages["microbiology.incoming.confirmRelease"],
+      ),
+    );
+    const confirm = screen.getByRole("button", {
+      name: messages["microbiology.release.final.confirm"],
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+
+    await screen.findByLabelText("Password");
+    expect(
+      screen.queryByText(messages["microbiology.release.final.confirmTitle"]),
+    ).not.toBeInTheDocument();
+    await sign();
+    await waitFor(() =>
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "c1",
+        "final",
+        ["i1"],
+        [],
+        [],
+        9,
+      ),
+    );
+  });
+
+  it("asks to confirm a newer attempt another session validated after the page loaded", async () => {
+    isEsigEnabled.mockResolvedValue({ enabled: true });
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReleaseActions
+          detail={caseShell}
+          service={{
+            getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+            getReportVersions: vi.fn().mockResolvedValue([]),
+            getReadiness: vi.fn().mockResolvedValue(readyWithNewer(["r2"])),
+            releaseReport: vi.fn().mockResolvedValue({}),
+          }}
+          readiness={{ finalReleaseReady: true, blockers: [] }}
+        />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(releaseButton());
+
+    expect(await screen.findByLabelText(newerAttempt)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("names what blocks a signed release the server refused", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+    service.releaseReport.mockRejectedValue(
+      Object.assign(new Error("request failed"), {
+        response: {
+          status: 409,
+          error: "MICROBIOLOGY_RELEASE_BLOCKED",
+          message: "Final release is blocked",
+          blockers: ["CULTURE_OUTCOME_REQUIRED"],
+        },
+      }),
+    );
+
+    fireEvent.click(releaseButton());
+    await sign();
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.blocker.CULTURE_OUTCOME_REQUIRED"],
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("Escape closes only the sign dialog and returns focus to Release", async () => {
+    const service = renderSigned({ finalReleaseReady: true, blockers: [] });
+
+    fireEvent.click(releaseButton());
+    const password = await screen.findByLabelText("Password");
+    fireEvent.keyDown(password, { key: "Escape", code: "Escape" });
+
+    await waitFor(() => expect(releaseButton()).toHaveFocus());
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(service.releaseReport).not.toHaveBeenCalled();
+  });
 });

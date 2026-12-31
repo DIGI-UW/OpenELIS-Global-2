@@ -1004,7 +1004,7 @@ it("keeps Save off while the browser is offline", async () => {
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByText(
-        "Working offline; refresh when network returns.",
+        "You are offline. Changes can't be saved until the connection returns.",
       ),
     ).toBeInTheDocument();
     expect(
