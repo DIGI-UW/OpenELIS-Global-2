@@ -22,7 +22,7 @@ import org.openelisglobal.storage.fhir.StorageLocationFhirTransform;
 
 /**
  * StorageDevice entity - Storage equipment (freezers, refrigerators, cabinets)
- * Maps to FHIR Location resource with physicalType = "ve" (vehicle/equipment)
+ * Maps to FHIR Location resource with physicalType = "ca" (vehicle/equipment)
  */
 @Entity
 @Table(name = "STORAGE_DEVICE")
