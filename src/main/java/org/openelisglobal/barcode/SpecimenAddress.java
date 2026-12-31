@@ -3,6 +3,8 @@ package org.openelisglobal.barcode;
 import java.util.Optional;
 import java.util.function.Predicate;
 import org.apache.commons.lang3.StringUtils;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 
 /**
@@ -22,6 +24,19 @@ public final class SpecimenAddress {
     }
 
     private SpecimenAddress() {
+    }
+
+    /**
+     * Whether a string is exactly the accession number of an order. The sample
+     * lookup ignores whatever follows a dot, so without the comparison
+     * {@code labNo.1} would pass for an accession and {@code labNo.1.1} would be
+     * split at its last dot.
+     */
+    public static Predicate<String> accessionOf(SampleService sampleService) {
+        return accession -> {
+            Sample sample = sampleService.getSampleByAccessionNumber(accession);
+            return sample != null && accession.equals(sample.getAccessionNumber());
+        };
     }
 
     /**

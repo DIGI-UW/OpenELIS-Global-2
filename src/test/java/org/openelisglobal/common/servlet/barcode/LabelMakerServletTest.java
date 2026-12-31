@@ -74,10 +74,12 @@ public class LabelMakerServletTest {
         // branch.
         when(configurationProperties.getPropertyValue(any(Property.class))).thenReturn("false");
 
-        Sample sample = new Sample();
-        sample.setId("S-1");
-        sample.setAccessionNumber("ACC-1");
-        when(sampleService.getSampleByAccessionNumber(anyString())).thenReturn(sample);
+        when(sampleService.getSampleByAccessionNumber(anyString())).thenAnswer(invocation -> {
+            Sample found = new Sample();
+            found.setId("S-1");
+            found.setAccessionNumber(((String) invocation.getArgument(0)).split("\\.")[0]);
+            return found;
+        });
 
         previousMessages = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         MessageSource messages = mock(MessageSource.class);

@@ -164,7 +164,8 @@ public class BarcodeLabelMakerTest {
         Sample sample = new Sample();
         sample.setId("S-1");
         sample.setAccessionNumber("ACC-1");
-        when(sampleService.getSampleByAccessionNumber("ACC-1")).thenReturn(sample);
+        when(sampleService.getSampleByAccessionNumber(anyString())).thenAnswer(
+                invocation -> "ACC-1".equals(((String) invocation.getArgument(0)).split("\\.")[0]) ? sample : null);
         Patient patient = new Patient();
         patient.setId("P-123");
         when(sampleService.getPatient(sample)).thenReturn(patient);
@@ -550,6 +551,9 @@ public class BarcodeLabelMakerTest {
 
         assertEquals(List.of("ACC-1.1"), getQueuedLabels(itemLabel).stream().map(Label::getCode).toList());
         assertEquals(List.of("ACC-1.1.1"), getQueuedLabels(aliquotLabel).stream().map(Label::getCode).toList());
+        assertEquals("the sample lookup ignores what follows a dot, so the address is split at its first", aliquot,
+                ReflectionTestUtils.getField(getQueuedLabels(aliquotLabel).get(0), "sampleItem"));
+        assertEquals(tube, ReflectionTestUtils.getField(getQueuedLabels(itemLabel).get(0), "sampleItem"));
     }
 
     /**

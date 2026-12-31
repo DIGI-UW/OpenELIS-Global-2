@@ -8,6 +8,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.junit.Test;
+import org.openelisglobal.sample.service.SampleService;
+import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 
 /**
@@ -104,5 +106,25 @@ public class SpecimenAddressTest {
                         SpecimenAddress.addresses(other, parts));
             }
         }
+    }
+
+    /**
+     * The sample lookup ignores whatever follows a dot, as the real service does:
+     * only the exact accession number counts, so an aliquot's address splits at its
+     * first dot.
+     */
+    @Test
+    public void accessionOfAcceptsOnlyTheExactAccessionThoughTheLookupIgnoresTheSuffix() {
+        Sample sample = new Sample();
+        sample.setAccessionNumber("DEV0126000001");
+        SampleService sampleService = org.mockito.Mockito.mock(SampleService.class);
+        org.mockito.Mockito.when(sampleService.getSampleByAccessionNumber(org.mockito.ArgumentMatchers.anyString()))
+                .thenAnswer(
+                        invocation -> ((String) invocation.getArgument(0)).startsWith("DEV0126000001") ? sample : null);
+
+        assertTrue(SpecimenAddress.accessionOf(sampleService).test("DEV0126000001"));
+        assertFalse(SpecimenAddress.accessionOf(sampleService).test("DEV0126000001.1"));
+        assertEquals(Optional.of(new SpecimenAddress.Parts("DEV0126000001", "1.1")),
+                SpecimenAddress.split("DEV0126000001.1.1", SpecimenAddress.accessionOf(sampleService)));
     }
 }

@@ -190,13 +190,13 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         if (numberOfAliquots == 1) {
             message = String.format(
                     "Aliquot %s created successfully from parent %s. Parent remaining quantity updated to %s.",
-                    aliquotDTOs.get(0).getExternalId(), parent.getExternalId(), updatedParentRemaining);
+                    aliquotDTOs.get(0).getExternalId(), itemNumber(parent), updatedParentRemaining);
         } else {
             String aliquotIds = createdAliquots.stream().map(SampleItem::getExternalId)
                     .collect(Collectors.joining(", "));
             message = String.format(
                     "%d aliquots created successfully from parent %s (%s each): %s. Parent remaining quantity updated to %s.",
-                    numberOfAliquots, parent.getExternalId(), quantityPerAliquot, aliquotIds, updatedParentRemaining);
+                    numberOfAliquots, itemNumber(parent), quantityPerAliquot, aliquotIds, updatedParentRemaining);
         }
 
         return new CreateAliquotResponse(aliquotDTOs, updatedParentRemaining, quantityPerAliquot, message);

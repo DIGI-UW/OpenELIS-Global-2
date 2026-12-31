@@ -429,8 +429,7 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
             errors.reject("barcode.label.error.type.invalid", "barcode.label.error.type.invalid");
         }
         SampleService sampleService = SpringContext.getBean(SampleService.class);
-        boolean sampleExists = SpecimenAddress
-                .split(labNo, accession -> sampleService.getSampleByAccessionNumber(accession) != null).isPresent();
+        boolean sampleExists = SpecimenAddress.split(labNo, SpecimenAddress.accessionOf(sampleService)).isPresent();
         // Validate "labNo" (either labNo, labNo.itemNo)
         boolean validateAccessionNumber = ConfigurationProperties.getInstance()
                 .isPropertyValueEqual(Property.ACCESSION_NUMBER_VALIDATE, "true");

@@ -337,8 +337,7 @@ public class BarcodeLabelMaker {
             // individual specimen case
         } else if ("specimen".equals(type)) {
             int separatorIndex = labNo.lastIndexOf(".");
-            SpecimenAddress.Parts parts = SpecimenAddress
-                    .split(labNo, accession -> sampleService.getSampleByAccessionNumber(accession) != null)
+            SpecimenAddress.Parts parts = SpecimenAddress.split(labNo, SpecimenAddress.accessionOf(sampleService))
                     .orElse(new SpecimenAddress.Parts(separatorIndex >= 0 ? labNo.substring(0, separatorIndex) : labNo,
                             separatorIndex >= 0 ? labNo.substring(separatorIndex + 1) : null));
             labNo = parts.accession();
