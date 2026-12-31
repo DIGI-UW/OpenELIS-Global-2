@@ -215,6 +215,7 @@ const AmendmentHistoryPanel = ({
                   service={service}
                   readiness={readiness}
                   onBlocked={onCaseUpdated}
+                  focusCurrentStep={false}
                   onReleased={() =>
                     runAction(
                       () => Promise.resolve(),

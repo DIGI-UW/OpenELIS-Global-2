@@ -42,6 +42,7 @@ export default function CaseReleaseActions({
   readiness,
   onReleased,
   onBlocked = onReleased,
+  focusCurrentStep = true,
   partialReady,
 }) {
   const intl = useIntl();
@@ -173,7 +174,7 @@ export default function CaseReleaseActions({
       }
       await onReleased?.();
       setReleaseType(null);
-      if (type !== "preliminary")
+      if (type !== "preliminary" && focusCurrentStep)
         setTimeout(() => document.getElementById(CASE_CURRENT_STEP)?.focus());
     } catch (releaseError) {
       setError(releaseError);

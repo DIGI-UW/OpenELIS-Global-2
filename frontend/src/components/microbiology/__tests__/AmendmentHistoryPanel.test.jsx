@@ -32,6 +32,7 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import AmendmentHistoryPanel from "../AmendmentHistoryPanel";
 import MicrobiologyService from "../MicrobiologyService";
+import { CASE_CURRENT_STEP } from "../returnFocus";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import { executeSignature, isEsigEnabled } from "../../esignature/api";
 import messages from "../../../languages/en.json";
@@ -473,6 +474,7 @@ describe("AmendmentHistoryPanel", () => {
       .mockRejectedValueOnce(refusal("REPORTABLE_AST_RUN_REQUIRED"))
       .mockResolvedValueOnce({});
 
+    render(<p id={CASE_CURRENT_STEP} tabIndex={-1} />);
     renderPanel({
       finalReleaseState: "AMENDMENT_IN_PROGRESS",
       service,
@@ -489,6 +491,10 @@ describe("AmendmentHistoryPanel", () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     fireEvent.click(confirm);
     await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
+    expect(
+      await screen.findByText(messages["microbiology.amendment.released"]),
+    ).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByRole("heading", { name: "Amendments" })).toHaveFocus();
   });
 });
