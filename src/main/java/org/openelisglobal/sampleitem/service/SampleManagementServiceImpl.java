@@ -224,11 +224,6 @@ public class SampleManagementServiceImpl implements SampleManagementService {
     }
 
     /**
-     * An aliquot of the item numbered {@code {item number}.{sequence}}, of the
-     * item's sample, type, unit, collection date, status and sort order, holding
-     * the volume given (none when null).
-     */
-    /**
      * The number an item's aliquots are numbered from: its external ID when that is
      * {@code {accession}-{n}}, as order entry numbers a tube, and otherwise
      * {@code {accession}-{sortOrder}}, so an item saved without one (a resample, a
@@ -244,6 +239,11 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         return accession + "-" + item.getSortOrder();
     }
 
+    /**
+     * An aliquot of the item numbered {@code {item number}.{sequence}}, of the
+     * item's sample, type, unit, collection date, status and sort order, holding
+     * the volume given (none when null).
+     */
     private static SampleItem aliquotOf(SampleItem parent, int sequence, BigDecimal quantity, String sysUserId) {
         SampleItem aliquot = new SampleItem();
         aliquot.setSample(parent.getSample());

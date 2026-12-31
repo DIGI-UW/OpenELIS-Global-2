@@ -440,13 +440,13 @@ public class OrderSearchRestController extends BaseRestController {
                 } else if (cancelled) {
                     continue;
                 } else {
-                    List<SampleItem> sampleItems = orderItems(sample);
+                    List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
                     if (HAS_REFERRED_FILTER.equals(status)) {
                         if (!hasReferral(sampleItems)) {
                             continue;
                         }
-                    } else if (!stepState(sample, sampleItems, workflowBySample.get(sample.getId())).status()
-                            .equals(status)) {
+                    } else if (!stepState(sample, orderItems(sampleItems), workflowBySample.get(sample.getId()))
+                            .status().equals(status)) {
                         continue;
                     }
                 }
@@ -589,20 +589,21 @@ public class OrderSearchRestController extends BaseRestController {
     }
 
     /**
-     * The order's own items: the tubes ordered and collected, and microbiology
-     * isolates. An aliquot taken from a tube later, on Sample Management or for a
-     * run's duplicate, is worked there and not on the order's steps, so it neither
-     * shows as one more tube of the order nor holds a step up for having no tests.
+     * The items the order's steps work on: the tubes ordered and collected, and
+     * microbiology isolates. An aliquot taken from a tube later, on Sample
+     * Management or for a run's duplicate, is worked there, so it neither shows as
+     * one more tube on the order's steps nor holds a step up for having no tests. A
+     * test added to an aliquot still counts wherever the order's tests and
+     * referrals are counted, which reads every item.
      */
-    private List<SampleItem> orderItems(Sample sample) {
-        return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream()
-                .filter(item -> !SpecimenAddress.isAliquot(item)).collect(Collectors.toList());
+    static List<SampleItem> orderItems(List<SampleItem> sampleItems) {
+        return sampleItems.stream().filter(item -> !SpecimenAddress.isAliquot(item)).collect(Collectors.toList());
     }
 
     /** One dashboard row, built only for the samples on the page shown. */
     private Map<String, Object> orderRow(Sample sample, String sampleWorkflowType) {
-        List<SampleItem> sampleItems = orderItems(sample);
-        StepState steps = stepState(sample, sampleItems, sampleWorkflowType);
+        List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+        StepState steps = stepState(sample, orderItems(sampleItems), sampleWorkflowType);
 
         Map<String, Object> orderData = new HashMap<>();
         orderData.put("id", sample.getId());
@@ -764,7 +765,7 @@ public class OrderSearchRestController extends BaseRestController {
             }
 
             // Get sample items
-            List<SampleItem> sampleItems = orderItems(sample);
+            List<SampleItem> sampleItems = orderItems(sampleItemService.getSampleItemsBySampleId(sample.getId()));
             List<Map<String, Object>> samplesData = new ArrayList<>();
 
             // Map sample_item.id -> index in samplesData so we can resolve

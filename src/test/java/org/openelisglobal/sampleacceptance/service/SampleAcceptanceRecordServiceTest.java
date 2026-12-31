@@ -20,6 +20,7 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
 import org.openelisglobal.sampleitem.service.SampleItemService;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.Rollback;
@@ -51,6 +52,9 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     @Autowired
     private SampleItemService sampleItemService;
+
+    @Autowired
+    private SampleManagementService sampleManagementService;
 
     @Before
     public void setup() throws Exception {
@@ -177,6 +181,30 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
         assertEquals(Set.of("2001", "2005"), ids);
         assertTrue("each evaluation resolves the parent order's domain",
                 evals.stream().allMatch(e -> "CLINICAL".equals(e.getDomain())));
+    }
+
+    /**
+     * OGC-1200: an aliquot taken from an accepted tube in the laboratory was never
+     * received, so the order's acceptance neither lists it nor waits on it. Under
+     * MANDATORY the order passes once its received specimens are accepted, though
+     * the aliquot on its own has no record.
+     */
+    @Test
+    public void anAliquotTakenFromATubeIsNotOneMoreSpecimenToAccept() {
+        ConfigurationProperties.getInstance()
+                .setPropertyValue(Property.SAMPLE_ACCEPTANCE_CHECKLIST_ENFORCEMENT_CLINICAL, "MANDATORY");
+        for (String tube : List.of(CLINICAL_ITEM, "2005")) {
+            service.recordAssessment(tube, answers(answer("containerIntact", "PASS", null),
+                    answer("labelLegible", "PASS", null), answer("volumeAdequate", "PASS", null)), 1);
+        }
+        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, null, "1");
+
+        Set<String> listed = service.evaluateOrder("1001").stream().map(SampleAcceptanceEvaluation::getSampleItemId)
+                .collect(Collectors.toSet());
+
+        assertTrue("fixture sanity: the aliquot alone has no record", service.evaluate(aliquot.getId()).isBlocked());
+        assertEquals(Set.of(CLINICAL_ITEM, "2005"), listed);
+        service.enforceAcceptanceGateForOrder("1001");
     }
 
     // ---- FR-08 enforcement (blocked computation + the server-side gate)

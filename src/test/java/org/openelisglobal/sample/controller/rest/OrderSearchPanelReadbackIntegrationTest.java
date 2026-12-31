@@ -2,6 +2,7 @@ package org.openelisglobal.sample.controller.rest;
 
 import static org.junit.Assert.assertEquals;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -11,9 +12,13 @@ import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.SampleAddService;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
+import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.panel.service.PanelService;
 import org.openelisglobal.panel.valueholder.Panel;
@@ -26,6 +31,7 @@ import org.openelisglobal.sample.form.SamplePatientEntryForm;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.sampleitem.form.AddTestsForm;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
@@ -72,6 +78,9 @@ public class OrderSearchPanelReadbackIntegrationTest extends BaseWebContextSensi
 
     @Autowired
     private SampleManagementService sampleManagementService;
+
+    @Autowired
+    private AnalysisService analysisService;
 
     private String userId;
     private Patient patient;
@@ -138,6 +147,54 @@ public class OrderSearchPanelReadbackIntegrationTest extends BaseWebContextSensi
 
         assertEquals(tube.getId(), only.get("sampleItemId"));
         assertEquals(sample.getAccessionNumber() + "." + tube.getSortOrder(), only.get("labelCode"));
+    }
+
+    /**
+     * OGC-1200: a test added to an aliquot on Sample Management and referred out
+     * still counts on the order's dashboard row and under "Has referred", though
+     * the aliquot is not one of the samples on the order's steps.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anAliquotsReferredTestCountsOnTheOrdersDashboardRow() {
+        org.openelisglobal.test.valueholder.Test test = catalogTest();
+        Sample sample = newSample();
+        persist(sample, samplesXml(sampleXml(test, "")));
+        SampleItem tube = sampleItemService.getSampleItemsBySampleId(sample.getId()).get(0);
+        tube.setQuantity(2.0);
+        tube.setSysUserId(userId);
+        sampleItemService.update(tube);
+        SampleItem aliquot = sampleManagementService.createQcAliquot(tube.getId(), new BigDecimal("0.5"), userId);
+        sampleManagementService
+                .addTestsToSamples(new AddTestsForm(List.of(aliquot.getId()), List.of(catalogTest().getId())), userId);
+        Analysis aliquotTest = analysisService.getAnalysesBySampleItem(aliquot).get(0);
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_name, referral_type_id,"
+                + " status, referral_request_date, canceled, lastupdated) VALUES (nextval('clinlims.referral_seq'),"
+                + " CAST(? AS numeric), 'Reference laboratory', (SELECT min(id) FROM clinlims.referral_type),"
+                + " 'SENT', now(), false, now())", aliquotTest.getId());
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) dashboard(sample.getAccessionNumber(), null)
+                .get("orders");
+        List<Map<String, Object>> referred = (List<Map<String, Object>>) dashboard(sample.getAccessionNumber(),
+                "has_referred").get("orders");
+
+        assertEquals(1, rows.size());
+        Map<String, Object> summary = (Map<String, Object>) rows.get(0).get("referralSummary");
+        assertEquals(1, summary.get("referredTests"));
+        assertEquals(2, summary.get("totalTests"));
+        assertEquals(1, referred.size());
+        assertEquals(sample.getAccessionNumber(), referred.get(0).get("labNumber"));
+    }
+
+    private Map<String, Object> dashboard(String search, String status) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        UserSessionData userSessionData = new UserSessionData();
+        userSessionData.setSytemUserId(Integer.parseInt(userId));
+        request.getSession().setAttribute(IActionConstants.USER_SESSION_DATA, userSessionData);
+        ResponseEntity<Map<String, Object>> response = orderSearchRestController.getDashboard(null, search, status,
+                null, false, null, null, null, request);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        return response.getBody();
     }
 
     private Map<String, Object> search(String labNumber) {
