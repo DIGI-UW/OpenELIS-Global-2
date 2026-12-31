@@ -19,6 +19,7 @@ import org.openelisglobal.analyzer.valueholder.AnalyzerMappingState;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMappingTest;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMappingTestPK;
 import org.openelisglobal.audittrail.dao.AuditTrailService;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testresult.service.TestResultService;
@@ -79,7 +80,7 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         validateDraft(draft);
         Optional<AnalyzerMapping> latest = mappingDAO.findLatestByAnalyzerId(analyzer.getId());
         return persistRevision(analyzer, latest.orElse(null), latest.map(m -> m.getRevisionNumber() + 1).orElse(1),
-                profile.profileId(), profile.revision(), profile.revisionFingerprint(),
+                profile.profileId(), profile.revision(), profile.revisionFingerprint(), modelOf(profile.model()),
                 AnalyzerMappingDefinition.from(profile).toJson(), draft, effectiveActor);
     }
 
@@ -97,8 +98,8 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
             return load(current);
         }
         return persistRevision(analyzer, current, current.getRevisionNumber() + 1, current.getProfileId(),
-                current.getProfileRevision(), current.getProfileFingerprint(), current.getSourceDefinitionJson(), draft,
-                effectiveActor);
+                current.getProfileRevision(), current.getProfileFingerprint(), current.getModel(),
+                current.getSourceDefinitionJson(), draft, effectiveActor);
     }
 
     @Override
@@ -122,8 +123,8 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         }
         draft.requireComponentTargets(profile);
         return persistRevision(analyzer, current, current.getRevisionNumber() + 1, profile.profileId(),
-                profile.revision(), profile.revisionFingerprint(), AnalyzerMappingDefinition.from(profile).toJson(),
-                draft, effectiveActor);
+                profile.revision(), profile.revisionFingerprint(), modelOf(profile.model()),
+                AnalyzerMappingDefinition.from(profile).toJson(), draft, effectiveActor);
     }
 
     @Override
@@ -138,9 +139,43 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         return mappingDAO.get(requireText(mappingId, "mapping ID")).map(this::load);
     }
 
+    @Override
+    @Transactional
+    public void readMissingModel(String mappingId) {
+        AnalyzerMapping mapping = mappingDAO.get(requireText(mappingId, "mapping ID"))
+                .orElseThrow(() -> new IllegalArgumentException("Mapping not found: " + mappingId));
+        if (mapping.getModel() != null) {
+            return;
+        }
+        BridgeProfileCatalog.ProfileRevision revision;
+        try {
+            revision = catalogOf(mapping.getAnalyzer().getBridgeId()).getProfile(mapping.getProfileId(),
+                    mapping.getProfileRevision());
+        } catch (BridgeProfileCatalogException unavailable) {
+            LogEvent.logWarn(getClass().getSimpleName(), "readMissingModel",
+                    profileLabel(mapping.getProfileId(), mapping.getProfileRevision()) + " could not be read: "
+                            + unavailable.getMessage());
+            return;
+        }
+        mapping.setModel(modelOf(BridgeAnalyzerProfile.from(revision.profile()).model()));
+        mappingDAO.update(mapping);
+    }
+
+    /**
+     * What is kept of a profile's model. Empty means that the profile names none.
+     */
+    private static String modelOf(String profileModel) {
+        String model = profileModel == null ? "" : profileModel.trim();
+        return model.substring(0, Math.min(model.length(), AnalyzerMapping.MODEL_MAX_LENGTH));
+    }
+
+    private BridgeProfileCatalogService catalogOf(String bridgeId) {
+        return bridgeId == null ? profileCatalogService : profileCatalogService.remote(bridgeId);
+    }
+
     private BridgeAnalyzerProfile findProfile(String bridgeId, String profileId, int profileRevision) {
-        return (bridgeId == null ? profileCatalogService : profileCatalogService.remote(bridgeId)).getCatalog()
-                .profiles().stream().map(revision -> BridgeAnalyzerProfile.from(revision.profile()))
+        return catalogOf(bridgeId).getCatalog().profiles().stream()
+                .map(revision -> BridgeAnalyzerProfile.from(revision.profile()))
                 .filter(profile -> profileId.equals(profile.profileId()) && profileRevision == profile.revision())
                 .findFirst().orElseThrow(() -> new IllegalArgumentException(
                         profileLabel(profileId, profileRevision) + " was not found"));
@@ -156,7 +191,7 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
     }
 
     private AnalyzerMappingSnapshot persistRevision(Analyzer analyzer, AnalyzerMapping supersedes, int revisionNumber,
-            String profileId, int profileRevision, String profileFingerprint, String sourceDefinitionJson,
+            String profileId, int profileRevision, String profileFingerprint, String model, String sourceDefinitionJson,
             AnalyzerMappingDraft draft, String actor) {
         AnalyzerMapping mapping = new AnalyzerMapping();
         mapping.setAnalyzer(analyzer);
@@ -164,6 +199,7 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         mapping.setProfileId(profileId);
         mapping.setProfileRevision(profileRevision);
         mapping.setProfileFingerprint(profileFingerprint);
+        mapping.setModel(model);
         mapping.setSourceDefinitionJson(sourceDefinitionJson);
         mapping.setMappingFingerprint(AnalyzerMappingFingerprint.calculate(draft));
         mapping.setSupersedes(supersedes);

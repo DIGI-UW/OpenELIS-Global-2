@@ -34,4 +34,10 @@ public interface AnalyzerMappingService {
     Optional<AnalyzerMappingSnapshot> findLatestByAnalyzerId(String analyzerId);
 
     Optional<AnalyzerMappingSnapshot> findById(String mappingId);
+
+    /**
+     * Reads the model from the Bridge for a mapping saved before OpenELIS kept it.
+     * When the Bridge cannot tell, the mapping stays as it is.
+     */
+    void readMissingModel(String mappingId);
 }

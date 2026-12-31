@@ -17,6 +17,8 @@ public class TestMethod extends EnumValueItemImpl {
 
     /** Added to the test by a user. */
     public static final String SOURCE_USER_ADDED = "USER_ADDED";
+    /** Added because the mapping of {@link #analyzerId} covers the test. */
+    public static final String SOURCE_ANALYZER_AUTO = "ANALYZER_AUTO";
 
     @Id
     @Column(name = "id", length = 36)
@@ -41,6 +43,11 @@ public class TestMethod extends EnumValueItemImpl {
 
     @Column(name = "source", nullable = false, length = 20)
     private String source = SOURCE_USER_ADDED;
+
+    /** One analyzer that covers the test; only on an ANALYZER_AUTO link. */
+    @Column(name = "analyzer_id", precision = 10, scale = 0)
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String analyzerId;
 
     public TestMethod() {
         super();
@@ -112,5 +119,13 @@ public class TestMethod extends EnumValueItemImpl {
 
     public void setSource(String source) {
         this.source = source;
+    }
+
+    public String getAnalyzerId() {
+        return analyzerId;
+    }
+
+    public void setAnalyzerId(String analyzerId) {
+        this.analyzerId = analyzerId;
     }
 }

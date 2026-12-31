@@ -31,6 +31,8 @@ public class AnalyzerMapping extends BaseObject<String> {
 
     private static final long serialVersionUID = 1L;
 
+    public static final int MODEL_MAX_LENGTH = 255;
+
     @Id
     @Column(name = "id", precision = 10, scale = 0)
     @GeneratedValue(generator = "analyzer_mapping_seq_gen")
@@ -71,6 +73,13 @@ public class AnalyzerMapping extends BaseObject<String> {
     public void setSourceDefinitionJson(String value) {
         sourceDefinitionJson = value;
     }
+
+    /**
+     * The model in the profile: null when it was never read, which is so on
+     * mappings older than this column, and empty when the profile names none.
+     */
+    @Column(name = "model", length = MODEL_MAX_LENGTH)
+    private String model;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "supersedes_mapping_id", updatable = false)
@@ -149,6 +158,14 @@ public class AnalyzerMapping extends BaseObject<String> {
 
     public void setMappingFingerprint(String mappingFingerprint) {
         this.mappingFingerprint = mappingFingerprint;
+    }
+
+    public String getModel() {
+        return model;
+    }
+
+    public void setModel(String model) {
+        this.model = model;
     }
 
     public AnalyzerMapping getSupersedes() {

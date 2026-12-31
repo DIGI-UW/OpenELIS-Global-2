@@ -111,6 +111,77 @@ public class AnalyzerMappingServiceTest {
     }
 
     @Test
+    public void aNewMappingKeepsTheProfilesModelAndTellsAProfileWithoutOneApart() throws Exception {
+        when(mappingDAO.findLatestByAnalyzerId("7")).thenReturn(Optional.empty());
+
+        when(profileCatalogService.getCatalog()).thenReturn(catalogWithModel("  GeneXpert "));
+        assertEquals("GeneXpert", assignedModel());
+
+        when(profileCatalogService.getCatalog()).thenReturn(catalogWithModel("X".repeat(300)));
+        assertEquals("X".repeat(255), assignedModel());
+
+        when(profileCatalogService.getCatalog()).thenReturn(catalog("ACTIVE"));
+        assertEquals("", assignedModel());
+    }
+
+    private String assignedModel() {
+        return service.assignProfile(analyzer("7"), PROFILE_ID, PROFILE_REVISION, "17").mapping().getModel();
+    }
+
+    @Test
+    public void anEditedMappingKeepsTheModelAndAnAdoptedOneTakesTheNewerProfiles() throws Exception {
+        AnalyzerMapping current = mapping("7", 1);
+        current.setModel("GeneXpert");
+        when(mappingDAO.findLatestByAnalyzerId("7")).thenReturn(Optional.of(current));
+        AnalyzerMappingDraft draft = new AnalyzerMappingDraft(
+                List.of(test("WBC", AnalyzerMappingState.UNRESOLVED, null)), List.of());
+
+        assertEquals("GeneXpert", service.appendRevision(analyzer("7"), draft, "17").mapping().getModel());
+
+        current.setProfileRevision(PROFILE_REVISION - 1);
+        when(profileCatalogService.getCatalog()).thenReturn(catalogWithModel("GeneXpert Infinity"));
+        assertEquals("GeneXpert Infinity",
+                service.adoptRevision(analyzer("7"), PROFILE_REVISION, draft, "17").mapping().getModel());
+    }
+
+    @Test
+    public void aMappingOlderThanTheModelColumnReadsItFromTheAnalyzersOwnBridge() throws Exception {
+        AnalyzerMapping old = mapping("7", 1);
+        old.getAnalyzer().setBridgeId("lab-2");
+        when(mappingDAO.get("61")).thenReturn(Optional.of(old));
+        BridgeProfileCatalogService remote = mock(BridgeProfileCatalogService.class);
+        when(profileCatalogService.remote("lab-2")).thenReturn(remote);
+        when(remote.getProfile(PROFILE_ID, PROFILE_REVISION))
+                .thenReturn(catalogWithModel("GeneXpert").profiles().get(0));
+
+        service.readMissingModel("61");
+
+        assertEquals("GeneXpert", old.getModel());
+        verify(mappingDAO).update(old);
+        service.readMissingModel("61");
+        verify(remote).getProfile(PROFILE_ID, PROFILE_REVISION);
+    }
+
+    @Test
+    public void aBridgeThatCannotTellTheModelLeavesTheMappingAsItIs() {
+        AnalyzerMapping old = mapping("7", 1);
+        when(mappingDAO.get("61")).thenReturn(Optional.of(old));
+        when(profileCatalogService.getProfile(PROFILE_ID, PROFILE_REVISION))
+                .thenThrow(new BridgeProfileCatalogException("HTTP 404"));
+
+        service.readMissingModel("61");
+
+        org.junit.Assert.assertNull(old.getModel());
+        verify(mappingDAO, never()).update(any());
+    }
+
+    private BridgeProfileCatalog catalogWithModel(String model) throws Exception {
+        BridgeProfileCatalog catalog = catalog("ACTIVE");
+        ((com.fasterxml.jackson.databind.node.ObjectNode) catalog.profiles().get(0).profile()).put("model", model);
+        return catalog;
+    }
+
+    @Test
     public void assignProfileRefusesAProfileThatIsNotActiveOrNotInTheCatalog() throws Exception {
         when(profileCatalogService.getCatalog()).thenReturn(catalog("INACTIVE"));
 
