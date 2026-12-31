@@ -273,10 +273,14 @@ describe("Dictionary menu deactivate gate", () => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/DictionaryMenu")) return callback(menuList);
       if (url.startsWith("/rest/SearchDictionaryMenu")) {
+        const searchString = new URL(url, "http://localhost").searchParams.get(
+          "searchString",
+        );
         return callback({
-          menuList: url.includes("searchString=Entry B")
-            ? [entry(2, "Entry B")]
-            : menuList.menuList,
+          menuList:
+            searchString === "Entry B"
+              ? [entry(2, "Entry B")]
+              : menuList.menuList,
         });
       }
       if (url === "/rest/dictionary-categories") return callback([]);
