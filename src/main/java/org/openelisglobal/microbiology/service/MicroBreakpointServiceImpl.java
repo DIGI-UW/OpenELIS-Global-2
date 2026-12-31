@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -158,8 +159,23 @@ public class MicroBreakpointServiceImpl implements MicroBreakpointService {
                         || has(rule, meningitis, endocarditis))
                 .min(Comparator.comparingInt((MicroBreakpointRule rule) -> urine && urinary(rule) ? 0 : 1)
                         .thenComparingInt(rule -> has(rule, meningitis, endocarditis) ? 0 : 1)
-                        .thenComparingInt(rule -> site(rule.getSiteOfInfection())))
+                        .thenComparingInt(rule -> site(rule.getSiteOfInfection()))
+                        .thenComparing(MicroBreakpointRule::getSiteOfInfection,
+                                Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(strictestFirst(breakpointType)))
                 .orElse(null);
+    }
+
+    private static Comparator<MicroBreakpointRule> strictestFirst(String breakpointType) {
+        Comparator<BigDecimal> byValue = "ZONE".equals(breakpointType) ? Comparator.reverseOrder()
+                : Comparator.naturalOrder();
+        Comparator<BigDecimal> strictest = Comparator.nullsFirst(byValue);
+        return Comparator.comparing(MicroBreakpointRule::getSusceptibleValue, strictest)
+                .thenComparing(MicroBreakpointRule::getResistantValue, strictest)
+                .thenComparing(MicroBreakpointRule::getIntermediateLowerValue, strictest)
+                .thenComparing(MicroBreakpointRule::getIntermediateUpperValue, strictest)
+                .thenComparing(MicroBreakpointRule::getSddLowerValue, strictest)
+                .thenComparing(MicroBreakpointRule::getSddUpperValue, strictest);
     }
 
     // WHONET specimen codes, set on the sample type.
