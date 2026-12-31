@@ -787,6 +787,26 @@ public class CalculatedResultTargetIntegrationTest extends BaseWebContextSensiti
         assertEquals("a later run keeps the same age", 71.0, calculatedGlucose(), 0.0);
     }
 
+    /**
+     * OGC-1821: reading a calculation's operations sorted the stored list, which
+     * marked every active calculation as changed on each result save; the rule page
+     * then refused its next save as changed by someone else.
+     */
+    @Test
+    public void savingAResultLeavesTheCalculationUnchanged() {
+        calculation(GLUCOSE_TEST, null, "*", "2");
+        Integer id = calculations.get(0);
+        jdbc.update("UPDATE clinlims.calculation SET last_updated = TIMESTAMP '2026-01-01 00:00:00' WHERE id = ?", id);
+
+        runCalculations();
+
+        assertEquals("the calculation's version is not rewritten", Boolean.TRUE,
+                jdbc.queryForObject(
+                        "SELECT last_updated = TIMESTAMP '2026-01-01 00:00:00' FROM clinlims.calculation WHERE id = ?",
+                        Boolean.class, id));
+        assertEquals("the value is still written", 24.0, calculatedGlucose(), 0.0);
+    }
+
     @Test
     public void patientAgeIsTheAgeWhenTheOrderWasReceivedWithoutACollectionDate() {
         bornOn("1966-03-03");
