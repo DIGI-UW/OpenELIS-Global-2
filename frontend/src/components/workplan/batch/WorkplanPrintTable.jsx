@@ -12,6 +12,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import config from "../../../config.json";
 import { ConfigurationContext } from "../../layout/Layout";
 import { convertAlphaNumLabNumForDisplay } from "../../utils/Utils";
+import EQABadge from "../../eqa/EQABadge";
 
 export const NONCONFORMING_ICON = `${config.serverBaseUrl}/images/nonconforming.gif`;
 
@@ -171,6 +172,7 @@ export default function WorkplanPrintTable({
               </TableCell>
               <TableCell className={NO_WRAP}>
                 {convertAlphaNumLabNumForDisplay(row.accessionNumber)}
+                {row.eqaSample && <EQABadge priority={row.eqaPriority} />}
               </TableCell>
               <TableCell>
                 {settings.subjectNumber ? row.subjectNumber : row.patientName}

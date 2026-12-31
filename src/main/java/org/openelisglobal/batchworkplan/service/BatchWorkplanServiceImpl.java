@@ -766,7 +766,11 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
 
     /** "lab number test" for each analysis, as a person finds them on screen. */
     private String labNumbersAndTests(List<String> analysisIds) {
-        return analysisService.getAnalysesByIdsWithDetails(analysisIds).stream().map(analysis -> {
+        return describe(analysisService.getAnalysesByIdsWithDetails(analysisIds));
+    }
+
+    private static String describe(List<Analysis> analyses) {
+        return analyses.stream().map(analysis -> {
             String labNumber = analysis.getSampleItem() != null && analysis.getSampleItem().getSample() != null
                     ? analysis.getSampleItem().getSample().getAccessionNumber()
                     : "?";
@@ -919,8 +923,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
 
     /**
      * The subset of these analyses whose test falls in a lab unit the user holds
-     * the Results role for. Same helper the Results worklist and the four legacy
-     * workplan screens use, so all five scope identically.
+     * the Results role for. Same helper the Results worklist uses, so both scope
+     * identically.
      */
     private List<Analysis> inUserLabUnits(List<Analysis> analyses, String sysUserId) {
         if (analyses.isEmpty()) {
@@ -929,12 +933,24 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         return userService.filterAnalysesByLabUnitRoles(sysUserId, analyses, Constants.ROLE_RESULTS);
     }
 
+    /**
+     * Every analysis must still be pending, and none may be referred to a reference
+     * laboratory: that test is the other laboratory's work, so Pending Tests never
+     * offers it and a crafted request cannot batch it (OGC-1423).
+     */
     private void validatePending(List<Analysis> analyses) {
         Set<String> pendingStatuses = new LinkedHashSet<>(workplanPendingStatusIds());
+        List<Analysis> referred = new ArrayList<>();
         for (Analysis analysis : analyses) {
             if (!pendingStatuses.contains(analysis.getStatusId())) {
                 throw new IllegalArgumentException("Analysis " + analysis.getId() + " is not pending workplan entry");
             }
+            if (analysis.isReferredOut()) {
+                referred.add(analysis);
+            }
+        }
+        if (!referred.isEmpty()) {
+            throw new IllegalArgumentException("Referred to a reference laboratory: " + describe(referred));
         }
     }
 
@@ -988,8 +1004,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
 
     /**
      * What the rows of one list show beside each test: the patient's name and the
-     * row details (nonconformity, subject number, next visit date), each read once
-     * for the whole list.
+     * row details (nonconformity, subject number, next visit date, EQA badge), each
+     * read once for the whole list.
      */
     private record RowContext(Map<String, String> names, Map<String, WorkplanRowDetails.Details> details) {
     }
@@ -1151,6 +1167,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
             response.setNonconforming(details.nonconforming());
             response.setSubjectNumber(details.subjectNumber());
             response.setNextVisitDate(details.nextVisitDate());
+            response.setEqaSample(details.eqaSample());
+            response.setEqaPriority(details.eqaPriority());
         }
 
         SampleItem sampleItem = analysis.getSampleItem();
@@ -1226,6 +1244,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         target.setOrderDateForDisplay(source.getOrderDateForDisplay());
         target.setSubjectNumber(source.getSubjectNumber());
         target.setNextVisitDate(source.getNextVisitDate());
+        target.setEqaSample(source.isEqaSample());
+        target.setEqaPriority(source.getEqaPriority());
     }
 
     private String buildGroupKey(PendingBatchTestResponse response) {

@@ -42,6 +42,28 @@ const headers = () =>
   screen.getAllByRole("columnheader").map((header) => header.textContent);
 
 describe("WorkplanPrintTable (OGC-1807)", () => {
+  it("marks a row of an EQA order with the EQA badge, as the legacy pages did", () => {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
+          <WorkplanPrintTable
+            rows={[
+              { ...rows[0], eqaSample: true, eqaPriority: "URGENT" },
+              rows[1],
+            ]}
+          />
+        </ConfigurationContext.Provider>
+      </IntlProvider>,
+    );
+
+    expect(
+      within(screen.getByTestId("workplan-print-row-11")).getByText("EQA"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("workplan-print-row-12")).queryByText("EQA"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the patient and no optional column while the settings are off", () => {
     renderTable({
       SUBJECT_ON_WORKPLAN: "false",

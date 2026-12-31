@@ -350,10 +350,7 @@ const BlindingWizard = () => {
               >
                 {intl.formatMessage({ id: "eqa.inhouse.sealed.toMyCycles" })}
               </Button>{" "}
-              <Button
-                kind="tertiary"
-                onClick={() => history.push("/WorkPlanByTestSection")}
-              >
+              <Button kind="tertiary" onClick={() => history.push("/Workplan")}>
                 {intl.formatMessage({ id: "eqa.inhouse.sealed.toWorkplan" })}
               </Button>{" "}
               <Button onClick={() => history.push("/qa/eqa/in-house")}>

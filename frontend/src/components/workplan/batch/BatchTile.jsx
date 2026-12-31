@@ -37,6 +37,7 @@ import {
   postToOpenElisServerFullResponse,
   putToOpenElisServerFullResponse,
 } from "../../utils/Utils";
+import EQABadge from "../../eqa/EQABadge";
 import QcEntryForm from "./QcEntryForm";
 import QcOverrideModal from "./QcOverrideModal";
 import {
@@ -504,7 +505,10 @@ export default function BatchTile({
               {(batch.items || []).map((item) => (
                 <TableRow key={item.analysisId}>
                   <TableCell>
-                    {convertAlphaNumLabNumForDisplay(item.accessionNumber)}
+                    <span>
+                      {convertAlphaNumLabNumForDisplay(item.accessionNumber)}
+                    </span>
+                    {item.eqaSample && <EQABadge priority={item.eqaPriority} />}
                   </TableCell>
                   <TableCell>{item.patientName}</TableCell>
                   <TableCell>{item.testName}</TableCell>

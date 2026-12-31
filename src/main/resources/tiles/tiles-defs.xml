@@ -793,27 +793,6 @@
         <put-attribute name="footerFragment"
             value="/pages/common/saveCancelFooterButtons.jsp" />
     </definition>
-    <definition name="workplanResultDefinition"
-        extends="baseDefinition">
-        <put-attribute name="bodyFragment"
-            value="workplanDefinition" />
-        <put-attribute name="footerFragment"
-            value="/pages/common/saveCancelFooterButtons.jsp" />
-    </definition>
-    <definition name="workplanDefinition"
-        template="/pages/result/resultsBySearch.jsp">
-        <put-attribute name="searchPanelFragment"
-            value="/pages/workplan/workplanSearch.jsp" />
-        <put-attribute name="resultsPanelFragment"
-            value="/pages/workplan/workplan.jsp" />
-    </definition>
-    <definition name="workplanByTestSectionDefinition"
-        extends="baseDefinition">
-        <put-attribute name="bodyFragment"
-            value="/pages/workplan/workplan.jsp" />
-        <put-attribute name="footerFragment"
-            value="/pages/common/saveCancelFooterButtons.jsp" />
-    </definition>
     <definition name="analyzerResultsDefinition"
         extends="baseDefinition">
         <put-attribute name="preSelectionHeaderFragment"

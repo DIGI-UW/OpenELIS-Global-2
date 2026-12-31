@@ -26,6 +26,8 @@ public class PendingBatchTestResponse {
     private String orderDateForDisplay;
     private String subjectNumber;
     private String nextVisitDate;
+    private boolean eqaSample;
+    private String eqaPriority;
 
     public String getAnalysisId() {
         return analysisId;
@@ -224,5 +226,23 @@ public class PendingBatchTestResponse {
 
     public void setNextVisitDate(String nextVisitDate) {
         this.nextVisitDate = nextVisitDate;
+    }
+
+    /** Whether the test belongs to an EQA order, for the EQA badge. */
+    public boolean isEqaSample() {
+        return eqaSample;
+    }
+
+    public void setEqaSample(boolean eqaSample) {
+        this.eqaSample = eqaSample;
+    }
+
+    /** The EQA order's priority name, when it has one. */
+    public String getEqaPriority() {
+        return eqaPriority;
+    }
+
+    public void setEqaPriority(String eqaPriority) {
+        this.eqaPriority = eqaPriority;
     }
 }
