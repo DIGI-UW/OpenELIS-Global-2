@@ -8,6 +8,14 @@
 # identifying the configured instrument through its message sender ID.
 
 services:
+  harness-catalog-init:
+    extends:
+      file: ./projects/analyzer-harness/docker-compose.base.yml
+      service: harness-catalog-init
+    volumes:
+      - ./configuration:/catalog
+      - ./projects/analyzer-harness/dictionary:/dictionary:ro
+
   openelis-analyzer-bridge:
     container_name: openelis-analyzer-bridge
     image: itechuw/openelis-global-2-analyzer-bridge:develop
@@ -86,6 +94,13 @@ services:
     restart: unless-stopped
 
   oe.openelis.org:
+    depends_on:
+      db.openelis.org:
+        condition: service_healthy
+      certs:
+        condition: service_completed_successfully
+      harness-catalog-init:
+        condition: service_completed_successfully
     environment:
       - ANALYZER_BRIDGE_URL=https://bridge.openelis.org:8443
       - ANALYZER_BRIDGE_PAIRING_CERTIFICATE_FILE=/data/bridge-public/bridge.crt
@@ -94,6 +109,10 @@ services:
       - bridge-public:/data/bridge-public:ro
       # The deployer seeds this persistent directory once; Catalog Import can write to it.
       - ./configuration/backend:/var/lib/openelis-global/configuration/backend
+
+  frontend.openelis.org:
+    volumes:
+      - ./testing-status:/usr/share/nginx/html/testing-baseline:ro
 
 volumes:
   analyzer-imports:

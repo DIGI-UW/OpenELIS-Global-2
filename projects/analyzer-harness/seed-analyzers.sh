@@ -14,6 +14,8 @@ set -euo pipefail
 # its shipped defaults confirmed, applied and activated. An analyzer whose
 # defaults leave a row unresolved stays in Setup. This seed runs on dev, demo and
 # testing stacks only, never at a lab.
+# --leave-in-setup keeps testing connections available for manual review.
+LEAVE_IN_SETUP=false
 ENSURE_CONNECTIONS=false
 MOCK_NETWORK=true
 NETWORKS_ONLY=false
@@ -21,8 +23,9 @@ for arg in "$@"; do
   case "$arg" in
     --ensure-connections) ENSURE_CONNECTIONS=true ;;
     --no-mock-network) MOCK_NETWORK=false ;;
+    --leave-in-setup) LEAVE_IN_SETUP=true ;;
     --networks-only) NETWORKS_ONLY=true ;;
-    *) echo "Usage: $0 [--ensure-connections] [--no-mock-network] [--networks-only]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [--ensure-connections] [--no-mock-network] [--networks-only] [--leave-in-setup]" >&2; exit 2 ;;
   esac
 done
 
@@ -202,6 +205,9 @@ PY
     return 1
   fi
   echo "  $action_label: $name ($profile_id@$profile_revision)"
+  if [ "$LEAVE_IN_SETUP" = true ]; then
+    return 0
+  fi
   if [ "$action" = "create" ] || [ "$ENSURE_CONNECTIONS" = true ]; then
     set_up_like_an_operator "$(find_analyzer_id "$name")" "$name"
   fi
