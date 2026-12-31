@@ -914,11 +914,16 @@ public class FhirReferralServiceImpl implements FhirReferralService {
             return ((StringType) value).getValueAsString();
         }
         if (value instanceof Quantity) {
-            java.math.BigDecimal q = ((Quantity) value).getValue();
+            Quantity quantity = (Quantity) value;
+            java.math.BigDecimal q = quantity.getValue();
             if (q != null && !BoundedDecimal.isBounded(q)) {
                 throw new IllegalArgumentException("A referred result must be a bounded decimal");
             }
-            return q == null ? null : q.toPlainString();
+            if (q == null) {
+                return null;
+            }
+            String comparator = quantity.getComparator() != null ? quantity.getComparator().toCode() : null;
+            return (comparator != null ? comparator : "") + q.toPlainString();
         }
         if (value instanceof CodeableConcept) {
             return ((CodeableConcept) value).getCodingFirstRep().getCode();
