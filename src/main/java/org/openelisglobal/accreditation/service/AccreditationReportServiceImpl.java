@@ -138,7 +138,7 @@ public class AccreditationReportServiceImpl implements AccreditationReportServic
             Set<String> tests = testsByBodyId.get(body.getId());
             if (tests != null && AccreditationStatus.of(body.getActive(), body.getExpiresOn(), evaluationDate)
                     .isValidForReporting()) {
-                byBody.put(body.getName(), tests);
+                byBody.computeIfAbsent(body.getName(), name -> new HashSet<>()).addAll(tests);
             }
         }
         return byBody;

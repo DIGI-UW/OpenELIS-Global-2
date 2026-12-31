@@ -767,9 +767,10 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
     }
 
     /**
-     * Per body the order's notes line names, the order's tests within that body's
-     * scope in report order, under the same in-house rule as the not-accredited
-     * marker, out of every distinct test the order prints (FRS FR-A35).
+     * Per body the order's notes line names, the order's finalized tests within
+     * that body's scope in report order, under the same in-house rule as the
+     * not-accredited marker, out of every distinct test the order prints (FRS
+     * FR-A35, which follows FR-A13: finalized in-house tests only).
      */
     private List<ReportCoverageLine> coverage(String accession, List<String> namedBodies,
             AccreditationReportService accreditation, LocalDate releaseDay) {
@@ -782,7 +783,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         for (ClinicalPatientData item : reportItems) {
             if (accession.equals(item.getAccessionNumber()) && item.getTestId() != null) {
                 testNames.putIfAbsent(item.getTestId(), item.getTestName());
-                if (item.getPerformingLabName() == null && !item.isReferralPending()) {
+                if (item.isReleased() && item.getPerformingLabName() == null && !item.isReferralPending()) {
                     inHouse.add(item.getTestId());
                 }
             }

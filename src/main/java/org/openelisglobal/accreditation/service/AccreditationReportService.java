@@ -38,8 +38,9 @@ public interface AccreditationReportService {
 
     /**
      * Per body valid for reporting on {@code asOf}, in display order and keyed by
-     * the body's name, the tests among {@code testIds} within its scope. Bodies
-     * with none of the tests are left out (FRS OGC-1111 FR-A35).
+     * the body's name, the tests among {@code testIds} within its scope; bodies
+     * that share a name share one entry with all their tests. Bodies with none of
+     * the tests are left out (FRS OGC-1111 FR-A35).
      *
      * @param asOf the report's release date, as for {@link #resolve}
      */

@@ -321,11 +321,23 @@ public class PatientReportV1PopulatorTest extends BaseWebContextSensitiveTest {
         PatientCILNSPClinical_vreduit report = run();
 
         assertEquals(List.of("ISO 15189", "SANAS"), report.getReportOrders().get(ORDER).getAccreditingBodies());
-        assertEquals(
-                List.of(new ReportCoverageLine("ISO 15189",
-                        List.of(row(report, "9301").getTestName(), row(report, "9302").getTestName()), 4),
+        assertEquals("a test awaiting validation is not covered yet",
+                List.of(new ReportCoverageLine("ISO 15189", List.of(row(report, "9301").getTestName()), 4),
                         new ReportCoverageLine("SANAS", List.of(row(report, "9305").getTestName()), 4)),
                 report.getReportOrders().get(ORDER).getCoverage());
+
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6, released_date = '2026-10-01 10:30:00'"
+                + " WHERE id = 9302");
+        PatientCILNSPClinical_vreduit finalized = run();
+
+        assertEquals("a finalized in-house test is covered",
+                List.of(row(finalized, "9301").getTestName(), row(finalized, "9302").getTestName()),
+                finalized.getReportOrders().get(ORDER).getCoverage().get(0).tests());
+
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 14 WHERE id = 9302");
+        assertEquals("a cancelled test is not covered", List.of(row(finalized, "9301").getTestName()),
+                run().getReportOrders().get(ORDER).getCoverage().get(0).tests());
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = 9302");
 
         jdbcTemplate
                 .update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, is_active, lastupdated)"
