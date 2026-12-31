@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 import javax.sql.DataSource;
 import org.junit.After;
@@ -33,12 +34,21 @@ public class MenuConfigurationSeederIntegrationTest extends BaseWebContextSensit
 
     private JdbcTemplate jdbc;
 
+    /**
+     * Every row's state before the test. A file with includes or excludes turns off
+     * every row it leaves out, which is the whole menu here, so each test puts the
+     * rows back: other classes read them later in the same database.
+     */
+    private List<Object[]> rowsBefore = new ArrayList<>();
+
     @Before
     @Override
     public void setUp() throws Exception {
         super.setUp();
         jdbc = new JdbcTemplate(dataSource);
         cleanup();
+        rowsBefore = jdbc.query("SELECT is_active, config_source, element_id FROM clinlims.menu",
+                (row, index) -> new Object[] { row.getBoolean(1), row.getString(2), row.getString(3) });
         jdbc.update("INSERT INTO clinlims.menu (id, element_id, display_key, presentation_order, is_active,"
                 + " new_window, hide_in_old_ui) VALUES (nextval('clinlims.menu_seq'), ?,"
                 + " 'seed.test.root', 900, true, false, false)", ROOT);
@@ -51,6 +61,12 @@ public class MenuConfigurationSeederIntegrationTest extends BaseWebContextSensit
     @After
     public void tearDown() {
         cleanup();
+        jdbc.batchUpdate(
+                "UPDATE clinlims.menu SET is_active = CAST(? AS boolean),"
+                        + " config_source = CAST(? AS varchar) WHERE element_id = ?"
+                        + " AND (is_active IS DISTINCT FROM CAST(? AS boolean)"
+                        + " OR config_source IS DISTINCT FROM CAST(? AS varchar))",
+                rowsBefore.stream().map(row -> new Object[] { row[0], row[1], row[2], row[0], row[1] }).toList());
     }
 
     private void cleanup() {

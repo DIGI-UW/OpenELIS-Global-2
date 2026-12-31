@@ -133,6 +133,29 @@ beforeEach(() => {
   });
 });
 
+describe("BatchTile rows", () => {
+  it("marks a test of an EQA order with the EQA badge", () => {
+    renderTile({
+      ...draftBatch(),
+      itemCount: 2,
+      items: [
+        {
+          analysisId: "11",
+          accessionNumber: "DEV-001",
+          eqaSample: true,
+          eqaPriority: "CRITICAL",
+        },
+        { analysisId: "12", accessionNumber: "DEV-002" },
+      ],
+    });
+
+    expect(screen.getByText("DEV-001").closest("tr")).toHaveTextContent("EQA");
+    expect(screen.getByText("DEV-002").closest("tr")).not.toHaveTextContent(
+      "EQA",
+    );
+  });
+});
+
 describe("BatchTile release", () => {
   it("opens the override dialog with the overdue copy and no proceed without the permission", async () => {
     renderTile(draftBatch("OVERDUE"));

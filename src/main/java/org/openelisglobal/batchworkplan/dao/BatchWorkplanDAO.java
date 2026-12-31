@@ -41,6 +41,13 @@ public interface BatchWorkplanDAO extends BaseDAO<BatchWorkplan, Long> {
     Set<String> getSampleItemIdsWithNce(Collection<String> sampleItemIds);
 
     /**
+     * The EQA orders among {@code sampleIds}, each with its EQA priority name
+     * (blank when none is set), in one query; an order whose EQA row says it is not
+     * an EQA sample is left out (OGC-1807).
+     */
+    Map<String, String> getEqaPrioritiesBySampleIds(Collection<String> sampleIds);
+
+    /**
      * The ids of one page of pending analyses: in the given statuses, of a test the
      * user may work, in no open batch, and matching the query's filters and search,
      * in the query's order.

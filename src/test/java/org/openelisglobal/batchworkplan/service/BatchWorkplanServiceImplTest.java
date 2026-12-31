@@ -695,6 +695,56 @@ public class BatchWorkplanServiceImplTest {
         }
     }
 
+    /**
+     * OGC-1807 (from OGC-1423): Pending Tests never offers a test referred to a
+     * reference laboratory, and a request naming one is refused, so it cannot be
+     * batched by hand either.
+     */
+    @Test
+    public void createBatch_refusesATestReferredToAReferenceLaboratory() {
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(List.of("11", "12"));
+        Analysis inHouse = analysis("11", "A-011");
+        Analysis referred = analysis("12", "A-012");
+        referred.setReferredOut(true);
+        List<Analysis> both = List.of(inHouse, referred);
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(List.of("11", "12"))).thenReturn(both);
+        when(userService.filterAnalysesByLabUnitRoles("42", both, Constants.ROLE_RESULTS)).thenReturn(both);
+
+        try {
+            service.createBatch(request, "42");
+            fail("Expected a referred-out test to be refused");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Referred to a reference laboratory: A-012 Hemoglobin", expected.getMessage());
+        }
+        verify(batchWorkplanDAO, never()).insert(any(BatchWorkplan.class));
+    }
+
+    @Test
+    public void updateBatch_refusesAddingATestReferredToAReferenceLaboratory() {
+        BatchWorkplan batch = batch(62L, BatchWorkplanStatus.DRAFT, 42, "11");
+        batch.setTestSectionId("40011");
+        when(batchWorkplanDAO.getWithItems(62L)).thenReturn(Optional.of(batch));
+        when(batchWorkplanItemDAO.getExistingAnalysisIdsOutsideBatch(eq(List.of("14")), anyList(), eq(62L)))
+                .thenReturn(Collections.emptySet());
+        Analysis referred = analysis("14", "A-014");
+        referred.setReferredOut(true);
+        List<Analysis> added = List.of(referred);
+        when(analysisService.getAnalysesByIdsWithDetails(List.of("14"))).thenReturn(added);
+        when(userService.filterAnalysesByLabUnitRoles("42", added, Constants.ROLE_RESULTS)).thenReturn(added);
+
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(List.of("11", "14"));
+        try {
+            service.updateBatch(62L, request, "42");
+            fail("Expected a referred-out test to be refused");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Referred to a reference laboratory: A-014 Hemoglobin", expected.getMessage());
+        }
+        verify(batchWorkplanDAO, never()).update(any(BatchWorkplan.class));
+    }
+
     @Test
     public void generate_requiresAReagentAndLot() {
         BatchWorkplan batch = batch(45L, BatchWorkplanStatus.DRAFT, 42, "11");

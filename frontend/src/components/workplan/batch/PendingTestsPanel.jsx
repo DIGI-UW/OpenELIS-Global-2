@@ -25,6 +25,7 @@ import {
   convertAlphaNumLabNumForDisplay,
   getFromOpenElisServer,
 } from "../../utils/Utils";
+import EQABadge from "../../eqa/EQABadge";
 import {
   BATCH_ENDPOINT,
   MAX_BATCH_NAME_LENGTH,
@@ -583,7 +584,10 @@ export default function PendingTestsPanel({
                 />
               </TableCell>
               <TableCell>
-                {convertAlphaNumLabNumForDisplay(test.accessionNumber)}
+                <span>
+                  {convertAlphaNumLabNumForDisplay(test.accessionNumber)}
+                </span>
+                {test.eqaSample && <EQABadge priority={test.eqaPriority} />}
               </TableCell>
               <TableCell>{test.patientName}</TableCell>
               <TableCell>{test.testName}</TableCell>

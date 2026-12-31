@@ -62,6 +62,8 @@ const pending = [
     sampleType: "Whole blood",
     statusName: "Not started",
     nonconforming: false,
+    eqaSample: true,
+    eqaPriority: "URGENT",
   },
   {
     analysisId: "12",
@@ -191,6 +193,16 @@ beforeEach(() => {
 });
 
 describe("BatchWorkplan", () => {
+  it("marks a pending test of an EQA order with the EQA badge", async () => {
+    renderWithIntl();
+
+    const eqaRow = (await screen.findByText("DEV-001")).closest("tr");
+    expect(eqaRow).toHaveTextContent("EQA");
+    expect(screen.getByText("DEV-002").closest("tr")).not.toHaveTextContent(
+      "EQA",
+    );
+  });
+
   it("lists pending tests with patient, panel and priority", async () => {
     renderWithIntl();
 
