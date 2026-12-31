@@ -13,7 +13,6 @@ import org.openelisglobal.microbiology.form.MicroCaseContextRequestForm;
 import org.openelisglobal.microbiology.form.MicroCaseShellForm;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseActivity;
-import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.vector.service.VectorSamplingSiteService;
@@ -37,11 +36,12 @@ public class MicroCaseContextService {
     private final TableIdService tableIds;
     private final TestSectionService units;
     private final org.openelisglobal.program.service.ProgramService programs;
+    private final MicroCulturePurposeService purposes;
 
     public MicroCaseContextService(MicroCaseDAO cases, MicroCaseAuthorizationService authorization,
             MicroCaseActivityDAO activities, SampleService samples, VectorSamplingSiteService sites,
             TableIdService tableIds, TestSectionService units,
-            org.openelisglobal.program.service.ProgramService programs) {
+            org.openelisglobal.program.service.ProgramService programs, MicroCulturePurposeService purposes) {
         this.cases = cases;
         this.authorization = authorization;
         this.activities = activities;
@@ -50,6 +50,7 @@ public class MicroCaseContextService {
         this.tableIds = tableIds;
         this.units = units;
         this.programs = programs;
+        this.purposes = purposes;
     }
 
     public void compile(MicroCase c, MicroCaseShellForm form) {
@@ -70,8 +71,10 @@ public class MicroCaseContextService {
             }
         }
         form.culturePurpose = c.getCulturePurpose();
-        form.purposeOptions = MicroCulturePurpose.options(environmental);
+        form.purposes = purposes.choices(environmental, c.getCulturePurpose());
         form.orderCaseCount = cases.getByOrder(c.getSampleId()).size();
+        var referringSite = samples.getOrganizationRequester(order, tableIds.REFERRING_ORG_TYPE_ID);
+        form.referringSite = referringSite == null ? null : referringSite.getOrganizationName();
         if (!environmental) {
             var detail = clinicalDetails.getByCaseId(c.getId());
             var fields = new org.openelisglobal.microbiology.form.MicroCaseOrderDetailForm();
@@ -110,6 +113,11 @@ public class MicroCaseContextService {
     }
 
     public record Requester(String name, String organization, String phone) {
+    }
+
+    public String referringSiteId(String sampleId) {
+        var site = samples.getOrganizationRequester(samples.get(sampleId), tableIds.REFERRING_ORG_TYPE_ID);
+        return site == null ? null : site.getId();
     }
 
     public List<String> requestingLocationIds(String sampleId) {
@@ -160,7 +168,8 @@ public class MicroCaseContextService {
         var c = authorization.requireWrite(caseId, actor, Constants.ROLE_RESULTS);
         var order = samples.get(c.getSampleId());
         boolean environmental = Domain.fromRaw(order.getDomain()) == Domain.ENVIRONMENTAL;
-        String purpose = MicroCulturePurpose.validate(request.culturePurpose, environmental);
+        String purpose = Objects.equals(request.culturePurpose, c.getCulturePurpose()) ? c.getCulturePurpose()
+                : purposes.validate(request.culturePurpose, environmental);
         String programId = request.programId == null ? c.getProgramId()
                 : request.programId.isBlank() ? null : request.programId;
         if (programId != null && !Objects.equals(programId, c.getProgramId())) {

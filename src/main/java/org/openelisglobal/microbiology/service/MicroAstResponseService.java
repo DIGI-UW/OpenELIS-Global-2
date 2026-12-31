@@ -96,6 +96,8 @@ public class MicroAstResponseService {
         form.method = run.getMethod();
         form.technique = run.getTechnique();
         form.clinicalContext = run.getClinicalContext();
+        form.performingLabId = run.getPerformingLabId();
+        form.referenceLabNumber = run.getReferenceLabNumber();
         form.measurementType = run.getMethod();
         form.reportable = run.isReportable();
         form.status = run.getStatus();

@@ -18,13 +18,14 @@ public class MicroCaseShellForm extends MicroCaseSummaryForm {
     public String reportingTrack;
     public List<IdValuePair> programs = new ArrayList<>();
     public String culturePurpose;
-    public List<String> purposeOptions = new ArrayList<>();
+    public List<MicroCulturePurposeOptionForm> purposes = new ArrayList<>();
     public String siteId;
     public String siteLocation;
     public String latitude;
     public String longitude;
     public String requesterName;
     public String requesterOrganization;
+    public String referringSite;
     public String requesterPhone;
     public Integer replicateCount;
     public int orderCaseCount;

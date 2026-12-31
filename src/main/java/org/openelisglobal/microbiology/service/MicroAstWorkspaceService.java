@@ -82,7 +82,8 @@ public class MicroAstWorkspaceService {
                             .toList();
                     return new MicroAstWorkspaceForm.Isolate(i.getId(), i.getIsolateLabel(), o.getDisplayName(),
                             o.getSusceptibilityProtocol(), MicroAstPanelAssignmentService.defaultPanelId(o), catalog,
-                            assigned, responses.runs(i.getId()), selected);
+                            assigned, responses.runs(i.getId()), selected,
+                            new MicroPerformingLab(i.getIdentificationLabId(), i.getIdentificationLabNumber()));
                 }).toList();
         form.dst = dst.evaluate(caseId);
         return form;
@@ -119,18 +120,15 @@ public class MicroAstWorkspaceService {
         else
             switch (request.action) {
             case "assign" -> assignments.assign(isolate.getId(), request.panelId, actor);
-            case "start" -> ast
-                    .startRun(
-                            new MicroAstRunSetupCommand(isolate.getId(), request.panelId, request.breakpointStandardId,
-                                    request.reason, technique(request.technique),
-                                    request.lotSelections == null ? List.of()
-                                            : request.lotSelections.stream()
-                                                    .map(lot -> new MicroLotSelection(lot.analysisId,
-                                                            lot.testReagentLinkId, lot.lotId))
-                                                    .toList(),
-                                    request.orderedAntibioticIds, request.awaitAnalyzerResults,
-                                    request.analyzerInstrumentId, request.analyzerCardId, request.clinicalContext),
-                            actor);
+            case "start" -> ast.startRun(new MicroAstRunSetupCommand(isolate.getId(), request.panelId,
+                    request.breakpointStandardId, request.reason, technique(request.technique),
+                    request.lotSelections == null ? List.of()
+                            : request.lotSelections.stream()
+                                    .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
+                                    .toList(),
+                    request.orderedAntibioticIds, request.awaitAnalyzerResults, request.analyzerInstrumentId,
+                    request.analyzerCardId, request.clinicalContext, request.performingLabId,
+                    request.referenceLabNumber), actor);
             case "reading" -> ast.recordReading(request.runId, request.antibioticId, request.rawValue, actor);
             case "repeat", "retest" -> ast.startRepeatRun(request.runId,
                     MicroAstAttemptType.valueOf(request.action.toUpperCase(Locale.ROOT)), request.reason,
@@ -139,7 +137,7 @@ public class MicroAstWorkspaceService {
                             : request.lotSelections.stream()
                                     .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
                                     .toList(),
-                    request.orderedAntibioticIds, actor);
+                    request.orderedAntibioticIds, request.performingLabId, request.referenceLabNumber, actor);
             case "invalidate" -> ast.invalidateAndRepeat(request.runId, request.reason, request.analyzerCardId, actor);
             case "cancel" -> ast.cancelRun(request.runId, request.reason, actor);
             case "entered-in-error" -> ast.markEnteredInError(request.readingId, request.reason, actor);

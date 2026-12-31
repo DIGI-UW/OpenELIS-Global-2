@@ -1025,7 +1025,11 @@ export default function CaseTestingWorkspace({
         tabIndex={-1}
         aria-label={t("microbiology.case.timeline")}
       >
-        <CaseHistory activities={timeline} open={placement === "HISTORY"} />
+        <CaseHistory
+          activities={timeline}
+          purposes={detail.purposes}
+          open={placement === "HISTORY"}
+        />
       </section>
       <Tile>
         <Stack gap={4}>

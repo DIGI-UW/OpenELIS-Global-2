@@ -184,13 +184,35 @@ it("limits a new rule to a chosen ward", async () => {
   await user.click(
     within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
   );
-  await user.click(await screen.findByRole("option", { name: "Ward 3" }));
+  await user.click(
+    await within(dialog).findByRole("option", { name: "Ward 3" }),
+  );
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(saveReportingRule).toHaveBeenCalledWith(
       expect.objectContaining({ locationIds: ["w3"] }),
     ),
   );
+});
+
+it("closes an open list on Escape and keeps the rule dialog and its entry", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await within(dialog).findByRole("option", { name: "Ward 3" });
+  await user.keyboard("{Escape}");
+  expect(
+    within(dialog).queryByRole("option", { name: "Ward 3" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Antibiotic")).toHaveValue("amk");
 });
 
 it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
@@ -207,9 +229,9 @@ it("keeps a saved ward that is no longer offered when the rule is edited", async
     within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
   );
   expect(
-    await screen.findByRole("option", { name: "Closed ward" }),
+    await within(dialog).findByRole("option", { name: "Closed ward" }),
   ).toHaveAttribute("aria-selected", "true");
-  await user.click(screen.getByRole("option", { name: "Ward 3" }));
+  await user.click(within(dialog).getByRole("option", { name: "Ward 3" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(saveReportingRule).toHaveBeenCalledWith(
@@ -765,6 +787,24 @@ it("previews for every indication", async () => {
   await waitFor(() =>
     expect(previewReportingRules).toHaveBeenCalledWith(
       expect.objectContaining({ clinicalContext: "MENINGITIS" }),
+    ),
+  );
+});
+
+it("previews for an order from a chosen ward", async () => {
+  previewReportingRules.mockResolvedValue({ defaultPanelName: null, rows: [] });
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w3"], locationNames: ["Ward 3"] },
+  ]);
+  show();
+  await pickPreviewOrganism();
+  const location = screen.getByLabelText("Preview location or ward");
+  expect(optionNames(location)).toEqual(["Any location", "Ward 3"]);
+  fireEvent.change(location, { target: { value: "w3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await waitFor(() =>
+    expect(previewReportingRules).toHaveBeenCalledWith(
+      expect.objectContaining({ locationId: "w3" }),
     ),
   );
 });

@@ -12,13 +12,32 @@ import {
   TableCell,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
-import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
+import {
+  culturePurposeLabel,
+  formatMicrobiologyEnum,
+} from "./MicrobiologyLabels";
 
-export default function CaseHistory({ activities, open = false }) {
+export default function CaseHistory({ activities, purposes, open = false }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const note = (activity) => {
+    if (activity.activityType === "REFERRAL_DISCREPANCY") {
+      const { isolateLabel, organism, agents } = JSON.parse(
+        activity.structuredData,
+      );
+      const flags = agents.map(({ agent, grade }) =>
+        t("microbiology.case.history.discrepancyAgent", {
+          agent,
+          grade: t(`microbiology.isolateWorkspace.grade.${grade}`),
+        }),
+      );
+      if (organism)
+        flags.unshift(
+          t(`microbiology.isolateWorkspace.discrepancy.${organism}`),
+        );
+      return `${isolateLabel}: ${flags.join(", ")}`;
+    }
     if (
       [
         "CULTURE_PURPOSE_CHANGED",
@@ -32,10 +51,10 @@ export default function CaseHistory({ activities, open = false }) {
           const purpose = activity.activityType === "CULTURE_PURPOSE_CHANGED";
           return t("microbiology.case.history.change", {
             before: purpose
-              ? t(`microbiology.case.purpose.${data.before}`)
+              ? culturePurposeLabel(intl, data.before, purposes)
               : (data.before ?? t("not.available")),
             after: purpose
-              ? t(`microbiology.case.purpose.${data.after}`)
+              ? culturePurposeLabel(intl, data.after, purposes)
               : (data.after ?? t("not.available")),
           });
         }

@@ -45,6 +45,8 @@ const astActionFormFields = [
   "lotSelections",
   "orderedAntibioticIds",
   "rawValue",
+  "performingLabId",
+  "referenceLabNumber",
 ];
 const reading = (id, antibioticId, value) => ({
   id,
@@ -91,6 +93,9 @@ const show = (data, rights = { canWrite: true, canValidate: true }) => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(data),
     astAction: vi.fn().mockResolvedValue(data),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "7", value: "QMRL" }],
+    }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -660,6 +665,7 @@ it("lets Results users save a manual reading without requesting the analyzer lis
       .fn()
       .mockResolvedValue({ requirements: [], usages: [] }),
     getAnalyzers: vi.fn().mockRejectedValue(new Error("Forbidden")),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -716,6 +722,7 @@ it("loads analyzer choices when the session has analyzer import rights", async (
     getAnalyzers: vi
       .fn()
       .mockResolvedValue([{ id: "instrument", name: "Instrument" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
   };
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -794,6 +801,7 @@ it.each([
     const service = {
       getAstWorkspace: vi.fn().mockResolvedValue(workspace(status)),
       astAction: vi.fn().mockResolvedValue(workspace()),
+      getIsolateOptions: vi.fn().mockResolvedValue({}),
     };
     render(
       <IntlProvider locale="en" messages={messages}>
@@ -1062,6 +1070,18 @@ it.each([
   [
     "AST_PANEL_ALREADY_ACTIVE",
     "This isolate already has a run on this panel. Repeat or cancel that run instead of starting another.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB",
+    "Choose an active reference laboratory from the list.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+    "Choose the reference laboratory this lab number belongs to.",
+  ],
+  [
+    "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+    "Keep the reference laboratory number to 80 characters or fewer.",
   ],
 ])("explains a run refused with %s", async (code, text) => {
   const service = show(defaultChanged());
@@ -1535,6 +1555,7 @@ it("says the reagent lots could not be loaded instead of offering none", async (
           service={{
             ...MicrobiologyService,
             getAstWorkspace: vi.fn().mockResolvedValue(data),
+            getIsolateOptions: vi.fn().mockResolvedValue({}),
           }}
         />
       </IntlProvider>,
@@ -1871,4 +1892,82 @@ it("shows a not-tested agent with its reason on the run and the DST list", async
       `Cycloserine: ${t("notTested")} (${t("notTestedReason.CONTAMINATED")}: Mixed growth)`,
     ),
   ).toBeVisible();
+});
+it("a run on an isolate identified at a reference laboratory starts at that laboratory by default", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "panel";
+  data.isolates[0].panels = [{ id: "panel", label: "Routine panel" }];
+  data.isolates[0].assignments = [
+    { panelId: "panel", provenance: "ORGANISM_DEFAULT" },
+  ];
+  data.isolates[0].performingLab = {
+    performingLabId: "7",
+    referenceLabNumber: "QM-1",
+  };
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  await waitFor(() =>
+    expect(
+      modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    ).toHaveValue("7"),
+  );
+  expect(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.change(modal.getByLabelText(t("technique"), { exact: false }), {
+    target: { value: "BROTH_MICRODILUTION" },
+  });
+  fireEvent.change(
+    modal.getByLabelText(t("clinicalContext"), { exact: false }),
+    {
+      target: { value: "NOT_STATED" },
+    },
+  );
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "start",
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+      false,
+    ),
+  );
+});
+
+it("a repeat starts at the laboratory its source run was done at and can be moved to this laboratory", async () => {
+  const data = workspace();
+  data.isolates[0].runs[0].performingLabId = "7";
+  data.isolates[0].runs[0].referenceLabNumber = "QM-1";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.repeat") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  const lab = modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]);
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  expect(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.change(lab, { target: { value: "" } });
+  fireEvent.change(modal.getByLabelText(t("reason"), { exact: false }), {
+    target: { value: "Subculture grew" },
+  });
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "repeat",
+        performingLabId: "",
+        referenceLabNumber: "",
+      }),
+      false,
+    ),
+  );
 });

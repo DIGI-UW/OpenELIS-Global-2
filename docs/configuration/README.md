@@ -189,6 +189,12 @@ keeps its name and domain. Imports follow the normal configuration checksum and
 reload behavior. Program administrators can also select the track in Program
 management.
 
+`configuration/microbiology-culture-purposes/*.csv` adds, renames and
+deactivates culture purposes, with the columns
+`code,displayName,displayKey,surveillanceUse,environmental,isActive,sortOrder`
+(`displayKey` optional); `surveillanceUse` is one of `INCLUDE`,
+`INCLUDE_TAGGED`, `SCREENING`, `SURVEY` or `EXCLUDE`.
+
 These catalogs are configuration, not Liquibase seed data. The M8 migration only
 changes storage and converts existing legacy case data.
 

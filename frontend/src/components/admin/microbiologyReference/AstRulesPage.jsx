@@ -136,6 +136,7 @@ export default function AstRulesPage() {
     organismId: "",
     sampleTypeId: "",
     clinicalContext: "",
+    locationId: "",
     readings: [],
   });
   const [previewResult, setPreviewResult] = useState(null);
@@ -669,7 +670,12 @@ export default function AstRulesPage() {
           modalHeading={draft.id ? t("editRule") : t("addRule")}
           primaryButtonText={t("save")}
           secondaryButtonText={t("cancel")}
-          onRequestClose={() => !busy && setDraft(null)}
+          onRequestClose={(event) =>
+            // Carbon's Modal takes Escape before an open list sees it, so close the list here.
+            event?.target?.getAttribute?.("aria-expanded") === "true"
+              ? event.target.click()
+              : !busy && setDraft(null)
+          }
           onRequestSubmit={save}
           primaryButtonDisabled={busy}
         >
@@ -878,6 +884,19 @@ export default function AstRulesPage() {
           }
         >
           {indicationItems}
+        </Select>
+        <Select
+          id="reporting-rule-preview-location"
+          labelText={t("previewLocation")}
+          value={preview.locationId}
+          onChange={(event) =>
+            changePreview({ ...preview, locationId: event.target.value })
+          }
+        >
+          <SelectItem value="" text={t("anyLocation")} />
+          {options.locations.map((item) => (
+            <SelectItem key={item.id} value={item.id} text={item.label} />
+          ))}
         </Select>
         {preview.readings.map((reading, index) => (
           <div key={index}>

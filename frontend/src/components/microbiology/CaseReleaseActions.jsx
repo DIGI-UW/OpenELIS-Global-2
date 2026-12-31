@@ -184,7 +184,10 @@ export default function CaseReleaseActions({
     const fresh = enabled
       ? await service.getReadiness(detail.id).catch(() => null)
       : null;
-    if (fresh && !needsConfirm(fresh)) {
+    if (fresh && !fresh.finalReleaseReady && !fresh.releasableWithReason) {
+      setError({ response: { blockers: fresh.blockers || [] } });
+      onReleased?.();
+    } else if (fresh && !needsConfirm(fresh)) {
       setCurrent(fresh);
       setError(null);
       setSigning(true);

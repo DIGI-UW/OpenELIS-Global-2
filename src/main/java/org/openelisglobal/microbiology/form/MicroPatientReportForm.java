@@ -20,11 +20,22 @@ public class MicroPatientReportForm {
     public record Value(String resultId, String componentId, String component, String value) {
     }
 
-    public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
-            BigDecimal incubationHours) {
+    public record Lab(String name, String number) {
     }
 
-    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
+    public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
+            BigDecimal incubationHours, Lab lab) {
+        public Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
+                BigDecimal incubationHours) {
+            this(id, label, outcome, inoculatedAt, outcomeAt, incubationHours, null);
+        }
+    }
+
+    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested,
+            Lab identificationLab, List<Lab> astLabs) {
+        public Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
+            this(id, label, organism, susceptibilities, tested, null, List.of());
+        }
     }
 
     public record Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,

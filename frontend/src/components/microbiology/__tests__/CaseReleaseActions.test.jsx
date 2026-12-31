@@ -594,6 +594,41 @@ describe("with e-signatures on", () => {
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
   });
 
+  it("does not ask for a signature when the case became blocked after the page loaded", async () => {
+    isEsigEnabled.mockResolvedValue({ enabled: true });
+    const onReleased = vi.fn();
+    const service = {
+      getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+      getReportVersions: vi.fn().mockResolvedValue([]),
+      getReadiness: vi.fn().mockResolvedValue({
+        finalReleaseReady: false,
+        blockers: ["CULTURE_OUTCOME_REQUIRED"],
+      }),
+      releaseReport: vi.fn().mockResolvedValue({}),
+    };
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReleaseActions
+          detail={caseShell}
+          service={service}
+          readiness={{ finalReleaseReady: true, blockers: [] }}
+          onReleased={onReleased}
+        />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(releaseButton());
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.blocker.CULTURE_OUTCOME_REQUIRED"],
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(onReleased).toHaveBeenCalled();
+    expect(service.releaseReport).not.toHaveBeenCalled();
+  });
+
   it("names what blocks a signed release the server refused", async () => {
     const service = renderSigned({ finalReleaseReady: true, blockers: [] });
     service.releaseReport.mockRejectedValue(

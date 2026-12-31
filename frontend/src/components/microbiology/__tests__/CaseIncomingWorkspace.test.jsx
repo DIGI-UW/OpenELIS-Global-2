@@ -192,6 +192,29 @@ it("says the incoming results could not be loaded instead of a placing failure",
     screen.queryByText(messages["microbiology.incoming.error"]),
   ).toBeNull();
 });
+it("says a failed destination search could not be loaded, not that placing failed", async () => {
+  const { service } = show();
+  service.searchCases = vi.fn().mockRejectedValue(new Error("offline"));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.incoming.review"],
+    }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByLabelText(
+      messages["microbiology.incoming.findDestination"],
+    ),
+    { target: { value: "MB-1" } },
+  );
+
+  expect(
+    await within(dialog).findByText(messages["microbiology.case.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByText(messages["microbiology.incoming.error"]),
+  ).toBeNull();
+});
 const placeError = messages["microbiology.incoming.error"];
 const review = async () => {
   fireEvent.click(

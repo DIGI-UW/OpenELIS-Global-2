@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createIntl, createIntlCache } from "react-intl";
 import {
+  culturePurposeLabel,
   formatMicrobiologyActivityNote,
   formatMicrobiologyEnum,
 } from "../MicrobiologyLabels";
@@ -73,5 +74,18 @@ describe("formatMicrobiologyActivityNote", () => {
       structuredData: JSON.stringify({ requestId: "41" }),
     };
     expect(formatMicrobiologyActivityNote(activity, french)).toBe("41");
+  });
+});
+
+describe("culturePurposeLabel", () => {
+  it("names a seeded purpose from the message file and a lab-added one by its name", () => {
+    expect(culturePurposeLabel(intl, "CONFIRMATORY_TESTING")).toBe(
+      "Confirmatory testing",
+    );
+    expect(
+      culturePurposeLabel(intl, "OUTREACH_CLINIC", [
+        { code: "OUTREACH_CLINIC", displayName: "Outreach clinic" },
+      ]),
+    ).toBe("Outreach clinic");
   });
 });

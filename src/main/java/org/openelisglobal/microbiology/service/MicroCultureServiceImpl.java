@@ -31,6 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class MicroCultureServiceImpl implements MicroCultureService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private Clock clock = Clock.systemUTC();
     private final MicroCaseDAO cases;
     private final MicroCultureReadingDAO readings;
@@ -192,6 +194,9 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         }
         text(r.containerIdentifier, 80);
         row.setContainerIdentifier(r.containerIdentifier.trim());
+        var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+        row.setPerformingLabId(lab.performingLabId());
+        row.setReferenceLabNumber(lab.referenceLabNumber());
         row.setMedia(medium.getName());
         row.setMediumItemId(medium.getId());
         row.setLotId(r.lotId);
@@ -344,11 +349,19 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             row.setOutcomeBy(actor);
             row.setOutcomeAt(now);
         }
+        case "performing-lab" -> {
+            var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+            var before = new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber());
+            if (!before.equals(lab))
+                audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("before", before, "after", lab), actor);
+            row.setPerformingLabId(lab.performingLabId());
+            row.setReferenceLabNumber(lab.referenceLabNumber());
+        }
         default -> bad("ACTION");
         }
         row.setSysUserId(actor);
         rows.update(row);
-        if (event == null && !List.of("inoculated-time", "positive-time").contains(action))
+        if (event == null && !List.of("inoculated-time", "positive-time", "performing-lab").contains(action))
             audit(caseId, "CULTURE_" + action.toUpperCase(Locale.ROOT).replace('-', '_'), rowId, r, actor);
         return getRows(caseId);
     }
@@ -440,6 +453,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.sourceSampleItemId = row.getSourceSampleItemId();
         f.subculturePurpose = row.getSubculturePurpose();
         f.containerIdentifier = row.getContainerIdentifier();
+        f.performingLabId = row.getPerformingLabId();
+        f.referenceLabNumber = row.getReferenceLabNumber();
+        var lab = row.getPerformingLabId() == null ? null : organizations.getOrganizationById(row.getPerformingLabId());
+        f.performingLabName = lab == null ? row.getPerformingLabId() : lab.getOrganizationName();
         f.mediumItemId = row.getMediumItemId();
         f.mediumName = row.getMedia();
         f.lotId = row.getLotId();

@@ -42,6 +42,19 @@ export function MicrobiologyReportBlock({ report }) {
               : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
+  const performedAt = (lab) =>
+    lab && (
+      <p>
+        {intl.formatMessage(
+          {
+            id: lab.number
+              ? "microbiology.m6.performedAtNumber"
+              : "microbiology.m6.performedAt",
+          },
+          { lab: lab.name, number: lab.number },
+        )}
+      </p>
+    );
   const testRows = (tests) =>
     tests.map((test) => (
       <div key={test.analysisId}>
@@ -75,9 +88,11 @@ export function MicrobiologyReportBlock({ report }) {
           report.cultures.map((row) => (
             <div key={row.id}>
               <p>
-                {row.label}: {t(`outcome.${row.outcome}`)} · {t("incubation")}:{" "}
-                {intl.formatNumber(row.incubationHours)} {t("hours")}
+                {row.label}: {t(`outcome.${row.outcome}`)}
+                {row.incubationHours != null &&
+                  ` · ${t("incubation")}: ${intl.formatNumber(row.incubationHours)} ${t("hours")}`}
               </p>
+              {performedAt(row.lab)}
               {notesFor("CULTURE", row.id)}
             </div>
           ))
@@ -89,6 +104,7 @@ export function MicrobiologyReportBlock({ report }) {
             <p>
               {isolate.label}: {isolate.organism}
             </p>
+            {performedAt(isolate.identificationLab)}
             {notesFor("ISOLATE", isolate.id)}
           </div>
         ))}
@@ -116,6 +132,9 @@ export function MicrobiologyReportBlock({ report }) {
                   {reportedOfTested && ` · ${reportedOfTested}`}
                 </p>
               )}
+              {isolate.astLabs?.map((lab, index) => (
+                <React.Fragment key={index}>{performedAt(lab)}</React.Fragment>
+              ))}
               {notesFor("AST", isolate.id)}
               {isolate.susceptibilities.length > 0 && (
                 <TableContainer
