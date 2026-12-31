@@ -26,7 +26,7 @@ vi.mock("../../common/textMacro/TextMacroService", () => ({
   getTextMacros: vi.fn(() => Promise.resolve([])),
 }));
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -46,6 +46,7 @@ const renderPanel = ({
   finalReleaseState = "FINAL_RELEASED",
   service,
   onCaseUpdated = vi.fn(),
+  readiness = { finalReleaseReady: true, blockers: [] },
 } = {}) =>
   render(
     <IntlProvider locale="en" messages={messages}>
@@ -53,6 +54,13 @@ const renderPanel = ({
         caseId="case-1"
         sampleItemId="55"
         finalReleaseState={finalReleaseState}
+        detail={{
+          id: "case-1",
+          sampleItemId: "55",
+          canValidate: true,
+          amendmentOpen: finalReleaseState === "AMENDMENT_IN_PROGRESS",
+        }}
+        readiness={readiness}
         service={service}
         onCaseUpdated={onCaseUpdated}
       />
@@ -282,6 +290,59 @@ describe("AmendmentHistoryPanel", () => {
     await waitFor(() =>
       expect(service.releaseAmendedReport).toHaveBeenCalledWith("case-1", 9),
     );
+  });
+
+  it("asks to confirm incoming results and a newer attempt before the amended release, then sends both", async () => {
+    const service = {
+      ...baseService(),
+      getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+      getReportVersions: vi.fn().mockResolvedValue([{}]),
+      getReadiness: vi.fn().mockResolvedValue({
+        finalReleaseReady: true,
+        blockers: [],
+        pendingIncomingIds: ["in-1"],
+        astNewerAttemptReadingIds: ["r-2"],
+        astNewerAttemptAgents: ["ISO-1 Ampicillin"],
+      }),
+      releaseReport: vi.fn().mockResolvedValue({}),
+    };
+    const onCaseUpdated = vi.fn();
+    renderPanel({
+      finalReleaseState: "AMENDMENT_IN_PROGRESS",
+      service,
+      onCaseUpdated,
+    });
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Release amended report" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(dialog).findByLabelText(
+        messages["microbiology.incoming.confirmRelease"],
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByLabelText(
+        "ISO-1 Ampicillin has a newer validated attempt than the result on the report. Release anyway.",
+      ),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Release amended report" }),
+    );
+
+    await waitFor(() =>
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "case-1",
+        "amended",
+        ["in-1"],
+        ["r-2"],
+        [],
+        null,
+      ),
+    );
+    expect(service.releaseAmendedReport).not.toHaveBeenCalled();
+    await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
   });
 
   it("says in words why the server refused the release signature", async () => {
