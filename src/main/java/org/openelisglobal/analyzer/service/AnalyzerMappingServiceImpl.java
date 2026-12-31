@@ -147,17 +147,18 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         if (mapping.getModel() != null) {
             return;
         }
-        BridgeProfileCatalog.ProfileRevision revision;
+        String model;
         try {
-            revision = catalogOf(mapping.getAnalyzer().getBridgeId()).getProfile(mapping.getProfileId(),
-                    mapping.getProfileRevision());
-        } catch (BridgeProfileCatalogException unavailable) {
+            BridgeProfileCatalog.ProfileRevision revision = catalogOf(mapping.getAnalyzer().getBridgeId())
+                    .getProfile(mapping.getProfileId(), mapping.getProfileRevision());
+            model = modelOf(BridgeAnalyzerProfile.from(revision.profile()).model());
+        } catch (BridgeProfileCatalogException | IllegalArgumentException unreadable) {
             LogEvent.logWarn(getClass().getSimpleName(), "readMissingModel",
                     profileLabel(mapping.getProfileId(), mapping.getProfileRevision()) + " could not be read: "
-                            + unavailable.getMessage());
+                            + unreadable.getMessage());
             return;
         }
-        mapping.setModel(modelOf(BridgeAnalyzerProfile.from(revision.profile()).model()));
+        mapping.setModel(model);
         mappingDAO.update(mapping);
     }
 

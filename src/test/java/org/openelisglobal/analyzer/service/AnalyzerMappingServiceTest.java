@@ -167,8 +167,10 @@ public class AnalyzerMappingServiceTest {
         AnalyzerMapping old = mapping("7", 1);
         when(mappingDAO.get("61")).thenReturn(Optional.of(old));
         when(profileCatalogService.getProfile(PROFILE_ID, PROFILE_REVISION))
-                .thenThrow(new BridgeProfileCatalogException("HTTP 404"));
+                .thenThrow(new BridgeProfileCatalogException("HTTP 404"))
+                .thenThrow(new IllegalArgumentException("Bridge analyzer profile test_code is required"));
 
+        service.readMissingModel("61");
         service.readMissingModel("61");
 
         org.junit.Assert.assertNull(old.getModel());

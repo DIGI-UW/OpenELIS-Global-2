@@ -6,6 +6,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMapping;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.method.service.MethodCatalogService;
 import org.openelisglobal.method.service.MethodService;
@@ -127,14 +128,19 @@ public class AnalyzerMethodLinkServiceImpl implements AnalyzerMethodLinkService 
 
     /**
      * The lists are cached for the whole server, so they are read again only once
-     * the change is certain.
+     * the change is certain. The change is saved by then, so a failure here is
+     * logged and not reported as a failed change.
      */
     private static void refreshMethodListsAfterCommit() {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS);
-                DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS_INACTIVE);
+                try {
+                    DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS);
+                    DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS_INACTIVE);
+                } catch (RuntimeException e) {
+                    LogEvent.logError(e);
+                }
             }
         });
     }

@@ -44,7 +44,7 @@ public interface MethodCatalogService {
 
     /**
      * Changes a USER method's names or status; a null leaves that one as it is. The
-     * code never changes. Throws MethodReadOnlyException for the MANUAL method.
+     * code never changes. Throws MethodReadOnlyException for any other method.
      */
     void updateUserMethod(String methodId, String nameEnglish, String nameFrench, Boolean active, String sysUserId);
 }
