@@ -51,7 +51,7 @@ it("keeps Save off and says why when the browser is offline", () => {
     });
     expect(
       within(dialog).getByText(
-        "Working offline; refresh when network returns.",
+        "You are offline. Changes can't be saved until the connection returns.",
       ),
     ).toBeInTheDocument();
     expect(

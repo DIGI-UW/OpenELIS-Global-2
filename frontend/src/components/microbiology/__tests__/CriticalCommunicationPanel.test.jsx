@@ -5,11 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import CriticalCommunicationPanel from "../CriticalCommunicationPanel";
-import messages from "../../../languages/en.json";
-import { ConfigurationContext } from "../../layout/Layout";
+import MicrobiologyService from "../MicrobiologyService";
 import { getFromOpenElisServer } from "../../utils/Utils";
-import { loadLabClock, resetLabClock } from "../../utils/labClock";
-
 vi.mock("../../utils/Utils", async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -17,6 +14,9 @@ vi.mock("../../utils/Utils", async (importOriginal) => {
     getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
   };
 });
+import messages from "../../../languages/en.json";
+import { ConfigurationContext } from "../../layout/Layout";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
 
 const renderPanel = (service, props = {}) =>
   render(
@@ -449,4 +449,34 @@ describe("CriticalCommunicationPanel", () => {
       resetLabClock();
     }
   });
+});
+it("keeps Log communication disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    renderPanel({ getCriticalCommunications: vi.fn().mockResolvedValue([]) });
+    expect(
+      await screen.findByRole("button", { name: "Log communication" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+
+it("says the calls could not be loaded instead of listing none", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    renderPanel(MicrobiologyService);
+    expect(
+      await screen.findByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.critical.none"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });

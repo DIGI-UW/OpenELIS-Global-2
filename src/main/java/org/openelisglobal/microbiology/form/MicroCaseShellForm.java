@@ -13,6 +13,7 @@ public class MicroCaseShellForm extends MicroCaseSummaryForm {
     public List<String> requiredClinicalFields = new ArrayList<>();
     public boolean canAmend;
     public String orderId;
+    public String sampleItemId;
     public String programId;
     public String reportingTrack;
     public List<IdValuePair> programs = new ArrayList<>();

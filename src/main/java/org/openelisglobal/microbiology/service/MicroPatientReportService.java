@@ -25,6 +25,8 @@ public class MicroPatientReportService {
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseAmendmentDAO amendments;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroBreakpointRuleDAO breakpointRules;
     private final MicroCaseDAO cases;
     private final MicroCaseAnalysisDAO links;
     private final MicroCaseInoculationDAO cultures;
@@ -162,7 +164,10 @@ public class MicroPatientReportService {
                         reading.getId(), run.getId(), reading.getRawText(), reading.getUnits(),
                         MicroAstReportChoiceService.interpretation(reading), standard.getAuthority(),
                         run.getBreakpointVersion(), reading.getMatchedBy(), run.getClinicalContext(),
-                        reading.getOverrideInterpretation() != null && reading.getOverrideRuleId() == null));
+                        reading.getOverrideInterpretation() != null && reading.getOverrideRuleId() == null,
+                        reading.getOverrideInterpretation() != null || reading.getBreakpointRuleId() == null ? null
+                                : breakpointRules.get(reading.getBreakpointRuleId())
+                                        .map(MicroBreakpointRule::getSiteOfInfection).orElse(null)));
                 agent.map(MicroAstRunAntibiotic::getReportRuleId).flatMap(reportingRules::get)
                         .map(rule -> rule.noteFor(MicroAstReportChoiceService.interpretation(reading)))
                         .ifPresent(text -> form.notes
@@ -281,6 +286,7 @@ public class MicroPatientReportService {
 
     private MicroPatientReportForm issued(MicroReportVersion version) {
         var report = decode(version.getStructuredContent());
+        report.caseId = version.getCaseId();
         report.releaseType = version.getReleaseType();
         report.reportVersion = version.getVersionNumber();
         report.releasedAt = version.getReleasedAt();

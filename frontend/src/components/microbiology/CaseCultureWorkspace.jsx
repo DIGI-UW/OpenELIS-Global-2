@@ -507,6 +507,7 @@ export default function CaseCultureWorkspace({
 }) {
   const intl = useIntl();
   const date = useLabTimestamp();
+  const online = useOnline();
   const t = (key, values) =>
     intl.formatMessage({ id: `microbiology.culture.${key}` }, values);
   const live = useRef(true);
@@ -974,6 +975,7 @@ export default function CaseCultureWorkspace({
                           size="sm"
                           kind="tertiary"
                           disabled={
+                            !online ||
                             !options.gramStainTest ||
                             !options.gramStainSampleTypeIds?.includes(
                               options.sources.find(

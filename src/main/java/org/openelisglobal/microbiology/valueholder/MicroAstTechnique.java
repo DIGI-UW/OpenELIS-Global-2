@@ -3,8 +3,9 @@ package org.openelisglobal.microbiology.valueholder;
 /** Laboratory technique used for an AST attempt. */
 public enum MicroAstTechnique {
     VITEK_2(MicroAstMethod.MIC), PHOENIX(MicroAstMethod.MIC), ETEST(MicroAstMethod.MIC),
-    BROTH_MICRODILUTION(MicroAstMethod.MIC), DISK_DIFFUSION(MicroAstMethod.ZONE),
-    LEGACY_UNSPECIFIED_MIC(MicroAstMethod.MIC), LEGACY_UNSPECIFIED_ZONE(MicroAstMethod.ZONE);
+    BROTH_MICRODILUTION(MicroAstMethod.MIC), DISK_DIFFUSION(MicroAstMethod.ZONE), MGIT(MicroAstMethod.MIC),
+    LJ(MicroAstMethod.MIC), AGAR_PROPORTION(MicroAstMethod.MIC), LEGACY_UNSPECIFIED_MIC(MicroAstMethod.MIC),
+    LEGACY_UNSPECIFIED_ZONE(MicroAstMethod.ZONE);
 
     private final MicroAstMethod measurementType;
 

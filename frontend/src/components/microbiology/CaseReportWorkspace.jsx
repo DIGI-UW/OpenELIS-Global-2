@@ -21,6 +21,7 @@ import {
 import CaseReleaseActions from "./CaseReleaseActions";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { hasRole, Roles } from "../utils/Utils";
+import { useOnline } from "./OfflineNotice";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
@@ -146,6 +147,8 @@ export function MicrobiologyReportBlock({ report }) {
                           </TableCell>
                           <TableCell>
                             {t(`interpretation.${row.interpretation}`)}
+                            {row.breakpointSiteOfInfection &&
+                              ` (${row.breakpointSiteOfInfection})`}
                             {row.manualInterpretation && " †"}
                           </TableCell>
                           <TableCell>
@@ -199,6 +202,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
     [error, setError] = useState(""),
@@ -224,7 +228,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
         }
       })
       .catch(() => {
-        if (live) setError("saveError");
+        if (live) setError("load");
       });
     return () => {
       live = false;
@@ -237,7 +241,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
       setVersionId(next.versions[next.versions.length - 1].id);
       onChanged?.();
     } catch {
-      setError("saveError");
+      setError("load");
     }
   };
   const select = async (analysisId, selected) => {
@@ -285,7 +289,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
       {error && (
         <InlineNotification
           kind="error"
-          title={t("saveError")}
+          title={
+            error === "load"
+              ? intl.formatMessage({ id: "microbiology.case.loadError" })
+              : t("saveError")
+          }
           hideCloseButton
         />
       )}
@@ -318,7 +326,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                     id={`report-selection-${test.analysisId}`}
                     labelText={test.testName}
                     checked={test.selectedForReport}
-                    disabled={busy}
+                    disabled={busy || !online}
                     onChange={(_, { checked }) =>
                       select(test.analysisId, checked)
                     }

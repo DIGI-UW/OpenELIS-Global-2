@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import ESignatureButton from "../esignature/ESignatureButton";
 import {
   Button,
   InlineNotification,
@@ -14,12 +15,22 @@ import MacroTextArea from "../common/textMacro/MacroTextArea";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
 import { MicrobiologyReportBlock } from "./CaseReportWorkspace";
+import { useOnline } from "./OfflineNotice";
 
 const isErrorResponse = (response) =>
   response?.status === 0 || response?.status >= 400;
 
+const HISTORY_LOAD_FAILED = "AMENDMENT_HISTORY_LOAD_FAILED";
+const signatureRefusals = {
+  MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED:
+    "microbiology.release.signatureRequired",
+  MICROBIOLOGY_RELEASE_SIGNATURE_INVALID:
+    "microbiology.release.signatureInvalid",
+};
+
 const AmendmentHistoryPanel = ({
   caseId,
+  sampleItemId,
   finalReleaseState,
   service = MicrobiologyService,
   onCaseUpdated,
@@ -27,6 +38,7 @@ const AmendmentHistoryPanel = ({
   canAmend = true,
 }) => {
   const intl = useIntl();
+  const online = useOnline();
   const headingRef = useRef(null);
   const [amendments, setAmendments] = useState([]);
   const [reportVersions, setReportVersions] = useState([]);
@@ -63,9 +75,9 @@ const AmendmentHistoryPanel = ({
         setAmendments(Array.isArray(amendmentHistory) ? amendmentHistory : []);
         setReportVersions(Array.isArray(versions) ? versions : []);
       })
-      .catch((loadError) => {
+      .catch(() => {
         if (mounted) {
-          setError(loadError?.message || "AMENDMENT_HISTORY_LOAD_FAILED");
+          setError(HISTORY_LOAD_FAILED);
         }
       });
     return () => {
@@ -150,9 +162,18 @@ const AmendmentHistoryPanel = ({
           lowContrast
           hideCloseButton
           title={intl.formatMessage({
-            id: "microbiology.amendment.actionError",
+            id:
+              error === HISTORY_LOAD_FAILED
+                ? "microbiology.case.loadError"
+                : "microbiology.amendment.actionError",
           })}
-          subtitle={formatMicrobiologyEnum(error, intl)}
+          subtitle={
+            error === HISTORY_LOAD_FAILED
+              ? undefined
+              : signatureRefusals[error]
+                ? intl.formatMessage({ id: signatureRefusals[error] })
+                : formatMicrobiologyEnum(error, intl)
+          }
         />
       )}
 
@@ -174,7 +195,7 @@ const AmendmentHistoryPanel = ({
               <>
                 <Button
                   kind="danger--tertiary"
-                  disabled={saving || !reason.trim()}
+                  disabled={saving || !online || !reason.trim()}
                   onClick={() =>
                     runAction(
                       () =>
@@ -189,23 +210,33 @@ const AmendmentHistoryPanel = ({
                     id: "microbiology.amendment.cancel",
                   })}
                 </Button>
-                <Button
-                  disabled={saving}
-                  onClick={() =>
+                <ESignatureButton
+                  meaning="VALIDATED_AND_RELEASED"
+                  recordType="REPORT"
+                  recordId={Number(sampleItemId)}
+                  kind="primary"
+                  disabled={saving || !online}
+                  context={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  label={intl.formatMessage({
+                    id: "microbiology.amendment.release",
+                  })}
+                  onSign={(signature) =>
                     runAction(
-                      () => service.releaseAmendedReport(caseId),
+                      () =>
+                        service.releaseAmendedReport(
+                          caseId,
+                          signature?.signatureId ?? null,
+                        ),
                       "microbiology.amendment.released",
                     )
                   }
-                >
-                  {intl.formatMessage({
-                    id: "microbiology.amendment.release",
-                  })}
-                </Button>
+                />
               </>
             ) : (
               <Button
-                disabled={saving || !reason.trim()}
+                disabled={saving || !online || !reason.trim()}
                 onClick={() =>
                   runAction(
                     () =>
@@ -223,126 +254,133 @@ const AmendmentHistoryPanel = ({
         </div>
       )}
 
-      <div className="microbiology-amendment-history">
-        <div>
-          <h4>
-            {intl.formatMessage({ id: "microbiology.amendment.history" })}
-          </h4>
-          {amendments.length === 0 ? (
-            <p>{intl.formatMessage({ id: "microbiology.amendment.none" })}</p>
-          ) : (
-            <StructuredListWrapper
-              aria-label={intl.formatMessage({
-                id: "microbiology.amendment.history",
-              })}
-            >
-              <StructuredListHead>
-                <StructuredListRow head>
-                  <StructuredListCell head>
-                    {intl.formatMessage({
-                      id: "microbiology.amendment.number",
-                    })}
-                  </StructuredListCell>
-                  <StructuredListCell head>
-                    {intl.formatMessage({
-                      id: "microbiology.amendment.reason",
-                    })}
-                  </StructuredListCell>
-                  <StructuredListCell head>
-                    {intl.formatMessage({
-                      id: "microbiology.amendment.status",
-                    })}
-                  </StructuredListCell>
-                </StructuredListRow>
-              </StructuredListHead>
-              <StructuredListBody>
-                {amendments.map((amendment) => (
-                  <StructuredListRow key={amendment.id}>
-                    <StructuredListCell>
-                      {intl.formatMessage(
-                        { id: "microbiology.amendment.numberValue" },
-                        { number: amendment.sequenceNumber },
-                      )}
+      {error !== HISTORY_LOAD_FAILED && (
+        <div className="microbiology-amendment-history">
+          <div>
+            <h4>
+              {intl.formatMessage({ id: "microbiology.amendment.history" })}
+            </h4>
+            {amendments.length === 0 ? (
+              <p>{intl.formatMessage({ id: "microbiology.amendment.none" })}</p>
+            ) : (
+              <StructuredListWrapper
+                aria-label={intl.formatMessage({
+                  id: "microbiology.amendment.history",
+                })}
+              >
+                <StructuredListHead>
+                  <StructuredListRow head>
+                    <StructuredListCell head>
+                      {intl.formatMessage({
+                        id: "microbiology.amendment.number",
+                      })}
                     </StructuredListCell>
-                    <StructuredListCell>{amendment.reason}</StructuredListCell>
-                    <StructuredListCell>
-                      <Tag
-                        type={
-                          amendment.status === "RELEASED"
-                            ? "green"
-                            : amendment.status === "OPEN"
-                              ? "purple"
-                              : "warm-gray"
-                        }
-                      >
-                        {formatMicrobiologyEnum(amendment.status, intl)}
-                      </Tag>
-                      {amendment.openedBy && (
-                        <div className="microbiology-list__meta">
-                          {amendment.openedBy}
-                        </div>
-                      )}
+                    <StructuredListCell head>
+                      {intl.formatMessage({
+                        id: "microbiology.amendment.reason",
+                      })}
+                    </StructuredListCell>
+                    <StructuredListCell head>
+                      {intl.formatMessage({
+                        id: "microbiology.amendment.status",
+                      })}
                     </StructuredListCell>
                   </StructuredListRow>
-                ))}
-              </StructuredListBody>
-            </StructuredListWrapper>
-          )}
-        </div>
+                </StructuredListHead>
+                <StructuredListBody>
+                  {amendments.map((amendment) => (
+                    <StructuredListRow key={amendment.id}>
+                      <StructuredListCell>
+                        {intl.formatMessage(
+                          { id: "microbiology.amendment.numberValue" },
+                          { number: amendment.sequenceNumber },
+                        )}
+                      </StructuredListCell>
+                      <StructuredListCell>
+                        {amendment.reason}
+                      </StructuredListCell>
+                      <StructuredListCell>
+                        <Tag
+                          type={
+                            amendment.status === "RELEASED"
+                              ? "green"
+                              : amendment.status === "OPEN"
+                                ? "purple"
+                                : "warm-gray"
+                          }
+                        >
+                          {formatMicrobiologyEnum(amendment.status, intl)}
+                        </Tag>
+                        {amendment.openedByDisplay && (
+                          <div className="microbiology-list__meta">
+                            {amendment.openedByDisplay}
+                          </div>
+                        )}
+                      </StructuredListCell>
+                    </StructuredListRow>
+                  ))}
+                </StructuredListBody>
+              </StructuredListWrapper>
+            )}
+          </div>
 
-        <div>
-          <h4>
-            {intl.formatMessage({
-              id: "microbiology.amendment.reportVersions",
-            })}
-          </h4>
-          {reportVersions.length === 0 ? (
-            <p>
+          <div>
+            <h4>
               {intl.formatMessage({
-                id: "microbiology.amendment.noReportVersions",
+                id: "microbiology.amendment.reportVersions",
               })}
-            </p>
-          ) : (
-            <ol className="microbiology-list">
-              {reportVersions.map((version) => (
-                <li className="microbiology-list__row" key={version.id}>
-                  <div className="microbiology-amendment-version-heading">
-                    <strong>
-                      {intl.formatMessage(
-                        { id: "microbiology.amendment.version" },
-                        { number: version.versionNumber },
-                      )}
-                    </strong>
-                    <Tag
-                      type={version.releaseType === "FINAL" ? "blue" : "purple"}
-                    >
-                      {intl.formatMessage({
-                        id: `microbiology.m6.release.${version.releaseType}`,
-                      })}
-                    </Tag>
-                  </div>
-                  {version.report ? (
-                    <MicrobiologyReportBlock report={version.report} />
-                  ) : (
-                    <p>{version.content}</p>
-                  )}
-                  {version.correctsVersionId && (
-                    <div className="microbiology-list__meta">
-                      {intl.formatMessage(
-                        { id: "microbiology.amendment.correctsVersion" },
-                        {
-                          number:
-                            versionNumberFor(version.correctsVersionId) || "?",
-                        },
-                      )}
+            </h4>
+            {reportVersions.length === 0 ? (
+              <p>
+                {intl.formatMessage({
+                  id: "microbiology.amendment.noReportVersions",
+                })}
+              </p>
+            ) : (
+              <ol className="microbiology-list">
+                {reportVersions.map((version) => (
+                  <li className="microbiology-list__row" key={version.id}>
+                    <div className="microbiology-amendment-version-heading">
+                      <strong>
+                        {intl.formatMessage(
+                          { id: "microbiology.amendment.version" },
+                          { number: version.versionNumber },
+                        )}
+                      </strong>
+                      <Tag
+                        type={
+                          version.releaseType === "FINAL" ? "blue" : "purple"
+                        }
+                      >
+                        {intl.formatMessage({
+                          id: `microbiology.m6.release.${version.releaseType}`,
+                        })}
+                      </Tag>
                     </div>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
+                    {version.report ? (
+                      <MicrobiologyReportBlock report={version.report} />
+                    ) : (
+                      <p>{version.content}</p>
+                    )}
+                    {version.correctsVersionId && (
+                      <div className="microbiology-list__meta">
+                        {intl.formatMessage(
+                          { id: "microbiology.amendment.correctsVersion" },
+                          {
+                            number:
+                              versionNumberFor(version.correctsVersionId) ||
+                              "?",
+                          },
+                        )}
+                      </div>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };

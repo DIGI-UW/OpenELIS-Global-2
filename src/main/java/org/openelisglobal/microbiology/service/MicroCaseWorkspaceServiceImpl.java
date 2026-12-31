@@ -115,6 +115,7 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
         f.canLogCritical = access.hasLabUnitRole(userId, c.getLabUnitId(), Constants.ROLE_RESULTS);
         f.canWrite = mutable && f.canLogCritical;
         f.finalReleaseState = c.getFinalReleaseState();
+        f.sampleItemId = c.getSampleItemId();
         f.amendmentOpen = "AMENDMENT_IN_PROGRESS".equals(c.getFinalReleaseState());
         f.canAmend = c.getStatus() == MicroCaseStatus.ACTIVE
                 && access.hasLabUnitRole(userId, c.getLabUnitId(), Constants.ROLE_VALIDATION);

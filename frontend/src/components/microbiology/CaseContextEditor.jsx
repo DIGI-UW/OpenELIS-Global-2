@@ -11,6 +11,7 @@ import {
   Stack,
   Tile,
 } from "@carbon/react";
+import { useOnline } from "./OfflineNotice";
 
 export default function CaseContextEditor({ detail, service, onSaved }) {
   const mounted = useRef(true);
@@ -27,6 +28,7 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
   const [replicates, setReplicates] = useState(detail.replicateCount ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const online = useOnline();
   const environmental = detail.domain === "ENVIRONMENTAL";
   const invalid =
     environmental &&
@@ -109,7 +111,10 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
           />
         )}
         {detail.canWrite && (
-          <Button disabled={!purpose || invalid || saving} onClick={save}>
+          <Button
+            disabled={!purpose || invalid || saving || !online}
+            onClick={save}
+          >
             {t("button.save")}
           </Button>
         )}

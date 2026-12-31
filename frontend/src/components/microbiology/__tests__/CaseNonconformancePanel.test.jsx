@@ -6,6 +6,15 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import CaseNonconformancePanel from "../CaseNonconformancePanel";
+import MicrobiologyService from "../MicrobiologyService";
+import { getFromOpenElisServer } from "../../utils/Utils";
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 
 const categories = [
   {
@@ -268,4 +277,121 @@ describe("CaseNonconformancePanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mark lost" })).toBeDisabled();
   });
+});
+it("keeps Report NCE disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    renderPanel();
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    expect(screen.getByRole("button", { name: "Report NCE" })).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+
+it("says the NCE categories could not be loaded when the server gives no answer", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseNonconformancePanel
+          caseId="case-1"
+          mode="report-nce"
+          service={MicrobiologyService}
+          onComplete={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    expect(
+      await screen.findByText(
+        messages["microbiology.nce.configurationLoadError"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.nce.errorTitle"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
+});
+
+it("says the reviewed AST runs could not be loaded instead of offering none", async () => {
+  const user = userEvent.setup();
+  const { service } = renderPanel({
+    isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+  });
+  service.getAstRunsForIsolate = MicrobiologyService.getAstRunsForIsolate;
+  service.getAntibiotics = MicrobiologyService.getAntibiotics;
+  expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    expect(
+      await screen.findByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.nce.errorTitle"]),
+    ).toBeNull();
+    getFromOpenElisServer.mockImplementation((url, callback) => callback([]));
+    await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    expect(
+      screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+      ).toBeNull(),
+    );
+    expect(
+      screen.queryByText(messages["microbiology.case.loadError"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
+});
+
+it("keeps the configuration load error beside the retest one and after it clears", async () => {
+  const user = userEvent.setup();
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseNonconformancePanel
+          caseId="case-1"
+          mode="report-nce"
+          service={MicrobiologyService}
+          isolates={[{ id: "iso-1", isolateLabel: "ISO-1" }]}
+          onComplete={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    const configuration = messages["microbiology.nce.configurationLoadError"];
+    const retest = messages["microbiology.nce.retestLoadError"];
+    expect(await screen.findByText(configuration)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    expect(await screen.findByText(retest)).toBeInTheDocument();
+    expect(screen.getByText(configuration)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    await waitFor(() => expect(screen.queryByText(retest)).toBeNull());
+    expect(screen.getByText(configuration)).toBeInTheDocument();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });
