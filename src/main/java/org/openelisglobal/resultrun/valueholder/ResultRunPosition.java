@@ -66,6 +66,22 @@ public class ResultRunPosition extends BaseObject<Long> {
     @Column(name = "qc_result_id", length = 36)
     private String qcResultId;
 
+    /**
+     * The aliquot made for a planned duplicate (FR-I3), numbered
+     * {@code {labNo}-{n}.{m}} from its parent's sample item.
+     */
+    @Column(name = "aliquot_sample_item_id", precision = 10, scale = 0)
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String aliquotSampleItemId;
+
+    public String getAliquotSampleItemId() {
+        return aliquotSampleItemId;
+    }
+
+    public void setAliquotSampleItemId(String aliquotSampleItemId) {
+        this.aliquotSampleItemId = aliquotSampleItemId;
+    }
+
     /** Whether the blank, duplicate or control of this position is recorded. */
     public boolean isFilled() {
         return qcItemId != null || qcResultId != null;

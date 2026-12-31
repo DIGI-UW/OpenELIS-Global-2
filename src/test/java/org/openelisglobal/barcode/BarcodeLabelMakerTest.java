@@ -1,6 +1,7 @@
 package org.openelisglobal.barcode;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -28,6 +29,7 @@ import org.openelisglobal.barcode.labeltype.BlankLabel;
 import org.openelisglobal.barcode.labeltype.Label;
 import org.openelisglobal.barcode.labeltype.SnapshotLabel;
 import org.openelisglobal.barcode.service.BarcodeLabelInfoService;
+import org.openelisglobal.barcode.valueholder.BarcodeLabelInfo;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory.AccessionFormat;
 import org.openelisglobal.common.provider.validation.IAccessionNumberGenerator;
@@ -38,6 +40,7 @@ import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.labelpreset.service.LabelQuantityRefusedException;
 import org.openelisglobal.labelpreset.valueholder.PresetSnapshotDto;
+import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.program.service.PathologySampleService;
@@ -86,6 +89,9 @@ public class BarcodeLabelMakerTest {
     @Mock
     private DictionaryService dictionaryService;
 
+    @Mock
+    private ObservationHistoryService observationHistoryService;
+
     private AutowireCapableBeanFactory previousFactory;
     private Object previousMessageUtilInstance;
 
@@ -130,6 +136,7 @@ public class BarcodeLabelMakerTest {
             case FREEZER_LABEL_FIELD_EXPIRY_DATE:
                 return "false";
             case MAX_FREEZER_LABEL_PRINTED:
+            case MAX_SPECIMEN_LABEL_PRINTED:
                 return "10";
             default:
                 return "";
@@ -518,6 +525,61 @@ public class BarcodeLabelMakerTest {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * OGC-1200 FR-I3: an aliquot shares its item's sort order, so {@code labNo.1}
+     * printed the item and every aliquot taken from it under one barcode. The item
+     * now prints alone, and the aliquot prints its own code.
+     */
+    @Test
+    public void specimen_aSortOrderPrintsTheItemAloneAndAnAliquotItsOwnCode() {
+        SampleItem tube = new SampleItem();
+        tube.setSortOrder("1");
+        tube.setExternalId("ACC-1-1");
+        SampleItem aliquot = new SampleItem();
+        aliquot.setSortOrder("1");
+        aliquot.setExternalId("ACC-1-1.1");
+        aliquot.setParentSampleItem(tube);
+        org.mockito.Mockito.lenient().when(sampleItemService.getSampleItemsBySampleIdAndStatus(anyString(), any()))
+                .thenReturn(List.of(tube, aliquot));
+        when(beanFactory.getBean(ObservationHistoryService.class)).thenReturn(observationHistoryService);
+
+        BarcodeLabelMaker itemLabel = new BarcodeLabelMaker();
+        itemLabel.generateLabels("ACC-1.1", "specimen", "1", "false");
+        BarcodeLabelMaker aliquotLabel = new BarcodeLabelMaker();
+        aliquotLabel.generateLabels("ACC-1.1.1", "specimen", "1", "false");
+
+        assertEquals(List.of("ACC-1.1"), getQueuedLabels(itemLabel).stream().map(Label::getCode).toList());
+        assertEquals(List.of("ACC-1.1.1"), getQueuedLabels(aliquotLabel).stream().map(Label::getCode).toList());
+    }
+
+    /**
+     * OGC-1200 FR-I3: an address of no item or aliquot is told apart from an item
+     * whose label is at its print limit, which still gets the override.
+     */
+    @Test
+    public void specimen_anAddressOfNoItemIsMissingButALabelAtItsLimitIsNot() {
+        SampleItem tube = new SampleItem();
+        tube.setSortOrder("1");
+        tube.setExternalId("ACC-1-1");
+        org.mockito.Mockito.lenient().when(sampleItemService.getSampleItemsBySampleIdAndStatus(anyString(), any()))
+                .thenReturn(List.of(tube));
+        when(beanFactory.getBean(ObservationHistoryService.class)).thenReturn(observationHistoryService);
+        BarcodeLabelInfo printed = new BarcodeLabelInfo("ACC-1.1");
+        for (int i = 0; i < 10; i++) {
+            printed.incrementNumPrinted();
+        }
+        when(barcodeLabelInfoService.getDataByCode("ACC-1.1")).thenReturn(printed);
+
+        BarcodeLabelMaker atLimit = new BarcodeLabelMaker();
+        atLimit.generateLabels("ACC-1.1", "specimen", "1", "false");
+        BarcodeLabelMaker none = new BarcodeLabelMaker();
+        none.generateLabels("ACC-1.5", "specimen", "1", "false");
+
+        assertTrue(getQueuedLabels(atLimit).isEmpty());
+        assertFalse(atLimit.specimenItemMissing());
+        assertTrue(none.specimenItemMissing());
+    }
+
     private ArrayList<Label> getQueuedLabels(BarcodeLabelMaker labelMaker) {
         return (ArrayList<Label>) ReflectionTestUtils.getField(labelMaker, "labels");
     }

@@ -15,8 +15,15 @@ import {
   TextInput,
   Tile,
 } from "@carbon/react";
-import { ArrowDown, ArrowUp, TrashCan } from "@carbon/icons-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Barcode,
+  Printer,
+  TrashCan,
+} from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
+import config from "../../../../config.json";
 import {
   deleteFromOpenElisServerFullResponse,
   getFromOpenElisServer,
@@ -41,6 +48,8 @@ export interface RunPositionLine {
   filled: boolean;
   outcome?: string | null;
   required: boolean;
+  aliquotNumber?: string | null;
+  aliquotLabel?: string | null;
 }
 
 const QC_KINDS: RunPositionKind[] = ["BLANK", "CONTROL", "DUPLICATE"];
@@ -71,12 +80,31 @@ const EMPTY_DRAFT: AddDraft = {
   position: "",
 };
 
+interface AliquotDraft {
+  line: RunPositionLine;
+  parentAnalysisId: string;
+  quantity: string;
+}
+
+/** Opens the existing specimen label printing for one aliquot. */
+const printAliquotLabel = (label?: string | null) => {
+  if (label) {
+    window.open(
+      `${config.serverBaseUrl}/LabelMakerServlet?labNo=${encodeURIComponent(
+        label,
+      )}&type=specimen&quantity=1`,
+    );
+  }
+};
+
 /**
  * OGC-1200 FR-I2, FR-I4: where each sample, blank, control and duplicate of a
- * workplan run sits, as its tests' placement rules laid it out. A planned QC
+ * workplan run sits, as its QC layout or its tests' placement rules laid it out. A planned QC
  * place shows whether it has been recorded; on an open run the technician
  * moves places, adds a blank, control or duplicate, and removes a QC place not
- * yet recorded. Nothing shows for a run with no plan.
+ * yet recorded. A planned duplicate gets its aliquot, numbered from the
+ * sample it repeats, and the aliquot's label prints for the tube (FR-I3).
+ * Nothing shows for a run with no plan.
  */
 const RunPositions: React.FC<RunPositionsProps> = ({
   runId,
@@ -90,6 +118,7 @@ const RunPositions: React.FC<RunPositionsProps> = ({
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<AddDraft | null>(null);
   const [removing, setRemoving] = useState<RunPositionLine | null>(null);
+  const [aliquoting, setAliquoting] = useState<AliquotDraft | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -184,6 +213,32 @@ const RunPositions: React.FC<RunPositionsProps> = ({
       (res) => {
         if (answered(res)) {
           setDraft(null);
+        }
+      },
+    );
+  };
+
+  const makeAliquot = () => {
+    if (!aliquoting) {
+      return;
+    }
+    const { line } = aliquoting;
+    setBusy(true);
+    postToOpenElisServerJsonResponse(
+      `/rest/result-runs/${runId}/positions/${line.id}/aliquot`,
+      JSON.stringify({
+        parentAnalysisId: line.parentAnalysisId
+          ? null
+          : aliquoting.parentAnalysisId || null,
+        quantity: aliquoting.quantity.trim() || null,
+      }),
+      (res) => {
+        if (answered(res)) {
+          setAliquoting(null);
+          const made = (res as RunPositionLine[]).find(
+            (updated) => updated.id === line.id,
+          );
+          printAliquotLabel(made?.aliquotLabel);
         }
       },
     );
@@ -309,7 +364,20 @@ const RunPositions: React.FC<RunPositionsProps> = ({
                 {intl.formatMessage({ id: `run.positions.kind.${line.kind}` })}
               </TableCell>
               <TableCell>{line.testName}</TableCell>
-              <TableCell>{detailOf(line)}</TableCell>
+              <TableCell>
+                {detailOf(line)}
+                {line.aliquotNumber && (
+                  <div
+                    className="runsChipNote"
+                    data-testid={`run-position-aliquot-${line.position}`}
+                  >
+                    {intl.formatMessage(
+                      { id: "run.positions.aliquot" },
+                      { number: line.aliquotNumber },
+                    )}
+                  </div>
+                )}
+              </TableCell>
               <TableCell>{statusOf(line)}</TableCell>
               {active && (
                 <TableCell>
@@ -337,20 +405,56 @@ const RunPositions: React.FC<RunPositionsProps> = ({
                     onClick={() => move(line, line.position + 1)}
                     data-testid={`run-position-down-${line.position}`}
                   />
-                  {line.kind !== "SAMPLE" && !line.filled && (
+                  {line.kind === "DUPLICATE" && !line.aliquotNumber && (
                     <Button
                       kind="ghost"
                       size="sm"
                       hasIconOnly
-                      renderIcon={TrashCan}
+                      renderIcon={Barcode}
                       iconDescription={intl.formatMessage({
-                        id: "run.positions.remove",
+                        id: "run.positions.makeAliquot",
                       })}
                       disabled={busy}
-                      onClick={() => setRemoving(line)}
-                      data-testid={`run-position-remove-${line.position}`}
+                      onClick={() => {
+                        setError(null);
+                        setAliquoting({
+                          line,
+                          parentAnalysisId: "",
+                          quantity: "",
+                        });
+                      }}
+                      data-testid={`run-position-aliquot-make-${line.position}`}
                     />
                   )}
+                  {line.aliquotLabel && (
+                    <Button
+                      kind="ghost"
+                      size="sm"
+                      hasIconOnly
+                      renderIcon={Printer}
+                      iconDescription={intl.formatMessage({
+                        id: "run.positions.printAliquot",
+                      })}
+                      onClick={() => printAliquotLabel(line.aliquotLabel)}
+                      data-testid={`run-position-aliquot-print-${line.position}`}
+                    />
+                  )}
+                  {line.kind !== "SAMPLE" &&
+                    !line.filled &&
+                    !line.aliquotNumber && (
+                      <Button
+                        kind="ghost"
+                        size="sm"
+                        hasIconOnly
+                        renderIcon={TrashCan}
+                        iconDescription={intl.formatMessage({
+                          id: "run.positions.remove",
+                        })}
+                        disabled={busy}
+                        onClick={() => setRemoving(line)}
+                        data-testid={`run-position-remove-${line.position}`}
+                      />
+                    )}
                 </TableCell>
               )}
             </TableRow>
@@ -475,6 +579,89 @@ const RunPositions: React.FC<RunPositionsProps> = ({
           </div>
         </div>
       )}
+      <Modal
+        open={!!aliquoting}
+        size="sm"
+        modalHeading={intl.formatMessage({ id: "run.positions.aliquotTitle" })}
+        primaryButtonText={intl.formatMessage({
+          id: "run.positions.aliquotSave",
+        })}
+        secondaryButtonText={intl.formatMessage({ id: "label.button.cancel" })}
+        primaryButtonDisabled={
+          busy ||
+          (!!aliquoting &&
+            !aliquoting.line.parentAnalysisId &&
+            !aliquoting.parentAnalysisId)
+        }
+        onRequestClose={() => setAliquoting(null)}
+        onRequestSubmit={makeAliquot}
+        data-testid="run-position-aliquot-modal"
+      >
+        {aliquoting && (
+          <>
+            {error && (
+              <InlineNotification
+                kind="error"
+                lowContrast
+                hideCloseButton
+                title={error}
+                data-testid="run-position-aliquot-error"
+              />
+            )}
+            <p>
+              <FormattedMessage
+                id="run.positions.aliquotBody"
+                values={{ position: aliquoting.line.position }}
+              />
+            </p>
+            {aliquoting.line.parentAnalysisId ? (
+              <p>{detailOf(aliquoting.line)}</p>
+            ) : (
+              <Select
+                id="run-position-aliquot-parent"
+                labelText={intl.formatMessage({ id: "run.positions.parent" })}
+                value={aliquoting.parentAnalysisId}
+                onChange={(event) =>
+                  setAliquoting({
+                    ...aliquoting,
+                    parentAnalysisId: event.target.value,
+                  })
+                }
+              >
+                <SelectItem
+                  value=""
+                  text={intl.formatMessage({
+                    id: "run.positions.chooseParent",
+                  })}
+                />
+                {samplesOf(aliquoting.line.testId).map((sample) => (
+                  <SelectItem
+                    key={sample.id}
+                    value={sample.analysisId || ""}
+                    text={sample.accession || sample.analysisId || ""}
+                  />
+                ))}
+              </Select>
+            )}
+            <TextInput
+              id="run-position-aliquot-volume"
+              type="number"
+              min={0}
+              step="any"
+              labelText={intl.formatMessage({
+                id: "run.positions.aliquotVolume",
+              })}
+              helperText={intl.formatMessage({
+                id: "run.positions.aliquotVolumeHelp",
+              })}
+              value={aliquoting.quantity}
+              onChange={(event) =>
+                setAliquoting({ ...aliquoting, quantity: event.target.value })
+              }
+            />
+          </>
+        )}
+      </Modal>
       <Modal
         open={!!removing}
         danger

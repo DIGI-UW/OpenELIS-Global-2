@@ -166,24 +166,7 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         // Step 6: Create all aliquots
         List<SampleItem> createdAliquots = new ArrayList<>();
         for (int i = 0; i < numberOfAliquots; i++) {
-            // Generate aliquot external ID with .{n} suffix
-            String aliquotExternalId = parent.getExternalId() + "." + (nextSequence + i);
-
-            // Create new aliquot sample item
-            SampleItem aliquot = new SampleItem();
-            aliquot.setSample(parent.getSample());
-            aliquot.setTypeOfSample(parent.getTypeOfSample());
-            aliquot.setUnitOfMeasure(parent.getUnitOfMeasure());
-            aliquot.setExternalId(aliquotExternalId);
-            aliquot.setQuantity(quantityPerAliquot.doubleValue()); // Store as quantity
-            aliquot.setRemainingQuantity(quantityPerAliquot); // Initially, remaining = transferred
-            aliquot.setParentSampleItem(parent);
-            aliquot.setCollectionDate(parent.getCollectionDate());
-            aliquot.setStatusId(parent.getStatusId());
-            aliquot.setSortOrder(parent.getSortOrder());
-            aliquot.setSysUserId(sysUserId); // Set for audit trail
-
-            createdAliquots.add(aliquot);
+            createdAliquots.add(aliquotOf(parent, nextSequence + i, quantityPerAliquot, sysUserId));
         }
 
         // Step 7: Decrement parent's remaining quantity by total amount
@@ -217,6 +200,48 @@ public class SampleManagementServiceImpl implements SampleManagementService {
         }
 
         return new CreateAliquotResponse(aliquotDTOs, updatedParentRemaining, quantityPerAliquot, message);
+    }
+
+    @Override
+    @Transactional
+    public SampleItem createQcAliquot(String parentSampleItemId, BigDecimal quantity, String sysUserId) {
+        SampleItem parent = parentSampleItemId == null ? null : sampleItemService.getData(parentSampleItemId);
+        if (parent == null) {
+            throw new IllegalArgumentException("Parent sample item not found: " + parentSampleItemId);
+        }
+        if (quantity != null && (!BoundedDecimal.isBounded(quantity) || !parent.canAliquot(quantity))) {
+            throw new IllegalArgumentException("Cannot take " + quantity + " from sample item " + parent.getId());
+        }
+        int nextSequence = parent.getChildAliquots() != null ? parent.getChildAliquots().size() + 1 : 1;
+        SampleItem aliquot = aliquotOf(parent, nextSequence, quantity, sysUserId);
+        if (quantity != null) {
+            SampleItem storedParent = sampleItemService.getStoredCopy(parent.getId());
+            parent.decrementRemainingQuantity(quantity);
+            parent.setSysUserId(sysUserId);
+            sampleItemService.updateAgainst(parent, storedParent);
+        }
+        return sampleItemService.save(aliquot);
+    }
+
+    /**
+     * An aliquot of the item numbered {@code {externalId}.{sequence}}, of the
+     * item's sample, type, unit, collection date, status and sort order, holding
+     * the volume given (none when null).
+     */
+    private static SampleItem aliquotOf(SampleItem parent, int sequence, BigDecimal quantity, String sysUserId) {
+        SampleItem aliquot = new SampleItem();
+        aliquot.setSample(parent.getSample());
+        aliquot.setTypeOfSample(parent.getTypeOfSample());
+        aliquot.setUnitOfMeasure(parent.getUnitOfMeasure());
+        aliquot.setExternalId(parent.getExternalId() + "." + sequence);
+        aliquot.setQuantity(quantity == null ? null : quantity.doubleValue());
+        aliquot.setRemainingQuantity(quantity);
+        aliquot.setParentSampleItem(parent);
+        aliquot.setCollectionDate(parent.getCollectionDate());
+        aliquot.setStatusId(parent.getStatusId());
+        aliquot.setSortOrder(parent.getSortOrder());
+        aliquot.setSysUserId(sysUserId);
+        return aliquot;
     }
 
     /**

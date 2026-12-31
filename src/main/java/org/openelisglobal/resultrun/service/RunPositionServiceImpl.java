@@ -1,5 +1,6 @@
 package org.openelisglobal.resultrun.service;
 
+import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -16,8 +17,10 @@ import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCResult;
@@ -26,6 +29,7 @@ import org.openelisglobal.resultrun.dao.ResultRunDAO;
 import org.openelisglobal.resultrun.dao.ResultRunEventDAO;
 import org.openelisglobal.resultrun.dao.ResultRunPositionDAO;
 import org.openelisglobal.resultrun.dao.ResultRunQcItemDAO;
+import org.openelisglobal.resultrun.form.RunAliquotForm;
 import org.openelisglobal.resultrun.form.RunPositionForm;
 import org.openelisglobal.resultrun.form.RunPositionLine;
 import org.openelisglobal.resultrun.valueholder.QcLayout;
@@ -36,6 +40,9 @@ import org.openelisglobal.resultrun.valueholder.ResultRunQcItem;
 import org.openelisglobal.resultrun.valueholder.ResultRunSource;
 import org.openelisglobal.resultrun.valueholder.RunPositionKind;
 import org.openelisglobal.resultrun.valueholder.RunQcItemKind;
+import org.openelisglobal.sampleitem.service.SampleItemService;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
+import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.testcatalog.service.TestQcPolicyService;
 import org.openelisglobal.testcatalog.valueholder.TestQcPolicy;
@@ -73,6 +80,12 @@ public class RunPositionServiceImpl implements RunPositionService {
     @Lazy
     @Autowired
     private AnalysisService analysisService;
+    @Lazy
+    @Autowired
+    private SampleItemService sampleItemService;
+    @Lazy
+    @Autowired
+    private SampleManagementService sampleManagementService;
 
     @Override
     @Transactional
@@ -133,8 +146,9 @@ public class RunPositionServiceImpl implements RunPositionService {
     }
 
     private boolean isWorked(Long runId, List<ResultRunPosition> positions) {
-        return positions.stream().anyMatch(ResultRunPosition::isFilled) || resultRunEventDAO.getEvents(runId).stream()
-                .anyMatch(event -> EDIT_EVENTS.contains(event.getEvent()));
+        return positions.stream().anyMatch(position -> position.isFilled() || position.getAliquotSampleItemId() != null)
+                || resultRunEventDAO.getEvents(runId).stream()
+                        .anyMatch(event -> EDIT_EVENTS.contains(event.getEvent()));
     }
 
     /**
@@ -252,12 +266,18 @@ public class RunPositionServiceImpl implements RunPositionService {
         Map<String, String> names = new HashMap<>();
         List<RunPositionLine> lines = new ArrayList<>();
         for (ResultRunPosition position : positions) {
+            SampleItem aliquot = position.getAliquotSampleItemId() == null ? null
+                    : sampleItemService.get(position.getAliquotSampleItemId());
+            String accession = aliquot == null || aliquot.getSample() == null ? null
+                    : aliquot.getSample().getAccessionNumber();
             lines.add(new RunPositionLine(position.getId(), position.getPosition(), position.getKind().name(),
                     position.getTestId(),
                     names.computeIfAbsent(position.getTestId(), TestServiceImpl::getUserLocalizedTestName),
                     position.getAnalysisId(), accessions.get(position.getAnalysisId()), position.getControlLevel(),
                     position.getParentAnalysisId(), accessions.get(position.getParentAnalysisId()), position.isFilled(),
-                    outcomeOf(position, items), isRequired(position, policies)));
+                    outcomeOf(position, items), isRequired(position, policies),
+                    aliquot == null ? null : aliquot.getExternalId(),
+                    accession == null ? null : SpecimenAddress.codeOf(aliquot, accession)));
         }
         return lines;
     }
@@ -385,12 +405,86 @@ public class RunPositionServiceImpl implements RunPositionService {
         if (removed.isFilled()) {
             throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.positionFilled"));
         }
+        if (removed.getAliquotSampleItemId() != null) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.positionAliquoted"));
+        }
         positions.remove(removed);
         positionDAO.delete(removed);
         renumber(positions);
         log(runId, ResultRunEvent.POSITION_REMOVED, removed.getTestId(),
                 describe(removed) + " from " + removed.getPosition(), sysUserId);
         return positionsOf(runId);
+    }
+
+    @Override
+    @Transactional
+    public List<RunPositionLine> makeAliquot(Long runId, Long positionId, RunAliquotForm form, String sysUserId) {
+        activeRun(runId);
+        List<ResultRunPosition> positions = positionDAO.getPositions(runId);
+        ResultRunPosition duplicate = find(positions, positionId);
+        if (duplicate.getKind() != RunPositionKind.DUPLICATE) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotKind"));
+        }
+        if (duplicate.getAliquotSampleItemId() != null) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotMade"));
+        }
+        String parent = duplicate.getParentAnalysisId();
+        if (parent == null) {
+            parent = StringUtils.trimToNull(form == null ? null : form.parentAnalysisId());
+            Set<String> testSamples = new HashSet<>();
+            positions.stream()
+                    .filter(position -> position.getKind() == RunPositionKind.SAMPLE
+                            && Objects.equals(position.getTestId(), duplicate.getTestId()))
+                    .forEach(position -> testSamples.add(position.getAnalysisId()));
+            if (parent == null || !testSamples.contains(parent)) {
+                throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotParent"));
+            }
+        }
+        Analysis parentAnalysis = analysisService.get(parent);
+        SampleItem parentItem = parentAnalysis == null ? null : parentAnalysis.getSampleItem();
+        if (parentItem == null) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotParent"));
+        }
+        BigDecimal quantity = volumeOf(form == null ? null : form.quantity(), parentItem);
+        SampleItem aliquot = sampleManagementService.createQcAliquot(parentItem.getId(), quantity, sysUserId);
+        duplicate.setParentAnalysisId(parent);
+        duplicate.setAliquotSampleItemId(aliquot.getId());
+        duplicate.setSysUserId(sysUserId);
+        positionDAO.update(duplicate);
+        log(runId, ResultRunEvent.ALIQUOT_MADE, duplicate.getTestId(),
+                describe(duplicate) + ": " + aliquot.getExternalId()
+                        + (quantity == null ? "" : " (" + quantity.stripTrailingZeros().toPlainString() + ")"),
+                sysUserId);
+        return positionsOf(runId);
+    }
+
+    /**
+     * The volume to take for the aliquot: none when the form leaves it out, else a
+     * number above zero that the parent has left.
+     */
+    private static BigDecimal volumeOf(String given, SampleItem parentItem) {
+        String text = StringUtils.trimToNull(given);
+        if (text == null) {
+            return null;
+        }
+        BigDecimal quantity;
+        try {
+            quantity = new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotVolume"));
+        }
+        if (quantity.signum() <= 0 || !BoundedDecimal.isBounded(quantity)) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotVolume"));
+        }
+        BigDecimal left = parentItem.getEffectiveRemainingQuantity();
+        if (left == null) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotNoVolume"));
+        }
+        if (left.compareTo(quantity) < 0) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("run.refusal.aliquotTooMuch",
+                    new String[] { left.stripTrailingZeros().toPlainString() }));
+        }
+        return quantity;
     }
 
     @Override

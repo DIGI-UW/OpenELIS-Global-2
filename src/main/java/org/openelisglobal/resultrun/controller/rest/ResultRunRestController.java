@@ -22,6 +22,7 @@ import org.openelisglobal.resultrun.form.ResultRunListResponse;
 import org.openelisglobal.resultrun.form.ResultRunRowsPage;
 import org.openelisglobal.resultrun.form.ResultRunSelection;
 import org.openelisglobal.resultrun.form.ResultRunSelectionSummary;
+import org.openelisglobal.resultrun.form.RunAliquotForm;
 import org.openelisglobal.resultrun.form.RunLotOptions;
 import org.openelisglobal.resultrun.form.RunOrderMatch;
 import org.openelisglobal.resultrun.form.RunPositionForm;
@@ -256,6 +257,27 @@ public class ResultRunRestController extends BaseRestController {
         }
         try {
             return ResponseEntity.ok(runPositionService.remove(id, positionId, getSysUserId(request)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
+        }
+    }
+
+    /**
+     * Makes the aliquot of a planned duplicate so the bench can tube and label it
+     * (FR-I3).
+     */
+    @PostMapping(value = "/{id}/positions/{positionId}/aliquot", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> makeAliquot(HttpServletRequest request, @PathVariable Long id,
+            @PathVariable Long positionId, @RequestBody(required = false) RunAliquotForm form) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayWorkPosition(viewer, id, positionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        try {
+            return ResponseEntity.ok(runPositionService.makeAliquot(id, positionId, form, getSysUserId(request)));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
         }

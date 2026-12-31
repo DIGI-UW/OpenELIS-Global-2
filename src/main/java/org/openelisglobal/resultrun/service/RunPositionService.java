@@ -2,6 +2,7 @@ package org.openelisglobal.resultrun.service;
 
 import java.util.List;
 import org.openelisglobal.qc.valueholder.QCResult;
+import org.openelisglobal.resultrun.form.RunAliquotForm;
 import org.openelisglobal.resultrun.form.RunPositionForm;
 import org.openelisglobal.resultrun.form.RunPositionLine;
 import org.openelisglobal.resultrun.valueholder.ResultRun;
@@ -43,6 +44,15 @@ public interface RunPositionService {
      * recorded one stays; a sample is never removed here.
      */
     List<RunPositionLine> remove(Long runId, Long positionId, String sysUserId);
+
+    /**
+     * FR-I3: makes the aliquot of a planned duplicate, numbered
+     * {@code {labNo}-{n}.{m}} from its parent's sample item, so the bench can tube
+     * and label it, and audits it. A duplicate left for the technician to pick
+     * takes the sample the form names. A volume is taken from the parent only when
+     * the form gives one.
+     */
+    List<RunPositionLine> makeAliquot(Long runId, Long positionId, RunAliquotForm form, String sysUserId);
 
     /**
      * Fills the first open planned position of the blank's or duplicate's kind and

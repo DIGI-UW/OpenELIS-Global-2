@@ -125,7 +125,7 @@ export default function BatchWorkplanPrint() {
       })}`;
     }
     if (line.kind === "DUPLICATE") {
-      return line.parentAccession
+      const duplicate = line.parentAccession
         ? intl.formatMessage(
             { id: "run.qc.item.duplicateOf" },
             {
@@ -133,6 +133,12 @@ export default function BatchWorkplanPrint() {
             },
           )
         : `${kind}: ${intl.formatMessage({ id: "run.positions.technicianPicks" })}`;
+      return line.aliquotNumber
+        ? `${duplicate}, ${intl.formatMessage(
+            { id: "run.positions.aliquot" },
+            { number: convertAlphaNumLabNumForDisplay(line.aliquotNumber) },
+          )}`
+        : duplicate;
     }
     return kind;
   };

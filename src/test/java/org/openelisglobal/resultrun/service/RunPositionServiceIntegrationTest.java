@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -23,6 +24,7 @@ import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCSource;
 import org.openelisglobal.resultrun.dao.ResultRunEventDAO;
 import org.openelisglobal.resultrun.form.ResultRunRow;
+import org.openelisglobal.resultrun.form.RunAliquotForm;
 import org.openelisglobal.resultrun.form.RunPositionForm;
 import org.openelisglobal.resultrun.form.RunPositionLine;
 import org.openelisglobal.resultrun.form.RunQcItemForm;
@@ -41,7 +43,9 @@ import org.springframework.transaction.annotation.Transactional;
  * OGC-1200 slice 11 (FR-I1, FR-I2, FR-I4, FR-I7): a workplan run lays out its
  * batch by each test's placement rules, keeps that layout once it is worked,
  * lets the technician move, add and remove QC positions, and fills a planned
- * position when its blank, duplicate or control is recorded.
+ * position when its blank, duplicate or control is recorded. A planned
+ * duplicate gets its aliquot, numbered from its sample's tube, so the bench can
+ * tube and label it (FR-I3).
  */
 @Transactional
 public class RunPositionServiceIntegrationTest extends BaseWebContextSensitiveTest {
@@ -347,5 +351,123 @@ public class RunPositionServiceIntegrationTest extends BaseWebContextSensitiveTe
         RunPositionLine duplicate = line(runId, "DUPLICATE", 0);
         assertTrue(duplicate.filled());
         assertEquals(ruled3, duplicate.parentAnalysisId());
+    }
+
+    /**
+     * Gives the analysis's tube the number order entry gives it, {@code {labNo}-1},
+     * and the volume given (none when null); answers the lab number.
+     */
+    private String tube(String analysisId, String volume) {
+        String accession = jdbc.queryForObject("SELECT s.accession_number FROM clinlims.analysis a JOIN"
+                + " clinlims.sample_item si ON si.id = a.sampitem_id JOIN clinlims.sample s ON s.id = si.samp_id"
+                + " WHERE a.id = CAST(? AS numeric)", String.class, analysisId);
+        jdbc.update("UPDATE clinlims.sample_item SET external_id = ?, quantity = CAST(? AS numeric),"
+                + " remaining_quantity = CAST(? AS numeric) WHERE id = (SELECT sampitem_id FROM clinlims.analysis"
+                + " WHERE id = CAST(? AS numeric))", accession + "-1", volume, volume, analysisId);
+        entityManager.flush();
+        entityManager.clear();
+        return accession;
+    }
+
+    private java.util.Map<String, Object> aliquotRow(String externalId) {
+        return jdbc.queryForMap("SELECT c.parent_sample_item_id, c.quantity, c.remaining_quantity,"
+                + " p.remaining_quantity AS parent_left, (SELECT count(*) FROM clinlims.analysis a WHERE a.sampitem_id"
+                + " = c.id) AS tests FROM clinlims.sample_item c JOIN clinlims.sample_item p ON"
+                + " p.id = c.parent_sample_item_id WHERE c.external_id = ?", externalId);
+    }
+
+    @Test
+    public void aPlannedDuplicateGetsItsAliquotNumberedFromItsSampleAndKeepsTheRunAsWorked() {
+        Long runId = open().getId();
+        String accession = tube(ruled2, null);
+        RunPositionLine duplicate = line(runId, "DUPLICATE", 0);
+        assertEquals(ruled2, duplicate.parentAnalysisId());
+        assertNull(duplicate.aliquotNumber());
+
+        runPositionService.makeAliquot(runId, duplicate.id(), new RunAliquotForm(null, null), "1");
+        entityManager.flush();
+
+        RunPositionLine made = line(runId, "DUPLICATE", 0);
+        assertEquals(accession + "-1.1", made.aliquotNumber());
+        assertEquals("the label is addressed as the aliquot of the first tube", accession + ".1.1",
+                made.aliquotLabel());
+        assertFalse("making the tube records no value", made.filled());
+        java.util.Map<String, Object> row = aliquotRow(accession + "-1.1");
+        assertEquals(jdbc.queryForObject("SELECT sampitem_id FROM clinlims.analysis WHERE id = CAST(? AS numeric)",
+                BigDecimal.class, ruled2), row.get("parent_sample_item_id"));
+        assertNull("a tube with no volume recorded gives none", row.get("quantity"));
+        assertNull("and keeps none", row.get("parent_left"));
+        assertEquals("the aliquot carries no test, so it never reaches a report", 0L,
+                ((Number) row.get("tests")).longValue());
+        assertEquals(List.of(ResultRunEvent.ALIQUOT_MADE + " DUPLICATE of " + ruled2 + ": " + accession + "-1.1"),
+                events(runId).stream().filter(e -> e.startsWith(ResultRunEvent.ALIQUOT_MADE)).toList());
+
+        assertRefused("run.refusal.aliquotMade",
+                () -> runPositionService.makeAliquot(runId, made.id(), new RunAliquotForm(null, null), "1"));
+        assertRefused("run.refusal.positionAliquoted", () -> runPositionService.remove(runId, made.id(), "1"));
+
+        rules(0, null, "NORMAL", null);
+        open();
+        assertEquals("a run with a tube made is worked: its places stay", accession + "-1.1",
+                line(runId, "DUPLICATE", 0).aliquotNumber());
+    }
+
+    @Test
+    public void aDuplicateLeftForTheTechnicianTakesTheChosenSampleAndAVolumeOnlyWhenGiven() {
+        jdbc.update("UPDATE clinlims.test_qc_policy SET place_duplicate_pick = 'TECHNICIAN' WHERE test_id ="
+                + " ?::numeric", RULED);
+        Long runId = open().getId();
+        String accession = tube(ruled3, "2");
+        Long duplicate = line(runId, "DUPLICATE", 0).id();
+
+        assertRefused("run.refusal.aliquotParent",
+                () -> runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(null, null), "1"));
+        assertRefused("run.refusal.aliquotParent",
+                () -> runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(plain1, null), "1"));
+        assertRefused("run.refusal.aliquotVolume",
+                () -> runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(ruled3, "a lot"), "1"));
+        assertRefused("run.refusal.aliquotVolume",
+                () -> runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(ruled3, "0"), "1"));
+        IllegalArgumentException tooMuch = assertThrows(IllegalArgumentException.class,
+                () -> runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(ruled3, "5"), "1"));
+        assertEquals(MessageUtil.getMessage("run.refusal.aliquotTooMuch", new String[] { "2" }), tooMuch.getMessage());
+        assertNull("nothing was made by a refusal", line(runId, "DUPLICATE", 0).aliquotNumber());
+
+        runPositionService.makeAliquot(runId, duplicate, new RunAliquotForm(ruled3, "0.5"), "1");
+        entityManager.flush();
+
+        RunPositionLine made = line(runId, "DUPLICATE", 0);
+        assertEquals("the chosen sample becomes the duplicate's", ruled3, made.parentAnalysisId());
+        assertEquals(accession + "-1.1", made.aliquotNumber());
+        java.util.Map<String, Object> row = aliquotRow(accession + "-1.1");
+        assertEquals(0, new BigDecimal("0.5").compareTo((BigDecimal) row.get("remaining_quantity")));
+        assertEquals("the volume given is taken from the tube", 0,
+                new BigDecimal("1.5").compareTo((BigDecimal) row.get("parent_left")));
+
+        runQcService.recordQcItem(runId, new RunQcItemForm(RULED, RunQcItemKind.DUPLICATE, "5", null, ruled3), "1");
+        entityManager.flush();
+        RunPositionLine recorded = line(runId, "DUPLICATE", 0);
+        assertTrue("the duplicate recorded for that sample fills the tubed place", recorded.filled());
+        assertEquals(accession + "-1.1", recorded.aliquotNumber());
+    }
+
+    @Test
+    public void onlyAnOpenRunsDuplicateTakesAnAliquotAndAVolumeNeedsOneRecorded() {
+        Long runId = open().getId();
+        tube(ruled1, null);
+        runPositionService.add(runId, new RunPositionForm("DUPLICATE", RULED, null, ruled1, null), "1");
+        entityManager.flush();
+        Long ofR1 = line(runId, "DUPLICATE", 1).id();
+
+        assertRefused("run.refusal.aliquotNoVolume",
+                () -> runPositionService.makeAliquot(runId, ofR1, new RunAliquotForm(null, "1"), "1"));
+        assertRefused("run.refusal.aliquotKind", () -> runPositionService.makeAliquot(runId,
+                line(runId, "BLANK", 0).id(), new RunAliquotForm(null, null), "1"));
+        jdbc.update("UPDATE clinlims.result_run SET state = 'COMPLETE' WHERE id = ?", runId);
+        entityManager.clear();
+        assertRefused("run.refusal.positionClosed",
+                () -> runPositionService.makeAliquot(runId, ofR1, new RunAliquotForm(null, null), "1"));
+        assertEquals(0L, (long) jdbc.queryForObject("SELECT count(*) FROM clinlims.result_run_position WHERE run_id"
+                + " = ? AND aliquot_sample_item_id IS NOT NULL", Long.class, runId));
     }
 }

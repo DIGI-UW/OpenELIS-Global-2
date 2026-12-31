@@ -294,4 +294,21 @@ public class RunLayoutIntegrationTest extends BaseWebContextSensitiveTest {
 
         assertEquals(List.of("BLANK", "SAMPLE:S1", "SAMPLE:S2", "SAMPLE:S3", "CONTROL:NORMAL"), layout(run.getId()));
     }
+
+    /**
+     * A batch of three on a layout whose only duplicate repeats its sixth sample
+     * place still runs a duplicate: of the last sample placed.
+     */
+    @Test
+    public void aShortBatchWhoseOnlyDuplicateNamesAnEmptyPlaceDuplicatesTheLastSample() {
+        qcLayoutService.save(new QcLayoutForm(layoutId, "Run of 7", UNIT, null, 7, true,
+                List.of(new QcLayoutForm.Slot(7, "DUPLICATE", null, 6)),
+                List.of(new QcLayoutForm.LayoutTest(TEST, null, true)), null), "1");
+        entityManager.flush();
+        entityManager.clear();
+
+        ResultRun run = open();
+
+        assertEquals(List.of("SAMPLE:S1", "SAMPLE:S2", "SAMPLE:S3", "DUPLICATE:of S3"), layout(run.getId()));
+    }
 }
