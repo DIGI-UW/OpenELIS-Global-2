@@ -70,6 +70,9 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     @Autowired
     private org.openelisglobal.common.services.IStatusService statusService;
 
+    @Autowired
+    private org.openelisglobal.test.service.TestService testService;
+
     private static final AtomicInteger PATIENT_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate jdbc;
@@ -396,6 +399,48 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         assertNull(siteLink(labNo).get("contact_email"));
         assertTrue(siteLinkHistory(labNo).contains("<contactEmail>second@example.org</contactEmail>"));
         assertNull(jdbc.queryForObject("SELECT email FROM clinlims.organization WHERE id = 1", String.class));
+    }
+
+    /**
+     * A later save that lists the order's only microbiology test on its sample, as
+     * Prepare Samples does, keeps that test. The manifest's tests carry only their
+     * id, so the save must not take the kept test for a removed one and ask for a
+     * reason to cancel it (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveListingTheOrdersMicrobiologyTestOnItsSample_asksForNoCancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String sampleItemId = jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric", String.class, sampleId);
+        org.openelisglobal.test.valueholder.Test orderedTest = testService.get("1");
+        boolean opened = orderedTest.isOpensMicrobiologyCase();
+        orderedTest.setOpensMicrobiologyCase(true);
+        orderedTest.setSysUserId("1");
+        testService.update(orderedTest);
+        try {
+            ObjectNode resave = clinicalOrder(labNo);
+            resave.put("sampleXML",
+                    sampleManifest("1").replace("sampleItemId=''", "sampleItemId='" + sampleItemId + "'"));
+            resave.set("patientProperties", order.get("patientProperties"));
+            ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
+
+            save(resave, 200);
+
+            assertEquals("the microbiology test stays ordered on its sample", Integer.valueOf(1),
+                    jdbc.queryForObject(
+                            "SELECT count(*) FROM clinlims.analysis WHERE sampitem_id = ?::numeric AND test_id = 1"
+                                    + " AND status_id <> ?::numeric",
+                            Integer.class, sampleItemId, statusService.getStatusID(
+                                    org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled)));
+        } finally {
+            org.openelisglobal.test.valueholder.Test restored = testService.get("1");
+            restored.setOpensMicrobiologyCase(opened);
+            restored.setSysUserId("1");
+            testService.update(restored);
+        }
     }
 
     /**
