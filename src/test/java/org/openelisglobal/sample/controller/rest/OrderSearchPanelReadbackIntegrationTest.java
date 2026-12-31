@@ -121,24 +121,23 @@ public class OrderSearchPanelReadbackIntegrationTest extends BaseWebContextSensi
     }
 
     /**
-     * OGC-1200 FR-I3: each item reads back with the code its own label prints, so
-     * an aliquot's row on the order's Label step prints the aliquot, not its tube.
+     * OGC-1200 FR-I3: an aliquot taken from a tube later (Sample Management, a
+     * run's duplicate) is not one of the order's samples, so the order's steps do
+     * not list it as one more tube with no tests. The tube reads back with the code
+     * its label prints.
      */
     @Test
-    public void eachItemReadsBackWithTheCodeItsOwnLabelPrints() {
+    public void anAliquotTakenLaterIsNotOneOfTheOrdersSamples() {
         org.openelisglobal.test.valueholder.Test test = catalogTest();
         Sample sample = newSample();
         persist(sample, samplesXml(sampleXml(test, "")));
         SampleItem tube = sampleItemService.getSampleItemsBySampleId(sample.getId()).get(0);
         sampleManagementService.createQcAliquot(tube.getId(), null, userId);
 
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> samples = (List<Map<String, Object>>) search(sample.getAccessionNumber())
-                .get("samples");
+        Map<String, Object> only = onlySample(search(sample.getAccessionNumber()));
 
-        String tubeCode = sample.getAccessionNumber() + "." + tube.getSortOrder();
-        assertEquals(List.of(tubeCode, tubeCode + ".1"),
-                samples.stream().map(item -> (String) item.get("labelCode")).sorted().toList());
+        assertEquals(tube.getId(), only.get("sampleItemId"));
+        assertEquals(sample.getAccessionNumber() + "." + tube.getSortOrder(), only.get("labelCode"));
     }
 
     private Map<String, Object> search(String labNumber) {

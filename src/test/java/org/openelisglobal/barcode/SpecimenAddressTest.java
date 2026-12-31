@@ -127,4 +127,19 @@ public class SpecimenAddressTest {
         assertEquals(Optional.of(new SpecimenAddress.Parts("DEV0126000001", "1.1")),
                 SpecimenAddress.split("DEV0126000001.1.1", SpecimenAddress.accessionOf(sampleService)));
     }
+
+    /**
+     * A microbiology isolate has a parent item but its own sort order and number:
+     * its sort order addresses it, and it is no aliquot.
+     */
+    @Test
+    public void anIsolateWithAParentIsAddressedByItsOwnSortOrder() {
+        SampleItem isolate = item("DEV0126000001-3", "3", TUBE_1);
+
+        assertFalse(SpecimenAddress.isAliquot(isolate));
+        assertTrue(SpecimenAddress.isAliquot(ALIQUOT_1_1));
+        assertTrue(SpecimenAddress.addresses(isolate, new SpecimenAddress.Parts("DEV0126000001", "3")));
+        assertFalse(SpecimenAddress.addresses(ALIQUOT_1_1, new SpecimenAddress.Parts("DEV0126000001", "1")));
+        assertEquals("DEV0126000001.3", SpecimenAddress.codeOf(isolate, "DEV0126000001"));
+    }
 }

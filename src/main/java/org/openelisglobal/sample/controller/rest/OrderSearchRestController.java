@@ -440,7 +440,7 @@ public class OrderSearchRestController extends BaseRestController {
                 } else if (cancelled) {
                     continue;
                 } else {
-                    List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+                    List<SampleItem> sampleItems = orderItems(sample);
                     if (HAS_REFERRED_FILTER.equals(status)) {
                         if (!hasReferral(sampleItems)) {
                             continue;
@@ -588,9 +588,20 @@ public class OrderSearchRestController extends BaseRestController {
         return summary;
     }
 
+    /**
+     * The order's own items: the tubes ordered and collected, and microbiology
+     * isolates. An aliquot taken from a tube later, on Sample Management or for a
+     * run's duplicate, is worked there and not on the order's steps, so it neither
+     * shows as one more tube of the order nor holds a step up for having no tests.
+     */
+    private List<SampleItem> orderItems(Sample sample) {
+        return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream()
+                .filter(item -> !SpecimenAddress.isAliquot(item)).collect(Collectors.toList());
+    }
+
     /** One dashboard row, built only for the samples on the page shown. */
     private Map<String, Object> orderRow(Sample sample, String sampleWorkflowType) {
-        List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+        List<SampleItem> sampleItems = orderItems(sample);
         StepState steps = stepState(sample, sampleItems, sampleWorkflowType);
 
         Map<String, Object> orderData = new HashMap<>();
@@ -753,7 +764,7 @@ public class OrderSearchRestController extends BaseRestController {
             }
 
             // Get sample items
-            List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+            List<SampleItem> sampleItems = orderItems(sample);
             List<Map<String, Object>> samplesData = new ArrayList<>();
 
             // Map sample_item.id -> index in samplesData so we can resolve

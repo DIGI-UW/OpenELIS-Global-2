@@ -64,6 +64,16 @@ public final class SpecimenAddress {
     }
 
     /**
+     * Whether the item is an aliquot taken from a tube: it shares the tube's sort
+     * order and is numbered {@code {tube}.{m}}. A microbiology isolate also has a
+     * parent item, but its own sort order and number {@code {labNo}-{n}}, so it is
+     * addressed and listed as an item of its own.
+     */
+    public static boolean isAliquot(SampleItem item) {
+        return item.getParentSampleItem() != null && item.getExternalId() != null && item.getExternalId().contains(".");
+    }
+
+    /**
      * Whether the item is the one the path names: with no path every item; a sort
      * order names the item itself, not its aliquots; an aliquot's path names the
      * aliquot with that number.
@@ -73,10 +83,9 @@ public final class SpecimenAddress {
             return true;
         }
         if (parts.namesAnAliquot()) {
-            return item.getParentSampleItem() != null
-                    && (parts.accession() + "-" + parts.path()).equals(item.getExternalId());
+            return isAliquot(item) && (parts.accession() + "-" + parts.path()).equals(item.getExternalId());
         }
-        return item.getParentSampleItem() == null && parts.path().equals(item.getSortOrder());
+        return !isAliquot(item) && parts.path().equals(item.getSortOrder());
     }
 
     /**
