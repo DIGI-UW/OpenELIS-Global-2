@@ -1161,13 +1161,13 @@ public class SamplePatientUpdateData {
         createObservation(getStringValue(envFields, "vecLifecycleStage"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_LIFECYCLE_STAGE),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapTypeId"),
+        createClearableObservation(getStringValue(envFields, "vecTrapTypeId"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_TYPE_ID),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapCount"),
+        createClearableObservation(getStringValue(envFields, "vecTrapCount"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_COUNT),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapNights"),
+        createClearableObservation(getStringValue(envFields, "vecTrapNights"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_NIGHTS),
                 ValueType.LITERAL);
         createObservation(getStringValue(envFields, "vecPoolingMethod"),
@@ -1212,6 +1212,73 @@ public class SamplePatientUpdateData {
         createClearableObservation(getStringValue(envFields, "vecCollectionNotes"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_COLLECTION_NOTES),
                 ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecLure")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_LURE), ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecDeploymentStart")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_DEPLOYMENT_START),
+                ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecDeploymentEnd")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_DEPLOYMENT_END),
+                ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecStorageTemperatureC")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_STORAGE_TEMPERATURE_C),
+                ValueType.LITERAL);
+    }
+
+    private static final int LURE_LENGTH = 200;
+
+    /**
+     * Refuses, before the order writes anything, trap details the order cannot
+     * keep: a lure longer than {@value #LURE_LENGTH} characters, a deployment start
+     * or end that is not a date (yyyy-MM-dd) or a date and time (yyyy-MM-ddTHH:mm),
+     * and a storage temperature that is not a number. A deployment that ends before
+     * it starts is kept: the form warns about it, and only the person who set the
+     * trap knows which time is wrong.
+     */
+    public static void rejectInvalidTrapDetails(SampleOrderItem sampleOrder, Errors errors) {
+        if (sampleOrder == null || sampleOrder.getEnvironmentalFields() == null
+                || !"vector".equals(sampleOrder.getEnvironmentalFieldAsString("workflowType"))) {
+            return;
+        }
+        String lure = trimmed(sampleOrder.getEnvironmentalFieldAsString("vecLure"));
+        if (lure != null && lure.length() > LURE_LENGTH) {
+            errors.rejectValue("sampleOrderItems", "order.trap.lure.tooLong", new Object[] { LURE_LENGTH },
+                    MessageUtil.getMessage("order.trap.lure.tooLong", new String[] { String.valueOf(LURE_LENGTH) }));
+        }
+        for (String field : new String[] { "vecDeploymentStart", "vecDeploymentEnd" }) {
+            String value = trimmed(sampleOrder.getEnvironmentalFieldAsString(field));
+            if (!GenericValidator.isBlankOrNull(value) && !isDateTime(value)) {
+                errors.rejectValue("sampleOrderItems", "order.trap.deployment.invalid", new Object[] { value },
+                        MessageUtil.getMessage("order.trap.deployment.invalid", new String[] { value }));
+            }
+        }
+        String temperature = trimmed(sampleOrder.getEnvironmentalFieldAsString("vecStorageTemperatureC"));
+        if (!GenericValidator.isBlankOrNull(temperature) && !isDecimal(temperature)) {
+            errors.rejectValue("sampleOrderItems", "order.trap.temperature.invalid", new Object[] { temperature },
+                    MessageUtil.getMessage("order.trap.temperature.invalid", new String[] { temperature }));
+        }
+    }
+
+    private static boolean isDateTime(String value) {
+        try {
+            if (value.contains("T")) {
+                java.time.LocalDateTime.parse(value);
+            } else {
+                java.time.LocalDate.parse(value);
+            }
+            return true;
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    private static boolean isDecimal(String value) {
+        try {
+            new java.math.BigDecimal(value);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     /**

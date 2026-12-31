@@ -111,7 +111,12 @@ public class CalculatedValueConfigurationHandler extends AbstractCatalogCsvHandl
         calculation.setActive(active);
         calculation.setToggled(active);
         List<Operation> operations = operations(row.get("expression"), test, specimen, context);
+        List<Integer> replaced = new ArrayList<>();
         if (created || !sameOperations(calculation.getOperations(), operations)) {
+            if (!created && calculation.getOperations() != null) {
+                calculation.getOperations().stream().map(Operation::getId).filter(Objects::nonNull)
+                        .forEach(replaced::add);
+            }
             calculation.setOperations(operations);
         }
         calculationService.validateRule(calculation, active);
@@ -119,6 +124,7 @@ public class CalculatedValueConfigurationHandler extends AbstractCatalogCsvHandl
             calculationService.save(calculation);
         } else {
             calculationService.update(calculation);
+            calculationService.deleteOperationsOfNoRule(replaced);
         }
         String id = calculation.getId() == null ? name : String.valueOf(calculation.getId());
         return created ? LoadedRow.created(id) : LoadedRow.updated(id);

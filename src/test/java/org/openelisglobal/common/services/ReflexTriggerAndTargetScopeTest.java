@@ -3,10 +3,13 @@ package org.openelisglobal.common.services;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,6 +35,7 @@ import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions.NumericRelati
 import org.openelisglobal.testreflex.action.bean.ReflexRuleOptions.OverallOptions;
 import org.openelisglobal.testreflex.dao.ReflexRuleDAO;
 import org.openelisglobal.testreflex.dao.TestReflexDAO;
+import org.openelisglobal.testreflex.service.ReflexRuleViolation;
 import org.openelisglobal.testreflex.service.TestReflexService;
 import org.openelisglobal.testreflex.service.TestReflexServiceImpl;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
@@ -182,18 +186,20 @@ public class ReflexTriggerAndTargetScopeTest {
         assertEquals("and the trigger scope is untouched by that", TRIGGER_SPECIMEN, saved.getSampleTypeId());
     }
 
+    /**
+     * The pairing is refused and no reflex row is written: a rule that could never
+     * produce a valid result must not look configured, and the row it wrote with no
+     * added test failed every result entered for the trigger test (OGC-1821).
+     */
     @Test
     public void aTargetSpecimenTheAddedTestDoesNotRunOnIsNotAccepted() {
-        // The pairing is rejected, so neither the added test nor its specimen is
-        // written: a rule that could never produce a valid result must not look
-        // configured.
         lenient().when(typeOfSampleService.getActiveTestsBySampleTypeId("99", false))
                 .thenReturn(Collections.<org.openelisglobal.test.valueholder.Test>emptyList());
 
-        TestReflex saved = save(TRIGGER_SPECIMEN, "99");
+        ReflexRuleViolation refused = assertThrows(ReflexRuleViolation.class, () -> save(TRIGGER_SPECIMEN, "99"));
 
-        assertNull(saved.getAddedSampleTypeId());
-        assertNull(saved.getAddedTest());
+        assertEquals(TestReflexServiceImpl.TEST_NOT_ON_SAMPLE_TYPE, refused.getMessageKey());
+        verify(reflexService, never()).save(any(TestReflex.class));
     }
 
     @Test
