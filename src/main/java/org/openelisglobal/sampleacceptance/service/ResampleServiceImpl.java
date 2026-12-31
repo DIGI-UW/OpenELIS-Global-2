@@ -37,6 +37,7 @@ import org.openelisglobal.qaevent.valueholder.NceSpecimen;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleComplianceStandardService;
+import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.util.AccessionNumberUtil;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -134,6 +135,12 @@ public class ResampleServiceImpl implements ResampleService {
         }
         String originalSampleId = original.getId();
         List<Analysis> originalAnalyses = analysisService.getAnalysesBySampleItem(originalItem);
+        SampleItemRejectionService.requireUnreleased(originalAnalyses);
+        VectorPool pool = vectorPoolService.getIntakePoolBySampleItemId(sampleItemId);
+        if (pool != null) {
+            SampleItemRejectionService
+                    .requireUnreleased(analysisService.getAnalysesByVectorPoolId(String.valueOf(pool.getId())));
+        }
         Date today = new Date(System.currentTimeMillis());
         String newAccession = generateAccessionNumber();
 
@@ -477,6 +484,7 @@ public class ResampleServiceImpl implements ResampleService {
     }
 
     private void cancelAnalyses(List<Analysis> analyses, String sysUserId) {
+        SampleItemRejectionService.requireUnreleased(analyses);
         String canceledStatusId = statusService.getStatusID(AnalysisStatus.Canceled);
         for (Analysis analysis : analyses) {
             Analysis storedAnalysis = analysisService.getStoredCopy(analysis.getId());

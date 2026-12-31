@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -11,8 +12,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.sql.Timestamp;
 import java.util.List;
+import java.util.Map;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -40,11 +45,14 @@ import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.service.NceSpecimenService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.openelisglobal.qaevent.valueholder.NceSpecimen;
+import org.openelisglobal.result.service.ResultService;
+import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
 import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleComplianceStandardService;
+import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -79,6 +87,12 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
     private static final String REPLACEMENT_ACCESSION = "24-00002";
     private static final String REASON = "Sample volume inadequate - tube cracked in transit";
     private static final Integer TEST_USER_ID = 1;
+
+    @Autowired
+    private SampleItemRejectionService specimenRejectionService;
+
+    @Autowired
+    private ResultService resultService;
 
     @Autowired
     private ResampleService resampleService;
@@ -456,6 +470,69 @@ public class ResampleServiceTest extends BaseWebContextSensitiveTest {
         assertThrows(IllegalArgumentException.class, () -> resampleService.reject(itemId, null, "torn", 1));
 
         assertFalse(sampleItemService.get(itemId).isRejected());
+    }
+
+    @Test
+    public void releasedPoolAnalysisProtectsEveryMemberAndPendingAnalysis() throws Exception {
+        for (String action : List.of("pool/5001/reject", "sample-item/2010/resample")) {
+            performPost("/rest/sample-acceptance-checklist/" + action, Map.of("reason", REASON))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.error")
+                            .value("This specimen has a released result and cannot be rejected or recollected."));
+            for (String id : List.of("2010", "2011", "2012")) {
+                assertFalse(sampleItemService.get(id).isRejected());
+            }
+            assertEquals(2, analysisService.getAnalysesByVectorPoolId("5001").size());
+            assertEquals(statusService.getStatusID(AnalysisStatus.NotStarted),
+                    analysisService.get("5010").getStatusId());
+            assertEquals(statusService.getStatusID(AnalysisStatus.Finalized),
+                    analysisService.get("5011").getStatusId());
+            assertEquals(Timestamp.valueOf("2026-01-02 10:00:00"), analysisService.get("5011").getReleasedDate());
+            assertNull(sampleService.get("1005").getResampledToSampleId());
+        }
+    }
+
+    @Test
+    public void rejectPreservesSpecimenWithAReleasedResult() throws Exception {
+        verifyReleasedSpecimenProtected("reject");
+    }
+
+    @Test
+    public void recollectionPreservesSpecimenWithAReleasedResult() throws Exception {
+        verifyReleasedSpecimenProtected("resample");
+    }
+
+    private void verifyReleasedSpecimenProtected(String action) throws Exception {
+        SampleItem item = sampleItemService.get(firstItemId());
+        Analysis pending = analysisService.getAnalysesBySampleItem(item).get(0);
+        Analysis released = analysisService.buildAnalysis(pending.getTest(), item);
+        Timestamp releasedAt = Timestamp.valueOf("2026-01-02 10:00:00");
+        String finalStatus = statusService.getStatusID(AnalysisStatus.Finalized);
+        released.setStatusId(finalStatus);
+        released.setReleasedDate(releasedAt);
+        released.setSysUserId("1");
+        String releasedId = analysisService.insert(released);
+        Result result = new Result();
+        result.setAnalysis(released);
+        result.setResultType("N");
+        result.setValue("7.5");
+        result.setIsReportable("Y");
+        result.setSysUserId("1");
+        String resultId = resultService.insert(result);
+        String pendingStatus = pending.getStatusId();
+
+        assertThrows(SampleAcceptanceBlockedException.class,
+                () -> specimenRejectionService.reject(item.getId(), REASON, "1"));
+        performPost("/rest/sample-acceptance-checklist/sample-item/" + item.getId() + "/" + action,
+                Map.of("reason", REASON)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error")
+                        .value("This specimen has a released result and cannot be rejected or recollected."));
+
+        assertFalse(sampleItemService.get(item.getId()).isRejected());
+        assertEquals(pendingStatus, analysisService.get(pending.getId()).getStatusId());
+        assertEquals(releasedAt, analysisService.get(releasedId).getReleasedDate());
+        assertEquals(finalStatus, analysisService.get(releasedId).getStatusId());
+        assertEquals("7.5", resultService.get(resultId).getValue());
+        assertNull(sampleService.get(ORIGINAL_SAMPLE_ID).getResampledToSampleId());
     }
 
     /** OGC-1488: an unknown rejection reason is refused. */

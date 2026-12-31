@@ -7,6 +7,7 @@ import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroReferenceConflictException;
 import org.openelisglobal.microbiology.service.MicroReleaseBlockedException;
 import org.openelisglobal.microbiology.service.MicroWhonetExportBlockedException;
+import org.openelisglobal.sampleacceptance.service.SampleAcceptanceBlockedException;
 import org.openelisglobal.test.service.TestNotOrderableException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -34,6 +35,13 @@ public class MicrobiologyRestExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleNotOrderable(TestNotOrderableException exception) {
         return ResponseEntity.badRequest().body(Map.of("status", HttpStatus.BAD_REQUEST.value(), "error",
                 "TEST_NOT_ORDERABLE", "message", exception.getMessage()));
+    }
+
+    @ExceptionHandler(SampleAcceptanceBlockedException.class)
+    public ResponseEntity<Map<String, Object>> handleSpecimenRejectionBlocked(
+            SampleAcceptanceBlockedException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
+                "SPECIMEN_REJECTION_BLOCKED", "message", exception.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
