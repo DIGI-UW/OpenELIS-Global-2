@@ -30,6 +30,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.microbiology.dao.MicroCaseAmendmentDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
@@ -530,8 +531,8 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
 
         String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
-        assertTrue(text, text.contains("Results: amended report"));
-        assertFalse(text, text.contains("Results: final report"));
+        assertTrue(text, text.contains(title("amended")));
+        assertFalse(text, text.contains(title("final")));
     }
 
     @Test
@@ -614,7 +615,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(culture, "PRELIMINARY_RELEASED");
 
         String partial = batchPrint();
-        assertTrue(partial, partial.contains("Results: partial report") && partial.contains("Version 1 · Issued"));
+        assertTrue(partial, partial.contains(title("partial")) && partial.contains("Version 1 · Issued"));
         assertEquals(Integer.valueOf(1), storedVersion());
     }
 
@@ -686,6 +687,15 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     private String batchPrint() throws Exception {
         return PdfText.of(reportQueueService.printPatientReports(List.of(String.valueOf(SAMPLE)), ADMIN))
                 .replaceAll("\\s+", " ");
+    }
+
+    /**
+     * The report title as the current locale's catalogue words it, which is how the
+     * report prints it. Regional English can word it differently: en_US reads
+     * "preliminary report" for a partial one.
+     */
+    private static String title(String kind) {
+        return UiMessages.current().get("report.patient.title." + kind);
     }
 
     private Integer storedVersion() {
@@ -789,7 +799,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
 
         String text = printedOutsideTheQueue();
         assertTrue(text, text.contains("Corrected report."));
-        assertTrue(text, text.contains("Results: amended report"));
+        assertTrue(text, text.contains(title("amended")));
     }
 
     @Test
@@ -871,19 +881,19 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
 
         assertEquals("PARTIAL", row(list("all")).getState());
         String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
-        assertTrue(text, text.contains("Results: partial report"));
+        assertTrue(text, text.contains(title("partial")));
 
         microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
         setReleaseState(culture, "PRELIMINARY_RELEASED");
         assertEquals("PARTIAL", row(list("all")).getState());
         text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
-        assertTrue(text, text.contains("Escherichia coli") && text.contains("Results: partial report"));
+        assertTrue(text, text.contains("Escherichia coli") && text.contains(title("partial")));
 
         microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
         setReleaseState(culture, "FINAL_RELEASED");
         assertEquals("FINAL", row(list("all")).getState());
         text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
-        assertTrue(text, text.contains("Results: final report"));
+        assertTrue(text, text.contains(title("final")));
     }
 
     @Test
@@ -907,7 +917,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                         "SELECT amended FROM clinlims.report_version WHERE sample_id = ? AND version = 1",
                         Boolean.class, SAMPLE));
         String text = PdfText.of(first.getPdf());
-        assertTrue(text, text.contains("Escherichia coli") && text.contains("Results: final report"));
+        assertTrue(text, text.contains("Escherichia coli") && text.contains(title("final")));
         PrintOutcome second = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
         assertTrue(second.isReprint());
         assertEquals(1, second.getVersion());
