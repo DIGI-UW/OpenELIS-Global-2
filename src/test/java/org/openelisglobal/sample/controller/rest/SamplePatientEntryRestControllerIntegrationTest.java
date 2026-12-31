@@ -1462,7 +1462,8 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
 
     private void ensureOrderStatuses() {
         String[][] statuses = { { "Test Entered", "ORDER" }, { "SampleEntered", "SAMPLE" },
-                { "Sample Rejected", "SAMPLE" }, { "Not Tested", "ANALYSIS" }, { "Sample Rejected", "ANALYSIS" } };
+                { "Sample Rejected", "SAMPLE" }, { "Not Tested", "ANALYSIS" }, { "Sample Rejected", "ANALYSIS" },
+                { "Test Canceled", "ANALYSIS" } };
 
         int counter = 1;
         for (String[] status : statuses) {
