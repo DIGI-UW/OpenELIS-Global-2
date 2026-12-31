@@ -151,6 +151,23 @@ test.describe("Microbiology keyboard-only workflow", () => {
       await expect(releasePartial).toBeEnabled({ timeout: LONG_TIMEOUT });
       await tabTo(page, releasePartial);
       await page.keyboard.press("Enter");
+      const partialDialog = page.getByRole("dialog", {
+        name: "Release partial report?",
+      });
+      await expect(
+        partialDialog.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeFocused({ timeout: LONG_TIMEOUT });
+      await page.keyboard.press("Enter");
+      await expect(partialDialog).toHaveCount(0);
+      await expect(releasePartial).toBeFocused();
+      await page.keyboard.press("Enter");
+      const confirmPartial = partialDialog.getByRole("button", {
+        name: "Release partial",
+        exact: true,
+      });
+      await expect(confirmPartial).toBeEnabled({ timeout: LONG_TIMEOUT });
+      await tabTo(page, confirmPartial);
+      await page.keyboard.press("Enter");
       await expect(
         page.getByLabel("Report version").locator("option:checked"),
       ).toContainText("Partial", { timeout: LONG_TIMEOUT });

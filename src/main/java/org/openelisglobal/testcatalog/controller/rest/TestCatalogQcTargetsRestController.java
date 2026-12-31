@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -131,7 +132,31 @@ public class TestCatalogQcTargetsRestController {
         public String duplicateWhenFails = TestQcPolicy.WhenMissing.HOLD.name();
         public String blankCeiling;
         public String rpdLimit;
+        /** FR-I1 placement rules: left out to keep them. */
+        public PlacementDto placement;
     }
+
+    /**
+     * FR-I1: where the next batch of the test places its QC. Blanks at the start
+     * and one every N samples; control levels at the start and the end, and one
+     * level every N samples; one duplicate per N samples, of every Nth sample
+     * (EVERY_NTH) or picked by the technician (TECHNICIAN). Zero, empty and null
+     * place nothing.
+     */
+    public static class PlacementDto {
+        public int blanksAtStart;
+        public Integer blankEvery;
+        public List<String> controlsAtStart = new ArrayList<>();
+        public List<String> controlsAtEnd = new ArrayList<>();
+        public Integer controlEvery;
+        public String controlEveryLevel;
+        public Integer duplicateEvery;
+        public String duplicatePick = TestQcPolicy.DuplicatePick.EVERY_NTH.name();
+    }
+
+    static final int MAX_BLANKS_AT_START = 20;
+    static final int MAX_INTERVAL = 999;
+    static final int MAX_LEVELS_PER_END = 4;
 
     public static class QcTargets {
         public String testId;
@@ -223,6 +248,15 @@ public class TestCatalogQcTargetsRestController {
             if (!isLimit(body.policy.blankCeiling) || !isLimit(body.policy.rpdLimit)) {
                 return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
                         .body("The blank ceiling and RPD limit must be numbers from 0 up to 9,999,999,999");
+            }
+            if (body.policy.placement == null) {
+                copyPlacement(policyService.policyOf(testId), policy);
+            } else {
+                String problem = placementProblem(body.policy.placement);
+                if (problem != null) {
+                    return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(problem);
+                }
+                applyPlacement(body.policy.placement, policy);
             }
         }
         String sysUserId = ControllerUtills.getSysUserId(request);
@@ -340,6 +374,81 @@ public class TestCatalogQcTargetsRestController {
         return policy;
     }
 
+    /** Why the placement rules cannot be saved, or null when they can. */
+    static String placementProblem(PlacementDto dto) {
+        if (dto.blanksAtStart < 0 || dto.blanksAtStart > MAX_BLANKS_AT_START) {
+            return "Blanks at the start must be from 0 to " + MAX_BLANKS_AT_START;
+        }
+        if (!isInterval(dto.blankEvery) || !isInterval(dto.controlEvery) || !isInterval(dto.duplicateEvery)) {
+            return "Every N samples must be a whole number from 1 to " + MAX_INTERVAL;
+        }
+        List<String> starts = dto.controlsAtStart == null ? List.of() : dto.controlsAtStart;
+        List<String> ends = dto.controlsAtEnd == null ? List.of() : dto.controlsAtEnd;
+        if (starts.size() > MAX_LEVELS_PER_END || ends.size() > MAX_LEVELS_PER_END) {
+            return "At most " + MAX_LEVELS_PER_END + " controls at the start and " + MAX_LEVELS_PER_END + " at the end";
+        }
+        boolean levelGiven = !GenericValidator.isBlankOrNull(dto.controlEveryLevel);
+        if (!starts.stream().allMatch(LEVELS::contains) || !ends.stream().allMatch(LEVELS::contains)
+                || (levelGiven && !LEVELS.contains(dto.controlEveryLevel))) {
+            return "Control levels must be LOW, NORMAL or HIGH";
+        }
+        if ((dto.controlEvery != null) != levelGiven) {
+            return "A repeating control needs both its level and every how many samples";
+        }
+        if (!GenericValidator.isBlankOrNull(dto.duplicatePick) && Arrays.stream(TestQcPolicy.DuplicatePick.values())
+                .noneMatch(pick -> pick.name().equals(dto.duplicatePick))) {
+            return "Duplicates are chosen EVERY_NTH or by the TECHNICIAN";
+        }
+        return null;
+    }
+
+    private static boolean isInterval(Integer value) {
+        return value == null || (value >= 1 && value <= MAX_INTERVAL);
+    }
+
+    private static void applyPlacement(PlacementDto dto, TestQcPolicy policy) {
+        policy.setPlaceBlanksStart(dto.blanksAtStart);
+        policy.setPlaceBlankEvery(dto.blankEvery);
+        policy.setPlaceControlsStart(joinLevels(dto.controlsAtStart));
+        policy.setPlaceControlsEnd(joinLevels(dto.controlsAtEnd));
+        policy.setPlaceControlEvery(dto.controlEvery);
+        policy.setPlaceControlEveryLevel(
+                GenericValidator.isBlankOrNull(dto.controlEveryLevel) ? null : dto.controlEveryLevel);
+        policy.setPlaceDuplicateEvery(dto.duplicateEvery);
+        policy.setPlaceDuplicatePick(
+                GenericValidator.isBlankOrNull(dto.duplicatePick) ? TestQcPolicy.DuplicatePick.EVERY_NTH
+                        : TestQcPolicy.DuplicatePick.valueOf(dto.duplicatePick));
+    }
+
+    private static void copyPlacement(TestQcPolicy from, TestQcPolicy to) {
+        to.setPlaceBlanksStart(from.getPlaceBlanksStart());
+        to.setPlaceBlankEvery(from.getPlaceBlankEvery());
+        to.setPlaceControlsStart(from.getPlaceControlsStart());
+        to.setPlaceControlsEnd(from.getPlaceControlsEnd());
+        to.setPlaceControlEvery(from.getPlaceControlEvery());
+        to.setPlaceControlEveryLevel(from.getPlaceControlEveryLevel());
+        to.setPlaceDuplicateEvery(from.getPlaceDuplicateEvery());
+        to.setPlaceDuplicatePick(from.getPlaceDuplicatePick());
+    }
+
+    private static PlacementDto toPlacement(TestQcPolicy policy) {
+        PlacementDto dto = new PlacementDto();
+        dto.blanksAtStart = policy.getPlaceBlanksStart();
+        dto.blankEvery = policy.getPlaceBlankEvery();
+        dto.controlsAtStart = TestQcPolicy.levelsOf(policy.getPlaceControlsStart());
+        dto.controlsAtEnd = TestQcPolicy.levelsOf(policy.getPlaceControlsEnd());
+        dto.controlEvery = policy.getPlaceControlEvery();
+        dto.controlEveryLevel = policy.getPlaceControlEveryLevel();
+        dto.duplicateEvery = policy.getPlaceDuplicateEvery();
+        dto.duplicatePick = policy.getPlaceDuplicatePick() == null ? TestQcPolicy.DuplicatePick.EVERY_NTH.name()
+                : policy.getPlaceDuplicatePick().name();
+        return dto;
+    }
+
+    private static String joinLevels(List<String> levels) {
+        return levels == null || levels.isEmpty() ? null : String.join(",", levels);
+    }
+
     /** WARN or HOLD, the default when left out, null when it is neither. */
     private static TestQcPolicy.WhenMissing actionOf(String value, TestQcPolicy.WhenMissing fallback) {
         if (GenericValidator.isBlankOrNull(value)) {
@@ -408,6 +517,7 @@ public class TestCatalogQcTargetsRestController {
         out.policy.duplicateRequired = policy.isDuplicateRequired();
         out.policy.duplicateWhenMissing = policy.getDuplicateWhenMissing().name();
         out.policy.duplicateWhenFails = policy.getDuplicateWhenFails().name();
+        out.policy.placement = toPlacement(policy);
         org.openelisglobal.qc.valueholder.TestQcThreshold limits = testService.getQcThreshold(testId).orElse(null);
         out.policy.blankCeiling = limits == null || limits.getBlankThreshold() == null ? ""
                 : limits.getBlankThreshold().stripTrailingZeros().toPlainString();

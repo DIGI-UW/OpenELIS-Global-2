@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -31,6 +32,8 @@ import org.springframework.web.server.ResponseStatusException;
 public class MicroCultureServiceImpl implements MicroCultureService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private Clock clock = Clock.systemUTC();
     private final MicroCaseDAO cases;
     private final MicroCultureReadingDAO readings;
@@ -192,6 +195,9 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         }
         text(r.containerIdentifier, 80);
         row.setContainerIdentifier(r.containerIdentifier.trim());
+        var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+        row.setPerformingLabId(lab.performingLabId());
+        row.setReferenceLabNumber(lab.referenceLabNumber());
         row.setMedia(medium.getName());
         row.setMediumItemId(medium.getId());
         row.setLotId(r.lotId);
@@ -205,7 +211,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         row.setOccurredAt(r.inoculatedAt);
         row.setPerformedBy(actor);
         row.setSysUserId(actor);
-        row.setActivityId((event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), r, actor) : event).getId());
+        Object data = lab.performingLabId() == null ? r
+                : new ObjectMapper().<ObjectNode>valueToTree(r).setAll(lab.named(organizations));
+        row.setActivityId(
+                (event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), data, actor) : event).getId());
         rows.insert(row);
         if (List.of("RECEIVED", "INITIAL_TESTING", "SETUP_RECORDED").contains(c.getStage())) {
             c.setStage(MicroCaseStage.INCUBATING.name());
@@ -344,11 +353,20 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             row.setOutcomeBy(actor);
             row.setOutcomeAt(now);
         }
+        case "performing-lab" -> {
+            var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+            var before = new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber());
+            if (!before.equals(lab))
+                audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("label", row.getContainerIdentifier(), "before",
+                        before.named(organizations), "after", lab.named(organizations)), actor);
+            row.setPerformingLabId(lab.performingLabId());
+            row.setReferenceLabNumber(lab.referenceLabNumber());
+        }
         default -> bad("ACTION");
         }
         row.setSysUserId(actor);
         rows.update(row);
-        if (event == null && !List.of("inoculated-time", "positive-time").contains(action))
+        if (event == null && !List.of("inoculated-time", "positive-time", "performing-lab").contains(action))
             audit(caseId, "CULTURE_" + action.toUpperCase(Locale.ROOT).replace('-', '_'), rowId, r, actor);
         return getRows(caseId);
     }
@@ -440,6 +458,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.sourceSampleItemId = row.getSourceSampleItemId();
         f.subculturePurpose = row.getSubculturePurpose();
         f.containerIdentifier = row.getContainerIdentifier();
+        f.performingLabId = row.getPerformingLabId();
+        f.referenceLabNumber = row.getReferenceLabNumber();
+        var lab = row.getPerformingLabId() == null ? null : organizations.getOrganizationById(row.getPerformingLabId());
+        f.performingLabName = lab == null ? row.getPerformingLabId() : lab.getOrganizationName();
         f.mediumItemId = row.getMediumItemId();
         f.mediumName = row.getMedia();
         f.lotId = row.getLotId();

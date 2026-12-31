@@ -68,6 +68,8 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
     @Autowired
     private MicroBreakpointAdminService breakpointAdmin;
     @Autowired
+    private org.openelisglobal.microbiology.service.MicroAstResponseService responses;
+    @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
     private SiteInformationService settings;
@@ -420,6 +422,18 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
                 "MIC", null, "ur", null);
         assertEquals("Oral, Uncomplicated urinary tract infection", urinary.getSiteOfInfection());
         assertEquals(0, new BigDecimal("32").compareTo(urinary.getSusceptibleValue()));
+    }
+
+    @Test
+    public void aReadingSaysWhichIndicationItsBreakpointIsFor() throws Exception {
+        load(fileText(), PACKAGE_FILE);
+        var reading = new org.openelisglobal.microbiology.valueholder.MicroAstReading();
+
+        reading.setBreakpointRuleId(rule("EUCAST", "2026-2026.4", "AMC", "MIC", "Intravenous").getId());
+        assertEquals("Intravenous", responses.toReadingForm(reading).breakpointSiteOfInfection);
+
+        reading.setBreakpointRuleId(rule("CLSI", "2026-2026.4", "AMK", "MIC", null).getId());
+        assertNull(responses.toReadingForm(reading).breakpointSiteOfInfection);
     }
 
     @Test

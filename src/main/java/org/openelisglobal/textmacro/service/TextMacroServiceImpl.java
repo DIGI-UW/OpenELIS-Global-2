@@ -16,6 +16,7 @@ import org.apache.commons.csv.CSVPrinter;
 import org.hibernate.exception.ConstraintViolationException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.common.util.StringUtil;
+import org.openelisglobal.configuration.service.LoadedRow;
 import org.openelisglobal.textmacro.dao.TextMacroDAO;
 import org.openelisglobal.textmacro.form.TextMacroAdminForm;
 import org.openelisglobal.textmacro.form.TextMacroAdminQueryForm;
@@ -82,11 +83,12 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         int offset = (page - 1) * pageSize;
 
         TextMacroPageForm result = new TextMacroPageForm();
-        result.items = macroDAO.search(search, context, category, status, sort, offset, pageSize).stream()
+        String source = normalizeSource(query.getSource());
+        result.items = macroDAO.search(search, context, category, status, source, sort, offset, pageSize).stream()
                 .map(this::toAdmin).toList();
         result.page = page;
         result.pageSize = pageSize;
-        result.total = macroDAO.countSearch(search, context, category, status);
+        result.total = macroDAO.countSearch(search, context, category, status, source);
         return result;
     }
 
@@ -103,30 +105,26 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         if (request == null) {
             throw new TextMacroRequestException("INVALID_MACRO_REQUEST", "Macro is required");
         }
-        String code = normalizeCode(request.code);
-        String expansion = requireText(request.expansionText, "MACRO_TEXT_REQUIRED", "Macro text is required");
-        if (expansion.length() > MAX_EXPANSION_LENGTH) {
-            throw new TextMacroRequestException("MACRO_TEXT_TOO_LONG",
-                    "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
-        }
-        TextMacroCategory category = parseCategory(request.category);
-        EnumSet<TextMacroContext> contexts = parseContexts(request.contexts, category);
-        List<TextMacro> sameCode = macroDAO.findByCode(code).stream().filter(macro -> !macro.getId().equals(id))
-                .toList();
-        if (sameCode.stream().anyMatch(macro -> macro.getCategory() == category)) {
+        Content content = content(request);
+        List<TextMacro> sameCode = macroDAO.findByCode(content.code()).stream()
+                .filter(macro -> !macro.getId().equals(id)).toList();
+        if (sameCode.stream().anyMatch(macro -> macro.getCategory() == content.category())) {
             throw new TextMacroConflictException("Macro code is already in use");
         }
         List<String> sharedCodeCategories = sameCode.stream().map(macro -> macro.getCategory().name()).sorted()
                 .toList();
 
-        TextMacro macro = id == null ? new TextMacro() : detach(requireExisting(id));
-        macro.setCode(code);
-        macro.setExpansionText(expansion);
-        macro.setCategory(category);
-        macro.setContexts(contexts);
+        TextMacro stored = id == null ? null : requireExisting(id);
+        boolean contentChanged = stored != null && !content.matches(stored);
+        TextMacro macro = stored == null ? new TextMacro() : detach(stored);
+        content.applyTo(macro);
         macro.setActive(request.active);
         macro.setLastUpdatedBy(actor);
         macro.setSysUserId(actor);
+        if (contentChanged) {
+            macro.setPackageName(null);
+            macro.setPackageVersion(null);
+        }
         TextMacroAdminForm saved;
         try {
             if (id != null) {
@@ -197,6 +195,9 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
             throw new TextMacroRequestException("MACRO_NOT_FOUND", "One or more selected macros were not found");
         }
 
+        if ("DELETE_LOCAL".equals(action)) {
+            macros = macros.stream().filter(macro -> macro.getPackageName() == null).toList();
+        }
         for (TextMacro macro : macros) {
             macro.setSysUserId(actor);
             if ("DELETE_LOCAL".equals(action)) {
@@ -214,6 +215,77 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
         result.affectedCount = macros.size();
         result.affectedCodes = macros.stream().map(TextMacro::getCode).toList();
         return result;
+    }
+
+    @Override
+    @Transactional
+    public LoadedRow<TextMacro> adoptPackaged(String packageName, String packageVersion, TextMacroAdminForm phrase,
+            String actorId) {
+        String name = requireText(packageName, "MACRO_PACKAGE_REQUIRED", "Package name is required");
+        String version = requireText(packageVersion, "MACRO_PACKAGE_VERSION_REQUIRED", "Package version is required");
+        if (name.length() > 100 || version.length() > 40) {
+            throw new TextMacroRequestException("MACRO_PACKAGE_TOO_LONG",
+                    "Package name must be 100 characters or fewer and its version 40");
+        }
+        Content content = content(phrase);
+        TextMacro existing = macroDAO.findByCode(content.code()).stream()
+                .filter(macro -> macro.getCategory() == content.category()).findFirst().orElse(null);
+        if (existing != null && existing.getPackageName() == null) {
+            return LoadedRow.skipped("Local phrase " + content.code() + " in " + content.category().name()
+                    + " is kept; the package's phrase with that code was not adopted");
+        }
+        if (existing != null && content.matches(existing) && name.equals(existing.getPackageName())
+                && version.equals(existing.getPackageVersion())) {
+            return LoadedRow.unchanged("Packaged phrase " + content.code() + " is already at " + name + " " + version);
+        }
+        TextMacro macro = existing == null ? new TextMacro() : detach(existing);
+        content.applyTo(macro);
+        if (existing == null) {
+            macro.setActive(phrase.active);
+        }
+        macro.setPackageName(name);
+        macro.setPackageVersion(version);
+        macro.setLastUpdatedBy(actorId);
+        macro.setSysUserId(actorId);
+        if (existing == null) {
+            insert(macro);
+            return LoadedRow.created(macro);
+        }
+        return LoadedRow.updated(update(macro));
+    }
+
+    private record Content(String code, String expansion, TextMacroCategory category,
+            EnumSet<TextMacroContext> contexts) {
+        boolean matches(TextMacro macro) {
+            return code.equals(macro.getCode()) && expansion.equals(macro.getExpansionText())
+                    && category == macro.getCategory() && contexts.equals(macro.getContexts());
+        }
+
+        void applyTo(TextMacro macro) {
+            macro.setCode(code);
+            macro.setExpansionText(expansion);
+            macro.setCategory(category);
+            macro.setContexts(contexts);
+        }
+    }
+
+    private Content content(TextMacroAdminForm form) {
+        String code = normalizeCode(form.code);
+        String expansion = requireText(form.expansionText, "MACRO_TEXT_REQUIRED", "Macro text is required");
+        if (expansion.length() > MAX_EXPANSION_LENGTH) {
+            throw new TextMacroRequestException("MACRO_TEXT_TOO_LONG",
+                    "Macro text must be " + MAX_EXPANSION_LENGTH + " characters or fewer");
+        }
+        TextMacroCategory category = parseCategory(form.category);
+        return new Content(code, expansion, category, parseContexts(form.contexts, category));
+    }
+
+    private String normalizeSource(String value) {
+        String source = value == null || value.isBlank() ? "ALL" : value.trim().toUpperCase(Locale.ROOT);
+        if (!List.of("ALL", "PACKAGED", "LOCAL").contains(source)) {
+            throw new TextMacroRequestException("INVALID_MACRO_SOURCE", "Unsupported macro source: " + value);
+        }
+        return source;
     }
 
     // Detached so the audit diff reloads the stored row, not this edited one.
@@ -359,6 +431,9 @@ public class TextMacroServiceImpl extends AuditableBaseObjectServiceImpl<TextMac
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         form.active = macro.isActive();
         form.lastupdated = macro.getLastupdated();
+        form.source = macro.getPackageName() == null ? "LOCAL" : "PACKAGED";
+        form.packageName = macro.getPackageName();
+        form.packageVersion = macro.getPackageVersion();
         return form;
     }
 }

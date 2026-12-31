@@ -145,6 +145,34 @@ public class MicrobiologyTestFixtures {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService fixtureOrganizations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService fixtureOrganizationTypes;
+
+    public org.openelisglobal.organization.valueholder.Organization createReferralLab(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(defaultUserId());
+        fixtureOrganizations.insert(lab);
+        fixtureOrganizations.linkOrganizationAndType(lab, referralLabType().getId());
+        return lab;
+    }
+
+    private org.openelisglobal.organization.valueholder.OrganizationType referralLabType() {
+        var type = fixtureOrganizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(defaultUserId());
+            fixtureOrganizationTypes.insert(type);
+        }
+        return type;
+    }
+
     public String defaultUserId() {
         return systemUserService.getAllSystemUsers().stream().filter(user -> "Y".equalsIgnoreCase(user.getIsActive()))
                 .sorted(Comparator.comparing(SystemUser::getId)).findFirst()
@@ -225,7 +253,7 @@ public class MicrobiologyTestFixtures {
     @Transactional
     public TypeOfSample createTypeOfSample() {
         String suffix = uniqueSuffix();
-        String description = "Micro specimen " + suffix.substring(0, 5);
+        String description = "Micro specimen " + suffix;
         String userId = defaultUserId();
 
         Localization localization = new Localization();

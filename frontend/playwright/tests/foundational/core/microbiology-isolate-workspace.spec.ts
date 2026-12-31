@@ -193,7 +193,10 @@ test("received isolate preserves sender identification and requires validator ac
   await openMicrobiologyCaseScope(page, "ISOLATES");
   const isolate = page.locator('[data-testid^="isolate-"]');
   await expect(
-    page.getByRole("button", { name: "Pick isolate", exact: true }),
+    page.getByRole("button", {
+      name: "Pick isolate (no culture with growth yet)",
+      exact: true,
+    }),
   ).toBeDisabled({ timeout: LONG_TIMEOUT });
   await expect(isolate).toHaveCount(0);
   await ensureWorkspaceGrowthCulture(page, seeded);

@@ -1,6 +1,77 @@
 const option = (value, label) => ({ value, label });
 
 export const REFERENCE_DEFINITIONS = {
+  "culture-purposes": {
+    resource: "culture-purposes",
+    title: "microbiology.admin.culturePurposes.title",
+    description: "microbiology.admin.culturePurposes.description",
+    addLabel: "microbiology.admin.culturePurposes.add",
+    editTitle: "microbiology.admin.culturePurposes.edit",
+    columns: [
+      { key: "code", label: "microbiology.admin.field.code" },
+      { key: "displayName", label: "microbiology.admin.field.name" },
+      {
+        key: "environmental",
+        label: "microbiology.admin.culturePurposes.kind",
+      },
+      {
+        key: "surveillanceUse",
+        label: "microbiology.admin.field.surveillanceUse",
+      },
+    ],
+    fields: [
+      {
+        key: "code",
+        label: "microbiology.admin.field.code",
+        required: true,
+        disabledOnEdit: true,
+      },
+      {
+        key: "displayName",
+        label: "microbiology.admin.field.name",
+        required: true,
+      },
+      {
+        key: "environmental",
+        label: "microbiology.admin.culturePurposes.kind",
+        type: "select",
+        defaultValue: "false",
+        options: [
+          option("false", "microbiology.admin.culturePurposes.kind.clinical"),
+          option(
+            "true",
+            "microbiology.admin.culturePurposes.kind.environmental",
+          ),
+        ],
+      },
+      {
+        key: "surveillanceUse",
+        label: "microbiology.admin.field.surveillanceUse",
+        type: "select",
+        required: true,
+        options: [
+          "INCLUDE",
+          "INCLUDE_TAGGED",
+          "SCREENING",
+          "SURVEY",
+          "EXCLUDE",
+        ].map((value) =>
+          option(value, `microbiology.admin.surveillanceUse.${value}`),
+        ),
+      },
+      {
+        key: "sortOrder",
+        label: "microbiology.admin.field.sortOrder",
+        type: "number",
+        defaultValue: 100,
+      },
+      {
+        key: "active",
+        label: "microbiology.admin.field.active",
+        type: "checkbox",
+      },
+    ],
+  },
   "patient-origins": {
     resource: "patient-origins",
     title: "microbiology.admin.patientOrigins.title",

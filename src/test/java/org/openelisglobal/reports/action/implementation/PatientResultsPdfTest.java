@@ -484,6 +484,16 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void aReportNobodyHasValidatedYetPrintsNoReleasedByHeading() throws Exception {
+        PatientReportOrder order = order();
+        order.setValidators(List.of());
+        String text = PdfText.of(render(rows(ORDER), Map.of(ORDER, order)));
+
+        assertTrue(text, text.contains("GENERAL COMMENTS"));
+        assertFalse(text, text.contains("VALIDATED AND RELEASED BY"));
+    }
+
+    @Test
     public void theDirectorsSignatureStartsBelowTheValidators() throws Exception {
         PatientReportOrder order = order();
         order.setValidators(List.of("Sarah Chen, 01/10/26 10:15"));

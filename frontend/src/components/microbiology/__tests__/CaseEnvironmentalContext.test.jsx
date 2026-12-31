@@ -20,7 +20,10 @@ const detail = {
   gender: "F",
   birthDate: "2000-01-01",
   culturePurpose: "ROUTINE_MONITORING",
-  purposeOptions: ["ROUTINE_MONITORING", "OUTBREAK_INVESTIGATION"],
+  purposes: [
+    { code: "ROUTINE_MONITORING" },
+    { code: "OUTBREAK_INVESTIGATION" },
+  ],
   replicateCount: 2,
   orderCaseCount: 3,
   canWrite: true,

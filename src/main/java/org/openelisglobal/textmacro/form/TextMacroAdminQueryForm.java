@@ -5,6 +5,7 @@ public class TextMacroAdminQueryForm {
     private String context = "all";
     private String category = "all";
     private String status = "active";
+    private String source = "all";
     private String sort = "code:asc";
     private int page = 1;
     private int pageSize = 20;
@@ -63,5 +64,13 @@ public class TextMacroAdminQueryForm {
 
     public void setPageSize(int pageSize) {
         this.pageSize = pageSize;
+    }
+
+    public String getSource() {
+        return source;
+    }
+
+    public void setSource(String source) {
+        this.source = source;
     }
 }

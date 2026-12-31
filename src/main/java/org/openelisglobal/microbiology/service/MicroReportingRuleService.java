@@ -61,6 +61,8 @@ public class MicroReportingRuleService {
     private final MicroAstService astService;
     private final MicroGroupRuleConflictFinder conflicts;
     private final ObjectMapper json = new ObjectMapper();
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
 
     public MicroReportingRuleService(MicroReportingRuleDAO rules, MicroReportingRuleHistoryDAO history,
             MicroAntibioticDAO antibiotics, MicroOrganismDAO organisms, MicroInterpretationRuleDAO interpretationRules,
@@ -113,8 +115,18 @@ public class MicroReportingRuleService {
         Set<String> sampleTypeIds = form.sampleTypeIds == null ? new HashSet<>()
                 : form.sampleTypeIds.stream().map(this::trimToNull).filter(Objects::nonNull)
                         .collect(Collectors.toCollection(HashSet::new));
+        Set<String> locationIds = form.locationIds == null ? new HashSet<>()
+                : form.locationIds.stream().map(this::trimToNull).filter(Objects::nonNull)
+                        .collect(Collectors.toCollection(HashSet::new));
         MicroReportingRule rule = form.id == null ? new MicroReportingRule()
                 : rules.get(form.id).orElseThrow(() -> new IllegalArgumentException("REPORTING_RULE_NOT_FOUND"));
+        for (String locationId : locationIds) {
+            var location = organizationService.getOrganizationById(locationId);
+            if (location == null
+                    || !"Y".equals(location.getIsActive()) && !rule.getLocationIds().contains(locationId)) {
+                throw new IllegalArgumentException("REPORTING_RULE_LOCATION_INVALID");
+            }
+        }
         if (organismGroup != null && !organismGroup.equals(rule.getOrganismGroup())
                 && !organisms.getLabGroupNames().contains(organismGroup)) {
             throw new IllegalArgumentException("REPORTING_RULE_GROUP_INVALID");
@@ -131,6 +143,7 @@ public class MicroReportingRuleService {
         rule.setNote(note);
         rule.setNoteWhen(noteWhen);
         rule.setSampleTypeIds(sampleTypeIds);
+        rule.setLocationIds(locationIds);
         rule.setAddAutomatically(cascade && form.addAutomatically);
         rule.setActive(form.active == null || form.active);
         rule.setSysUserId(actor);
@@ -169,9 +182,13 @@ public class MicroReportingRuleService {
         for (MicroOrganism organism : organisms.getAll()) {
             groupsByOrganismId.put(organism.getId(), Set.copyOf(organism.getLabGroups()));
         }
-        if (conflicts.find(groupsByOrganismId, getRules()).stream().anyMatch(
+        List<MicroReportingRuleForm> all = getRules();
+        if (conflicts.find(groupsByOrganismId, all).stream().anyMatch(
                 conflict -> saved.getId().equals(conflict.first().id) || saved.getId().equals(conflict.second().id))) {
             throw new IllegalArgumentException("REPORTING_RULE_GROUP_CONFLICT");
+        }
+        if (conflicts.tiesWithAnother(toForm(saved), all)) {
+            throw new IllegalArgumentException("REPORTING_RULE_TIE");
         }
         return saved;
     }
@@ -193,8 +210,17 @@ public class MicroReportingRuleService {
                 }
             }
             form.sampleTypeNames = sampleTypeNames;
+            form.locationNames = form.locationIds.stream()
+                    .map(id -> java.util.Optional.ofNullable(organizationService.getOrganizationById(id))
+                            .map(MicroReportingRuleService::locationLabel).orElse(id))
+                    .toList();
             return form;
         }).toList();
+    }
+
+    public static String locationLabel(org.openelisglobal.organization.valueholder.Organization location) {
+        return location.getOrganization() == null ? location.getOrganizationName()
+                : location.getOrganizationName() + " (" + location.getOrganization().getOrganizationName() + ")";
     }
 
     public String exportCsv() {
@@ -207,7 +233,7 @@ public class MicroReportingRuleService {
             }
         }
         StringBuilder csv = new StringBuilder(EXPORT_HEADER).append('\n');
-        for (MicroReportingRuleForm rule : getRules()) {
+        for (MicroReportingRuleForm rule : getRules().stream().filter(r -> r.locationIds.isEmpty()).toList()) {
             boolean species = rule.organismId != null;
             boolean group = rule.organismGroup != null;
             String organism = species ? rule.organismName : rule.organismGroup;
@@ -296,6 +322,7 @@ public class MicroReportingRuleService {
         form.note = rule.getNote();
         form.noteWhen = rule.getNoteWhen();
         form.sampleTypeIds = new ArrayList<>(new TreeSet<>(rule.getSampleTypeIds()));
+        form.locationIds = new ArrayList<>(new TreeSet<>(rule.getLocationIds()));
         form.addAutomatically = rule.isAddAutomatically();
         form.active = rule.isActive();
         return form;
@@ -328,6 +355,9 @@ public class MicroReportingRuleService {
         values.put("organismId", rule.getOrganismId());
         values.put("organismGroup", rule.getOrganismGroup());
         values.put("sampleTypeIds", new TreeSet<>(rule.getSampleTypeIds()));
+        if (!rule.getLocationIds().isEmpty()) {
+            values.put("locationIds", new TreeSet<>(rule.getLocationIds()));
+        }
         values.put("clinicalContext", rule.getClinicalContext());
         values.put("reportBehavior", rule.getReportBehavior());
         values.put("cascadeCondition", rule.getCascadeCondition());
