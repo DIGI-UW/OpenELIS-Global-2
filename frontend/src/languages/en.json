@@ -9387,6 +9387,7 @@
   "shipment.temperature.frozen": "Frozen (-20°C)",
   "shipment.temperature.refrigerated": "Refrigerated (2-8°C)",
   "shipment.validation.addSample": "Add at least one sample",
+  "shipment.validation.capacityRange": "Capacity must be between {min} and {max}",
   "shipment.validation.capacityTooSmall": "Capacity is less than the number of samples added ({count})",
   "shipment.validation.selectDestination": "Select a destination facility",
   "qc.dashboard.title": "Quality Control Dashboard",

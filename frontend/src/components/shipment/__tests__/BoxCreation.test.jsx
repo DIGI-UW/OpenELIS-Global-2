@@ -187,6 +187,22 @@ describe("BoxCreation capacity", () => {
     saveButtons().forEach((button) => expect(button).toBeDisabled());
   });
 
+  test("refuses a capacity outside 1 to 100", async () => {
+    await openWithThreeSamples();
+    const outOfRange = "Capacity must be between 1 and 100";
+
+    ["150", "0"].forEach((value) => {
+      setCapacity(value);
+      expect(screen.getByText(outOfRange)).toBeInTheDocument();
+      saveButtons().forEach((button) => expect(button).toBeDisabled());
+    });
+
+    setCapacity("100");
+    expect(screen.queryByText(outOfRange)).toBeNull();
+    expect(summaryValue("Samples Added")).toBe("3");
+    saveButtons().forEach((button) => expect(button).toBeEnabled());
+  });
+
   test("refuses a capacity below the samples added until one is removed", async () => {
     await openWithThreeSamples();
 

@@ -38,6 +38,9 @@ import {
 import "./BoxCreation.css";
 import ShipmentNavigation from "./ShipmentNavigation";
 
+const MIN_CAPACITY = 1;
+const MAX_CAPACITY = 100;
+
 const BoxCreation = () => {
   const intl = useIntl();
   const history = useHistory();
@@ -645,6 +648,11 @@ const BoxCreation = () => {
   let capacityError = null;
   if (capacity === "") {
     capacityError = intl.formatMessage({ id: "error.field.required" });
+  } else if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY) {
+    capacityError = intl.formatMessage(
+      { id: "shipment.validation.capacityRange" },
+      { min: MIN_CAPACITY, max: MAX_CAPACITY },
+    );
   } else if (capacity < addedSamples.length) {
     capacityError = intl.formatMessage(
       { id: "shipment.validation.capacityTooSmall" },
@@ -853,8 +861,8 @@ const BoxCreation = () => {
               allowEmpty
               invalid={Boolean(capacityError)}
               invalidText={capacityError}
-              min={1}
-              max={100}
+              min={MIN_CAPACITY}
+              max={MAX_CAPACITY}
               step={1}
             />
 
