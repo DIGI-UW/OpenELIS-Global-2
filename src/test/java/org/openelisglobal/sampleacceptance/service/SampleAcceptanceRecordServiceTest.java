@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -33,6 +34,7 @@ import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 
 /**
@@ -81,9 +83,13 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     @Autowired
     private SampleItemRejectionService sampleItemRejectionService;
 
+    @Autowired
+    private DataSource dataSource;
+
     @Before
     public void setup() throws Exception {
         executeDataSetWithStateManagement("testdata/sample-acceptance-record.xml");
+        ensureAnalysisStatuses();
     }
 
     @After
@@ -426,6 +432,25 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     // ---- helpers
     // --------------------------------------------------------------------
+
+    /**
+     * Puts back the analysis statuses these tests set, which another class's
+     * fixture can leave deleted, and reads the statuses afresh.
+     */
+    private void ensureAnalysisStatuses() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        for (String name : List.of("Not Tested", "Test Canceled", "Finalized", "Sample Rejected")) {
+            jdbc.update(
+                    "INSERT INTO clinlims.status_of_sample"
+                            + " (id, name, status_type, is_active, display_key, description, code, lastupdated)"
+                            + " SELECT nextval('clinlims.status_of_sample_seq'), ?, 'ANALYSIS', 'Y', ?, ?,"
+                            + " (SELECT COALESCE(MAX(code), 0) + 1 FROM clinlims.status_of_sample), now()"
+                            + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample"
+                            + " WHERE name = ? AND status_type = 'ANALYSIS')",
+                    name, "status." + name.replace(' ', '.'), name, name);
+        }
+        statusService.refreshCache();
+    }
 
     /** An aliquot of the clinical tube and the analysis ids of its two tests. */
     private record AliquotTests(String id, String openTestId, String validatedTestId) {
