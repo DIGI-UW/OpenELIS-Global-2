@@ -126,48 +126,47 @@ public class TBPatientReport extends PatientReport implements IReportCreator, IR
         }
     }
 
-    private void buildReport() {
-        Collections.sort(reportItems, new Comparator<ClinicalPatientData>() {
-            @Override
-            public int compare(ClinicalPatientData o1, ClinicalPatientData o2) {
-                String o1AccessionNumber = AccessionNumberUtil
-                        .getAccessionNumberFromSampleItemAccessionNumber(o1.getAccessionNumber());
-                String o2AccessionNumber = AccessionNumberUtil
-                        .getAccessionNumberFromSampleItemAccessionNumber(o2.getAccessionNumber());
-                int accessionSort = o1AccessionNumber.compareTo(o2AccessionNumber);
+    static final Comparator<ClinicalPatientData> REPORT_ITEM_COMPARATOR = new Comparator<ClinicalPatientData>() {
+        @Override
+        public int compare(ClinicalPatientData o1, ClinicalPatientData o2) {
+            String o1AccessionNumber = AccessionNumberUtil
+                    .getAccessionNumberFromSampleItemAccessionNumber(o1.getAccessionNumber());
+            String o2AccessionNumber = AccessionNumberUtil
+                    .getAccessionNumberFromSampleItemAccessionNumber(o2.getAccessionNumber());
+            int accessionSort = o1AccessionNumber.compareTo(o2AccessionNumber);
 
-                if (accessionSort != 0) {
-                    return accessionSort;
-                }
-
-                int sectionSort = o1.getSectionSortOrder() - o2.getSectionSortOrder();
-
-                if (sectionSort != 0) {
-                    return sectionSort;
-                }
-
-                int sampleTypeSort = o1.getSampleType().compareTo(o2.getSampleType());
-
-                if (sampleTypeSort != 0) {
-                    return sampleTypeSort;
-                }
-
-                int sampleIdSort = o1.getSampleId().compareTo(o2.getSampleId());
-
-                if (sampleIdSort != 0) {
-                    return sampleIdSort;
-                }
-
-                if (o1.getParentResult() != null && o2.getParentResult() != null) {
-                    int parentSort = Integer.parseInt(o1.getParentResult().getId())
-                            - Integer.parseInt(o2.getParentResult().getId());
-                    if (parentSort != 0) {
-                        return parentSort;
-                    }
-                }
-                return o1.getTestSortOrder() - o2.getTestSortOrder();
+            if (accessionSort != 0) {
+                return accessionSort;
             }
-        });
+
+            int sectionSort = Integer.compare(o1.getSectionSortOrder(), o2.getSectionSortOrder());
+
+            if (sectionSort != 0) {
+                return sectionSort;
+            }
+
+            int sampleTypeSort = o1.getSampleType().compareTo(o2.getSampleType());
+
+            if (sampleTypeSort != 0) {
+                return sampleTypeSort;
+            }
+
+            int sampleIdSort = o1.getSampleId().compareTo(o2.getSampleId());
+
+            if (sampleIdSort != 0) {
+                return sampleIdSort;
+            }
+
+            int parentSort = compareParentResults(o1.getParentResult(), o2.getParentResult());
+            if (parentSort != 0) {
+                return parentSort;
+            }
+            return Integer.compare(o1.getTestSortOrder(), o2.getTestSortOrder());
+        }
+    };
+
+    private void buildReport() {
+        Collections.sort(reportItems, REPORT_ITEM_COMPARATOR);
 
         ArrayList<ClinicalPatientData> augmentedList = new ArrayList<>(reportItems.size());
         HashSet<String> parentResults = new HashSet<>();
