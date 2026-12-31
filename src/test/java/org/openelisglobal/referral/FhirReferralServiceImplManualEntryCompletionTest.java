@@ -287,6 +287,22 @@ public class FhirReferralServiceImplManualEntryCompletionTest {
         verify(fhirTransformService).transformProviderToPractitioner(provider);
     }
 
+    @Test
+    public void skipsPublish_whenStoreHasNoPriorCopyAndTransformReturnsNull() throws Exception {
+        Referral referral = buildReferral(REFERRAL_FHIR_UUID, ANALYSIS_FHIR_UUID);
+        Analysis analysis = referral.getAnalysis();
+
+        when(resultService.getResultsByAnalysis(analysis)).thenReturn(Collections.emptyList());
+        stubDiagnosticReportFor(analysis);
+        stubServiceRequestLookup(false);
+        when(fhirTransformService.transformToServiceRequest(ANALYSIS_ID)).thenReturn(null);
+
+        service.publishManualEntryCompletion(referral, "1");
+
+        verify(fhirTransformService).transformToServiceRequest(ANALYSIS_ID);
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(any());
+    }
+
     // ----- helpers -----
 
     /** Builds an in-memory Referral wired with the analysis/sample/org chain. */

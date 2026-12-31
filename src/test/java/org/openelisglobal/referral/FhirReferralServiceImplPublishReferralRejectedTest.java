@@ -168,25 +168,15 @@ public class FhirReferralServiceImplPublishReferralRejectedTest {
     }
 
     @Test
-    public void fallsBackToBareServiceRequest_whenStoreHasNoPriorCopyAndTransformReturnsNull() throws Exception {
+    public void skipsPublish_whenStoreHasNoPriorCopyAndTransformReturnsNull() throws Exception {
         Referral referral = buildReferral(REFERRAL_FHIR_UUID, ANALYSIS_FHIR_UUID);
         when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString())).thenReturn(Optional.empty());
         when(fhirTransformService.transformToServiceRequest(ANALYSIS_ID)).thenReturn(null);
-        stubFhirOrganizationLookup();
-        when(sampleHumanService.getPatientForSample(any(Sample.class))).thenReturn(null);
-        when(sampleHumanService.getProviderForSample(any(Sample.class))).thenReturn(null);
-        when(fhirPersistanceService.updateFhirResourcesInFhirStore(any())).thenReturn(new Bundle());
 
         service.publishReferralRejected(referral, REASON, "1");
 
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Map<String, Resource>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(fhirPersistanceService).updateFhirResourcesInFhirStore(captor.capture());
-        ServiceRequest pushedSr = extractOne(captor.getValue(), ServiceRequest.class);
-        assertEquals("bare fallback SR must be keyed by analysis.fhir_uuid", ANALYSIS_FHIR_UUID.toString(),
-                pushedSr.getIdElement().getIdPart());
-        assertEquals("bare fallback SR must be marked revoked", ServiceRequestStatus.REVOKED, pushedSr.getStatus());
         verify(fhirTransformService).transformToServiceRequest(ANALYSIS_ID);
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(any());
     }
 
     // ----- helpers -----
