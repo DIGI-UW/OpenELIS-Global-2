@@ -172,7 +172,7 @@ test.describe("Microbiology final-report amendments", () => {
         page.getByRole("button", { name: "Reidentify", exact: true }),
       ).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: "Pick isolate", exact: true }),
+        page.getByRole("button", { name: /^Pick isolate/ }),
       ).toHaveCount(0);
     });
   });
