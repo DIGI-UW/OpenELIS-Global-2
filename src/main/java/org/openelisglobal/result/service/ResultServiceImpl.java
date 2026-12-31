@@ -645,6 +645,12 @@ public class ResultServiceImpl extends AuditableBaseObjectServiceImpl<Result, St
 
     @Override
     @Transactional(readOnly = true)
+    public List<Result> getFailedQcResultsForAccessionNumbers(List<String> accessionNumbers) {
+        return getBaseObjectDAO().getFailedQcResultsForAccessionNumbers(accessionNumbers);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Result> getResultsForPanelInDateRange(String panelId, Date lowDate, Date highDate) {
         return getBaseObjectDAO().getResultsForPanelInDateRange(panelId, lowDate, highDate);
     }
