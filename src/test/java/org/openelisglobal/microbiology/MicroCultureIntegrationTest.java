@@ -52,6 +52,8 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroCaseSearchDAO benchSearch;
     @Autowired
+    private MicroCaseSampleDAO caseSamples;
+    @Autowired
     private MicroBenchService benchWorkspace;
     @Autowired
     private MicroBenchPrintService benchPrint;
@@ -365,7 +367,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     private void pendingCulture(SampleItem source, org.openelisglobal.test.valueholder.Test test) {
-        var analysis = fixtures.createAnalysis(source, test);
+        link(fixtures.createAnalysis(source, test));
+    }
+
+    private void link(org.openelisglobal.analysis.valueholder.Analysis analysis) {
         var link = new MicroCaseAnalysis();
         link.setCaseId(microCase.getId());
         link.setAnalysisId(analysis.getId());
@@ -392,6 +397,69 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         next.sourceSampleItemId = second.getId();
         service.inoculate(microCase.getId(), next, actor);
         assertEquals(0, benchWorkspace.search(query, actor).total);
+    }
+
+    @Test
+    public void benchDefaultsToTheFirstSpecimenWhenALaterSpecimenWasOrderedFirst() {
+        var second = additionalSource(null, 2);
+        var tenth = additionalSource(null, 10);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        membership.addSample(microCase.getId(), tenth.getId(), actor);
+        pendingCulture(tenth);
+        pendingCulture(second);
+        pendingCulture(specimen);
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+
+        var rows = benchWorkspace.search(query, actor).rows;
+
+        assertEquals(1, rows.size());
+        assertEquals(specimen.getId(), rows.getFirst().sampleItemId);
+        assertEquals(List.of(specimen.getId(), second.getId(), tenth.getId()),
+                caseAnalyses.getAnalyses(microCase.getId()).stream().map(a -> a.getSampleItem().getId()).toList());
+    }
+
+    @Test
+    public void caseAnalysesOfOneSpecimenFollowTestOrderThenStartTime() {
+        var lastTest = fixtures.createCatalogTest();
+        lastTest.setSortOrder("10");
+        var firstTest = fixtures.createCatalogTest();
+        firstTest.setSortOrder("2");
+        em.merge(lastTest);
+        em.merge(firstTest);
+        var last = fixtures.createAnalysis(specimen, lastTest);
+        var later = fixtures.createAnalysis(specimen, firstTest);
+        var earlier = fixtures.createAnalysis(specimen, firstTest);
+        later.setStartedDate(received);
+        earlier.setStartedDate(new Timestamp(received.getTime() - 60000));
+        for (var analysis : List.of(last, later, earlier)) {
+            em.merge(analysis);
+            link(analysis);
+        }
+        em.flush();
+
+        assertEquals(List.of(earlier.getId(), later.getId(), last.getId()),
+                caseAnalyses.getAnalyses(microCase.getId()).stream().map(a -> a.getId()).toList());
+    }
+
+    @Test
+    public void caseSpecimensJoinedTogetherFollowTheirSpecimenNumber() {
+        membership.addSample(microCase.getId(), additionalSource(null, 2).getId(), actor);
+        membership.addSample(microCase.getId(), additionalSource(null, 3).getId(), actor);
+        var members = caseSamples.getByCaseId(microCase.getId()).stream()
+                .sorted(Comparator.comparing(MicroCaseSample::getId)).toList();
+        assertEquals(3, members.size());
+        var expected = new ArrayList<String>();
+        for (int i = 0; i < members.size(); i++) {
+            var member = members.get(i);
+            member.setJoinedAt(received);
+            em.merge(member);
+            em.find(SampleItem.class, member.getSampleItemId()).setSortOrder(Integer.toString(members.size() - i));
+            expected.add(0, member.getSampleItemId());
+        }
+        em.flush();
+
+        assertEquals(expected, benchSearch.getSamples(microCase.getId()).stream().map(SampleItem::getId).toList());
     }
 
     @Test
