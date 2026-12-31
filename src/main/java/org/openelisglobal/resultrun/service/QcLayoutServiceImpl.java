@@ -67,8 +67,8 @@ public class QcLayoutServiceImpl implements QcLayoutService {
         if (name == null || name.length() > MAX_NAME) {
             throw refusal("qc.layout.refusal.name");
         }
-        TestSection unit = StringUtils.isBlank(form.testSectionId()) ? null
-                : testSectionService.getTestSectionById(form.testSectionId().trim());
+        String unitId = numericId(form.testSectionId());
+        TestSection unit = unitId == null ? null : testSectionService.getTestSectionById(unitId);
         if (unit == null) {
             throw refusal("qc.layout.refusal.labUnit");
         }
@@ -130,12 +130,14 @@ public class QcLayoutServiceImpl implements QcLayoutService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<QcLayoutOption> optionsFor(String testId, String testSectionId) {
-        if (StringUtils.isBlank(testId) || StringUtils.isBlank(testSectionId)) {
+    public List<QcLayoutOption> optionsFor(String testIdParam, String testSectionIdParam) {
+        String testId = numericId(testIdParam);
+        String unitId = numericId(testSectionIdParam);
+        if (testId == null || unitId == null) {
             return List.of();
         }
         TestQcPolicy policy = testQcPolicyService.policiesOf(List.of(testId)).get(testId);
-        return qcLayoutDAO.getActiveForTest(testId, testSectionId).stream().map(layout -> {
+        return qcLayoutDAO.getActiveForTest(testId, unitId).stream().map(layout -> {
             boolean isDefault = layout.getTests().stream()
                     .anyMatch(test -> testId.equals(test.getTestId()) && test.isDefaultForTest());
             return new QcLayoutOption(layout.getId(), layout.getName(), layout.getCapacity(), layout.getSamplePlaces(),
@@ -176,7 +178,7 @@ public class QcLayoutServiceImpl implements QcLayoutService {
     @Override
     @Transactional(readOnly = true)
     public List<IdValuePair> testsOf(String testSectionId) {
-        String unitId = StringUtils.trimToNull(testSectionId);
+        String unitId = numericId(testSectionId);
         if (unitId == null) {
             return List.of();
         }
@@ -218,7 +220,7 @@ public class QcLayoutServiceImpl implements QcLayoutService {
             }
             RunPositionKind kind = kindOf(slot.kind());
             String level = StringUtils.upperCase(StringUtils.trimToNull(slot.controlLevel()));
-            if (kind == RunPositionKind.CONTROL && !LEVELS.contains(level)) {
+            if (kind == RunPositionKind.CONTROL && (level == null || !LEVELS.contains(level))) {
                 throw refusal("qc.layout.refusal.level", slot.slot());
             }
             checked.add(new QcLayoutForm.Slot(slot.slot(), kind.name(), kind == RunPositionKind.CONTROL ? level : null,
@@ -249,7 +251,7 @@ public class QcLayoutServiceImpl implements QcLayoutService {
     private Map<String, Boolean> checkedTests(List<QcLayoutForm.LayoutTest> tests, TestSection unit) {
         Map<String, Boolean> checked = new LinkedHashMap<>();
         for (QcLayoutForm.LayoutTest test : tests == null ? List.<QcLayoutForm.LayoutTest>of() : tests) {
-            String testId = test == null ? null : StringUtils.trimToNull(test.testId());
+            String testId = test == null ? null : numericId(test.testId());
             Test found = testId == null ? null : testService.getTestById(testId);
             if (found == null) {
                 throw refusal("qc.layout.refusal.testUnknown");
@@ -338,5 +340,15 @@ public class QcLayoutServiceImpl implements QcLayoutService {
 
     private static IllegalArgumentException refusal(String key, Object... args) {
         return new IllegalArgumentException(MessageUtil.getMessage(key, args));
+    }
+
+    /**
+     * The id trimmed, or null when it is not a number: test and lab unit ids are
+     * numeric, so any other value names nothing and must not reach a query that
+     * parses it.
+     */
+    private static String numericId(String raw) {
+        String id = StringUtils.trimToNull(raw);
+        return StringUtils.isNumeric(id) ? id : null;
     }
 }

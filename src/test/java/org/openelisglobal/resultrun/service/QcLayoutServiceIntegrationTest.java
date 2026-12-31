@@ -177,6 +177,10 @@ public class QcLayoutServiceIntegrationTest extends BaseWebContextSensitiveTest 
                 form(null, "Run", UNIT, 8, List.of(new QcLayoutForm.Slot(2, "SAMPLE", null, null)), glucose));
         assertRefused(MessageUtil.getMessage("qc.layout.refusal.level", new Object[] { 3 }),
                 form(null, "Run", UNIT, 8, List.of(control(3, "MEDIUM")), glucose));
+        assertRefused(MessageUtil.getMessage("qc.layout.refusal.level", new Object[] { 5 }),
+                form(null, "Run", UNIT, 8, List.of(control(5, null)), glucose));
+        assertRefused(MessageUtil.getMessage("qc.layout.refusal.labUnit"),
+                form(null, "Run", "unit", 8, List.of(), glucose));
         assertRefused(MessageUtil.getMessage("qc.layout.refusal.noSample"),
                 form(null, "Run", UNIT, 2, List.of(blank(1), control(2, "LOW")), glucose));
         assertRefused(MessageUtil.getMessage("qc.layout.refusal.duplicateOf", new Object[] { 4 }),
@@ -185,6 +189,8 @@ public class QcLayoutServiceIntegrationTest extends BaseWebContextSensitiveTest 
                 form(null, "Run", UNIT, 8, List.of(), List.of()));
         assertRefused(MessageUtil.getMessage("qc.layout.refusal.testUnknown"),
                 form(null, "Run", UNIT, 8, List.of(), List.of(uses("97969", false))));
+        assertRefused(MessageUtil.getMessage("qc.layout.refusal.testUnknown"),
+                form(null, "Run", UNIT, 8, List.of(), List.of(uses("glucose", false))));
         assertRefused(
                 MessageUtil.getMessage("qc.layout.refusal.testOutsideUnit",
                         new Object[] { TestServiceImpl.getUserLocalizedTestName(ELSEWHERE), "Layout unit" }),
@@ -255,6 +261,8 @@ public class QcLayoutServiceIntegrationTest extends BaseWebContextSensitiveTest 
         assertEquals(strip.id(), options.get(1).id());
         assertTrue(qcLayoutService.optionsFor(GLUCOSE, OTHER_UNIT).isEmpty());
         assertTrue(qcLayoutService.optionsFor(ELSEWHERE, OTHER_UNIT).isEmpty());
+        assertTrue(qcLayoutService.optionsFor(GLUCOSE, "unit").isEmpty());
+        assertTrue(qcLayoutService.optionsFor("glucose", UNIT).isEmpty());
     }
 
     @Test
@@ -288,5 +296,6 @@ public class QcLayoutServiceIntegrationTest extends BaseWebContextSensitiveTest 
 
         assertEquals(List.of(GLUCOSE), qcLayoutService.testsOf(UNIT).stream().map(pair -> pair.getId()).toList());
         assertTrue(qcLayoutService.testsOf(" ").isEmpty());
+        assertTrue(qcLayoutService.testsOf("unit").isEmpty());
     }
 }
