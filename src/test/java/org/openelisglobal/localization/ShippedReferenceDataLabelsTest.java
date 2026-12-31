@@ -20,6 +20,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.qaevent.service.NceDisplayKeyLinker;
 import org.openelisglobal.sampleacceptance.service.SampleAcceptanceChecklistService;
 import org.openelisglobal.testconfiguration.form.ResultSelectListRenameForm;
@@ -45,6 +46,8 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
     private static final int SITE_OWN = 98702;
     private static final int LEGACY = 98703;
     private static final int DICTIONARY = 98701;
+    private static final String COLLECTION_ERROR = "nce.type.sample_collection_error";
+    private static final String POSTANALYTICAL = "nce.category.postanalytical";
 
     @Autowired
     private NceDisplayKeyLinker linker;
@@ -130,16 +133,19 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
         linker.link();
 
         JsonNode french = categories("fr-FR");
-        assertEquals("Post-analytique", french.get("name").asText());
-        assertEquals("nce.category.postanalytical", french.get("displayKey").asText());
-        assertEquals("Transifex wins over the configuration file's French", "Erreur de prélèvement de l'échantillon",
+        assertEquals(shipped("fr-FR", POSTANALYTICAL), french.get("name").asText());
+        assertEquals(POSTANALYTICAL, french.get("displayKey").asText());
+        String transifexFrench = shipped("fr-FR", COLLECTION_ERROR);
+        assertFalse("Transifex has a French of its own", transifexFrench.equals(shipped("en", COLLECTION_ERROR))
+                || transifexFrench.equals("Erreur de prélèvement (fichier)"));
+        assertEquals("Transifex wins over the configuration file's French", transifexFrench,
                 type(french, LINKED_BY_NAME).get("name").asText());
         assertEquals("the site's own value keeps its stored label", "Ward courier lost it",
                 type(french, SITE_OWN).get("name").asText());
 
         JsonNode english = categories("en-US");
-        assertEquals("Post-analytical", english.get("name").asText());
-        assertEquals("Sample collection error", type(english, LINKED_BY_NAME).get("name").asText());
+        assertEquals(shipped("en-US", POSTANALYTICAL), english.get("name").asText());
+        assertEquals(shipped("en-US", COLLECTION_ERROR), type(english, LINKED_BY_NAME).get("name").asText());
     }
 
     /**
@@ -178,15 +184,15 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
     public void anOverrideWinsForItsLanguageOnlyCannotBeBlankAndResetsToTheShippedTranslation() throws Exception {
         linker.link();
         JsonNode before = localization(98702);
-        assertEquals("nce.type.sample_collection_error", before.get("displayKey").asText());
+        assertEquals(COLLECTION_ERROR, before.get("displayKey").asText());
         assertEquals("SHIPPED", before.get("origins").get("fr").asText());
-        assertEquals("Erreur de prélèvement de l'échantillon", before.get("shippedLabels").get("fr").asText());
+        assertEquals(shipped("fr", COLLECTION_ERROR), before.get("shippedLabels").get("fr").asText());
 
         ok(mockMvc.perform(put("/rest/localizations/98702/translations").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"fr\":\"Prélèvement mal fait\"}")));
         assertEquals("SITE_OVERRIDE", localization(98702).get("origins").get("fr").asText());
         assertEquals("Prélèvement mal fait", type(categories("fr-FR"), LINKED_BY_NAME).get("name").asText());
-        assertEquals("English users are not affected", "Sample collection error",
+        assertEquals("English users are not affected", shipped("en-US", COLLECTION_ERROR),
                 type(categories("en-US"), LINKED_BY_NAME).get("name").asText());
 
         String refused = mockMvc
@@ -198,7 +204,7 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
 
         ok(mockMvc.perform(post("/rest/localizations/98702/translations/fr/reset")));
         assertEquals("SHIPPED", localization(98702).get("origins").get("fr").asText());
-        assertEquals("Erreur de prélèvement de l'échantillon",
+        assertEquals(shipped("fr-FR", COLLECTION_ERROR),
                 type(categories("fr-FR"), LINKED_BY_NAME).get("name").asText());
         assertEquals("SYSTEM", jdbcTemplate.queryForObject(
                 "SELECT origin FROM clinlims.localization_value" + " WHERE localization_id = 98702 AND locale = 'fr'",
@@ -274,7 +280,7 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
         linker.link();
         JsonNode before = localization(98702);
         assertEquals("SHIPPED", before.get("origins").get("fr-HT").asText());
-        assertEquals("Erreur de prélèvement de l'échantillon", before.get("shippedLabels").get("fr-HT").asText());
+        assertEquals(shipped("fr-HT", COLLECTION_ERROR), before.get("shippedLabels").get("fr-HT").asText());
 
         ok(mockMvc.perform(put("/rest/localizations/98702/translations").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"fr-HT\":\"Prélèvement raté\"}")));
@@ -282,7 +288,7 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
         assertEquals("SITE_OVERRIDE", after.get("origins").get("fr-HT").asText());
         assertEquals("SHIPPED", after.get("origins").get("fr").asText());
         assertEquals("Prélèvement raté", type(categories("fr-HT"), LINKED_BY_NAME).get("name").asText());
-        assertEquals("Erreur de prélèvement de l'échantillon",
+        assertEquals(shipped("fr-FR", COLLECTION_ERROR),
                 type(categories("fr-FR"), LINKED_BY_NAME).get("name").asText());
     }
 
@@ -290,7 +296,7 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
     public void theShippedTextIsNoOverrideAndAnUnknownLocaleIsRefused() throws Exception {
         linker.link();
         ok(mockMvc.perform(put("/rest/localizations/98702/translations").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"fr\":\"Erreur de prélèvement de l'échantillon\"}")));
+                .content(json.writeValueAsString(Map.of("fr", shipped("fr", COLLECTION_ERROR))))));
         assertEquals("SHIPPED", localization(98702).get("origins").get("fr").asText());
 
         mockMvc.perform(post("/rest/localizations/98702/translations/xx/reset")).andExpect(status().isBadRequest());
@@ -316,8 +322,8 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
         assertEquals("SHIPPED", localization(98702).get("origins").get("fr").asText());
 
         ok(mockMvc.perform(post("/rest/localizations/import").contentType(MediaType.APPLICATION_JSON)
-                .content("[{\"id\":\"98702\",\"translations\":{\"fr\":\"Erreur de prélèvement de l'échantillon\","
-                        + "\"en\":\"Collection error\"}}]")));
+                .content(json.writeValueAsString(List.of(Map.of("id", "98702", "translations",
+                        Map.of("fr", shipped("fr", COLLECTION_ERROR), "en", "Collection error")))))));
         JsonNode imported = localization(98702);
         assertEquals("the shipped text stays shipped", "SHIPPED", imported.get("origins").get("fr").asText());
         assertEquals("SITE_OVERRIDE", imported.get("origins").get("en").asText());
@@ -383,6 +389,15 @@ public class ShippedReferenceDataLabelsTest extends BaseWebContextSensitiveTest 
             }
         }
         throw new AssertionError("type " + id + " not under " + category);
+    }
+
+    /**
+     * The label the shipped catalogue holds for a key in a language, regional file
+     * included. Transifex owns these texts, so the test reads them rather than
+     * repeating them: a translator's edit must not turn it red.
+     */
+    private static String shipped(String languageTag, String key) {
+        return UiMessages.forLocale(Locale.forLanguageTag(languageTag), null).get(key);
     }
 
     private JsonNode localization(int id) throws Exception {

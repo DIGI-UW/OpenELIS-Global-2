@@ -73,6 +73,12 @@ public interface ResultDAO extends BaseDAO<Result, String> {
 
     List<Result> getResultsForAnalysisIdList(List<String> analysisIdList) throws LIMSRuntimeException;
 
+    /**
+     * The results whose QC evaluation failed, on any analysis of the samples with
+     * the given lab numbers, ordered by analysis.
+     */
+    List<Result> getFailedQcResultsForAccessionNumbers(List<String> accessionNumbers) throws LIMSRuntimeException;
+
     List<Result> getResultsForTestAndSample(String sampleId, String testId);
 
     List<Result> getResultsForSample(Sample sample) throws LIMSRuntimeException;
