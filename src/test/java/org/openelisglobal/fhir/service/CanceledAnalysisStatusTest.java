@@ -50,25 +50,37 @@ public class CanceledAnalysisStatusTest {
     public void setUp() {
         when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("1");
         when(statusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("2");
+        when(statusService.getStatusID(AnalysisStatus.TechnicalRejected)).thenReturn("3");
+        when(statusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("4");
 
         analysis = new Analysis();
         analysis.setId("5001");
         analysis.setFhirUuid(UUID.randomUUID());
-        analysis.setStatusId("2");
         analysis.setTest(new org.openelisglobal.test.valueholder.Test());
     }
 
     @Test
-    public void canceledAnalysisGivesCancelledObservation() {
+    public void canceledAnalysisGivesCancelledStatus() {
+        assertCancelled("2");
+    }
+
+    @Test
+    public void technicalRejectedAnalysisGivesCancelledStatus() {
+        assertCancelled("3");
+    }
+
+    @Test
+    public void sampleRejectedAnalysisGivesCancelledStatus() {
+        assertCancelled("4");
+    }
+
+    private void assertCancelled(String statusId) {
+        analysis.setStatusId(statusId);
         Result result = new Result();
         result.setFhirUuid(UUID.randomUUID());
         result.setAnalysis(analysis);
 
         assertEquals(ObservationStatus.CANCELLED, observationService.transformResultToObservation(result).getStatus());
-    }
-
-    @Test
-    public void canceledAnalysisGivesCancelledDiagnosticReport() {
         assertEquals(DiagnosticReportStatus.CANCELLED,
                 reportService.transformResultToDiagnosticReport(analysis).getStatus());
     }
