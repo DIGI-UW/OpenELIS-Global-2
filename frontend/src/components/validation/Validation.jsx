@@ -154,11 +154,12 @@ const Validation = (props) => {
         qcFailureLabNumbers.includes(r.accessionNumber),
       ));
   const qcFailureKey = qcFailures.map((f) => f.analysisId).join(",");
-
-  useEffect(() => {
+  const [qcAckKey, setQcAckKey] = useState(qcFailureKey);
+  if (qcAckKey !== qcFailureKey) {
+    setQcAckKey(qcFailureKey);
     setQcAckChecked(false);
     setQcJustification("");
-  }, [qcFailureKey]);
+  }
 
   const allTriaged = triageRows(props.results?.resultList);
   const waitingCount = allTriaged.filter((item) =>
@@ -369,8 +370,9 @@ const Validation = (props) => {
     );
 
   /**
-   * Posts the validator's QC failure acknowledgment for every lab number the
-   * panel lists. Resolves on 2xx, rejects otherwise; resolves without posting
+   * Posts the validator's QC failure acknowledgment for the failures the panel
+   * lists, by analysis id under their lab numbers, so a failure recorded after
+   * the page loaded is not covered by it. Resolves on 2xx, rejects otherwise; resolves without posting
    * when there is nothing to acknowledge or the validator has not given the
    * acknowledgment (a signature that does not release needs none). Called via
    * ESignatureButton.onBeforeSign so the ack persists before any E-Sign
@@ -391,6 +393,7 @@ const Validation = (props) => {
         },
         body: JSON.stringify({
           accessionNumbers: qcFailureLabNumbers,
+          analysisIds: qcFailures.map((f) => f.analysisId).filter(Boolean),
           justification: qcJustification.trim(),
         }),
       },
@@ -1343,7 +1346,12 @@ const Validation = (props) => {
                   <tbody>
                     {qcFailures.map((f) => (
                       <tr key={f.analysisId}>
-                        <td>{f.accessionNumber}</td>
+                        <td>
+                          {configurationProperties.AccessionFormat ===
+                          "ALPHANUM"
+                            ? convertAlphaNumLabNumForDisplay(f.accessionNumber)
+                            : f.accessionNumber}
+                        </td>
                         <td>
                           <Tag size="sm" type="warm-gray">
                             {f.qcType}

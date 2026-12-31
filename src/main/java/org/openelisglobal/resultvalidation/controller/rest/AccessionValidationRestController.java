@@ -525,7 +525,10 @@ public class AccessionValidationRestController extends BaseResultValidationContr
      * validation page, or the single {@code accessionNumber}. Each failed-QC
      * analysis of those samples that has no acknowledgment yet gets one, so the
      * release gate in ResultValidationServiceImpl.persistdata lets their results
-     * through. 400 without a lab number or a justification of 1 to 500 characters,
+     * through. With {@code analysisIds}, the failures the page listed, only those
+     * are acknowledged: a failure recorded after the page loaded was not seen, so
+     * it waits for the next load, and a listed id that is no such failure gets
+     * nothing. 400 without a lab number or a justification of 1 to 500 characters,
      * 404 (and nothing recorded) when a lab number is unknown.
      */
     @PostMapping(value = "AccessionValidation/qc-acknowledgment", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -548,6 +551,10 @@ public class AccessionValidationRestController extends BaseResultValidationContr
 
         List<org.openelisglobal.resultvalidation.bean.QcFailureItem> failures = SpringContext
                 .getBean(ResultsValidationUtility.class).findUnacknowledgedQcFailuresForAccessions(accessionNumbers);
+        Set<String> listed = body.listedAnalysisIds();
+        if (!listed.isEmpty()) {
+            failures = failures.stream().filter(failure -> listed.contains(failure.getAnalysisId())).toList();
+        }
         if (failures.isEmpty()) {
             return org.springframework.http.ResponseEntity.noContent().build();
         }
@@ -570,10 +577,32 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     public static class QcAcknowledgmentRequest {
         private String accessionNumber;
         private List<String> accessionNumbers;
+        private List<String> analysisIds;
         private String justification;
 
         public String getAccessionNumber() {
             return accessionNumber;
+        }
+
+        public List<String> getAnalysisIds() {
+            return analysisIds;
+        }
+
+        public void setAnalysisIds(List<String> analysisIds) {
+            this.analysisIds = analysisIds;
+        }
+
+        /** The analysis ids of the failures the page listed, without blanks. */
+        Set<String> listedAnalysisIds() {
+            Set<String> listed = new LinkedHashSet<>();
+            if (analysisIds != null) {
+                for (String analysisId : analysisIds) {
+                    if (StringUtils.isNotBlank(analysisId)) {
+                        listed.add(analysisId.trim());
+                    }
+                }
+            }
+            return listed;
         }
 
         public void setAccessionNumber(String accessionNumber) {

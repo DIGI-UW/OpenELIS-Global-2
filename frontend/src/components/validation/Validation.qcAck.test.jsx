@@ -54,7 +54,10 @@ vi.mock("../common/textMacro/TextMacroService", () => ({
   getTextMacros: vi.fn(() => Promise.resolve([])),
 }));
 
-import { postToOpenElisServerJsonResponse } from "../utils/Utils";
+import {
+  convertAlphaNumLabNumForDisplay,
+  postToOpenElisServerJsonResponse,
+} from "../utils/Utils";
 
 const BULK_ON = { AccessionFormat: "", ALLOW_BULK_RELEASE_CLEAR: "true" };
 
@@ -101,9 +104,9 @@ const FAILURES = [
   },
 ];
 
-const renderValidation = (results) =>
+const renderValidation = (results, configurationProperties = BULK_ON) =>
   render(
-    <ConfigurationContext.Provider value={{ configurationProperties: BULK_ON }}>
+    <ConfigurationContext.Provider value={{ configurationProperties }}>
       <NotificationContext.Provider
         value={{ setNotificationVisible: vi.fn(), addNotification: vi.fn() }}
       >
@@ -144,6 +147,24 @@ describe("Validation: failed field QC across several lab numbers", () => {
     ]);
   });
 
+  it("spells a short lab number in the panel the way the queue does", () => {
+    const stored = "26CPHL00008";
+    const shown = convertAlphaNumLabNumForDisplay(stored);
+    expect(shown).not.toBe(stored);
+    renderValidation(
+      {
+        resultList: [row(0, stored)],
+        qcFailureList: [{ ...FAILURES[0], accessionNumber: stored }],
+      },
+      { ...BULK_ON, AccessionFormat: "ALPHANUM" },
+    );
+
+    const failureRow = screen
+      .getAllByRole("row")
+      .find((tr) => /BLANK/.test(tr.textContent));
+    expect(failureRow.cells[0].textContent).toBe(shown);
+  });
+
   it("holds the bulk release until the failures are acknowledged, and says why", () => {
     renderValidation({ resultList: ROWS, qcFailureList: FAILURES });
 
@@ -177,6 +198,7 @@ describe("Validation: failed field QC across several lab numbers", () => {
     expect(acknowledgmentPosts()).toHaveLength(1);
     expect(JSON.parse(acknowledgmentPosts()[0][1].body)).toEqual({
       accessionNumbers: ["VAL-QCQ-001", "VAL-QCQ-003"],
+      analysisIds: ["301", "321"],
       justification: "Blank and duplicate reviewed with the sampler",
     });
   });

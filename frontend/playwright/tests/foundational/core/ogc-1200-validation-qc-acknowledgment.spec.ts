@@ -142,9 +142,11 @@ test("one acknowledgment covers the failed field QC of every lab number in a ran
         request.url().includes(ACK_URL) && request.method() === "POST",
     );
     await release.click();
-    expect((await acknowledged).postDataJSON().accessionNumbers).toEqual(
+    const sent = (await acknowledged).postDataJSON();
+    expect(sent.accessionNumbers).toEqual(
       expect.arrayContaining([orderA, orderB]),
     );
+    expect(sent.analysisIds).toHaveLength(3);
     await signIfAsked(page);
     await expect(queueRow(page, orderA)).toHaveCount(0, {
       timeout: LONG_TIMEOUT,

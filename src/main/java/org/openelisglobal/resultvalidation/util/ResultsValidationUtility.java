@@ -1402,6 +1402,11 @@ public class ResultsValidationUtility {
      * date and no validator e-signature. Every validator release stamps
      * {@code released_date}, and the bulk release signs once for the whole set, so
      * a missing signature alone does not mean no validator (OGC-1361).
+     *
+     * <p>
+     * The rows carry the verdict of the run each result came from, as the queue's
+     * served rows do; they are one sample's, so the run lookup stays small. They
+     * are never in the clear lane.
      */
     public List<AnalysisItem> getAutoValidatedAnalysisBySample(Sample sample) {
         String finalizedId = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized);
@@ -1438,6 +1443,7 @@ public class ResultsValidationUtility {
         }
         List<AnalysisItem> rows = testResultListToAnalysisItemList(
                 getGroupedTestsForAnalysisList(autoValidated, !StatusRules.useRecordStatusForValidation()));
+        markRunQc(rows);
         SystemUserService systemUsers = SpringContext.getBean(SystemUserService.class);
         for (AnalysisItem row : rows) {
             row.setAutoValidated(true);

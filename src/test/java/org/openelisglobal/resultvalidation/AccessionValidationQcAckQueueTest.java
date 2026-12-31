@@ -292,6 +292,17 @@ public class AccessionValidationQcAckQueueTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void theAcknowledgmentCoversOnlyTheFailuresThePageListed() throws Exception {
+        assertEquals(204, acknowledge("{\"accessionNumbers\":[\"VAL-QCQ-001\",\"VAL-QCQ-003\"],\"analysisIds\":[\""
+                + BLANK_ID + "\",\"300\"],\"justification\":\"" + JUSTIFICATION + "\"}"));
+
+        assertEquals(1, acknowledgmentsOf(BLANK_ID));
+        assertEquals("a failure the page did not list waits for the next load", 0, acknowledgmentsOf(DUPLICATE_ID));
+        assertEquals("a listed id that is no failure gets nothing", 0, acknowledgmentsOf("300"));
+        assertEquals(Map.of(DUPLICATE_ID, "VAL-QCQ-003"), qcFailures("testSectionId", "1"));
+    }
+
+    @Test
     public void acknowledgingTwiceKeepsOneAcknowledgmentPerFailure() throws Exception {
         assertEquals(204, acknowledge(acknowledgeBody("VAL-QCQ-001", "VAL-QCQ-003")));
         assertEquals(204, acknowledge(acknowledgeBody("VAL-QCQ-001", "VAL-QCQ-003")));
