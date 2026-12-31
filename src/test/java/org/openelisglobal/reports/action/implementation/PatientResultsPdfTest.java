@@ -26,8 +26,10 @@ import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData;
 import org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackAttempt;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportComponentLine;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCoverageLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportSampleLine;
 import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.testsupport.PdfImages;
@@ -399,6 +401,61 @@ public class PatientResultsPdfTest extends BaseWebContextSensitiveTest {
 
         assertTrue(text, text.contains(
                 "Callback: Dr Mek, Ward 4, 01/10/26 10:20, by Sarah Chen. Read back confirmed. (+1 earlier attempts)"));
+    }
+
+    @Test
+    public void everyAttemptOfAResultCalledMoreThanOncePrintsAfterTheResultsAndBeforeTheComments() throws Exception {
+        ClinicalPatientData potassium = row(ORDER, "Chemistry", "Potassium", "6.8", "EE");
+        PatientReportOrder order = order();
+        order.setCallbackAttempts(List.of(
+                new ReportCallbackAttempt("Potassium (Serum)", "6.8 mmol/L", "Dr A. Wari", "24/09/26 11:31", "J. Aisi",
+                        "UNABLE_TO_REACH"),
+                new ReportCallbackAttempt("Potassium (Serum)", "6.8 mmol/L", "Sr Ruth Nanau (Ward 3)", "24/09/26 11:42",
+                        "J. Aisi", "CONFIRMED")));
+        String text = PdfText.of(render(List.of(potassium), Map.of(ORDER, order)));
+        String none = PdfText.of(render(List.of(potassium), Map.of(ORDER, order())));
+
+        assertTrue(text, text.contains("CRITICAL VALUE CALLBACKS"));
+        assertTrue(text, text.contains("TEST VALUE CALLED CALLED TO TIME BY OUTCOME"));
+        assertTrue(text,
+                text.contains("Potassium (Serum) 6.8 mmol/L Dr A. Wari 24/09/26 11:31 J. Aisi Unable to reach"));
+        assertTrue(text, text.contains(
+                "Potassium (Serum) 6.8 mmol/L Sr Ruth Nanau (Ward 3) 24/09/26 11:42 J. Aisi Read back confirmed"));
+        assertTrue(text, text.indexOf("Unable to reach") < text.indexOf("Read back confirmed"));
+        assertTrue(text, text.contains("6.8 ⇈"));
+        assertTrue(text, text.indexOf("6.8 ⇈") < text.indexOf("CRITICAL VALUE CALLBACKS"));
+        assertTrue(text, text.indexOf("CRITICAL VALUE CALLBACKS") < text.indexOf("GENERAL COMMENTS"));
+        assertFalse("one attempt per result prints no table", none.contains("CRITICAL VALUE CALLBACKS"));
+    }
+
+    @Test
+    public void theCoverageBlockNamesEachBodysTestsWithTheirCount() throws Exception {
+        ClinicalPatientData glucose = row(ORDER, "Chemistry", "Glucose", "6.3", null);
+        PatientReportOrder order = order();
+        order.setCoverage(List.of(new ReportCoverageLine("ISO 15189", List.of("Hemoglobin", "Glucose"), 16),
+                new ReportCoverageLine("SANAS", List.of("HIV 1/2 antibody"), 16)));
+        order.setCallbackAttempts(List.of(
+                new ReportCallbackAttempt("Glucose (Serum)", "6.3", "Dr Mek", "01/10/26 10:18", "Sarah Chen",
+                        "REACHED_NO_READBACK"),
+                new ReportCallbackAttempt("Glucose (Serum)", "6.3", "Dr Mek", "01/10/26 10:20", "Sarah Chen",
+                        "CONFIRMED")));
+        String text = PdfText.of(render(List.of(glucose), Map.of(ORDER, order)));
+        String none = PdfText.of(render(List.of(glucose), Map.of(ORDER, order())));
+
+        assertTrue(text, text.contains("ACCREDITATION COVERAGE"));
+        assertTrue(text, text.contains("ISO 15189: Hemoglobin, Glucose (2 of 16 tests)."));
+        assertTrue(text, text.contains("SANAS: HIV 1/2 antibody (1 of 16 tests)."));
+        for (String size : List.of("Letter", "A4")) {
+            ConfigurationProperties.getInstance().setPropertyValue(Property.REPORT_PAPER_SIZE, size);
+            String sized = PdfText.of(render(List.of(glucose), Map.of(ORDER, order)));
+            assertTrue(size + ": the headings and each attempt stay on one line\n" + sized,
+                    sized.contains("TEST VALUE CALLED CALLED TO TIME BY OUTCOME\n"));
+            assertTrue(size + ": the longest outcome stays on one line\n" + sized,
+                    sized.contains("Glucose (Serum) 6.3 Dr Mek 01/10/26 10:18 Sarah Chen Reached, no read-back\n"));
+        }
+        assertTrue(text, text.indexOf("CRITICAL VALUE CALLBACKS") < text.indexOf("ACCREDITATION COVERAGE"));
+        assertTrue(text, text.indexOf("ACCREDITATION COVERAGE") < text.indexOf("GENERAL COMMENTS"));
+        assertFalse("no accrediting body, no coverage", none.contains("ACCREDITATION COVERAGE"));
     }
 
     @Test

@@ -2,6 +2,7 @@ package org.openelisglobal.accreditation.service;
 
 import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 import org.openelisglobal.accreditation.dto.AccreditationReportData;
 
@@ -34,4 +35,13 @@ public interface AccreditationReportService {
      * @param asOf the report's release date, as for {@link #resolve}
      */
     Set<String> testsInAccreditedScope(Collection<String> testIds, LocalDate asOf);
+
+    /**
+     * Per body valid for reporting on {@code asOf}, in display order and keyed by
+     * the body's name, the tests among {@code testIds} within its scope. Bodies
+     * with none of the tests are left out (FRS OGC-1111 FR-A35).
+     *
+     * @param asOf the report's release date, as for {@link #resolve}
+     */
+    Map<String, Set<String>> testsInScopeByBody(Collection<String> testIds, LocalDate asOf);
 }
