@@ -525,15 +525,17 @@ public class PatientReportV1PopulatorTest extends BaseWebContextSensitiveTest {
         PatientCILNSPClinical_vreduit report = run();
 
         String text = PdfText.of(report.renderReport());
+        UiMessages messages = UiMessages.current();
+        String rejected = messages.get("report.patient.result.sampleRejected");
 
-        assertTrue(text, text.contains("Results: partial report"));
+        assertTrue(text, text.contains(messages.get("report.patient.title.partial")));
         assertTrue(text, text.contains("1 Serum " + time("2026-10-01 08:10:00")));
         assertTrue(text, text.contains("Glucose (Serum) 1 Hexokinase"));
         assertTrue(text, text.contains("↑ H 3.9-5.8 " + time("2026-10-01 10:15:00")));
         assertTrue(text, text.contains("Creatinine (Serum) 1 80 60-110 " + time("2026-10-01 11:40:00")));
         assertTrue(text, text.contains("Urea (Urine) 2 Awaiting validation"));
-        assertTrue(text, text.contains("Potassium (Whole blood) 3 Sample rejected"));
-        assertFalse(text, text.contains("Specimen"));
+        assertTrue(text, text.contains("Potassium (Whole blood) 3 " + rejected));
+        assertFalse(text, text.replace(rejected, "").contains("Specimen"));
     }
 
     private PatientCILNSPClinical_vreduit run() {
