@@ -90,6 +90,26 @@ describe("QC layout of a new batch (OGC-1200 FR-I6)", () => {
     ).toBeInTheDocument();
   });
 
+  it("counts a single sample and position in the singular", async () => {
+    serve({
+      7: [{ ...plate, name: "Single", capacity: 1, samplePlaces: 1 }],
+    });
+    render(<Harness testId="7" />);
+
+    const select = await screen.findByLabelText("QC layout");
+    await waitFor(() => expect(select).toHaveValue("4"));
+    expect(
+      screen.getByRole("option", {
+        name: "Single (1 sample, 1 position), default",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "A batch laid out by this layout holds 1 sample; the rest go to a further batch.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("warns when the chosen layout places none of what the test's policy requires", async () => {
     serve({ 7: [plate, strip] });
     render(<Harness testId="7" />);

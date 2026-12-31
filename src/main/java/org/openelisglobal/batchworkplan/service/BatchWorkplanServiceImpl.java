@@ -331,11 +331,11 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
             if (analysisIds.isEmpty()) {
                 throw new IllegalArgumentException("A batch must contain at least one test");
             }
-            if (batch.getQcLayoutId() != null) {
-                requireLayoutRoom(batch, analysisIds);
-            }
             Set<String> current = batch.getItems().stream().map(BatchWorkplanItem::getAnalysisId)
                     .collect(Collectors.toSet());
+            if (batch.getQcLayoutId() != null) {
+                requireLayoutRoom(batch, analysisIds, current);
+            }
             List<String> added = analysisIds.stream().filter(analysisId -> !current.contains(analysisId))
                     .collect(Collectors.toList());
             if (!added.isEmpty()) {
@@ -552,6 +552,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         Integer actorId = requireUserId(sysUserId);
         BatchWorkplan batch = requireOwnBatch(id, sysUserId);
         requireDraft(batch);
+        requireLayoutFits(batch);
         if (batch.getReagentId() == null || batch.getReagentLotId() == null) {
             throw new IllegalArgumentException("Assign a reagent and lot before generating a workplan");
         }
@@ -910,18 +911,39 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
     }
 
     /**
-     * OGC-1200 FR-I6: a batch laid out by a QC layout keeps one test and no more
-     * samples than the layout has sample places.
+     * OGC-1200 FR-I6: a batch laid out by a QC layout keeps one test, a test the
+     * layout serves, and no more samples than the layout has sample places. A
+     * change that only removes or reorders tests is always taken, so a draft that
+     * no longer fits a layout an administrator has shrunk or retired can be cut
+     * down to fit.
      */
-    private void requireLayoutRoom(BatchWorkplan batch, List<String> analysisIds) {
-        long tests = analysisService.getAnalysesByIdsWithDetails(analysisIds).stream()
-                .map(analysis -> analysis.getTest() == null ? "" : analysis.getTest().getId()).distinct().count();
-        if (tests != 1) {
+    private void requireLayoutRoom(BatchWorkplan batch, List<String> analysisIds, Set<String> current) {
+        List<String> testIds = analysisService.getAnalysesByIdsWithDetails(analysisIds).stream()
+                .map(analysis -> analysis.getTest() == null ? null : analysis.getTest().getId()).distinct().toList();
+        if (testIds.size() != 1 || testIds.contains(null)) {
             throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.oneTest"));
         }
-        int places = qcLayoutService.samplePlaces(batch.getQcLayoutId());
+        if (current.containsAll(analysisIds)) {
+            return;
+        }
+        int places = qcLayoutService.samplePlacesForBatch(batch.getQcLayoutId(), testIds, batch.getTestSectionId());
         if (analysisIds.size() > places) {
             throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.full",
+                    new Object[] { qcLayoutService.nameOf(batch.getQcLayoutId()), places }));
+        }
+    }
+
+    /**
+     * A draft laid out by a QC layout is released only while its samples fit the
+     * layout, which an administrator may have shrunk since the draft was made.
+     */
+    private void requireLayoutFits(BatchWorkplan batch) {
+        if (batch.getQcLayoutId() == null) {
+            return;
+        }
+        int places = qcLayoutService.samplePlaces(batch.getQcLayoutId());
+        if (batch.getItems().size() > places) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.overRelease",
                     new Object[] { qcLayoutService.nameOf(batch.getQcLayoutId()), places }));
         }
     }

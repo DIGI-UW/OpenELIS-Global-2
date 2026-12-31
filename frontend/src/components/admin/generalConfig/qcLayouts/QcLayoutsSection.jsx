@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Button,
   Checkbox,
@@ -122,6 +122,13 @@ function LayoutModal({ editing, labUnits, onClose, onSaved }) {
   const [draft, setDraft] = useState(() => toDraft(editing));
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState(null);
+  const refusalRef = useRef(null);
+
+  useEffect(() => {
+    if (refusal) {
+      refusalRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [refusal]);
   const { data: unitTests } = useServerData(
     draft.testSectionId
       ? `${QC_LAYOUTS_API}/tests?testSectionId=${encodeURIComponent(
@@ -441,13 +448,15 @@ function LayoutModal({ editing, labUnits, onClose, onSaved }) {
           />
         )}
         {refusal && (
-          <InlineNotification
-            kind="error"
-            lowContrast
-            hideCloseButton
-            title={refusal}
-            data-testid="qc-layout-refusal"
-          />
+          <div ref={refusalRef}>
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title={refusal}
+              data-testid="qc-layout-refusal"
+            />
+          </div>
         )}
         {saving && <InlineLoading description={message("saving")} />}
       </Stack>

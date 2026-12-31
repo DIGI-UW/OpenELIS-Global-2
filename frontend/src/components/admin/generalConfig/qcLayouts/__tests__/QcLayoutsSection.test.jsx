@@ -219,7 +219,8 @@ describe("QC layouts on Workplan Configuration (OGC-1200 FR-I5)", () => {
     expect(modal()).toBeNull();
   });
 
-  it("shows the server's refusal and keeps the editor open", async () => {
+  it("shows the server's refusal where the user can see it and keeps the editor open", async () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     vi.mocked(putToOpenElisServerFullResponse).mockImplementation(
       (_url, _body, callback) =>
         callback(
@@ -249,10 +250,17 @@ describe("QC layouts on Workplan Configuration (OGC-1200 FR-I5)", () => {
     expect(vi.mocked(putToOpenElisServerFullResponse).mock.calls[0][0]).toBe(
       "/rest/qc-layouts/4",
     );
-    expect(await screen.findByTestId("qc-layout-refusal")).toHaveTextContent(
+    const refusal = await screen.findByTestId("qc-layout-refusal");
+    expect(refusal).toHaveTextContent(
       "Plate 12 is already the default layout of Glucose. Clear that default first.",
     );
+    await waitFor(() =>
+      expect(
+        scrolled.mock.contexts.some((element) => element.contains(refusal)),
+      ).toBe(true),
+    );
     expect(modal()).not.toBeNull();
+    scrolled.mockRestore();
   });
 
   it("deactivates a layout and says so", async () => {

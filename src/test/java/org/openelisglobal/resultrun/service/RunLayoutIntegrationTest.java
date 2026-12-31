@@ -209,8 +209,89 @@ public class RunLayoutIntegrationTest extends BaseWebContextSensitiveTest {
         IllegalArgumentException oneTest = assertThrows(IllegalArgumentException.class,
                 () -> batchWorkplanService.updateBatch(batchId, mixed, "1"));
         assertEquals(MessageUtil.getMessage("qc.layout.refusal.oneTest"), oneTest.getMessage());
-        assertEquals(Integer.valueOf(3),
-                jdbc.queryForObject("SELECT count(*) FROM clinlims.batch_workplan_item WHERE batch_workplan_id = ?",
-                        Integer.class, batchId));
+        assertEquals(Integer.valueOf(3), items());
+    }
+
+    private Integer items() {
+        return jdbc.queryForObject("SELECT count(*) FROM clinlims.batch_workplan_item WHERE batch_workplan_id = ?",
+                Integer.class, batchId);
+    }
+
+    /**
+     * After an administrator shrinks the layout to one sample place, the draft of
+     * three can be cut down a test at a time but takes no new one, and it is not
+     * released while it is still over the layout's places.
+     */
+    @Test
+    public void aDraftOverAShrunkLayoutIsCutDownButNeitherGrowsNorIsReleased() {
+        jdbc.update("UPDATE clinlims.batch_workplan SET status = 'DRAFT' WHERE id = ?", batchId);
+        String fourth = analysisOf(TEST);
+        qcLayoutService.save(new QcLayoutForm(layoutId, "Run of 7", UNIT, null, 4, true,
+                List.of(new QcLayoutForm.Slot(1, "BLANK", null, null),
+                        new QcLayoutForm.Slot(2, "CONTROL", "NORMAL", null),
+                        new QcLayoutForm.Slot(4, "CONTROL", "HIGH", null)),
+                List.of(new QcLayoutForm.LayoutTest(TEST, null, true)), null), "1");
+        entityManager.flush();
+        entityManager.clear();
+
+        BatchWorkplanRequest smaller = new BatchWorkplanRequest();
+        smaller.setAnalysisIds(List.of(samples.get(0), samples.get(1)));
+        batchWorkplanService.updateBatch(batchId, smaller, "1");
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(Integer.valueOf(2), items());
+
+        BatchWorkplanRequest swapped = new BatchWorkplanRequest();
+        swapped.setAnalysisIds(List.of(samples.get(0), fourth));
+        IllegalArgumentException full = assertThrows(IllegalArgumentException.class,
+                () -> batchWorkplanService.updateBatch(batchId, swapped, "1"));
+        assertEquals(MessageUtil.getMessage("qc.layout.refusal.full", new Object[] { "Run of 7", 1 }),
+                full.getMessage());
+
+        IllegalArgumentException release = assertThrows(IllegalArgumentException.class,
+                () -> batchWorkplanService.generate(batchId, false, null, false, "1"));
+        assertEquals(MessageUtil.getMessage("qc.layout.refusal.overRelease", new Object[] { "Run of 7", 1 }),
+                release.getMessage());
+        assertEquals("DRAFT",
+                jdbc.queryForObject("SELECT status FROM clinlims.batch_workplan WHERE id = ?", String.class, batchId));
+    }
+
+    /**
+     * A draft laid out by a layout cannot be turned into a batch of a test the
+     * layout does not serve, even through the API that sends the whole list.
+     */
+    @Test
+    public void aDraftOfALayoutTakesNoTestTheLayoutDoesNotServe() {
+        jdbc.update("UPDATE clinlims.batch_workplan SET status = 'DRAFT' WHERE id = ?", batchId);
+        String otherTest = analysisOf(OTHER_TEST);
+        entityManager.flush();
+        entityManager.clear();
+
+        BatchWorkplanRequest swapped = new BatchWorkplanRequest();
+        swapped.setAnalysisIds(List.of(otherTest));
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
+                () -> batchWorkplanService.updateBatch(batchId, swapped, "1"));
+
+        assertEquals(MessageUtil.getMessage("qc.layout.refusal.notForTest", new Object[] { "Run of 7" }),
+                refused.getMessage());
+        assertEquals(Integer.valueOf(3), items());
+    }
+
+    /**
+     * A batch of three on a layout whose only normal control sits after the third
+     * sample place still runs that control.
+     */
+    @Test
+    public void aShortBatchStillRunsTheLayoutsOnlyControlOfALevel() {
+        qcLayoutService.save(new QcLayoutForm(layoutId, "Run of 7", UNIT, null, 6, true,
+                List.of(new QcLayoutForm.Slot(1, "BLANK", null, null),
+                        new QcLayoutForm.Slot(5, "CONTROL", "NORMAL", null)),
+                List.of(new QcLayoutForm.LayoutTest(TEST, null, true)), null), "1");
+        entityManager.flush();
+        entityManager.clear();
+
+        ResultRun run = open();
+
+        assertEquals(List.of("BLANK", "SAMPLE:S1", "SAMPLE:S2", "SAMPLE:S3", "CONTROL:NORMAL"), layout(run.getId()));
     }
 }

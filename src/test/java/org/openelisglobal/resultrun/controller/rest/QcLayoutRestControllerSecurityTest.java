@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -70,15 +71,17 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
 
     @Test
     public void aResultsUserIsRefusedEveryLayoutEndpoint() throws Exception {
-        mockMvc.perform(get(LAYOUTS).with(user("tech").roles("RESULTS"))).andExpect(status().isForbidden());
-        mockMvc.perform(get(LAYOUTS + "/tests").param("testSectionId", "3").with(user("tech").roles("RESULTS")))
+        mockMvc.perform(get(LAYOUTS).with(user("tech").roles("RESULTS")).with(csrf()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(
-                post(LAYOUTS).with(user("tech").roles("RESULTS")).contentType(MediaType.APPLICATION_JSON).content(BODY))
+                get(LAYOUTS + "/tests").param("testSectionId", "3").with(user("tech").roles("RESULTS")).with(csrf()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(put(LAYOUTS + "/4").with(user("tech").roles("RESULTS")).contentType(MediaType.APPLICATION_JSON)
-                .content(BODY)).andExpect(status().isForbidden());
-        mockMvc.perform(put(LAYOUTS + "/4/active").param("active", "false").with(user("tech").roles("RESULTS")))
+        mockMvc.perform(post(LAYOUTS).with(user("tech").roles("RESULTS")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mockMvc.perform(put(LAYOUTS + "/4").with(user("tech").roles("RESULTS")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isForbidden());
+        mockMvc.perform(
+                put(LAYOUTS + "/4/active").param("active", "false").with(user("tech").roles("RESULTS")).with(csrf()))
                 .andExpect(status().isForbidden());
         verify(qcLayoutService, never()).save(any(), anyString());
         verify(qcLayoutService, never()).setActive(any(), anyBoolean(), anyString());
@@ -89,7 +92,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
         when(qcLayoutService.getAll()).thenReturn(List.of(
                 new QcLayoutForm(4L, "Plate 8", "3", "Biochemistry", 8, true, List.of(), List.of(), 8)));
 
-        mockMvc.perform(get(LAYOUTS).with(user("admin").roles("ADMIN"))).andExpect(status().isOk())
+        mockMvc.perform(get(LAYOUTS).with(user("admin").roles("ADMIN")).with(csrf())).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name", is("Plate 8")));
     }
 
@@ -97,7 +100,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
     public void anAdministratorSavesALayoutAndTheIdComesFromTheAddress() throws Exception {
         when(qcLayoutService.save(any(), eq("1"))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        mockMvc.perform(put(LAYOUTS + "/4").with(user("admin").roles("ADMIN"))
+        mockMvc.perform(put(LAYOUTS + "/4").with(user("admin").roles("ADMIN")).with(csrf())
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content(BODY.replace("{\"name\"", "{\"id\":99,\"name\""))).andExpect(status().isOk());
 
@@ -111,7 +114,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
     public void aNewLayoutNeverTakesTheIdOfAnExistingOne() throws Exception {
         when(qcLayoutService.save(any(), eq("1"))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        mockMvc.perform(post(LAYOUTS).with(user("admin").roles("ADMIN"))
+        mockMvc.perform(post(LAYOUTS).with(user("admin").roles("ADMIN")).with(csrf())
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content(BODY.replace("{\"name\"", "{\"id\":4,\"name\""))).andExpect(status().isOk());
 
@@ -125,7 +128,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
         when(qcLayoutService.save(any(), eq("1")))
                 .thenThrow(new IllegalArgumentException("Leave at least one position for a sample."));
 
-        mockMvc.perform(post(LAYOUTS).with(user("admin").roles("ADMIN"))
+        mockMvc.perform(post(LAYOUTS).with(user("admin").roles("ADMIN")).with(csrf())
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser()).contentType(MediaType.APPLICATION_JSON)
                 .content(BODY)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("Leave at least one position for a sample.")));
@@ -136,7 +139,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
         when(qcLayoutService.setActive(4L, false, "1")).thenReturn(
                 new QcLayoutForm(4L, "Plate 8", "3", "Biochemistry", 8, false, List.of(), List.of(), 8));
 
-        mockMvc.perform(put(LAYOUTS + "/4/active").param("active", "false").with(user("admin").roles("ADMIN"))
+        mockMvc.perform(put(LAYOUTS + "/4/active").param("active", "false").with(user("admin").roles("ADMIN")).with(csrf())
                 .sessionAttr(IActionConstants.USER_SESSION_DATA, sessionUser())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.active", is(false)));
     }
@@ -150,8 +153,7 @@ public class QcLayoutRestControllerSecurityTest extends SecuritySliceMockMvcTest
         org.springframework.security.web.SecurityFilterChain securityFilterChain(
                 org.springframework.security.config.annotation.web.builders.HttpSecurity http) throws Exception {
             http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-                    .httpBasic(org.springframework.security.config.Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+                    .httpBasic(org.springframework.security.config.Customizer.withDefaults());
             return http.build();
         }
 

@@ -2,8 +2,10 @@ package org.openelisglobal.resultrun.service;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.openelisglobal.resultrun.service.QcPlacementPlanner.Planned;
 import org.openelisglobal.resultrun.valueholder.RunPositionKind;
 
@@ -12,10 +14,13 @@ import org.openelisglobal.resultrun.valueholder.RunPositionKind;
  * slots are walked in order: a listed slot holds its blank, control or
  * duplicate, and every other slot holds the next sample of the batch. When the
  * batch has fewer samples than the layout has sample places, the empty sample
- * places go, and so do the listed slots between the last sample placed and the
- * layout's last sample place; the slots after the layout's last sample place,
- * its closing QC, stay. A duplicate whose sample is not there is left out.
- * Samples beyond the layout's sample places follow it, in batch order.
+ * places go, and so do the blanks and controls between the last sample placed
+ * and the layout's last sample place, unless the run would then have no blank,
+ * or no control of that level: the first such slot then stays, so a short batch
+ * keeps every kind of QC its layout has. The slots after the layout's last
+ * sample place, its closing QC, always stay. A duplicate whose sample is not
+ * there is left out. Samples beyond the layout's sample places follow it, in
+ * batch order.
  */
 final class QcLayoutPlanner {
 
@@ -51,6 +56,12 @@ final class QcLayoutPlanner {
                 lastPlaced = slot;
             }
         }
+        Set<String> covered = new HashSet<>();
+        for (Slot qc : slots) {
+            if (qc.slot() >= 1 && qc.slot() <= capacity && (qc.slot() <= lastPlaced || qc.slot() >= lastSamplePlace)) {
+                covered.add(qcKind(qc));
+            }
+        }
         List<Planned> plan = new ArrayList<>();
         for (int slot = 1; slot <= capacity; slot++) {
             Slot qc = listed.get(slot);
@@ -60,7 +71,8 @@ final class QcLayoutPlanner {
                 }
                 continue;
             }
-            if (slot > lastPlaced && slot < lastSamplePlace) {
+            if (slot > lastPlaced && slot < lastSamplePlace && qc.kind() != RunPositionKind.DUPLICATE
+                    && !covered.add(qcKind(qc))) {
                 continue;
             }
             switch (qc.kind()) {
@@ -81,6 +93,11 @@ final class QcLayoutPlanner {
             plan.add(Planned.sample(samples.get(index)));
         }
         return plan;
+    }
+
+    /** A blank, or a control of its level: the QC a run should not lose. */
+    private static String qcKind(Slot qc) {
+        return qc.kind() == RunPositionKind.CONTROL ? "CONTROL:" + qc.controlLevel() : qc.kind().name();
     }
 
     private static String nextSample(Map<Integer, String> sampleAt, int after, int capacity) {

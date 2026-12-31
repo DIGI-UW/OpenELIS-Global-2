@@ -62,6 +62,25 @@ public class QcLayoutPlannerTest {
     }
 
     @Test
+    public void aShortBatchKeepsTheOnlyControlOfALevelAndTheOnlyBlankThatSatAmongTheEmptyPlaces() {
+        List<Planned> plan = QcLayoutPlanner.plan(5, List.of(control(4, "NORMAL")), List.of("a", "b", "c"));
+
+        assertEquals("a b c N", describe(plan));
+        assertEquals("a B L H",
+                describe(QcLayoutPlanner.plan(9,
+                        List.of(blank(3), control(4, "LOW"), control(6, "LOW"), control(7, "HIGH"), control(9, "HIGH")),
+                        List.of("a"))));
+    }
+
+    @Test
+    public void aShortBatchKeepsTheDuplicateOfASamplePlacedButNotOfAnEmptyPlace() {
+        List<Planned> plan = QcLayoutPlanner.plan(7, List.of(duplicate(3, 1), duplicate(4, null), duplicate(6, 5)),
+                List.of("a", "b"));
+
+        assertEquals("a b Da", describe(plan));
+    }
+
+    @Test
     public void aDuplicateOfAnEmptySlotIsLeftOut() {
         List<Planned> plan = QcLayoutPlanner.plan(5, List.of(duplicate(2, 4)), List.of("a", "b"));
 
