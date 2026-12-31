@@ -31,7 +31,12 @@ public final class ReflexNumericRuleEvaluator {
             return null;
         }
         try {
-            return new double[] { Double.parseDouble(matcher.group(1)), Double.parseDouble(matcher.group(2)) };
+            double lower = Double.parseDouble(matcher.group(1));
+            double upper = Double.parseDouble(matcher.group(2));
+            if (lower > upper) {
+                return null;
+            }
+            return new double[] { lower, upper };
         } catch (NumberFormatException e) {
             return null;
         }
