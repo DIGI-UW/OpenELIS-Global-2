@@ -110,6 +110,26 @@ public class PrintedReportSettingSaveTest extends BaseWebContextSensitiveTest {
         assertEquals("false", storedValue(PAGE_NUMBERS));
     }
 
+    /**
+     * The column holds 200 characters, so a longer header line failed with a 500
+     * and "Internal Server Error". It is refused with the limit named.
+     */
+    @Test
+    public void aValueLongerThanTheColumnIsRefusedWithTheLimitAndNothingIsStored() throws Exception {
+        mockMvc.perform(save(SITE_INFO, "x".repeat(201))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorKey").value("error.SiteInformation.tooLong"))
+                .andExpect(jsonPath("$.error").value(CoreMatchers.containsString("at most 200 characters")));
+
+        assertEquals("Call 0800 100 200 for results", storedValue(SITE_INFO));
+    }
+
+    @Test
+    public void aValueOfExactlyTheColumnLengthIsStored() throws Exception {
+        mockMvc.perform(save(SITE_INFO, "y".repeat(200))).andExpect(status().isOk());
+
+        assertEquals("y".repeat(200), storedValue(SITE_INFO));
+    }
+
     @Test
     public void aValueWithMarkupIsRefusedAsMarkupAndNothingIsStored() throws Exception {
         mockMvc.perform(save(SITE_INFO, "Line one<br>Line two")).andExpect(status().isBadRequest())

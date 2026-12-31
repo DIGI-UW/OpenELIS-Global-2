@@ -337,14 +337,9 @@ function Admin() {
         )}
       />
       <Route path={`${path}/reportManagement`} component={ReportManagement} />
-      <Route
-        path={`${path}/PrintedReportsConfigurationMenu`}
-        render={() => (
-          <ConfigMenuDisplay
-            menuType="PrintedReportsConfigurationMenu"
-            id="sidenav.label.admin.formEntry.PrintedReportsconfig"
-          />
-        )}
+      <Redirect
+        from={`${path}/PrintedReportsConfigurationMenu`}
+        to={`${path}/reportManagement`}
       />
       <Route
         path={`${path}/testNotificationConfigMenu`}

@@ -31,6 +31,8 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.patient.service.PatientService;
 import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.valueholder.Person;
+import org.openelisglobal.siteinformation.service.SiteInformationService;
+import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openpdf.text.Document;
@@ -56,6 +58,7 @@ public class SystemAuditEventRestController {
 
     private static final String PATIENT_ENTITY_NAME = "PATIENT";
     private static final String PERSON_ENTITY_NAME = "PERSON";
+    private static final String SETTING_ENTITY_NAME = "site_information";
 
     @Autowired
     private HistoryService historyService;
@@ -68,6 +71,9 @@ public class SystemAuditEventRestController {
 
     @Autowired
     private AuditEntitySnapshotService snapshotService;
+
+    @Autowired
+    private SiteInformationService siteInformationService;
 
     // Cached at startup — reference table mappings rarely change
     private Map<String, String> refTableNameToId = Collections.emptyMap();
@@ -212,13 +218,21 @@ public class SystemAuditEventRestController {
         }
 
         List<Map<String, Object>> items = new ArrayList<>();
+        Map<String, String> settingNames = new HashMap<>();
         for (History h : events) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", h.getId());
             item.put("timestamp", h.getTimestamp());
             item.put("user", resolveUserName(h.getSysUserId(), userCache));
-            item.put("entityType", refTableIdToName.getOrDefault(h.getReferenceTable(), h.getReferenceTable()));
+            String entityType = refTableIdToName.getOrDefault(h.getReferenceTable(), h.getReferenceTable());
+            item.put("entityType", entityType);
             item.put("entityId", h.getReferenceId());
+            if (SETTING_ENTITY_NAME.equals(entityType)) {
+                String settingName = settingName(h.getReferenceId(), settingNames);
+                if (!settingName.isEmpty()) {
+                    item.put("entityLabel", settingName);
+                }
+            }
             item.put("action", mapActivity(h.getActivity()));
 
             Map<String, String> oldByField = parsedByHistory.getOrDefault(h, Collections.emptyMap());
@@ -329,8 +343,7 @@ public class SystemAuditEventRestController {
             Timestamp ts = (Timestamp) item.get("timestamp");
             writer.printf("%s,%s,%s,%s,%s,%s,%s%n", StringUtil.csvEscape(ts != null ? sdf.format(ts) : ""),
                     StringUtil.csvEscape((String) item.get("user")),
-                    StringUtil.csvEscape((String) item.get("entityType")),
-                    StringUtil.csvEscape((String) item.get("entityId")),
+                    StringUtil.csvEscape((String) item.get("entityType")), StringUtil.csvEscape(entityCell(item)),
                     StringUtil.csvEscape((String) item.get("action")),
                     StringUtil.csvEscape(formatChangesColumn(changes, "old")),
                     StringUtil.csvEscape(formatChangesColumn(changes, "new")));
@@ -420,8 +433,7 @@ public class SystemAuditEventRestController {
                 table.addCell(new Phrase(ts != null ? sdf.format(ts) : "", cellFont));
                 table.addCell(new Phrase((String) item.get("user"), cellFont));
                 table.addCell(new Phrase((String) item.get("entityType"), cellFont));
-                String entityId = (String) item.get("entityId");
-                table.addCell(new Phrase(entityId == null ? "" : entityId, cellFont));
+                table.addCell(new Phrase(entityCell(item), cellFont));
                 table.addCell(new Phrase((String) item.get("action"), cellFont));
                 table.addCell(new Phrase(formatChangesColumn(changes, "old"), cellFont));
                 table.addCell(new Phrase(formatChangesColumn(changes, "new"), cellFont));
@@ -504,6 +516,34 @@ public class SystemAuditEventRestController {
                     "Failed to parse changes for history " + history.getId());
             return Collections.emptyMap();
         }
+    }
+
+    /**
+     * The name of the setting a site_information row holds, so a settings change
+     * says which setting it was; empty when the row no longer exists.
+     */
+    private String settingName(String settingId, Map<String, String> cache) {
+        if (GenericValidator.isBlankOrNull(settingId)) {
+            return "";
+        }
+        return cache.computeIfAbsent(settingId, id -> {
+            try {
+                SiteInformation setting = siteInformationService.getSiteInformationById(id);
+                return setting == null || setting.getName() == null ? "" : setting.getName();
+            } catch (ObjectNotFoundException e) {
+                return "";
+            }
+        });
+    }
+
+    /**
+     * The record cell of an export: its id, and the setting name when there is one.
+     */
+    private String entityCell(Map<String, Object> item) {
+        String entityId = (String) item.get("entityId");
+        String label = (String) item.get("entityLabel");
+        String id = entityId == null ? "" : entityId;
+        return label == null ? id : id + " (" + label + ")";
     }
 
     private String resolveUserName(String sysUserId, Map<String, String> cache) {
