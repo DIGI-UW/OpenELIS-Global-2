@@ -79,6 +79,9 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     @Autowired
     private org.openelisglobal.sampleitem.service.SampleManagementService sampleManagementService;
 
+    @Autowired
+    private org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures microbiologyFixtures;
+
     private static final AtomicInteger PATIENT_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate jdbc;
@@ -527,13 +530,7 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         sampleItemService.update(tube);
         org.openelisglobal.sampleitem.valueholder.SampleItem aliquot = sampleManagementService.createQcAliquot(tubeId,
                 new java.math.BigDecimal("0.5"), "1");
-        String microTestId = catalogTest(true).getId();
-        sampleManagementService.addTestsToSamples(
-                new org.openelisglobal.sampleitem.form.AddTestsForm(List.of(aliquot.getId()), List.of(microTestId)),
-                "1");
-        return jdbc.queryForObject(
-                "SELECT id::text FROM clinlims.analysis WHERE sampitem_id = ?::numeric" + " AND test_id = ?::numeric",
-                String.class, aliquot.getId(), microTestId);
+        return microbiologyFixtures.createAnalysis(aliquot, catalogTest(true)).getId();
     }
 
     private org.openelisglobal.test.valueholder.Test catalogTest(boolean opensMicrobiologyCase) {
