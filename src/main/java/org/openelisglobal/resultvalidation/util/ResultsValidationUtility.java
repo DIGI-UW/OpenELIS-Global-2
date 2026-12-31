@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -95,10 +96,13 @@ import org.openelisglobal.resultvalidation.bean.AnalysisItem;
 import org.openelisglobal.resultvalidation.bean.QcFailureItem;
 import org.openelisglobal.resultvalidation.bean.ValidationQueueFilter;
 import org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy;
+import org.openelisglobal.resultvalidation.service.ResultValidationService;
 import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.override.valueholder.SampleOrderOverride;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.sampleitem.service.SampleItemService;
+import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.statusofsample.util.StatusRules;
 import org.openelisglobal.systemuser.service.SystemUserService;
@@ -135,6 +139,10 @@ public class ResultsValidationUtility {
     protected TestService testService;
     @Autowired
     protected SampleService sampleService;
+    @Autowired
+    private SampleItemService sampleItemService;
+    @Autowired
+    private ResultValidationService resultValidationService;
     @Autowired
     protected ObservationHistoryService observationHistoryService;
     @Autowired
@@ -1462,76 +1470,73 @@ public class ResultsValidationUtility {
     }
 
     /**
-     * Returns the failed-QC samples in the batch identified by the given accession.
-     * Drives the validation screen's QC acknowledgment panel (S-08 FR-04). A sample
-     * item qualifies only if it has a {@code SampleItemQcProfile} and at least one
-     * of its results carries {@code qcEvaluation = FAIL}.
+     * The failed QC of the samples behind the given validation rows that no
+     * validator has acknowledged yet (S-08 FR-04), one item per analysis, each
+     * naming its own lab number. These are the analyses the release gate in
+     * {@code ResultValidationServiceImpl} refuses to release past, so the page
+     * lists them for every search it serves: a lab number, a Lab Unit, a date, a
+     * range, and each page of the queue.
      */
-    public List<QcFailureItem> findFailedQcForAccession(String accessionNumber) {
-        if (GenericValidator.isBlankOrNull(accessionNumber)) {
+    public List<QcFailureItem> findUnacknowledgedQcFailures(Collection<AnalysisItem> rows) {
+        if (rows == null || rows.isEmpty()) {
             return Collections.emptyList();
         }
-        Sample sample = sampleService.getSampleByAccessionNumber(accessionNumber);
-        if (sample == null) {
+        Set<String> accessionNumbers = new LinkedHashSet<>();
+        for (AnalysisItem row : rows) {
+            if (row != null && !GenericValidator.isBlankOrNull(row.getAccessionNumber())) {
+                accessionNumbers.add(row.getAccessionNumber());
+            }
+        }
+        return findUnacknowledgedQcFailuresForAccessions(accessionNumbers);
+    }
+
+    /**
+     * The unacknowledged failed QC of the samples with the given lab numbers; see
+     * {@link #findUnacknowledgedQcFailures(Collection)}.
+     */
+    public List<QcFailureItem> findUnacknowledgedQcFailuresForAccessions(Collection<String> accessionNumbers) {
+        if (accessionNumbers == null || accessionNumbers.isEmpty()) {
             return Collections.emptyList();
         }
-        List<Analysis> analyses = analysisService.getAnalysesBySampleId(sample.getId());
-        if (analyses == null || analyses.isEmpty()) {
+        Map<String, Result> failedResultByAnalysis = new LinkedHashMap<>();
+        for (Result result : resultService.getFailedQcResultsForAccessionNumbers(new ArrayList<>(accessionNumbers))) {
+            Analysis analysis = result.getAnalysis();
+            if (analysis != null && analysis.getId() != null) {
+                failedResultByAnalysis.putIfAbsent(analysis.getId(), result);
+            }
+        }
+        failedResultByAnalysis.keySet()
+                .removeAll(resultValidationService.getAcknowledgedAnalysisIds(failedResultByAnalysis.keySet()));
+        if (failedResultByAnalysis.isEmpty()) {
             return Collections.emptyList();
         }
 
-        // One DAO call to fetch the QC profile for every sample item in the batch.
-        Set<Integer> sampleItemIds = new HashSet<>();
-        for (Analysis a : analyses) {
-            if (a.getSampleItem() != null && a.getSampleItem().getId() != null) {
-                try {
-                    sampleItemIds.add(Integer.valueOf(a.getSampleItem().getId()));
-                } catch (NumberFormatException ignored) {
-                    // SampleItem.id should always be numeric; skip rather than fail.
-                }
+        List<String> sampleItemIds = new ArrayList<>();
+        for (Result result : failedResultByAnalysis.values()) {
+            SampleItem sampleItem = result.getAnalysis().getSampleItem();
+            if (sampleItem != null && sampleItem.getId() != null) {
+                sampleItemIds.add(sampleItem.getId());
             }
         }
-        if (sampleItemIds.isEmpty()) {
-            return Collections.emptyList();
-        }
-        Map<Integer, org.openelisglobal.qc.valueholder.SampleItemQcProfile> profilesById = new HashMap<>();
-        for (org.openelisglobal.qc.valueholder.SampleItemQcProfile profile : sampleItemQcProfileDAO
-                .findBySampleItemIds(new ArrayList<>(sampleItemIds))) {
-            profilesById.put(profile.getSampleItemId(), profile);
-        }
-        if (profilesById.isEmpty()) {
-            return Collections.emptyList();
+        Map<String, String> qcTypeBySampleItem = new HashMap<>();
+        for (org.openelisglobal.qc.valueholder.SampleItemQcProfile profile : sampleItemService
+                .getQcProfiles(sampleItemIds)) {
+            qcTypeBySampleItem.put(String.valueOf(profile.getSampleItemId()), profile.getQcType());
         }
 
         List<QcFailureItem> failures = new ArrayList<>();
-        for (Analysis a : analyses) {
-            Integer sid;
-            try {
-                sid = Integer.valueOf(a.getSampleItem().getId());
-            } catch (NumberFormatException e) {
-                continue;
-            }
-            org.openelisglobal.qc.valueholder.SampleItemQcProfile profile = profilesById.get(sid);
-            if (profile == null) {
-                continue;
-            }
-            List<Result> results = resultService.getResultsByAnalysis(a);
-            if (results == null) {
-                continue;
-            }
-            for (Result r : results) {
-                if (r.getQcEvaluation() == QcEvaluation.FAIL) {
-                    QcFailureItem item = new QcFailureItem();
-                    item.setAnalysisId(a.getId());
-                    item.setAccessionNumber(accessionNumber);
-                    item.setQcType(profile.getQcType());
-                    item.setTestName(a.getTest() != null ? a.getTest().getName() : null);
-                    item.setResultValue(r.getValue());
-                    item.setQcEvaluationDetail(r.getQcEvaluationDetail());
-                    failures.add(item);
-                    break;
-                }
-            }
+        for (Result result : failedResultByAnalysis.values()) {
+            Analysis analysis = result.getAnalysis();
+            SampleItem sampleItem = analysis.getSampleItem();
+            QcFailureItem item = new QcFailureItem();
+            item.setAnalysisId(analysis.getId());
+            item.setAccessionNumber(sampleItem == null || sampleItem.getSample() == null ? null
+                    : sampleItem.getSample().getAccessionNumber());
+            item.setQcType(sampleItem == null ? null : qcTypeBySampleItem.get(sampleItem.getId()));
+            item.setTestName(analysis.getTest() != null ? analysis.getTest().getName() : null);
+            item.setResultValue(result.getValue());
+            item.setQcEvaluationDetail(result.getQcEvaluationDetail());
+            failures.add(item);
         }
         return failures;
     }

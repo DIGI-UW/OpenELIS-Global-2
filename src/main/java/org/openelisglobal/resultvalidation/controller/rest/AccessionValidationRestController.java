@@ -297,12 +297,8 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         // ResultsValidationUtility.populatePatientInfo() with a per-sample cache,
         // avoiding the N+1 lookups the old per-row loop had here.
 
-        // Surface failed QC samples for the batch so the frontend can render the
-        // S-08 FR-04 acknowledgment panel.
-        if (StringUtils.isNotBlank(form.getAccessionNumber())) {
-            ResultsValidationUtility validationUtility = SpringContext.getBean(ResultsValidationUtility.class);
-            form.setQcFailureList(validationUtility.findFailedQcForAccession(form.getAccessionNumber()));
-        }
+        form.setQcFailureList(SpringContext.getBean(ResultsValidationUtility.class)
+                .findUnacknowledgedQcFailures(form.getResultList()));
 
         SpringContext.getBean(org.openelisglobal.resultvalidation.service.ResultSelfValidationPolicy.class)
                 .decorateRows(form.getResultList(), getSysUserId(request));
@@ -523,32 +519,35 @@ public class AccessionValidationRestController extends BaseResultValidationContr
     }
 
     /**
-     * Persists the validator's QC failure acknowledgment for a batch (S-08 FR-04).
-     * The release gate in ResultValidationServiceImpl.persistdata refuses to
-     * release results until this row exists for every failed-QC analysis in the
-     * batch.
+     * Persists the validator's QC failure acknowledgment (S-08 FR-04) for every lab
+     * number the request names: {@code accessionNumbers} for the lab numbers of a
+     * validation page, or the single {@code accessionNumber}. Each failed-QC
+     * analysis of those samples that has no acknowledgment yet gets one, so the
+     * release gate in ResultValidationServiceImpl.persistdata lets their results
+     * through. 400 without a lab number or a justification of 1 to 500 characters,
+     * 404 (and nothing recorded) when a lab number is unknown.
      */
     @PostMapping(value = "AccessionValidation/qc-acknowledgment", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public org.springframework.http.ResponseEntity<Void> acknowledgeQcFailures(HttpServletRequest request,
             @RequestBody QcAcknowledgmentRequest body) {
-        if (body == null || isBlankOrNull(body.getAccessionNumber())) {
+        Set<String> accessionNumbers = body == null ? Set.of() : body.labNumbers();
+        if (accessionNumbers.isEmpty()) {
             return org.springframework.http.ResponseEntity.badRequest().build();
         }
         String justification = body.getJustification() == null ? "" : body.getJustification().trim();
         if (justification.isEmpty() || justification.length() > 500) {
             return org.springframework.http.ResponseEntity.badRequest().build();
         }
-        Sample sample = sampleService.getSampleByAccessionNumber(body.getAccessionNumber());
-        if (sample == null) {
-            return org.springframework.http.ResponseEntity.notFound().build();
+        for (String accessionNumber : accessionNumbers) {
+            if (sampleService.getSampleByAccessionNumber(accessionNumber) == null) {
+                return org.springframework.http.ResponseEntity.notFound().build();
+            }
         }
 
-        ResultsValidationUtility validationUtility = SpringContext.getBean(ResultsValidationUtility.class);
-        List<org.openelisglobal.resultvalidation.bean.QcFailureItem> failures = validationUtility
-                .findFailedQcForAccession(body.getAccessionNumber());
+        List<org.openelisglobal.resultvalidation.bean.QcFailureItem> failures = SpringContext
+                .getBean(ResultsValidationUtility.class).findUnacknowledgedQcFailuresForAccessions(accessionNumbers);
         if (failures.isEmpty()) {
-            // No QC failures — nothing to acknowledge. Treat as no-op success.
             return org.springframework.http.ResponseEntity.noContent().build();
         }
 
@@ -558,26 +557,18 @@ public class AccessionValidationRestController extends BaseResultValidationContr
         } catch (NumberFormatException e) {
             return org.springframework.http.ResponseEntity.status(500).build();
         }
-        java.sql.Timestamp now = new java.sql.Timestamp(System.currentTimeMillis());
-
+        List<String> analysisIds = new ArrayList<>();
         for (org.openelisglobal.resultvalidation.bean.QcFailureItem failure : failures) {
-            org.openelisglobal.resultvalidation.valueholder.ValidationQcAcknowledgment ack = new org.openelisglobal.resultvalidation.valueholder.ValidationQcAcknowledgment();
-            try {
-                ack.setAnalysisId(Integer.valueOf(failure.getAnalysisId()));
-            } catch (NumberFormatException e) {
-                continue;
-            }
-            ack.setAcknowledgedBy(sysUserId);
-            ack.setAcknowledgedAt(now);
-            ack.setJustification(justification);
-            resultValidationService.persistQcAcknowledgment(ack);
+            analysisIds.add(failure.getAnalysisId());
         }
+        resultValidationService.acknowledgeQcFailures(analysisIds, sysUserId, justification);
         return org.springframework.http.ResponseEntity.noContent().build();
     }
 
     /** Request body for {@link #acknowledgeQcFailures}. */
     public static class QcAcknowledgmentRequest {
         private String accessionNumber;
+        private List<String> accessionNumbers;
         private String justification;
 
         public String getAccessionNumber() {
@@ -588,12 +579,36 @@ public class AccessionValidationRestController extends BaseResultValidationContr
             this.accessionNumber = accessionNumber;
         }
 
+        public List<String> getAccessionNumbers() {
+            return accessionNumbers;
+        }
+
+        public void setAccessionNumbers(List<String> accessionNumbers) {
+            this.accessionNumbers = accessionNumbers;
+        }
+
         public String getJustification() {
             return justification;
         }
 
         public void setJustification(String justification) {
             this.justification = justification;
+        }
+
+        /** Every lab number the request names, without blanks or repeats. */
+        Set<String> labNumbers() {
+            Set<String> labNumbers = new LinkedHashSet<>();
+            if (accessionNumbers != null) {
+                for (String labNumber : accessionNumbers) {
+                    if (StringUtils.isNotBlank(labNumber)) {
+                        labNumbers.add(labNumber.trim());
+                    }
+                }
+            }
+            if (StringUtils.isNotBlank(accessionNumber)) {
+                labNumbers.add(accessionNumber.trim());
+            }
+            return labNumbers;
         }
     }
 
