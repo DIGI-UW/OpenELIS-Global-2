@@ -3,9 +3,10 @@ import { createSampleOrder } from "../../../helpers/seed-tat-data";
 import { NAV_TIMEOUT } from "../../../helpers/timeouts";
 
 /**
- * OGC-1614 — a result's Method list offers the test's linked active methods,
- * A to Z; a test with no linked method offers every active method, A to Z.
- * Before, every method (inactive ones too) was offered, in id order.
+ * OGC-1614 — a result's Method list offers the test's linked active methods and
+ * the manual method, which every test allows (#3481), A to Z; a test with no
+ * linked method offers every active method, A to Z. Before, every method
+ * (inactive ones too) was offered, in id order.
  */
 
 const API = "/api/OpenELIS-Global";
@@ -129,7 +130,7 @@ const byName = (a: string, b: string) =>
   a.localeCompare(b, undefined, { sensitivity: "base" });
 
 test.describe("OGC-1614 result method choices", () => {
-  test("a result offers the test's linked active methods, A to Z", async ({
+  test("a result offers the test's linked active methods and the manual one, A to Z", async ({
     page,
   }) => {
     test.setTimeout(150_000);
@@ -151,6 +152,13 @@ test.describe("OGC-1614 result method choices", () => {
     );
     await linkMethod(page, linkedId, first.id);
     await linkMethod(page, linkedId, second.id);
+    const [manual] = await getJson<{ name: string }[]>(
+      page,
+      "/rest/method-catalog?source=MANUAL&activeOnly=true",
+    );
+    const offered = [...new Set([manual.name, second.value, first.value])].sort(
+      byName,
+    );
     const inactive = await getJson<Method[]>(
       page,
       "/rest/displayList/METHODS_INACTIVE",
@@ -185,12 +193,11 @@ test.describe("OGC-1614 result method choices", () => {
       return last ? selects.last() : selects.first();
     };
 
-    await test.step("The linked test offers its two methods, A to Z", async () => {
+    await test.step("The linked test offers its two methods and the manual one, A to Z", async () => {
       const select = await methodSelect(/OGC1614 L \d+/);
-      await expect(select.locator("option")).toHaveText(
-        ["", second.value, first.value],
-        { timeout: NAV_TIMEOUT },
-      );
+      await expect(select.locator("option")).toHaveText(["", ...offered], {
+        timeout: NAV_TIMEOUT,
+      });
     });
 
     await test.step("A test with no link offers every active method, A to Z", async () => {

@@ -14,8 +14,6 @@ import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.valueholder.Note;
-import org.openelisglobal.notification.service.TestNotificationService;
-import org.openelisglobal.notification.valueholder.NotificationConfigOption.NotificationNature;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.QcEvaluation;
 import org.openelisglobal.result.valueholder.Result;
@@ -39,7 +37,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     private ResultService resultService;
     private NoteService noteService;
     private SampleService sampleService;
-    private TestNotificationService testNotificationService;
 
     @Autowired
     private ResultSelfValidationPolicy selfValidationPolicy;
@@ -51,18 +48,20 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @org.springframework.context.annotation.Lazy
     @Autowired
     private org.openelisglobal.resultrun.service.RunQcService runQcService;
+    @org.springframework.context.annotation.Lazy
+    @Autowired
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
     @Autowired
     private org.openelisglobal.qc.dao.SampleItemQcProfileDAO sampleItemQcProfileDAO;
     @Autowired
     private ApplicationEventPublisher eventPublisher;
 
     public ResultValidationServiceImpl(AnalysisService analysisService, ResultService resultService,
-            NoteService noteService, SampleService sampleService, TestNotificationService testNotificationService) {
+            NoteService noteService, SampleService sampleService) {
         this.analysisService = analysisService;
         this.resultService = resultService;
         this.noteService = noteService;
         this.sampleService = sampleService;
-        this.testNotificationService = testNotificationService;
     }
 
     @Override
@@ -87,22 +86,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
         ResultSaveService.removeDeletedResultsInTransaction(deletableList, sysUserId);
 
-        // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
-        // batch (same sample) has failed QC samples without an acknowledgment row.
-        enforceQcAcknowledgment(analysisUpdateList);
-
-        // Once the client analyses are about to be released, transition any sibling QC
-        // analyses on the same sample to Finalized too — leaves released_date null so
-        // they aren't mistaken for released patient results, but lets the sample roll
-        // up
-        // to "Finished" via the existing finished-status check below.
-        transitionQcAnalysesInBatch(analysisUpdateList, sysUserId);
-
-        // update analysis
-        for (Analysis analysis : analysisUpdateList) {
-            analysisService.update(analysis);
-        }
-
         for (Result resultUpdate : resultUpdateList) {
             if (resultUpdate.getId() != null) {
                 resultService.update(resultUpdate);
@@ -113,13 +96,27 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
                         "Result with id: " + id + " created while validating");
             }
-            if (isResultAnalysisFinalized(resultUpdate, analysisUpdateList)) {
-                try {
-                    testNotificationService.createAndSendNotificationsToConfiguredSources(
-                            NotificationNature.RESULT_VALIDATION, resultUpdate);
-                } catch (RuntimeException e) {
-                    LogEvent.logError(e);
-                }
+        }
+        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
+
+        // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
+        // batch (same sample) has failed QC samples without an acknowledgment row.
+        enforceQcAcknowledgment(analysisUpdateList);
+
+        // Once the client analyses are about to be released, transition any sibling QC
+        // analyses on the same sample to Finalized too — leaves released_date null so
+        // they aren't mistaken for released patient results, but lets the sample roll
+        // up
+        // to "Finished" via the existing finished-status check below.
+        java.util.Map<String, Analysis> storedQcStates = transitionQcAnalysesInBatch(analysisUpdateList, sysUserId);
+
+        // update analysis
+        for (Analysis analysis : analysisUpdateList) {
+            Analysis storedQcState = storedQcStates.get(analysis.getId());
+            if (storedQcState != null) {
+                analysisService.updateAgainst(analysis, storedQcState);
+            } else {
+                analysisService.update(analysis);
             }
         }
 
@@ -151,17 +148,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
 
         eventPublisher.publishEvent(ResultsValidatedEvent.finalized(analysisUpdateList));
-    }
-
-    private boolean isResultAnalysisFinalized(Result result, List<Analysis> analysisUpdateList) {
-        String analysisId = result.getAnalysis().getId();
-        for (Analysis analysis : analysisUpdateList) {
-            if (analysis.getId().equals(analysisId)) {
-                return analysis.getStatusId()
-                        .equals(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-            }
-        }
-        return false;
     }
 
     private void checkIfSamplesFinished(List<AnalysisItem> resultItemList, List<Sample> sampleUpdateList) {
@@ -207,11 +193,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
      * Transitions QC analyses (BLANK / DUPLICATE / CONTROL) on any sample whose
      * client analyses are being released to Finalized status, so the sample as a
      * whole can roll up to "Finished". {@code released_date} is intentionally left
-     * null — QC results aren't released to patients.
+     * null — QC results aren't released to patients. A cancelled QC analysis stays
+     * cancelled.
+     *
+     * @return each transitioned analysis as stored before the transition, by id, so
+     *         its update is audited against the status it left: the analysis is
+     *         changed in place in this session, where the audit's own re-read would
+     *         return the changed instance
      */
-    private void transitionQcAnalysesInBatch(List<Analysis> analysisUpdateList, String sysUserId) {
+    private java.util.Map<String, Analysis> transitionQcAnalysesInBatch(List<Analysis> analysisUpdateList,
+            String sysUserId) {
+        java.util.Map<String, Analysis> storedStates = new java.util.HashMap<>();
         if (analysisUpdateList == null || analysisUpdateList.isEmpty()) {
-            return;
+            return storedStates;
         }
         String finalizedStatusId = getFinalizedStatusId();
         java.util.Set<String> samplesBeingReleased = new java.util.HashSet<>();
@@ -222,9 +216,10 @@ public class ResultValidationServiceImpl implements ResultValidationService {
             }
         }
         if (samplesBeingReleased.isEmpty()) {
-            return;
+            return storedStates;
         }
 
+        String canceledStatusId = SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Canceled);
         java.util.Set<String> alreadyInUpdateList = new java.util.HashSet<>();
         for (Analysis a : analysisUpdateList) {
             alreadyInUpdateList.add(a.getId());
@@ -242,7 +237,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 if (alreadyInUpdateList.contains(sibling.getId())) {
                     continue;
                 }
-                if (finalizedStatusId.equals(sibling.getStatusId())) {
+                if (finalizedStatusId.equals(sibling.getStatusId()) || canceledStatusId.equals(sibling.getStatusId())) {
                     continue;
                 }
                 Integer sampleItemIdInt;
@@ -254,6 +249,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 if (sampleItemQcProfileDAO.findBySampleItemId(sampleItemIdInt).isEmpty()) {
                     continue;
                 }
+                storedStates.put(sibling.getId(), analysisService.getStoredCopy(sibling.getId()));
                 sibling.setStatusId(finalizedStatusId);
                 sibling.setSysUserId(sysUserId);
                 // released_date intentionally left null — these are QC results, not
@@ -261,6 +257,7 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 analysisUpdateList.add(sibling);
             }
         }
+        return storedStates;
     }
 
     /**

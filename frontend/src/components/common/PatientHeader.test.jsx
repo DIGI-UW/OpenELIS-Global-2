@@ -9,8 +9,12 @@ import PatientHeader from "./PatientHeader";
 // The avatar fetches the patient's photo from the server. Nothing here is
 // about photos, so it is the one thing stubbed; every other child renders for
 // real.
+const avatarSpy = vi.fn(({ patientName }) => (
+  <div data-testid="avatar">{patientName}</div>
+));
+
 vi.mock("../patient/photoManagement/photoAvatar/AyncAvatar", () => ({
-  default: ({ patientName }) => <div data-testid="avatar">{patientName}</div>,
+  default: (props) => avatarSpy(props),
 }));
 
 const renderHeader = (props) =>
@@ -175,5 +179,87 @@ describe("PatientHeader", () => {
     renderHeader({ patientName: "" });
 
     expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Ada");
+  });
+
+  it("skips re-rendering when props are unchanged due to React.memo", () => {
+    avatarSpy.mockClear();
+    const baseProps = {
+      id: "42",
+      firstName: "Ada",
+      lastName: "Lovelace",
+      gender: "F",
+      dob: "12/10/1815",
+    };
+
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientHeader {...baseProps} firstName="Grace" />
+      </IntlProvider>,
+    );
+    expect(avatarSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Grace");
+  });
+});
+
+// OGC-1239: an order taken without a patient read as one whose patient had
+// simply not been found; the band now says it has none, and why.
+describe("PatientHeader for an order without a patient", () => {
+  it("says an EQA panel has no patient because it is an EQA panel", () => {
+    renderHeader({ id: null, noPatient: { reasonCode: "EQA", reason: "EQA" } });
+
+    expect(
+      screen.getByText(messages["patient.label.nopatientid"]),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      /^No patient \(EQA\)$/,
+    );
+  });
+
+  it("gives the reason recorded for a manual decision", () => {
+    renderHeader({
+      id: null,
+      noPatient: {
+        reasonCode: "MANUAL",
+        reason: "Unconscious, unidentified at admission",
+      },
+    });
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      "No patient: Unconscious, unidentified at admission",
+    );
+  });
+
+  it("does not show a reason code as if someone had typed it", () => {
+    renderHeader({
+      id: null,
+      noPatient: { reasonCode: "MANUAL", reason: "MANUAL" },
+    });
+
+    expect(screen.getByTestId("no-patient-tag")).toHaveTextContent(
+      /^No patient$/,
+    );
+  });
+
+  it("adds nothing for an order whose patient is simply unknown here", () => {
+    renderHeader({ id: null });
+
+    expect(
+      screen.getByText(messages["patient.label.nopatientid"]),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("no-patient-tag")).toBeNull();
   });
 });

@@ -313,7 +313,12 @@ const LabelsSection = ({ testId }) => {
         <DataTable rows={rows} headers={headers}>
           {({ rows: dtRows, headers: hdrs, getHeaderProps, getTableProps }) => (
             <TableContainer>
-              <Table {...getTableProps()} aria-label="labels">
+              <Table
+                {...getTableProps()}
+                aria-label={intl.formatMessage({
+                  id: "label.testCatalog.section.labels",
+                })}
+              >
                 <TableHead>
                   <TableRow>
                     {hdrs.map((header) => {
@@ -351,11 +356,11 @@ const LabelsSection = ({ testId }) => {
                             min={0}
                             max={999}
                             value={link.defaultQty}
-                            onChange={(ev) =>
+                            onChange={(ev, data) =>
                               setLinkField(
                                 link.presetId,
                                 "defaultQty",
-                                Number(ev.target.value || 0),
+                                Number((data?.value ?? ev.target.value) || 0),
                               )
                             }
                           />
@@ -369,11 +374,11 @@ const LabelsSection = ({ testId }) => {
                             min={0}
                             max={999}
                             value={link.maxQty}
-                            onChange={(ev) =>
+                            onChange={(ev, data) =>
                               setLinkField(
                                 link.presetId,
                                 "maxQty",
-                                Number(ev.target.value || 0),
+                                Number((data?.value ?? ev.target.value) || 0),
                               )
                             }
                           />

@@ -1,3 +1,20 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
@@ -12,7 +29,9 @@ import {
   markMicrobiologyReady,
 } from "../MicrobiologyPerformance";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
-import { Roles } from "../../utils/Utils";
+import { getFromOpenElisServer, Roles } from "../../utils/Utils";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
+import { ConfigurationContext } from "../../layout/Layout";
 import messages from "../../../languages/en.json";
 
 vi.mock("../MicrobiologyTime", async (original) => ({
@@ -20,6 +39,13 @@ vi.mock("../MicrobiologyTime", async (original) => ({
   labTimeZone: () => "UTC",
 }));
 vi.mock("../CaseTestingWorkspace", () => ({ default: () => null }));
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 vi.mock("../MicrobiologyPerformance", async (importOriginal) => ({
   ...(await importOriginal()),
   markMicrobiologyReady: vi.fn(),
@@ -102,6 +128,38 @@ describe("MVP microbiology case workspace", () => {
     );
     expect(markMicrobiologyReady).not.toHaveBeenCalled();
     expect(screen.queryByText("Test Patient")).not.toBeInTheDocument();
+  });
+  test("prints the date a case was opened in the site's date format", async () => {
+    getFromOpenElisServer.mockImplementationOnce((url, callback) =>
+      callback({ timezone: "Pacific/Kiritimati" }),
+    );
+    await loadLabClock();
+    try {
+      render(
+        <ConfigurationContext.Provider
+          value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+        >
+          <IntlProvider locale="en" messages={messages}>
+            <Router history={createMemoryHistory()}>
+              <CaseWorklist
+                service={{
+                  searchCases: vi.fn().mockResolvedValue({
+                    rows: [row],
+                    page: 1,
+                    pageSize: 20,
+                    total: 1,
+                    labUnits: [],
+                  }),
+                }}
+              />
+            </Router>
+          </IntlProvider>
+        </ConfigurationContext.Provider>,
+      );
+      expect(await screen.findByText("09/10/2026")).toBeInTheDocument();
+    } finally {
+      resetLabClock();
+    }
   });
   test("lists cases and keeps filters when opening the shell", async () => {
     const service = {
@@ -248,6 +306,28 @@ describe("MVP microbiology case workspace", () => {
     );
     await screen.findByText("TB lab");
     expect(screen.queryByText("Culture lab")).toBeNull();
+  });
+  test("keeps Transfer case disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      renderPage(
+        <CaseViewShell
+          service={{ getCase: vi.fn().mockResolvedValue(shell) }}
+          caseId="case-1"
+        />,
+      );
+      await screen.findByText("Test Patient");
+      fireEvent.change(screen.getByLabelText("Destination lab unit"), {
+        target: { value: "11" },
+      });
+      expect(
+        screen.getByRole("button", { name: "Transfer case" }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
   });
   test("a completed transfer cannot overwrite a different case after navigation", async () => {
     let finish;
@@ -604,7 +684,7 @@ describe("case bar", () => {
     );
   });
 
-  test("partial release waits for a validated result", async () => {
+  test("partial release waits for a validated result and says so", async () => {
     const service = barService();
     service.getReport.mockResolvedValue({ validatedResults: 0 });
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
@@ -612,7 +692,7 @@ describe("case bar", () => {
     await waitFor(() => expect(service.getReport).toHaveBeenCalled());
     expect(
       await within(bar).findByRole("button", {
-        name: "Release partial report",
+        name: "Release partial report (no reportable result yet)",
       }),
     ).toBeDisabled();
   });
@@ -620,6 +700,27 @@ describe("case bar", () => {
   test("the confirmation counts a single result in the singular", async () => {
     const service = barService();
     service.getReport.mockResolvedValue({ validatedResults: 1 });
+    renderPage(<CaseViewShell service={service} caseId="case-1" />);
+    const bar = await screen.findByRole("region", { name: "Case summary" });
+    fireEvent.click(
+      await within(bar).findByRole("button", { name: "Release final report" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Release final report?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "The case will be locked. 1 result will be released as report version 2. Any later change needs an amendment.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  test("the confirmation counts a culture outcome as a result", async () => {
+    const service = barService();
+    service.getReport.mockResolvedValue({
+      validatedResults: 0,
+      cultures: [{ id: "r1", outcome: "NO_GROWTH" }],
+    });
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
     const bar = await screen.findByRole("region", { name: "Case summary" });
     fireEvent.click(
@@ -693,28 +794,54 @@ describe("case bar", () => {
       await within(again).findByRole("button", { name: "Release final" }),
     );
     await waitFor(() =>
-      expect(service.releaseReport).toHaveBeenCalledWith("case-1", "final", []),
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "case-1",
+        "final",
+        [],
+        [],
+        [],
+        null,
+      ),
     );
     await waitFor(() => expect(service.getCase).toHaveBeenCalledTimes(2));
   });
 
-  test("partial release stays one click", async () => {
+  test("partial release asks for confirmation and says what will happen", async () => {
     const service = barService();
     renderPage(<CaseViewShell service={service} caseId="case-1" />);
     const bar = await screen.findByRole("region", { name: "Case summary" });
+    const partial = await within(bar).findByRole("button", {
+      name: "Release partial report",
+    });
+    await waitFor(() => expect(partial).toBeEnabled());
+    fireEvent.click(partial);
+    const dialog = await screen.findByRole("dialog", {
+      name: "Release partial report?",
+    });
+    expect(
+      await within(dialog).findByText(
+        "The case stays open for more results. 3 results will be released as report version 2.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(service.releaseReport).not.toHaveBeenCalled();
+    fireEvent.click(partial);
+    const again = await screen.findByRole("dialog", {
+      name: "Release partial report?",
+    });
     fireEvent.click(
-      await within(bar).findByRole("button", {
-        name: "Release partial report",
-      }),
+      await within(again).findByRole("button", { name: "Release partial" }),
     );
     await waitFor(() =>
       expect(service.releaseReport).toHaveBeenCalledWith(
         "case-1",
         "preliminary",
         [],
+        [],
+        [],
       ),
     );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   test("release stays available while the case refreshes", async () => {
@@ -727,9 +854,18 @@ describe("case bar", () => {
     await waitFor(() => expect(partial).toBeEnabled());
     const loaded = await service.getCase.mock.results[0].value;
     service.getCase.mockResolvedValue({ ...loaded });
-    service.getReadiness.mockReturnValue(new Promise(() => {}));
+    service.releaseReport.mockImplementation(async () => {
+      service.getReadiness.mockReturnValue(new Promise(() => {}));
+      return {};
+    });
     fireEvent.click(partial);
-    await waitFor(() => expect(service.getReadiness).toHaveBeenCalledTimes(2));
+    const confirm = await within(
+      await screen.findByRole("dialog", { name: "Release partial report?" }),
+    ).findByRole("button", { name: "Release partial" });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(service.releaseReport).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(service.getReadiness).toHaveBeenCalledTimes(3));
     expect(
       within(bar).getByRole("button", { name: "Release partial report" }),
     ).toBeEnabled();

@@ -24,7 +24,6 @@ const preview = {
   afterPatientOrigin: 1,
   clinicalPurposeCases: 1,
   screeningPurposeCases: 1,
-  unspecifiedPurposeCases: 1,
   afterCulturePurpose: 1,
   afterSignificance: 1,
   afterDeduplication: 1,
@@ -171,9 +170,7 @@ describe("WhonetExport", () => {
     expect(
       screen.getByText("Screening cultures").previousSibling,
     ).toHaveTextContent("1");
-    expect(
-      screen.getByText("Unspecified cultures").previousSibling,
-    ).toHaveTextContent("1");
+    expect(screen.queryByText("Unspecified cultures")).not.toBeInTheDocument();
     expect(
       screen.getByText("Preview ready with 2 eligible rows."),
     ).toHaveAttribute("role", "status");
@@ -270,6 +267,34 @@ describe("WhonetExport", () => {
     );
   });
 
+  it("can leave tagged purposes such as Confirmatory testing out of the export", async () => {
+    const user = userEvent.setup();
+    const service = createService();
+
+    renderExport(
+      service,
+      `/Microbiology/whonet?from=2026-07-01&to=2026-07-31&significance=CLINICALLY_SIGNIFICANT&includeScreening=false&includeUnspecified=false&includeEnvironmentalIsolates=false&${defaultPolicyQuery}&step=configure&page=1&pageSize=20`,
+    );
+
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: "Leave out tagged purposes, such as Confirmatory testing",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Preview export" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("whonet-current-url")).toHaveTextContent(
+        "excludeTaggedPurposes=true",
+      ),
+    );
+    await waitFor(() =>
+      expect(service.getWhonetPreview).toHaveBeenCalledWith(
+        expect.objectContaining({ excludeTaggedPurposes: true }),
+      ),
+    );
+  });
+
   it("configures the advanced first-isolate policy through accessible Carbon controls", async () => {
     const user = userEvent.setup();
     const service = createService();
@@ -339,6 +364,33 @@ describe("WhonetExport", () => {
     expect(
       screen.queryByText("Scope provided by the AST worklist"),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps Generate off and says why while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      renderExport(createService());
+      const generate = await screen.findByRole("button", {
+        name: "Generate CSV",
+      });
+      expect(generate).toBeDisabled();
+      expect(
+        screen.getByText(messages["microbiology.offline.cannotSave"]),
+      ).toBeInTheDocument();
+
+      onLine.mockReturnValue(true);
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(generate).toBeEnabled();
+      expect(
+        screen.queryByText(messages["microbiology.offline.cannotSave"]),
+      ).not.toBeInTheDocument();
+    } finally {
+      onLine.mockRestore();
+    }
   });
 
   it("downloads the generated CSV through an intentional user action", async () => {

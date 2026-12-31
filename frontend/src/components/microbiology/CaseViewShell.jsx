@@ -1,5 +1,6 @@
 import { labTimeZone } from "./MicrobiologyTime";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
+import { useOnline } from "./OfflineNotice";
 import {
   MICROBIOLOGY_CASE_READY_MARK,
   markMicrobiologyReady,
@@ -43,6 +44,7 @@ import "./MicrobiologyCaseView.css";
 import CaseQuestionnaire from "./CaseQuestionnaire";
 import OrderDetailPanel from "./OrderDetailPanel";
 import CaseStatusTags from "./CaseStatusTags";
+import CultureSetSummary from "./CultureSetSummary";
 import CaseReleaseActions from "./CaseReleaseActions";
 import { getMicrobiologyCurrentStep } from "./MicrobiologyCaseState";
 import CaseContextEditor from "./CaseContextEditor";
@@ -53,12 +55,15 @@ import {
   MICROBIOLOGY_WORKLIST_PATH,
   routedScope,
 } from "./MicrobiologyRoutes";
+import { CASE_CURRENT_STEP } from "./returnFocus";
 
 export default function CaseViewShell({
   service = serviceDefault,
   caseId: providedId,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext) || {};
   const canCorrectSamples = hasRole(userSessionDetails, Roles.RECEPTION);
@@ -420,8 +425,13 @@ export default function CaseViewShell({
                         )}
                         <p>
                           {t("microbiology.case.requester")}:{" "}
-                          {detail.requesterName || t("not.available")}{" "}
-                          {detail.requesterPhone}
+                          {[
+                            detail.requesterName,
+                            detail.requesterOrganization,
+                            detail.requesterPhone,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || t("not.available")}
                         </p>
                         <Tag type="teal">
                           {t("microbiology.case.environmental")}
@@ -469,6 +479,7 @@ export default function CaseViewShell({
                         ),
                       ].join("; ")}
                     </p>
+                    <CultureSetSummary specimens={detail.samples} />
                   </Column>
                   <Column lg={4} md={4} sm={4}>
                     <p className="cds--label">
@@ -492,7 +503,9 @@ export default function CaseViewShell({
                         statusTags={detail.statusTags}
                       />
                     </div>
-                    <p>{t(getMicrobiologyCurrentStep(detail).labelId)}</p>
+                    <p id={CASE_CURRENT_STEP} tabIndex={-1}>
+                      {t(getMicrobiologyCurrentStep(detail).labelId)}
+                    </p>
                     {!detail.canWrite && (
                       <p>
                         {t(
@@ -612,7 +625,7 @@ export default function CaseViewShell({
                               <TableCell>{t("common.collected")}</TableCell>
                               <TableCell>
                                 {s.collectionDate
-                                  ? labTimestamp(intl, s.collectionDate)
+                                  ? labTimestamp(s.collectionDate)
                                   : t("not.available")}
                               </TableCell>
                             </TableRow>
@@ -683,7 +696,7 @@ export default function CaseViewShell({
                           ))}
                         </Select>
                         <Button
-                          disabled={!destination || saving}
+                          disabled={!destination || saving || !online}
                           onClick={transfer}
                         >
                           {t("microbiology.case.transfer")}

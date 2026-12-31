@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   InlineNotification,
@@ -10,12 +10,14 @@ import { useIntl } from "react-intl";
 import { profileAuthoringMessage } from "./profileAuthoringMessages";
 import {
   getAnalyzerTypeDraft,
+  getAnalyzerTypeTemplate,
   updateAnalyzerTypeDraft,
 } from "../../../services/analyzerService";
 import ControlRecognitionDraftEditor from "./ControlRecognitionDraftEditor";
 import ProfileStringList from "./ProfileStringList";
 import ProfileTestDefinitions from "./ProfileTestDefinitions";
 import ProfileConnectionOptions from "./ProfileConnectionOptions";
+import useFocusAfterChange from "./useFocusAfterChange";
 import ProfileTransports from "./ProfileTransports";
 
 // These choices describe the published Bridge v1 contract, never instrument defaults.
@@ -43,7 +45,60 @@ const columnsOf = (profile) =>
     field,
   }));
 
-const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
+// The parts of a result a profile can locate, in the order an author reads a record.
+const RESULT_PARTS = {
+  ASTM: [
+    "testCode",
+    "assayName",
+    "assayVersion",
+    "analyte",
+    "complement",
+    "call",
+    "number",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "started",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+  HL7: [
+    "testCode",
+    "subIdentity",
+    "value",
+    "unit",
+    "range",
+    "flag",
+    "status",
+    "operator",
+    "completed",
+    "instrument",
+    "note",
+    "patientId",
+    "patientName",
+    "specimenDescriptor",
+  ],
+};
+
+/**
+ * A type's draft: its settings, then its control recognition, and one bar that
+ * saves whichever has unsaved changes and then publishes. `closeAction` and
+ * `publishAction` ({ label, onClick, busy }) and `notice` come from the page.
+ */
+const ProfileDraftEditor = ({
+  draft: initialDraft,
+  bridgeId = null,
+  onStateChange,
+  closeAction,
+  publishAction,
+  notice,
+}) => {
   const intl = useIntl();
   const text = (key, values) => profileAuthoringMessage(intl, key, values);
   const [draft, setDraft] = useState(initialDraft);
@@ -66,6 +121,16 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
   const [pendingProtocol, setPendingProtocol] = useState(null);
   const [recognition, setRecognition] = useState(null);
   const [recognitionVersion, setRecognitionVersion] = useState(0);
+  const recognitionEditor = useRef(null);
+  // After a failed save the user is taken to the message (or to Reload when the
+  // draft changed), and back into the editor once the draft is reloaded.
+  const editorHeading = useRef(null);
+  const errorRegion = useRef(null);
+  const reloadButton = useRef(null);
+  useEffect(() => {
+    if (!error) return;
+    (conflict ? reloadButton.current : errorRegion.current)?.focus();
+  }, [error, conflict]);
   const draftId = initialDraft.draftId;
   const columnsChanged = encode(columns) !== encode(columnsOf(draft.profile));
   const dirty =
@@ -74,6 +139,12 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
     invalidValues.size > 0 ||
     Boolean(pendingProtocol);
   const columnKeys = columns.map((row) => row.source.trim());
+  // Keyboard users lose their place when the button they pressed disappears,
+  // so the row (or button) that should take focus is remembered here.
+  const focusAfterColumnChange = useFocusAfterChange(columns);
+  // Only the later repeat of a name is at fault, never its first occurrence.
+  const columnRepeated = (row, index) =>
+    Boolean(row.source.trim()) && columnKeys.indexOf(row.source.trim()) < index;
   const columnsValid =
     columns.every((row) => row.source.trim() && row.field) &&
     new Set(columnKeys).size === columnKeys.length;
@@ -107,9 +178,20 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
     setRecognitionVersion((value) => value + 1);
   }, []);
 
-  const reload = () => {
+  const loadDraft = (callback) =>
+    getAnalyzerTypeDraft(draftId, callback, bridgeId);
+  const saveDraft = (profile, callback) =>
+    updateAnalyzerTypeDraft(draftId, profile, callback, bridgeId);
+
+  /**
+   * Reads the saved draft again. Only the Reload button after a conflict takes
+   * the user back to the top of the editor; a reload after the control
+   * recognition is saved leaves focus where it is.
+   */
+  const reload = ({ returnToEditor = false } = {}) => {
+    setError(null);
     setSaving(true);
-    getAnalyzerTypeDraft(draftId, (response) => {
+    loadDraft((response) => {
       setSaving(false);
       if (
         failed(response) ||
@@ -119,6 +201,9 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
         setError(response?.error || text("loadError"));
         setConflict(true);
         return;
+      }
+      if (returnToEditor) {
+        editorHeading.current?.focus();
       }
       accept(response);
       setError(null);
@@ -162,7 +247,6 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
         "transport",
         "transport_config",
         "communication",
-        "msh3_pattern",
         "supported_extensions",
         "column_mapping",
         "result_value_order",
@@ -174,6 +258,27 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
         next.default_test_mappings = [];
       return next;
     });
+    if (!RESULT_PARTS[name]) return;
+    setSaving(true);
+    getAnalyzerTypeTemplate(
+      name,
+      (starter) => {
+        setSaving(false);
+        const reading = starter?.configDefaults?.extractionOverrides;
+        if (!reading?.resultParts) {
+          setError(text("starterProfileUnavailable"));
+          return;
+        }
+        setProfile((current) => ({
+          ...current,
+          configDefaults: {
+            ...current.configDefaults,
+            extractionOverrides: structuredClone(reading),
+          },
+        }));
+      },
+      bridgeId,
+    );
   };
   const valueAt = (path) => path.reduce((value, key) => value?.[key], profile);
   const input = (path, label, kind = "text") => (
@@ -228,21 +333,24 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
     </Select>
   );
 
+  const canSaveSettings =
+    dirty &&
+    columnsValid &&
+    invalidValues.size === 0 &&
+    !pendingProtocol &&
+    !fieldsLocked;
+  const recognitionDirty = !dirty && Boolean(recognition?.dirty);
+  const canSaveRecognition =
+    recognitionDirty && Boolean(recognition?.valid) && !recognition?.saving;
+
   const save = () => {
-    if (
-      !dirty ||
-      !columnsValid ||
-      invalidValues.size > 0 ||
-      pendingProtocol ||
-      fieldsLocked
-    )
-      return;
+    if (!canSaveSettings) return;
     setSaving(true);
     setError(null);
     setSaved(false);
     // Detect changes already saved by another editor before replacement.
     // Atomic protection for simultaneous writes still requires a Bridge revision precondition.
-    getAnalyzerTypeDraft(draftId, (latest) => {
+    loadDraft((latest) => {
       if (failed(latest) || latest.draftId !== draftId || !latest.profile) {
         setSaving(false);
         setError(latest?.error || text("loadError"));
@@ -262,7 +370,7 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
             ),
           }
         : profile;
-      updateAnalyzerTypeDraft(draftId, updated, (response) => {
+      saveDraft(updated, (response) => {
         setSaving(false);
         if (
           failed(response) ||
@@ -282,6 +390,7 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
   const file = protocol === "FILE";
   const socket = protocol === "ASTM" || protocol === "HL7";
   const connectionFields = profile.connectionFields || [];
+  const focusAfterFieldChange = useFocusAfterChange(connectionFields);
   const updateField = (index, key, value) =>
     change(
       ["connectionFields"],
@@ -303,7 +412,9 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
     >
       {!draft.profile?.protocol?.name && <p>{text("newProtocolHelp")}</p>}
       <fieldset disabled={fieldsLocked} className="analyzer-type-modal__form">
-        <legend>{text("heading")}</legend>
+        <legend ref={editorHeading} tabIndex={-1}>
+          {text("heading")}
+        </legend>
         {input(["profileMeta", "displayName"], "name")}
         {input(["profileMeta", "version"], "version")}
         {select(["profileMeta", "confidence"], "confidence", [
@@ -362,9 +473,7 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
             </Button>
           </div>
         )}
-        {boolean(["capabilities", "inboundResults"], "inboundResults")}
         {boolean(["capabilities", "outboundOrders"], "outboundOrders")}
-        {boolean(["capabilities", "connectionTest"], "connectionTest")}
         {file && (
           <>
             <h4>{text("fileHeading")}</h4>
@@ -375,10 +484,7 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
               FORMATS,
             )}
             {input(["configDefaults", "filePattern"], "filePattern")}
-            {boolean(["configDefaults", "hasHeader"], "hasHeader")}
             {input(["configDefaults", "delimiter"], "delimiter")}
-            {input(["configDefaults", "encoding"], "encoding")}
-            {input(["configDefaults", "sheetIndex"], "sheetIndex", "number")}
             {input(["configDefaults", "skipRows"], "skipRows", "number")}
             <ProfileStringList
               id="extensions"
@@ -397,6 +503,8 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
                 <TextInput
                   id={`profile-column-${index}`}
                   labelText={text("columnName")}
+                  invalid={columnRepeated(row, index)}
+                  invalidText={text("columnRepeated")}
                   value={row.source}
                   onChange={(event) =>
                     changeColumns(
@@ -434,11 +542,18 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
                 <Button
                   kind="ghost"
                   size="sm"
-                  onClick={() =>
+                  onClick={() => {
+                    // The next row moves up into this slot; after the last row
+                    // focus goes to the previous one, or to "Add column".
+                    focusAfterColumnChange(
+                      columns.length === 1
+                        ? "profile-column-add"
+                        : `profile-column-${Math.min(index, columns.length - 2)}`,
+                    );
                     changeColumns(
                       columns.filter((_, current) => current !== index),
-                    )
-                  }
+                    );
+                  }}
                 >
                   {text("removeColumn")}
                 </Button>
@@ -446,11 +561,13 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
             ))}
             {!columnsValid && <p role="alert">{text("columnsInvalid")}</p>}
             <Button
+              id="profile-column-add"
               kind="tertiary"
               size="sm"
-              onClick={() =>
-                changeColumns([...columns, { source: "", field: "" }])
-              }
+              onClick={() => {
+                focusAfterColumnChange(`profile-column-${columns.length}`);
+                changeColumns([...columns, { source: "", field: "" }]);
+              }}
             >
               {text("addColumn")}
             </Button>
@@ -466,7 +583,6 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
         {socket && (
           <>
             <h4>{text("communicationHeading")}</h4>
-            {input(["analyzer_name"], "analyzerName")}
             {input(["identifier_pattern"], "identifierPattern")}
             {input(["protocol", "version"], "protocolVersion")}
             {protocol === "ASTM" &&
@@ -474,7 +590,6 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
                 "LIS01_A",
                 "E1381_95",
               ])}
-            {protocol === "HL7" && input(["msh3_pattern"], "msh3Pattern")}
             <ProfileTransports
               profile={profile}
               input={input}
@@ -548,16 +663,25 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
                 "specimenPosition",
                 ["PRECEDING", "FOLLOWING_OBX"],
               )}
+            <fieldset aria-label={text("resultParts")}>
+              <legend>{text("resultParts")}</legend>
+              <p>{text("resultPartsHelp")}</p>
+              {(RESULT_PARTS[protocol] || []).map((part) =>
+                input(
+                  [
+                    "configDefaults",
+                    "extractionOverrides",
+                    "resultParts",
+                    part,
+                  ],
+                  `part.${part}`,
+                ),
+              )}
+            </fieldset>
             {select(["configDefaults", "dataFlow"], "dataFlow", [
               "RESULTS_ONLY",
               "TWO_WAY",
             ])}
-            {select(
-              ["configDefaults", "outboundPortMode"],
-              "outboundPortMode",
-              ["DEFAULT", "OVERRIDE"],
-            )}
-
             {select(["communication", "mode"], "communicationMode", [
               "ANALYZER_INITIATED",
               "LIS_INITIATED",
@@ -575,17 +699,6 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
               ["configDefaults", "transport"],
               "transport",
               profile.transport || [],
-            )}
-            {profile.configDefaults?.port !== undefined &&
-              input(["configDefaults", "port"], "clientProfilePort", "number")}
-            {select(["configDefaults", "aggregationMode"], "aggregationMode", [
-              "PER_MESSAGE",
-              "BY_SPECIMEN",
-            ])}
-            {input(
-              ["configDefaults", "aggregationWindowSeconds"],
-              "aggregationWindowSeconds",
-              "number",
             )}
           </>
         )}
@@ -669,57 +782,65 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
             <Button
               kind="ghost"
               size="sm"
-              onClick={() =>
+              onClick={() => {
+                // The next field moves up into this slot; after the last one
+                // focus goes to the previous field, or to "Add connection field".
+                focusAfterFieldChange(
+                  connectionFields.length === 1
+                    ? "profile-connection-add"
+                    : `profile-connection-key-${Math.min(
+                        index,
+                        connectionFields.length - 2,
+                      )}`,
+                );
                 change(
                   ["connectionFields"],
                   connectionFields.filter((_, current) => current !== index),
-                )
-              }
+                );
+              }}
             >
               {text("removeField")}
             </Button>
           </div>
         ))}
         <Button
+          id="profile-connection-add"
           kind="tertiary"
           size="sm"
-          onClick={() =>
+          onClick={() => {
+            focusAfterFieldChange(
+              `profile-connection-key-${connectionFields.length}`,
+            );
             change(
               ["connectionFields"],
               [
                 ...connectionFields,
                 { key: "", labelKey: "", inputKind: "", choices: [] },
               ],
-            )
-          }
+            );
+          }}
         >
           {text("addField")}
         </Button>
-        <Button
-          kind="secondary"
-          disabled={
-            !dirty ||
-            !columnsValid ||
-            invalidValues.size > 0 ||
-            pendingProtocol ||
-            fieldsLocked
-          }
-          onClick={save}
-        >
-          {text("save")}
-        </Button>
       </fieldset>
       {error && (
-        <InlineNotification
-          kind="error"
-          lowContrast
-          hideCloseButton
-          title={text("error")}
-          subtitle={error}
-        />
+        <div ref={errorRegion} role="alert" tabIndex={-1}>
+          <InlineNotification
+            kind="error"
+            lowContrast
+            hideCloseButton
+            title={text("error")}
+            subtitle={error}
+          />
+        </div>
       )}
       {conflict && (
-        <Button kind="tertiary" onClick={reload} disabled={saving}>
+        <Button
+          ref={reloadButton}
+          kind="tertiary"
+          onClick={() => reload({ returnToEditor: true })}
+          disabled={saving}
+        >
           {text("reload")}
         </Button>
       )}
@@ -741,8 +862,10 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
       ) : (
         <>
           <ControlRecognitionDraftEditor
+            ref={recognitionEditor}
             key={`${draftId}-${recognitionVersion}`}
             draftId={draftId}
+            bridgeId={bridgeId}
             onStateChange={setRecognition}
             onSaved={reload}
           />
@@ -757,9 +880,65 @@ const ProfileDraftEditor = ({ draft: initialDraft, onStateChange }) => {
             lowContrast
             hideCloseButton
             title={text("validation")}
-            subtitle={validationIssues.join(" ")}
-          />
+          >
+            <ul>
+              {validationIssues.map((issue, index) => (
+                <li key={`${index}-${issue}`}>{issue}</li>
+              ))}
+            </ul>
+          </InlineNotification>
         )}
+      <div
+        className="analyzer-type-draft-page__bar"
+        data-testid="analyzer-type-draft-actions"
+      >
+        {notice}
+        <div className="analyzer-type-draft-page__bar-row">
+          <p className="analyzer-type-draft-page__bar-status">
+            {intl.formatMessage({
+              id: dirty
+                ? "analyzerType.draft.status.unsavedSettings"
+                : recognitionDirty
+                  ? "analyzerType.draft.status.unsavedRecognition"
+                  : publishable
+                    ? "analyzerType.draft.publish.ready.title"
+                    : "analyzerType.draft.publish.review.title",
+            })}
+          </p>
+          <div className="analyzer-type-draft-page__bar-buttons">
+            {closeAction && (
+              <Button kind="ghost" onClick={closeAction.onClick}>
+                {closeAction.label}
+              </Button>
+            )}
+            {/* One save: the settings, or the recognition once they are saved. */}
+            <Button
+              kind={dirty || recognitionDirty ? "primary" : "secondary"}
+              disabled={
+                recognitionDirty ? !canSaveRecognition : !canSaveSettings
+              }
+              onClick={
+                recognitionDirty
+                  ? () => recognitionEditor.current?.save()
+                  : save
+              }
+            >
+              {recognitionDirty
+                ? intl.formatMessage({ id: "analyzerType.recognition.save" })
+                : text("save")}
+            </Button>
+            {publishAction && (
+              <Button
+                kind={dirty || recognitionDirty ? "secondary" : "primary"}
+                disabled={!publishable || publishAction.busy}
+                onClick={publishAction.onClick}
+              >
+                {publishAction.label}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
     </section>
   );
 };

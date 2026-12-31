@@ -2,6 +2,7 @@ package org.openelisglobal.microbiology.service;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -34,6 +35,8 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
     private final MicroCaseActivityDAO activities;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroCaseContextService context;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseAnalysisDAO caseAnalyses;
 
     public MicroCaseWorkspaceServiceImpl(MicroCaseSearchDAO searchDAO, MicroCaseDAO cases, MicroCaseRequestDAO requests,
             MicroCaseMembershipService membership, MicrobiologyCaseAccessService access, TestSectionService units,
@@ -112,6 +115,7 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
         f.canLogCritical = access.hasLabUnitRole(userId, c.getLabUnitId(), Constants.ROLE_RESULTS);
         f.canWrite = mutable && f.canLogCritical;
         f.finalReleaseState = c.getFinalReleaseState();
+        f.sampleItemId = c.getSampleItemId();
         f.amendmentOpen = "AMENDMENT_IN_PROGRESS".equals(c.getFinalReleaseState());
         f.canAmend = c.getStatus() == MicroCaseStatus.ACTIVE
                 && access.hasLabUnitRole(userId, c.getLabUnitId(), Constants.ROLE_VALIDATION);
@@ -126,6 +130,11 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             f.statusTags.add(0, "REFERRAL_RETURNED");
         if (f.referred)
             f.statusTags.add(0, "REFERRED");
+        var routedInSets = new HashMap<String, Boolean>();
+        caseAnalyses.getByCaseId(id).forEach(link -> routedInSets.put(link.getAnalysisId(), link.getCollectedInSets()));
+        var setSampleIds = caseAnalyses.getAnalyses(id).stream()
+                .filter(a -> Objects.requireNonNullElse(routedInSets.get(a.getId()), a.getTest().isCollectedInSets()))
+                .map(a -> a.getSampleItem().getId()).collect(java.util.stream.Collectors.toSet());
         for (var si : searchDAO.getSamples(id)) {
             MicroCaseSpecimenForm s = new MicroCaseSpecimenForm();
             s.id = si.getId();
@@ -143,6 +152,7 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             s.containerType = si.getContainer();
             s.collector = si.getCollector();
             s.cultureSetNumber = si.getCultureSetNumber();
+            s.collectedInSets = setSampleIds.contains(si.getId());
             f.samples.add(s);
         }
         Set<Integer> pending = new LinkedHashSet<>();

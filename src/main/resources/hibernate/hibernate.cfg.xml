@@ -27,18 +27,11 @@
         <property name="hibernate.current_session_context_class">thread</property>
 
 
-        <mapping resource="hibernate/hbm/Action.hbm.xml" />
         <mapping resource="hibernate/hbm/Analysis.hbm.xml" />
-        <mapping resource="hibernate/hbm/AnalysisQaEvent.hbm.xml" />
-        <mapping
-            resource="hibernate/hbm/AnalysisQaEventAction.hbm.xml" />
         <mapping resource="hibernate/hbm/Analyte.hbm.xml" />
         <mapping resource="hibernate/hbm/History.hbm.xml" />
-        <mapping resource="hibernate/hbm/CityStateZip.hbm.xml" />
         <mapping resource="hibernate/hbm/CityView.hbm.xml" />
         <mapping resource="hibernate/hbm/StateView.hbm.xml" />
-        <mapping resource="hibernate/hbm/County.hbm.xml" />
-        <mapping resource="hibernate/hbm/Label.hbm.xml" />
         <mapping resource="hibernate/hbm/Method.hbm.xml" />
         <mapping resource="hibernate/hbm/Note.hbm.xml" />
         <mapping resource="hibernate/hbm/Organization.hbm.xml" />
@@ -46,6 +39,7 @@
         <mapping resource="hibernate/hbm/PanelItem.hbm.xml" />
         <mapping resource="hibernate/hbm/Patient.hbm.xml" />
         <mapping resource="hibernate/hbm/Person.hbm.xml" />
+        <mapping resource="hibernate/hbm/PatientType.hbm.xml" />
         <mapping resource="hibernate/hbm/Program.hbm.xml" />
         <mapping resource="hibernate/hbm/Project.hbm.xml" />
         <mapping resource="hibernate/hbm/ProjectOrganization.hbm.xml" />
@@ -66,11 +60,8 @@
         <mapping resource="hibernate/hbm/SampleOrganization.hbm.xml" />
         <mapping resource="hibernate/hbm/SampleProject.hbm.xml" />
         <mapping resource="hibernate/hbm/SampleQaEvent.hbm.xml" />
-        <mapping resource="hibernate/hbm/SampleQaEventAction.hbm.xml" />
         <mapping resource="hibernate/hbm/SampleTracking.hbm.xml" />
         <mapping resource="hibernate/hbm/Scriptlet.hbm.xml" />
-        <mapping resource="hibernate/hbm/SourceOfSample.hbm.xml" />
-        <mapping resource="hibernate/hbm/StatusOfSample.hbm.xml" />
         <mapping resource="hibernate/hbm/SystemUser.hbm.xml" />
         <mapping resource="hibernate/hbm/Test.hbm.xml" />
         <mapping resource="hibernate/hbm/TestSection.hbm.xml" />
@@ -91,9 +82,6 @@
         <mapping resource="hibernate/hbm/SamplePdf.hbm.xml" />
         <mapping resource="hibernate/hbm/SampleNewborn.hbm.xml" />
         <mapping resource="hibernate/hbm/PatientRelation.hbm.xml" />
-        <mapping resource="hibernate/hbm/PatientIdentity.hbm.xml" />
-        <mapping resource="hibernate/hbm/PatientIdentityType.hbm.xml" />
-        <mapping resource="hibernate/hbm/PatientPatientType.hbm.xml" />
         <mapping resource="hibernate/hbm/TypeOfSamplePanel.hbm.xml" />
         <mapping resource="hibernate/hbm/TypeOfSampleTest.hbm.xml" />
         <mapping resource="hibernate/hbm/Role.hbm.xml" />
@@ -120,8 +108,6 @@
             resource="hibernate/hbm/OrganizationHL7Schema.hbm.xml" />
         <mapping resource="hibernate/hbm/TestCode.hbm.xml" />
         <mapping resource="hibernate/hbm/RequesterType.hbm.xml" />
-        <mapping resource="hibernate/hbm/AddressPart.hbm.xml" />
-        <mapping resource="hibernate/hbm/OrganizationAddress.hbm.xml" />
         <mapping resource="hibernate/hbm/PersonAddress.hbm.xml" />
         <mapping resource="hibernate/hbm/OrganizationContact.hbm.xml" />
         <mapping resource="hibernate/hbm/CronScheduler.hbm.xml" />
@@ -135,7 +121,6 @@
         <mapping resource="hibernate/hbm/TestDictionary.hbm.xml" />
         <mapping resource="hibernate/hbm/Image.hbm.xml" />
         <mapping resource="hibernate/hbm/ReferringTestResult.hbm.xml" />
-        <mapping resource="hibernate/hbm/BarcodeLabelInfo.hbm.xml" />
         <mapping resource="hibernate/hbm/HL7MessageOut.hbm.xml" />
         <mapping resource="hibernate/hbm/DataIndicator.hbm.xml" />
         <mapping resource="hibernate/hbm/DataResource.hbm.xml" />
@@ -159,7 +144,6 @@
             class="org.openelisglobal.qaevent.valueholder.NceHistory" />
         <mapping resource="hibernate/hbm/LabComponent.hbm.xml" />
         <mapping resource="hibernate/hbm/Report.hbm.xml" />
-        <mapping resource="hibernate/hbm/PatientContact.hbm.xml" />
 
         <!-- Sample Storage Management mappings (001-sample-storage) -->
         <!-- Moved to annotation-based mappings (JPA) - entities registered in

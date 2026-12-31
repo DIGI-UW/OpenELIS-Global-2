@@ -54,6 +54,7 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
 
     @After
     public void removeSignaturesAndSecondStandard() {
+        jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature_result");
         jdbcTemplate.execute("TRUNCATE TABLE clinlims.electronic_signature");
         jdbcTemplate.update("DELETE FROM clinlims.sample_compliance_standards WHERE id = 9102");
         jdbcTemplate.update("DELETE FROM clinlims.compliance_threshold WHERE id = 9102");
@@ -78,6 +79,60 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
         MvcResult amended = reissue();
         assertEquals(200, amended.getResponse().getStatus());
         assertTrue(pdfText(amended).contains("CD-9101/Am.1"));
+    }
+
+    @Test
+    public void anOrderReleasedOneResultAtATimeCarriesTheValidatorAndCanBeAmended() throws Exception {
+        setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
+        jdbcTemplate.update("INSERT INTO clinlims.electronic_signature (id, signer_id, signer_name_printed,"
+                + " signature_meaning, signed_at, record_type, record_id, session_signing_sequence, auth_method)"
+                + " VALUES (nextval('clinlims.electronic_signature_seq'), 1, 'John Doe',"
+                + " 'VALIDATED_AND_RELEASED', NOW(), 'VALIDATION', 9102, 1, 'LOCAL')");
+
+        String body = mockMvc.perform(get("/rest/complianceReport").param("labNumber", "CD-9101")).andReturn()
+                .getResponse().getContentAsString();
+        assertEquals(List.of(true), JsonPath.read(body, "$.orders[*].hasBeenReleased"));
+        assertEquals(List.of("John Doe"), JsonPath.read(body, "$.orders[*].managerSignature.signerName"));
+
+        assertEquals(200, exportPdf().getResponse().getStatus());
+        assertEquals(200, reissue().getResponse().getStatus());
+    }
+
+    /**
+     * Results entry signs each result as RESULT, Authored or Modified, and the save
+     * records the signature it was given under (OGC-1754 review): the analyst is
+     * whoever entered the value the certificate prints, not a later correction
+     * whose save never landed.
+     */
+    @Test
+    public void theAnalystIsWhoeverEnteredTheResultValue() throws Exception {
+        setStatus("9101, 9102, 9103, 9104, 9109", AnalysisStatus.Finalized);
+        resultSignature("Ann Entered", "AUTHORED", "2 hours", true);
+        resultSignature("Mo Corrected", "MODIFIED", "1 hour", true);
+        resultSignature("Ivy Refused", "MODIFIED", "10 minutes", false);
+        resultSignature("Rita Rejected", "REJECTED", "1 minute", true);
+
+        String body = mockMvc.perform(get("/rest/complianceReport").param("labNumber", "CD-9101")).andReturn()
+                .getResponse().getContentAsString();
+        assertEquals(List.of("Mo Corrected"), JsonPath.read(body, "$.orders[*].analystSignature.signerName"));
+
+        String text = pdfText(exportPdf());
+        assertTrue(text, text.contains("Mo Corrected"));
+        assertFalse(text, text.contains("Ivy Refused"));
+    }
+
+    private void resultSignature(String signer, String meaning, String ago, boolean saved) {
+        Long id = jdbcTemplate.queryForObject("INSERT INTO clinlims.electronic_signature (id, signer_id,"
+                + " signer_name_printed, signature_meaning, signed_at, record_type, record_id, session_signing_sequence,"
+                + " auth_method) VALUES (nextval('clinlims.electronic_signature_seq'), 1, ?, ?,"
+                + " NOW() - CAST(? AS interval), 'RESULT', 9102, 1, 'LOCAL') RETURNING id", Long.class, signer, meaning,
+                ago);
+        if (saved) {
+            jdbcTemplate.update(
+                    "INSERT INTO clinlims.electronic_signature_result (id, electronic_signature_id,"
+                            + " analysis_id) VALUES (nextval('clinlims.electronic_signature_result_seq'), ?, 9102)",
+                    id);
+        }
     }
 
     @Test
@@ -148,7 +203,7 @@ public class ComplianceCertificateGateIntegrationTest extends BaseWebContextSens
 
         assertEquals(200, generated.getResponse().getStatus());
         String text = pdfText(generated);
-        assertTrue(text, text.contains("TEST RESULTS REPORT"));
+        assertTrue(text, text.contains("Environmental Test Results Report"));
         assertTrue(text, text.contains("not a statement of conformity"));
         assertTrue("every validated result is listed", text.contains("7.6"));
         assertFalse(text, text.contains("COMPLIANCE SUMMARY"));

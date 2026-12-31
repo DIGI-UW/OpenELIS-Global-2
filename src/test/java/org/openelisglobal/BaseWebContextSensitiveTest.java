@@ -32,6 +32,7 @@ import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.DefaultConfigurationProperties.OEProperties;
 import org.openelisglobal.common.util.DefaultConfigurationProperties.PropertyHolder;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.patientidentitytype.util.PatientIdentityTypeMap;
 import org.openelisglobal.security.WithDaemonUser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -340,6 +341,12 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
         if (observationHistoryService != null) {
             observationHistoryService.refreshTypeIdCache();
         }
+        // PatientIdentityTypeMap is a process-level singleton that caches
+        // identity_type name→id mappings. If a fixture truncates
+        // patient_identity_type (directly or via CASCADE), the cache holds
+        // stale IDs whose rows no longer exist, causing FK violations on
+        // the next patient save (e.g. identity_type_id=59 not found).
+        PatientIdentityTypeMap.reset();
     }
 
     /**
@@ -691,6 +698,20 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
         jdbcTemplate.update("INSERT INTO clinlims.system_role (id, name, description, active, editable) "
                 + "SELECT nextval('clinlims.system_role_seq'), ?, ?, true, false "
                 + "WHERE NOT EXISTS (SELECT 1 FROM clinlims.system_role WHERE name = ?)", name, name, name);
+    }
+
+    /**
+     * Like {@link #ensureSystemRole(String)}, but a missing role gets this id. Use
+     * it when the test grants the role to a user: the audit trail records a user's
+     * role under the user id and the role id joined into one number read as an int,
+     * and the role sequence can be far along by the time a test runs in the full
+     * suite, so a user id of four digits with a sequence id of six overflows it and
+     * the grant fails.
+     */
+    protected void ensureSystemRole(String name, int id) {
+        jdbcTemplate.update("INSERT INTO clinlims.system_role (id, name, description, active, editable) "
+                + "SELECT ?, ?, ?, true, false "
+                + "WHERE NOT EXISTS (SELECT 1 FROM clinlims.system_role WHERE name = ?)", id, name, name, name);
     }
 
     /**

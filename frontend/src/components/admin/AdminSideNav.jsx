@@ -31,6 +31,7 @@ import {
   TextShortParagraph,
   WarningAlt,
   Plug,
+  Printer,
 } from "@carbon/icons-react";
 import {
   SideNavItems,
@@ -42,6 +43,7 @@ import { V1_SECTIONS } from "./testCatalog/sectionConfig";
 import { SAMPLE_TYPE_SECTIONS } from "./sampleTypeManagement/sectionConfig";
 import { PANEL_SECTIONS } from "./testCatalog/panelSectionConfig";
 import { LAB_UNIT_SECTIONS } from "./labUnitManagement/sectionConfig";
+import { onTestSaved } from "./testCatalog/testSavedSignal";
 import {
   MICROBIOLOGY_REFERENCE_SECTIONS,
   sectionPath,
@@ -124,7 +126,10 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
   const labUnitEditorMatch = location.pathname.match(
     /\/LabUnitManagement\/([^/]+)/,
   );
-  const editorLabUnitId = labUnitEditorMatch ? labUnitEditorMatch[1] : null;
+  const editorLabUnitId =
+    labUnitEditorMatch && labUnitEditorMatch[1] !== "import-export"
+      ? labUnitEditorMatch[1]
+      : null;
 
   // Whether the shell is showing Lab Units, selected or not — mirrors the panel
   // and sample-type contexts so the plain /LabUnitManagement list greys out the
@@ -155,8 +160,20 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
       },
       controller.signal,
     );
+    const stopListening = onTestSaved(editorTestId, () =>
+      getFromOpenElisServer(
+        `/rest/test-catalog/tests/${editorTestId}`,
+        (res) => {
+          if (res?.name) {
+            setEditorTest({ id: editorTestId, name: res.name });
+          }
+        },
+        controller.signal,
+      ),
+    );
     return () => {
       controller.abort();
+      stopListening();
     };
   }, [editorTestId]);
   const editorTestName =
@@ -332,7 +349,7 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
         renderIcon={TextShortParagraph}
         {...navProps(`${path}/MacroLibrary`)}
       >
-        <FormattedMessage id="textMacro.admin.title" />
+        <FormattedMessage id="textMacro.admin.phraseLibraryTitle" />
       </SideNavLink>
       <SideNavMenu
         data-testid="microbiology-reference-menu"
@@ -838,12 +855,6 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           <FormattedMessage id="sidenav.label.admin.formEntry.patientconfig" />
         </SideNavMenuItem>
         <SideNavMenuItem
-          data-cy="printedReportsConfigMenu"
-          {...navProps(`${path}/PrintedReportsConfigurationMenu`)}
-        >
-          <FormattedMessage id="sidenav.label.admin.formEntry.PrintedReportsconfig" />
-        </SideNavMenuItem>
-        <SideNavMenuItem
           data-cy="sampleEntryConfigMenu"
           {...navProps(`${path}/SampleEntryConfigurationMenu`)}
         >
@@ -856,6 +867,13 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           <FormattedMessage id="sidenav.label.admin.formEntry.validationconfig" />
         </SideNavMenuItem>
       </SideNavMenu>
+      <SideNavLink
+        data-cy="reportManagement"
+        renderIcon={Printer}
+        {...navProps(`${path}/reportManagement`)}
+      >
+        <FormattedMessage id="sidenav.label.admin.reportManagement" />
+      </SideNavLink>
 
       <SideNavMenu
         data-cy="sampleAcceptanceChecklist"
@@ -940,6 +958,12 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           {...navProps(`${path}/notificationTriggerConfig/channels`)}
         >
           <FormattedMessage id="sidenav.label.admin.notifications.channels" />
+        </SideNavMenuItem>
+        <SideNavMenuItem
+          data-cy="distributionLists"
+          {...navProps(`${path}/notificationTriggerConfig/lists`)}
+        >
+          <FormattedMessage id="sidenav.label.admin.notifications.lists" />
         </SideNavMenuItem>
         <SideNavMenuItem
           data-cy="deliverySettings"

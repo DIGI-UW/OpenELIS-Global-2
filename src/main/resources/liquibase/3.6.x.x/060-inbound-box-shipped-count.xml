@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <!--
+    OGC-1239: an inbound box's actual_sample_count is the number of specimens
+    the sender shipped, set when the box is imported. Reception linking a
+    sample entered here to the box used to add one to it, and unlinking took
+    one off, so a received box of one specimen read 2 under Shipped. Every
+    contents row of an inbound box comes from such a link, so the sender's
+    number is the stored count less the box's contents rows. No rollback:
+    the corrected count is right for the code before and after this change
+    alike, apart from that inflation.
+    -->
+    <changeSet id="OGC-1239-inbound-box-shipped-count" author="OGC">
+        <preConditions onFail="MARK_RAN">
+            <columnExists schemaName="clinlims" tableName="shipping_box" columnName="inbound"/>
+            <columnExists schemaName="clinlims" tableName="shipping_box" columnName="actual_sample_count"/>
+        </preConditions>
+        <sql>
+            UPDATE clinlims.shipping_box b
+            SET actual_sample_count = GREATEST(b.actual_sample_count - (
+                SELECT COUNT(*) FROM clinlims.box_sample_item i WHERE i.shipping_box_id = b.id), 0)
+            WHERE b.inbound = true
+              AND b.actual_sample_count IS NOT NULL
+              AND EXISTS (SELECT 1 FROM clinlims.box_sample_item i WHERE i.shipping_box_id = b.id)
+        </sql>
+        <rollback/>
+    </changeSet>
+
+</databaseChangeLog>

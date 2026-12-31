@@ -91,4 +91,23 @@ public interface LabelPresetService {
      * print what the administrator chose on the preset (OGC-1218).
      */
     java.util.Set<String> systemPresetFieldKeys(String systemPresetName);
+
+    /**
+     * How a lab number in the site's format prints as Code 128 on an order or
+     * specimen label this many millimetres wide (OGC-1445), so the preset editor
+     * can say when the bars come out too thin to scan.
+     *
+     * @param widthMm   the label width
+     * @param perSample whether the label is a specimen label, whose barcode adds
+     *                  the tube number to the lab number
+     */
+    org.openelisglobal.labelpreset.dto.Code128Fit code128Fit(int widthMm, boolean perSample);
+
+    /**
+     * How a microbiology container code prints as Code 128 on a container label of
+     * this size (OGC-1445). The code is 77 characters and its symbol is fitted into
+     * the label's width and half its height, so the bars depend on both and no
+     * minimum width is given: the editor points to QR or DATAMATRIX instead.
+     */
+    org.openelisglobal.labelpreset.dto.Code128Fit containerCode128Fit(int widthMm, int heightMm);
 }

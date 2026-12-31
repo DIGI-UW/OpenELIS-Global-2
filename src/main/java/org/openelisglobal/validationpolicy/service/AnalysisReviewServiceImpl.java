@@ -6,10 +6,13 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -173,35 +176,89 @@ public class AnalysisReviewServiceImpl implements AnalysisReviewService {
 
     @Override
     @Transactional(readOnly = true)
-    public int signerCount(String labUnitId, Integer roleId) {
+    public Map<Integer, Integer> signerCounts(String labUnitId, Collection<Integer> roleIds) {
+        Map<String, Collection<Integer>> one = new LinkedHashMap<>();
+        one.put(labUnitId, roleIds);
+        return signerCountsByLabUnit(one).get(labUnitId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Map<Integer, Integer>> signerCountsByLabUnit(
+            Map<String, ? extends Collection<Integer>> roleIdsByLabUnit) {
         Lookups lookups = new Lookups();
-        Role role = lookups.role(roleId);
-        if (role == null) {
-            return 0;
+        Map<String, Map<Integer, Integer>> counts = new LinkedHashMap<>();
+        Map<String, List<Role>> rolesByLabUnit = new LinkedHashMap<>();
+        for (Map.Entry<String, ? extends Collection<Integer>> unit : roleIdsByLabUnit.entrySet()) {
+            Map<Integer, Integer> unitCounts = new HashMap<>();
+            List<Role> roles = new ArrayList<>();
+            for (Integer roleId : unit.getValue()) {
+                unitCounts.put(roleId, 0);
+                Role role = lookups.role(roleId);
+                if (role != null && !roles.contains(role)) {
+                    roles.add(role);
+                }
+            }
+            counts.put(unit.getKey(), unitCounts);
+            rolesByLabUnit.put(unit.getKey(), roles);
         }
-        int signers = 0;
+        Role validation = lookups.role(lookups.validationRoleId());
+        if (validation == null || rolesByLabUnit.values().stream().allMatch(List::isEmpty)) {
+            return counts;
+        }
+        List<String> labUnitRoleIds = new ArrayList<>(List.of(validation.getId()));
+        rolesByLabUnit.values().stream().flatMap(List::stream)
+                .filter(role -> Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())).map(Role::getId)
+                .filter(id -> !labUnitRoleIds.contains(id)).forEach(labUnitRoleIds::add);
         for (SystemUser user : systemUserService.getAllSystemUsers()) {
-            if ("Y".equals(user.getIsActive()) && canSign(user.getId(), labUnitId, role, lookups)) {
-                signers++;
+            if (!"Y".equals(user.getIsActive())) {
+                continue;
+            }
+            Map<String, Set<String>> permitted = labUnitAccess.permittedLabUnitIdsByRoleId(user.getId(),
+                    labUnitRoleIds);
+            Set<String> userRoleIds = null;
+            for (Map.Entry<String, List<Role>> unit : rolesByLabUnit.entrySet()) {
+                String labUnitId = unit.getKey();
+                if (!covers(permitted.get(validation.getId()), labUnitId)) {
+                    continue;
+                }
+                for (Role role : unit.getValue()) {
+                    boolean canSign;
+                    if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
+                        canSign = true;
+                    } else if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
+                        canSign = covers(permitted.get(role.getId()), labUnitId);
+                    } else {
+                        if (userRoleIds == null) {
+                            userRoleIds = new HashSet<>(userRoleService.getRoleIdsForUser(user.getId()));
+                        }
+                        canSign = userRoleIds.contains(role.getId());
+                    }
+                    if (canSign) {
+                        counts.get(labUnitId).merge(Integer.valueOf(role.getId()), 1, Integer::sum);
+                    }
+                }
             }
         }
-        return signers;
+        return counts;
     }
 
-    private boolean canSign(String userId, String labUnitId, Role role, Lookups lookups) {
-        if (!covers(labUnitAccess.permittedLabUnitIds(userId, Constants.ROLE_VALIDATION), labUnitId)) {
-            return false;
+    @Override
+    @Transactional(readOnly = true)
+    public Map<Long, List<String>> analysisIdsSignedBy(Collection<Long> signatureIds) {
+        Map<Long, List<String>> signed = new HashMap<>();
+        for (AnalysisReviewSignOff signOff : signOffDAO.findByElectronicSignatureIds(signatureIds)) {
+            List<String> analysisIds = signed.computeIfAbsent(signOff.getElectronicSignatureId(),
+                    id -> new ArrayList<>());
+            String analysisId = String.valueOf(signOff.getAnalysisId());
+            if (!analysisIds.contains(analysisId)) {
+                analysisIds.add(analysisId);
+            }
         }
-        if (Constants.ROLE_VALIDATION.equals(roleName(role))) {
-            return true;
-        }
-        if (Objects.equals(role.getGroupingParent(), lookups.labUnitRolesId())) {
-            return covers(labUnitAccess.permittedLabUnitIds(userId, roleName(role)), labUnitId);
-        }
-        return userRoleService.userInRole(userId, roleName(role));
+        return signed;
     }
 
-    private static boolean covers(java.util.Set<String> labUnitIds, String labUnitId) {
+    private static boolean covers(Set<String> labUnitIds, String labUnitId) {
         if (labUnitIds == null) {
             return true;
         }

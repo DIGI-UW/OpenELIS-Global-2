@@ -39,6 +39,7 @@ import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
+import org.openelisglobal.userrole.service.LabUnitStaffService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -46,6 +47,11 @@ import org.springframework.stereotype.Service;
 public class ImmunohistochemistrySampleServiceImpl
         extends AuditableBaseObjectServiceImpl<ImmunohistochemistrySample, Integer>
         implements ImmunohistochemistrySampleService {
+    // the test section whose Results role a technician on these cases needs
+    private static final String LAB_UNIT = "Immunohistochemistry";
+
+    @Autowired
+    private LabUnitStaffService labUnitStaffService;
     @Autowired
     protected ImmunohistochemistrySampleDAO baseObjectDAO;
     @Autowired
@@ -107,6 +113,8 @@ public class ImmunohistochemistrySampleServiceImpl
             immunohistochemistrySample.setPathologist(systemUserService.get(form.getAssignedPathologistId()));
         }
         if (!GenericValidator.isBlankOrNull(form.getAssignedTechnicianId())) {
+            labUnitStaffService.checkTechnician(form.getAssignedTechnicianId(),
+                    immunohistochemistrySample.getTechnician(), LAB_UNIT);
             immunohistochemistrySample.setTechnician(systemUserService.get(form.getAssignedTechnicianId()));
         }
         immunohistochemistrySample.setStatus(form.getStatus());
@@ -211,25 +219,17 @@ public class ImmunohistochemistrySampleServiceImpl
     @Override
     public List<ImmunohistochemistrySample> searchWithStatusAndTerm(List<ImmunohistochemistryStatus> statuses,
             String searchTerm) {
-        List<ImmunohistochemistrySample> immunohistochemistrySamples = baseObjectDAO.getWithStatus(statuses);
-        if (StringUtils.isNotBlank(searchTerm)) {
-            Sample sample = sampleService.getSampleByAccessionNumber(searchTerm);
+        String term = StringUtils.trim(searchTerm);
+        if (StringUtils.isNotBlank(term)) {
+            // The search is by the order's own lab number, not the term: a dotted
+            // label carries more than the lab number.
+            Sample sample = sampleService.getSampleByAccessionNumber(term);
             if (sample != null) {
-                immunohistochemistrySamples = baseObjectDAO.searchWithStatusAndAccesionNumber(statuses, searchTerm);
-            } else {
-                List<ImmunohistochemistrySample> filteredImmunohistochemistrySamples = new ArrayList<>();
-                immunohistochemistrySamples.forEach(pathologySample -> {
-                    Patient patient = sampleService.getPatient(pathologySample.getSample());
-                    if (patient.getPerson().getFirstName().equals(searchTerm)
-                            || patient.getPerson().getLastName().equals(searchTerm)) {
-                        filteredImmunohistochemistrySamples.add(pathologySample);
-                    }
-                });
-                immunohistochemistrySamples = filteredImmunohistochemistrySamples;
+                return baseObjectDAO.searchWithStatusAndAccesionNumber(statuses, sample.getAccessionNumber());
             }
+            return baseObjectDAO.searchWithStatusAndTerm(statuses, term);
         }
-
-        return immunohistochemistrySamples;
+        return baseObjectDAO.getWithStatus(statuses);
     }
 
     @Override

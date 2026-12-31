@@ -4,12 +4,17 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.common.util.ControllerUtills;
+import org.openelisglobal.compliance.form.ComplianceStandardListQuery;
 import org.openelisglobal.compliance.service.ComplianceStandardService;
 import org.openelisglobal.compliance.service.ComplianceThresholdService;
 import org.openelisglobal.compliance.service.ParameterGroupService;
@@ -44,6 +49,9 @@ import org.springframework.web.bind.annotation.RestController;
 @PreAuthorize("hasAnyRole('GLOBAL_ADMIN', 'RECEPTION', 'RESULTS')")
 public class ComplianceStandardRestController extends BaseRestController {
 
+    private static final Validator VALIDATOR = Validation.byDefaultProvider().configure()
+            .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory().getValidator();
+
     @Autowired
     private ComplianceStandardService complianceStandardService;
 
@@ -55,17 +63,27 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @GetMapping
     public ResponseEntity<List<ComplianceStandardListItem>> getAllStandards(@RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "100") int size) {
+            @RequestParam(defaultValue = "100") int size, @RequestParam(required = false) String q,
+            @RequestParam(required = false) ComplianceStandardStatus status,
+            @RequestParam(required = false) String countryRegion, @RequestParam(required = false) String sampleType,
+            @RequestParam(required = false) String sortBy, @RequestParam(defaultValue = "asc") String sortDir) {
         try {
-            page = Math.max(0, page);
-            size = Math.min(Math.max(1, size), 1000);
-
-            long startingRecNoLong = ((long) page * size) + 1;
-            int startingRecNo = startingRecNoLong > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) startingRecNoLong;
-
-            List<ComplianceStandard> standards = complianceStandardService.getPageOfStandards(startingRecNo);
+            List<ComplianceStandard> standards = complianceStandardService
+                    .getPageOfStandards(new ComplianceStandardListQuery(page, size, q, status, countryRegion,
+                            sampleType, sortBy, "desc".equalsIgnoreCase(sortDir)));
             return ResponseEntity.ok(toListItems(standards));
         } catch (LIMSRuntimeException e) {
+            LogEvent.logError(e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping("/sample-types")
+    public ResponseEntity<List<String>> getDistinctSampleTypes() {
+        try {
+            return ResponseEntity.ok(complianceStandardService.getDistinctSampleTypes());
+        } catch (LIMSRuntimeException e) {
+            LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
     }
@@ -282,8 +300,11 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @PutMapping("/{id}/parameter-groups/{groupId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<ParameterGroup> updateParameterGroup(@PathVariable String id, @PathVariable String groupId,
-            @Valid @RequestBody ParameterGroup group, HttpServletRequest request) {
+    public ResponseEntity<ParameterGroupListItem> updateParameterGroup(@PathVariable String id,
+            @PathVariable String groupId, @RequestBody ParameterGroup group, HttpServletRequest request) {
+        // Not @Valid on the body: the edit form sends the group without its
+        // standard, which ParameterGroup requires, so binding validation refused
+        // every edit. The stored group, with the edited fields, is checked instead.
         try {
             ParameterGroup existing = parameterGroupService.get(groupId);
             if (existing == null) {
@@ -294,6 +315,9 @@ public class ComplianceStandardRestController extends BaseRestController {
             existing.setDescription(group.getDescription());
             existing.setSortOrder(group.getSortOrder());
             existing.setIsMandatory(group.getIsMandatory());
+            if (!VALIDATOR.validate(existing).isEmpty()) {
+                return ResponseEntity.badRequest().build();
+            }
 
             String sysUserId = ControllerUtills.getSysUserId(request);
             if (sysUserId != null && !sysUserId.trim().isEmpty()) {
@@ -301,7 +325,9 @@ public class ComplianceStandardRestController extends BaseRestController {
             }
 
             ParameterGroup updated = parameterGroupService.update(existing);
-            return ResponseEntity.ok(updated);
+            return ResponseEntity.ok(new ParameterGroupListItem(updated));
+        } catch (org.hibernate.ObjectNotFoundException e) {
+            return ResponseEntity.notFound().build();
         } catch (LIMSRuntimeException e) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).build();
         }
@@ -309,7 +335,7 @@ public class ComplianceStandardRestController extends BaseRestController {
 
     @DeleteMapping("/{id}/parameter-groups/{groupId}")
     @PreAuthorize("hasRole('GLOBAL_ADMIN')")
-    public ResponseEntity<Void> deleteParameterGroup(@PathVariable String id, @PathVariable String groupId) {
+    public ResponseEntity<?> deleteParameterGroup(@PathVariable String id, @PathVariable String groupId) {
         try {
             ParameterGroup group = parameterGroupService.get(groupId);
             if (group != null) {
@@ -319,7 +345,7 @@ public class ComplianceStandardRestController extends BaseRestController {
                 return ResponseEntity.notFound().build();
             }
         } catch (LIMSRuntimeException e) {
-            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 

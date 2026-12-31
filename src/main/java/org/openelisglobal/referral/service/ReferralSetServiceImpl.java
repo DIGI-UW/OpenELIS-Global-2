@@ -21,7 +21,6 @@ import org.openelisglobal.common.services.StatusService.OrderStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
-import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.notification.service.NotificationContext;
 import org.openelisglobal.notification.service.NotificationTriggerDispatcher;
@@ -31,7 +30,6 @@ import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.referral.action.beanitems.ReferralItem;
 import org.openelisglobal.referral.dao.ReferralStatusHistoryDAO;
 import org.openelisglobal.referral.fhir.service.FhirReferralService;
-import org.openelisglobal.referral.fhir.service.TestNotFullyConfiguredException;
 import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
 import org.openelisglobal.referral.valueholder.ReferralSet;
@@ -42,6 +40,7 @@ import org.openelisglobal.referral.valueholder.ReferralType;
 import org.openelisglobal.result.action.util.ResultUtil;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
+import org.openelisglobal.resultlimit.service.ResultLimitService;
 import org.openelisglobal.sample.action.util.SamplePatientUpdateData;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
@@ -49,6 +48,7 @@ import org.openelisglobal.samplehuman.service.SampleHumanService;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -83,6 +83,9 @@ public class ReferralSetServiceImpl implements ReferralSetService {
     private SampleHumanService sampleHumanService;
     @Autowired
     private NotificationTriggerDispatcher notificationTriggerDispatcher;
+    @Autowired
+    @Lazy
+    private ResultLimitService resultLimitService;
     private String REFERRAL_CONFORMATION_ID;
 
     @PostConstruct
@@ -161,15 +164,7 @@ public class ReferralSetServiceImpl implements ReferralSetService {
                 // LogEvent.logError(e);
                 // }
             } else {
-                try {
-                    fhirReferralService.referAnalysisesToOrganization(referralSet.getReferral());
-                } catch (TestNotFullyConfiguredException e) {
-                    LogEvent.logError(this.getClass().getSimpleName(), "updateRefreralSets",
-                            "unable to automatically refer a test that does not have a loinc code set");
-                } catch (FhirLocalPersistingException e) {
-                    LogEvent.logError(this.getClass().getSimpleName(), "updateRefreralSets",
-                            "had a problem saving the referral locally in fhir");
-                }
+                fhirReferralService.sendReferral(referralSet.getReferral());
             }
         }
     }
@@ -300,6 +295,7 @@ public class ReferralSetServiceImpl implements ReferralSetService {
         referral.setAnalysis(analysis);
         result.setResultType(testService.getResultType(analysis.getTest()));
         result.setAnalysis(analysis);
+        resultLimitService.setNormalRangeWhereMissing(result);
         referral.setReferralReasonId(referralItem.getReferralReasonId());
 
         // Mark only the selected analysis: identical tests on other sample

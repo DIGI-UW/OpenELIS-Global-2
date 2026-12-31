@@ -421,7 +421,7 @@ const BreakpointPage = ({ standardId, basePath, query, setQuery }) => {
       rule.resistantValue == null
         ? "—"
         : rule.resistantInclusive === false
-          ? `${rule.method === "MIC" ? ">" : "<"} ${intl.formatNumber(rule.resistantValue, { maximumFractionDigits: 4 })}`
+          ? `${rule.breakpointType === "MIC" ? ">" : "<"} ${intl.formatNumber(rule.resistantValue, { maximumFractionDigits: 4 })}`
           : rule.resistantValue,
     source: rule.locallyCustomized
       ? "LOCAL"
@@ -800,7 +800,10 @@ const BreakpointPage = ({ standardId, basePath, query, setQuery }) => {
                         id: "microbiology.admin.breakpoints.method.all",
                       })}
                     />
-                    <SelectItem value="MIC" text="MIC" />
+                    <SelectItem
+                      value="MIC"
+                      text={intl.formatMessage({ id: "microbiology.enum.MIC" })}
+                    />
                     <SelectItem
                       value="ZONE"
                       text={intl.formatMessage({

@@ -147,6 +147,39 @@ public class ValidationSignalsTest {
     }
 
     @Test
+    public void numericQueueAndEntryRequireAnExactValueInsideAnAuthoredRange() {
+        ResultLimit range = authoredLimit();
+        range.setLowNormal(10d);
+        range.setHighNormal(20d);
+        for (String value : Arrays.asList("<10", ">20", "<=10", ">=20", "<15", ">15", " <= 15 ", ">=1.5×10¹", "9", "21",
+                "NaN", "Infinity", "invalid", " ", null)) {
+            assertFalse(value, ValidationSignals.isNormalResult(range, numeric(value)));
+            assertFalse(value, ValidationSignals.isClearAtEntry(range, "N", value, null, false, false, false));
+        }
+        for (String value : Arrays.asList("10", "20", " 15 ", "1.5e1", "1.5×10¹")) {
+            assertTrue(value, ValidationSignals.isNormalResult(range, numeric(value)));
+            assertTrue(value, ValidationSignals.isClearAtEntry(range, "N", value, null, false, false, false));
+        }
+        range.setLowNormal(Double.NEGATIVE_INFINITY);
+        assertTrue(ValidationSignals.isNormalResult(range, numeric("15")));
+        range.setHighNormal(Double.POSITIVE_INFINITY);
+        assertFalse(ValidationSignals.isNormalResult(range, numeric("15")));
+        assertFalse(ValidationSignals.isNormalResult(new ResultLimit(), numeric("15")));
+    }
+
+    @Test
+    public void malformedNormalBoundsCannotClearAnExactValue() {
+        ResultLimit range = authoredLimit();
+        range.setLowNormal(Double.NaN);
+        assertFalse(ValidationSignals.isNormalResult(range, numeric("15")));
+        assertFalse(ValidationSignals.isClearAtEntry(range, "N", "15", null, false, false, false));
+        range.setLowNormal(5d);
+        range.setHighNormal(Double.NaN);
+        assertFalse(ValidationSignals.isNormalResult(range, numeric("15")));
+        assertFalse(ValidationSignals.isClearAtEntry(range, "N", "15", null, false, false, false));
+    }
+
+    @Test
     public void flagsJudgeTheClinicalValueRegardlessOfReportFormatting() {
         Result reportedAsFive = numeric("4.6");
         reportedAsFive.setReportingDecimalPlaces(0);
@@ -295,24 +328,38 @@ public class ValidationSignalsTest {
     }
 
     private static History history(String activity, String sysUserId) {
+        return history(activity, sysUserId, null);
+    }
+
+    private static History history(String activity, String sysUserId, String changes) {
         History entry = new History();
         entry.setActivity(activity);
         entry.setSysUserId(sysUserId);
+        entry.setChanges(changes == null ? null : changes.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return entry;
     }
 
     @Test
-    public void lastWriterId_isTheNewestInsertOrUpdate() {
-        assertEquals("7",
-                ValidationSignals.lastWriterId(Arrays.asList(history("D", "9"), history("U", "7"), history("I", "1"))));
-        assertEquals("1", ValidationSignals.lastWriterId(Collections.singletonList(history("I", "1"))));
+    public void lastValueWriterId_isTheNewestInsertOrValueUpdate() {
+        assertEquals("7", ValidationSignals.lastValueWriterId(
+                Arrays.asList(history("D", "9"), history("U", "7", "<value>10.5</value>\n"), history("I", "1"))));
+        assertEquals("1", ValidationSignals.lastValueWriterId(Collections.singletonList(history("I", "1"))));
     }
 
     @Test
-    public void lastWriterId_nullWithoutAWrite() {
-        assertNull(ValidationSignals.lastWriterId(null));
-        assertNull(ValidationSignals.lastWriterId(Collections.emptyList()));
-        assertNull(ValidationSignals.lastWriterId(Arrays.asList(history("D", "9"), history("U", ""))));
+    public void lastValueWriterId_skipsAnUpdateThatLeftTheValueAlone() {
+        assertEquals("7",
+                ValidationSignals
+                        .lastValueWriterId(Arrays.asList(history("U", "8", "<qcEvaluation>PASS</qcEvaluation>\n"),
+                                history("U", "6"), history("U", "7", "<value>10.5</value>\n"), history("I", "1"))));
+    }
+
+    @Test
+    public void lastValueWriterId_nullWithoutAWrite() {
+        assertNull(ValidationSignals.lastValueWriterId(null));
+        assertNull(ValidationSignals.lastValueWriterId(Collections.emptyList()));
+        assertNull(ValidationSignals
+                .lastValueWriterId(Arrays.asList(history("D", "9"), history("U", "", "<value>1</value>\n"))));
     }
 
     // ---- Clear lane, server-side (OGC-1029 FR-B1, OGC-1226 FR-1 to FR-4) ------

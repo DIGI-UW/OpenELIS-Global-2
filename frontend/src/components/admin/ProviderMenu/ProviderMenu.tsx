@@ -64,6 +64,7 @@ interface ProviderRecord {
   fhirUuid: string;
   person: ProviderPerson;
   active: boolean;
+  deactivated?: boolean;
 }
 
 interface ProviderMenuResponse {
@@ -84,6 +85,15 @@ interface ProviderTableRow {
   fax?: string;
   email?: string;
 }
+
+/**
+ * A provider counts as active unless they were turned off. TB order entry and
+ * non-conformity save providers without the flag, which the server reads as
+ * `active: false` but sends as `deactivated: false`: they are still alerted, so
+ * showing them as "No" would turn them off on the next save.
+ */
+const isActiveFlag = (provider: ProviderRecord): boolean =>
+  provider.deactivated === undefined ? provider.active : !provider.deactivated;
 
 interface YesNoOption {
   id: "yes" | "no";
@@ -129,6 +139,14 @@ let breadcrumbs = [
     link: "/MasterListsPage/providerMenu",
   },
 ];
+
+/**
+ * A person's name as people write it: letters of any script with their
+ * accents, spaces, apostrophes, hyphens and periods (N'Diaye, Kéïta, St. John).
+ * Digits and other symbols are not taken.
+ */
+const PERSON_NAME = /^[\p{L}\p{M}\s'’.-]*$/u;
+
 function ProviderMenu() {
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext) as NotificationContextValue;
@@ -198,7 +216,7 @@ function ProviderMenu() {
     : "";
   const { data: providerMenuList } = useServerData<ProviderMenuResponse>(
     panelSearchTerm
-      ? `/rest/SearchProviderMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}${titleParam}`
+      ? `/rest/SearchProviderMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}${titleParam}`
       : `/rest/ProviderMenu?startingRecNo=${startingRecNo}${titleParam}`,
   );
   const invalidateServerData = useInvalidateServerData();
@@ -223,7 +241,7 @@ function ProviderMenu() {
           titleCode: item.person.titleCode,
           lastName: item.person.lastName,
           firstName: item.person.firstName,
-          active: item.active,
+          active: isActiveFlag(item),
           telephone: item.person.workPhone,
           fax: item.person.fax,
           email: item.person.email,
@@ -264,9 +282,13 @@ function ProviderMenu() {
     }
   }, [isSearching, panelSearchTerm]);
 
-  async function displayStatus(res: { status: string | number }) {
+  /**
+   * Reports a provider save. No response at all (the server could not be
+   * reached) is a failure too, so the user is told rather than left guessing.
+   */
+  async function displayStatus(res: { status: string | number } | undefined) {
     setNotificationVisible(true);
-    if (res.status == "201" || res.status == "200") {
+    if (res && (res.status == "201" || res.status == "200")) {
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
@@ -340,10 +362,10 @@ function ProviderMenu() {
     const provider = providerMenuListShow.find((p) => p.id === providerId)!;
     setCurrentProvider(provider);
     setTitleCode(provider.titleCode || "");
-    setLastName(provider.lastName);
-    setFirstName(provider.firstName);
-    setTelephone(provider.telephone);
-    setFax(provider.fax);
+    setLastName(provider.lastName || "");
+    setFirstName(provider.firstName || "");
+    setTelephone(provider.telephone || "");
+    setFax(provider.fax || "");
     setEmail(provider.email || "");
     setIsActive(
       provider.active ? { id: "yes", value: "Yes" } : { id: "no", value: "No" },
@@ -400,29 +422,36 @@ function ProviderMenu() {
 
   const handleLastNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
-    if (value === "" || /^[A-Za-z\s]+$/.test(value)) {
+    if (PERSON_NAME.test(value)) {
       setLastName(value);
     }
   };
 
   const handleFirstNameChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
-    if (value === "" || /^[A-Za-z\s]+$/.test(value)) {
+    if (PERSON_NAME.test(value)) {
       setFirstName(value);
     }
   };
+
+  const namesMissing = !lastName.trim() || !firstName.trim();
 
   const handleTelephoneChange = (event: ChangeEvent<HTMLInputElement>) => {
     setTelephone(event.target.value);
   };
 
+  /**
+   * Checks the phone format on the server. A check that cannot answer (no
+   * response, a dropped session) leaves the field unmarked, rather than
+   * storing nothing and taking the page down on the next render.
+   */
   const handlePhoneValidation = (e: ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     getFromOpenElisServer(
       "/rest/PhoneNumberValidationProvider?fieldId=patientPhone&value=" +
         encodeURIComponent(value),
-      (resp: ValidationResult) => {
-        setPhoneValidation(resp);
+      (resp: ValidationResult | undefined) => {
+        setPhoneValidation(resp ?? { body: "", status: true });
       },
     );
   };
@@ -456,7 +485,7 @@ function ProviderMenu() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowCheckbox"
-          ariaLabel="selectRows"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={(e) => {
             e.stopPropagation();
             if (selectedRowIds.includes(row.id)) {
@@ -468,7 +497,11 @@ function ProviderMenu() {
         />
       );
     } else if (cell.info.header === "active") {
-      return <TableCell key={cell.id}>{cell.value!.toString()}</TableCell>;
+      return (
+        <TableCell key={cell.id}>
+          {intl.formatMessage({ id: cell.value ? "label.yes" : "label.no" })}
+        </TableCell>
+      );
     } else {
       return <TableCell key={cell.id}>{cell.value}</TableCell>;
     }
@@ -545,6 +578,7 @@ function ProviderMenu() {
           })}
           onRequestSubmit={handleAddProvider}
           onRequestClose={closeAddModal}
+          primaryButtonDisabled={namesMissing}
         >
           <Select
             id="providerTitle"
@@ -618,7 +652,13 @@ function ProviderMenu() {
             titleText={intl.formatMessage({ id: "label.active" })}
             label={intl.formatMessage({ id: "provider.select" })}
             items={yesOrNo}
-            itemToString={(item) => (item ? item.value : "")}
+            itemToString={(item) =>
+              item
+                ? intl.formatMessage({
+                    id: item.id === "yes" ? "label.yes" : "label.no",
+                  })
+                : ""
+            }
             selectedItem={isActive}
             onChange={({ selectedItem }) =>
               setIsActive(selectedItem as YesNoOption)
@@ -643,6 +683,7 @@ function ProviderMenu() {
           })}
           onRequestSubmit={handleUpdateProvider}
           onRequestClose={closeUpdateModal}
+          primaryButtonDisabled={namesMissing}
         >
           <Select
             id="updateProviderTitle"
@@ -671,21 +712,21 @@ function ProviderMenu() {
             />
           )}
           <TextInput
-            id="lastName"
+            id="updateLastName"
             labelText={intl.formatMessage({ id: "provider.providerLastName" })}
             value={lastName}
             onChange={(e) => handleLastNameChange(e)}
             required
           />
           <TextInput
-            id="firstName"
+            id="updateFirstName"
             labelText={intl.formatMessage({ id: "provider.providerFirstName" })}
             value={firstName}
             onChange={(e) => handleFirstNameChange(e)}
             required
           />
           <TextInput
-            id="telephone"
+            id="updateTelephone"
             labelText={intl.formatMessage(
               {
                 id: "patient.label.primaryphone",
@@ -710,18 +751,24 @@ function ProviderMenu() {
             invalidText={emailValidation.status ? "" : emailValidation.body}
           />
           <Dropdown
-            id="isActive"
+            id="updateIsActive"
             titleText={intl.formatMessage({ id: "label.active" })}
             label={intl.formatMessage({ id: "provider.select" })}
             items={yesOrNo}
-            itemToString={(item) => (item ? item.value : "")}
+            itemToString={(item) =>
+              item
+                ? intl.formatMessage({
+                    id: item.id === "yes" ? "label.yes" : "label.no",
+                  })
+                : ""
+            }
             selectedItem={isActive}
             onChange={({ selectedItem }) =>
               setIsActive(selectedItem as YesNoOption)
             }
           />
           <TextInput
-            id="fax"
+            id="updateFax"
             labelText={intl.formatMessage({ id: "provider.fax" })}
             value={fax}
             onChange={(e) => setFax(e.target.value)}

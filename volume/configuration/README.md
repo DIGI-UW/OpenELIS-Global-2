@@ -68,7 +68,12 @@ In `result-components/`, `isRequired` (Y/N) marks a component the test cannot be
 completed without: while it has no result the test stays open and the patient
 report prints it as in progress. Left blank, a new component is required only
 when it is the primary and an existing one keeps its setting; it does not move
-with `isPrimary`.
+with `isPrimary`. A number that an analyzer mapping sends together with a call
+(a viral load and its detected / not detected call) is answered by the call only
+when the call holds the test's normal answer (a `test-results/` option with
+`isNormal` Y, such as not detected): a not-detected reading carries no number
+and still completes the test, while a detected, invalid or indeterminate call
+without its number keeps the test open.
 
 Every catalog row is loaded in its own transaction: a row the database rejects
 is skipped with its line number and the reason, and the rest of the file still

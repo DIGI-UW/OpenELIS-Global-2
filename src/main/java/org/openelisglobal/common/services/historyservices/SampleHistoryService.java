@@ -30,13 +30,15 @@ import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
+import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 
 /**
- * The order audit trail's sample item rows: each item's status, remaining
- * quantity and rejection changes, the old value read from the history row and
- * the new one from the next row, or from the item as it is now for the latest
- * change. A remaining quantity never set before reads as the item's quantity,
- * the amount the first use was taken from.
+ * The order audit trail's sample item rows: each item's status, sample type,
+ * remaining quantity and rejection changes, the old value read from the history
+ * row and the new one from the next row, or from the item as it is now for the
+ * latest change. A remaining quantity never set before reads as the item's
+ * quantity, the amount the first use was taken from.
  */
 public class SampleHistoryService extends AbstractHistoryService {
 
@@ -49,7 +51,9 @@ public class SampleHistoryService extends AbstractHistoryService {
     private final String statusLabel = MessageUtil.getMessage("auditTrail.sampleItem.status");
     private final String remainingQuantityLabel = MessageUtil.getMessage("auditTrail.sampleItem.remainingQuantity");
     private final String rejectedLabel = MessageUtil.getMessage("auditTrail.sampleItem.rejected");
+    private final String sampleTypeLabel = MessageUtil.getMessage("sample.entry.sample.type");
     private String quantityBeforeFirstUse;
+    private Map<String, String> shownNamesByDescription;
 
     public SampleHistoryService(Sample sample) {
         sampleItemTableId = referenceTablesService.getReferenceTableByName("SAMPLE_ITEM").getId();
@@ -72,6 +76,7 @@ public class SampleHistoryService extends AbstractHistoryService {
             newValueMap.put(remainingQuantityLabel,
                     item.getRemainingQuantity() == null ? "" : item.getRemainingQuantity().toPlainString());
             newValueMap.put(rejectedLabel, yesNo(String.valueOf(item.isRejected())));
+            newValueMap.put(sampleTypeLabel, shownName(item.getTypeOfSample()));
             items.addAll(super.getAuditTrailItems());
         }
         return items;
@@ -97,6 +102,36 @@ public class SampleHistoryService extends AbstractHistoryService {
         if (rejected != null) {
             changeMap.put(rejectedLabel, yesNo(rejected));
         }
+        String sampleType = extractSimple(changes, "typeOfSample");
+        if (sampleType != null) {
+            changeMap.put(sampleTypeLabel, shownNameForDescription(sampleType));
+        }
+    }
+
+    /**
+     * The name the order screens give a sample type: its localized name, or its
+     * description when it has no localization.
+     */
+    private static String shownName(TypeOfSample type) {
+        if (type == null) {
+            return "";
+        }
+        return type.getLocalization() == null ? type.getDescription() : type.getLocalizedName();
+    }
+
+    /**
+     * History records a sample type by its description, which for some types (the
+     * TB ones, stored in French) is not the name the screens show; this gives the
+     * shown name, or the description itself when no sample type has it.
+     */
+    private String shownNameForDescription(String description) {
+        if (shownNamesByDescription == null) {
+            shownNamesByDescription = new HashMap<>();
+            for (TypeOfSample type : SpringContext.getBean(TypeOfSampleService.class).getAllTypeOfSamples()) {
+                shownNamesByDescription.putIfAbsent(type.getDescription(), shownName(type));
+            }
+        }
+        return shownNamesByDescription.getOrDefault(description, description);
     }
 
     private static String yesNo(String flag) {
@@ -104,7 +139,7 @@ public class SampleHistoryService extends AbstractHistoryService {
     }
 
     private static String itemIdentifier(SampleItem item) {
-        String type = item.getTypeOfSample() == null ? "" : item.getTypeOfSample().getDescription();
+        String type = shownName(item.getTypeOfSample());
         if (GenericValidator.isBlankOrNull(item.getExternalId())) {
             return type;
         }

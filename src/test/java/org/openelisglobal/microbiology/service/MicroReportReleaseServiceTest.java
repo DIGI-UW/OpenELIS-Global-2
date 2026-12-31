@@ -58,6 +58,8 @@ public class MicroReportReleaseServiceTest {
                 reportProjectionService, reportVersionService, amendmentService);
         var authorization = org.mockito.Mockito.mock(MicroCaseAuthorizationService.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "authorization", authorization);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "electronicSignatures",
+                org.mockito.Mockito.mock(org.openelisglobal.esig.service.ElectronicSignatureService.class));
         org.mockito.Mockito.lenient().when(authorization.requireWrite(anyString(), anyString(), anyString()))
                 .thenReturn(new MicroCase());
     }
@@ -69,7 +71,7 @@ public class MicroReportReleaseServiceTest {
         readiness.pendingIncomingIds = List.of("reviewed", "new-arrival");
         when(readinessService.getReadiness("case-1")).thenReturn(readiness);
         try {
-            service.releaseFinal("case-1", "1", List.of("reviewed"));
+            service.releaseFinal("case-1", "1", List.of("reviewed"), List.of(), List.of());
             fail("A new arrival needs confirmation");
         } catch (IllegalArgumentException expected) {
             assertEquals("MICROBIOLOGY_INCOMING_CONFIRM_RELEASE", expected.getMessage());

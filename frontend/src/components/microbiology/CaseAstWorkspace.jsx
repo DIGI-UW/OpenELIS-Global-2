@@ -1,8 +1,10 @@
 import ReagentLotPicker, { formatReagentLotConflict } from "./ReagentLotPicker";
 import ReagentUsageHistory from "./ReagentUsageHistory";
 import CaseAstRunQc from "./CaseAstRunQc";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
+import PerformingLabFields, { performingLab } from "./PerformingLabFields";
+import { useOnline } from "./OfflineNotice";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
@@ -32,6 +34,7 @@ import {
   TextInput,
   Tile,
 } from "@carbon/react";
+import { AST_TECHNIQUES } from "./astTechniques";
 
 const validationActions = [
   "review",
@@ -43,6 +46,7 @@ const validationActions = [
 ];
 const reasons = [
   "cancel",
+  "entered-in-error",
   "override",
   "revert",
   "select",
@@ -53,13 +57,27 @@ const reasons = [
   "qc-override",
   "resolve",
 ];
-const techniques = [
-  "BROTH_MICRODILUTION",
-  "DISK_DIFFUSION",
-  "ETEST",
-  "VITEK_2",
-  "PHOENIX",
+const panelsWithRuns = (isolate) =>
+  new Set(
+    (isolate?.runs || [])
+      .filter(
+        (run) =>
+          !["CANCELLED", "INVALIDATED", "RERUN_REQUIRED"].includes(run.status),
+      )
+      .map((run) => run.panelId),
+  );
+const runEditable = (run) =>
+  !["REVIEWED", "INVALIDATED", "CANCELLED", "RERUN_REQUIRED"].includes(
+    run.status,
+  );
+const notTestedReasons = [
+  "NOT_REPORTED_BY_REFERENCE_LAB",
+  "NOT_PERFORMED",
+  "INSUFFICIENT_GROWTH",
+  "CONTAMINATED",
+  "OTHER",
 ];
+const techniques = Object.keys(AST_TECHNIQUES);
 export default function CaseAstWorkspace({
   detail,
   service,
@@ -71,6 +89,8 @@ export default function CaseAstWorkspace({
   onEntryActionConsumed,
 }) {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const canListAnalyzers = [
     Roles.ANALYSER_IMPORT,
@@ -83,6 +103,7 @@ export default function CaseAstWorkspace({
     [busy, setBusy] = useState(false),
     [draft, setDraft] = useState(null);
   const [lots, setLots] = useState({ requirements: [], usages: [] });
+  const [lotsFailed, setLotsFailed] = useState(false);
   const [selectedLots, setSelectedLots] = useState({});
   const [analyzers, setAnalyzers] = useState([]);
   const [antibiotics, setAntibiotics] = useState([]);
@@ -98,7 +119,7 @@ export default function CaseAstWorkspace({
           );
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("load");
       });
     return () => {
       live = false;
@@ -120,12 +141,13 @@ export default function CaseAstWorkspace({
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("load");
       });
     return () => {
       live = false;
     };
   }, [detail.id, detail.canWrite, detail.canValidate, service]);
+  const [labs, setLabs] = useState(null);
   useEffect(() => {
     let live = true;
     Promise.all([
@@ -141,10 +163,14 @@ export default function CaseAstWorkspace({
             usages: overview?.usages || [],
           });
           setAnalyzers(instruments || []);
+          setLotsFailed(false);
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) {
+          setLotsFailed(true);
+          setError("load");
+        }
       });
     return () => {
       live = false;
@@ -159,8 +185,15 @@ export default function CaseAstWorkspace({
       ? "confirmIdentification"
       : action;
   const open = (action, isolate, run, reading, antibioticId) => {
+    const defaultPanel =
+      isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
+    if (["start", "repeat", "retest", "invalidate"].includes(action) && !labs)
+      service
+        .getIsolateOptions(detail.id)
+        .then((config) => setLabs(config.referralOrganizations || []))
+        .catch(() => setLabs([]));
     setDraft({
       action,
       label: actionLabel(action, run),
@@ -169,7 +202,11 @@ export default function CaseAstWorkspace({
       readingId: reading?.id,
       antibioticId: antibioticId || reading?.antibioticId,
       panelId:
-        isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "",
+        (action === "start" && panelsWithRuns(isolate).has(defaultPanel)) ||
+        (action === "assign" &&
+          isolate?.assignments?.some((a) => a.panelId === defaultPanel))
+          ? ""
+          : defaultPanel,
       breakpointStandardId: data.defaultStandard?.configured
         ? data.defaultStandard.available
           ? data.defaultStandard.standardId
@@ -177,7 +214,7 @@ export default function CaseAstWorkspace({
         : data.standards?.length === 1
           ? data.standards[0].id
           : "",
-      technique: run?.technique || techniques[0],
+      technique: run?.technique || "",
       clinicalContext: run?.clinicalContext || "",
       rawValue: "",
       orderedAntibioticIds: null,
@@ -185,8 +222,14 @@ export default function CaseAstWorkspace({
       analyzerInstrumentId: run?.analyzerInstrumentId,
       analyzerCardId: "",
       awaitAnalyzerResults: false,
-      interpretation: "RESISTANT",
+      interpretation: "",
       reason: "",
+      note: "",
+      ...(action === "start"
+        ? performingLab(isolate?.performingLab)
+        : ["repeat", "retest", "invalidate"].includes(action)
+          ? performingLab(run)
+          : {}),
     });
   };
   const consumedEntry = useRef(null);
@@ -283,6 +326,7 @@ export default function CaseAstWorkspace({
       setBusy(false);
     }
   };
+  // i18n-keys: microbiology.m6.action.*
   const button = (action, isolate, run, reading, antibioticId) => (
     <Button
       key={action}
@@ -293,33 +337,55 @@ export default function CaseAstWorkspace({
       {t(`action.${actionLabel(action, run)}`)}
     </Button>
   );
+  // i18n-keys: microbiology.m6.notTestedReason.*
+  const notTestedReason = (item) =>
+    t(`notTestedReason.${item.notTestedReason}`) +
+    (item.notTestedNote ? `: ${item.notTestedNote}` : "");
   const activeIsolate = data?.isolates?.find((i) => i.id === draft?.isolateId);
+  const draftRun = activeIsolate?.runs.find((run) => run.id === draft?.runId);
+  const draftReading = draftRun?.readings.find(
+    (reading) => reading.id === draft?.readingId,
+  );
+  const takenPanels = panelsWithRuns(activeIsolate);
   const panelChanged =
     draft?.action === "start" &&
-    (draft.adjustPanel || draft.panelId !== activeIsolate?.defaultPanelId);
+    (draft.adjustPanel ||
+      (!!draft.panelId && draft.panelId !== activeIsolate?.defaultPanelId));
   const needsReason = draft && (reasons.includes(draft.action) || panelChanged);
   const invalid =
     draft &&
     ((draft.adjustPanel && !draft.orderedAntibioticIds?.length) ||
       (needsReason && !draft.reason.trim()) ||
+      (["override", "resolve"].includes(draft.action) &&
+        !draft.interpretation) ||
       (draft.action === "reading" &&
         (draft.rawValue === "" ||
           !Number.isFinite(Number(draft.rawValue)) ||
           Number(draft.rawValue) < 0)) ||
+      (["start", "repeat", "retest"].includes(draft.action) &&
+        !techniques.includes(draft.technique)) ||
       (draft.action === "start" &&
         (!draft.panelId ||
           !draft.breakpointStandardId ||
           !draft.clinicalContext)) ||
       (draft.action === "assign" && !draft.panelId) ||
+      (draft.action === "not-tested" &&
+        (!!draft.readingId ||
+          !draft.reason ||
+          (draft.reason === "OTHER" && !draft.note.trim()))) ||
       (draft.action === "invalidate" &&
         draft.analyzerInstrumentId &&
+        !draft.performingLabId &&
         !draft.analyzerCardId.trim()));
   const errorKey =
+    // i18n-keys: microbiology.m6.error.*
     typeof error === "string" ? `microbiology.m6.error.${error}` : "";
   const errorMessage =
-    errorKey && intl.messages[errorKey]
-      ? intl.formatMessage({ id: errorKey })
-      : error?.localized || t("saveError");
+    error === "load"
+      ? intl.formatMessage({ id: "microbiology.case.loadError" })
+      : errorKey && intl.messages[errorKey]
+        ? intl.formatMessage({ id: errorKey })
+        : error?.localized || t("saveError");
   return (
     <Stack gap={5}>
       <h3>{t("ast")}</h3>
@@ -363,11 +429,11 @@ export default function CaseAstWorkspace({
               </div>
             )}
             <Accordion>
-              {isolate.runs.map((run) => (
+              {isolate.runs.map((run, index) => (
                 <AccordionItem
                   key={run.id}
                   data-testid={`ast-run-${run.id}`}
-                  title={`${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(intl, run.startedAt)}`}
+                  title={`${isolate.runs.length > 1 ? `${intl.formatMessage({ id: "microbiology.ast.attemptNumber" }, { number: index + 1 })} · ` : ""}${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
                   open
                 >
                   <Stack gap={4}>
@@ -415,7 +481,7 @@ export default function CaseAstWorkspace({
                         service
                           .getAstWorkspace(detail.id)
                           .then(setData)
-                          .catch(() => setError(true))
+                          .catch(() => setError("load"))
                       }
                     />
                     {run.status === "QC_FAILED" && (
@@ -484,17 +550,31 @@ export default function CaseAstWorkspace({
                               isolate.choices.some(
                                 (c) => c.readingId === reading.id,
                               );
+                            const choice = isolate.choices.find(
+                              (c) => c.antibioticId === agent.antibioticId,
+                            );
+                            const reportedAttempt =
+                              choice &&
+                              isolate.runs.findIndex((other) =>
+                                other.readings.some(
+                                  (r) => r.id === choice.readingId,
+                                ),
+                              ) + 1;
+                            const newestAttempt = isolate.runs
+                              .filter((other) => other.status === "REVIEWED")
+                              .map((other) =>
+                                other.orderedAntibiotics.find(
+                                  (a) => a.antibioticId === agent.antibioticId,
+                                ),
+                              )
+                              .filter(Boolean)
+                              .pop();
                             const showTick =
                               selected ||
-                              !isolate.choices.some(
-                                (c) => c.antibioticId === agent.antibioticId,
-                              );
-                            const editable = ![
-                              "REVIEWED",
-                              "INVALIDATED",
-                              "CANCELLED",
-                              "RERUN_REQUIRED",
-                            ].includes(run.status);
+                              (!choice &&
+                                !agent.notTestedReason &&
+                                !newestAttempt?.notTestedReason);
+                            const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
                                 <TableCell>
@@ -504,7 +584,9 @@ export default function CaseAstWorkspace({
                                 <TableCell>
                                   {reading
                                     ? `${reading.rawText ?? reading.rawValue ?? ""} ${reading.units || ""}`
-                                    : t("none")}
+                                    : agent.notTestedReason
+                                      ? t("notTested")
+                                      : t("none")}
                                 </TableCell>
                                 <TableCell>
                                   {reading ? (
@@ -512,6 +594,9 @@ export default function CaseAstWorkspace({
                                       {t(
                                         `interpretation.${reading.overrideInterpretation || reading.interpretation}`,
                                       )}
+                                      {!reading.overrideInterpretation &&
+                                        reading.breakpointSiteOfInfection &&
+                                        ` (${reading.breakpointSiteOfInfection})`}
                                       {reading.instrumentInterpretation && (
                                         <p>
                                           {intl.formatMessage(
@@ -529,7 +614,17 @@ export default function CaseAstWorkspace({
                                       {reading.overrideRuleId ? (
                                         <>
                                           <Tag type="teal">
-                                            {t("expertRule")}
+                                            {reading.overrideRuleVersion
+                                              ? intl.formatMessage(
+                                                  {
+                                                    id: "microbiology.m6.expertRuleVersion",
+                                                  },
+                                                  {
+                                                    version:
+                                                      reading.overrideRuleVersion,
+                                                  },
+                                                )
+                                              : t("expertRule")}
                                           </Tag>
                                           <p>
                                             {intl.formatMessage(
@@ -556,6 +651,8 @@ export default function CaseAstWorkspace({
                                       {reading.matchedBy &&
                                         t(`match.${reading.matchedBy}`)}
                                     </>
+                                  ) : agent.notTestedReason ? (
+                                    notTestedReason(agent)
                                   ) : (
                                     t("none")
                                   )}
@@ -563,6 +660,11 @@ export default function CaseAstWorkspace({
                                 <TableCell>
                                   {selected ? (
                                     <Tag type="green">{t("selected")}</Tag>
+                                  ) : reportedAttempt ? (
+                                    intl.formatMessage(
+                                      { id: "microbiology.ast.attemptNumber" },
+                                      { number: reportedAttempt },
+                                    )
                                   ) : (
                                     t("none")
                                   )}
@@ -585,6 +687,7 @@ export default function CaseAstWorkspace({
                                         disabled={
                                           !(canEnter || canValidate) ||
                                           busy ||
+                                          !online ||
                                           [
                                             "INVALIDATED",
                                             "CANCELLED",
@@ -633,6 +736,25 @@ export default function CaseAstWorkspace({
                                       reading,
                                       agent.antibioticId,
                                     )}
+                                  {canEnter &&
+                                    editable &&
+                                    !agent.notTestedReason &&
+                                    button(
+                                      "not-tested",
+                                      isolate,
+                                      run,
+                                      reading,
+                                      agent.antibioticId,
+                                    )}
+                                  {canEnter &&
+                                    reading?.source === "MANUAL_ENTRY" &&
+                                    editable &&
+                                    button(
+                                      "entered-in-error",
+                                      isolate,
+                                      run,
+                                      reading,
+                                    )}
                                   {canValidate &&
                                     reading &&
                                     editable &&
@@ -646,6 +768,17 @@ export default function CaseAstWorkspace({
                                     run.status === "REVIEWED" &&
                                     !selected &&
                                     button("select", isolate, run, reading)}
+                                  {canValidate &&
+                                    agent.notTestedReason &&
+                                    run.status === "REVIEWED" &&
+                                    choice &&
+                                    button(
+                                      "select",
+                                      isolate,
+                                      run,
+                                      null,
+                                      agent.antibioticId,
+                                    )}
                                 </TableCell>
                               </TableRow>
                             );
@@ -670,7 +803,6 @@ export default function CaseAstWorkspace({
                         ["IN_PROGRESS", "AWAITING_RESULTS"].includes(
                           run.status,
                         ) &&
-                        run.readings.length === 0 &&
                         button("cancel", isolate, run)}
                       {canValidate &&
                         run.status === "QC_FAILED" &&
@@ -690,9 +822,9 @@ export default function CaseAstWorkspace({
                           )}
                         </p>
                         {run.attemptReason && <p>{run.attemptReason}</p>}
-                        {run.readings.map((reading) => (
-                          <div key={reading.id}>
-                            <p>
+                        {(run.history || []).map((reading) => {
+                          const value = (
+                            <>
                               {
                                 run.orderedAntibiotics.find(
                                   (a) =>
@@ -700,23 +832,67 @@ export default function CaseAstWorkspace({
                                 )?.antibioticName
                               }
                               : {reading.rawText ?? reading.rawValue}{" "}
-                              {reading.units} ·{" "}
-                              {t(`interpretation.${reading.interpretation}`)} ·{" "}
-                              {labTimestamp(intl, reading.createdAt)}
+                              {reading.units}
+                            </>
+                          );
+                          const superseded = ["REPLACED", "VOIDED"].includes(
+                            reading.historyStatus,
+                          );
+                          const Interpretation = superseded ? "small" : "span";
+                          return reading.enteredInErrorAt ? (
+                            <p key={reading.id}>
+                              <s>{value}</s> · {labTimestamp(reading.createdAt)}{" "}
+                              · {t("enteredInError")}:{" "}
+                              {reading.enteredInErrorReason} ·{" "}
+                              {reading.enteredInErrorByDisplay} ·{" "}
+                              {labTimestamp(reading.enteredInErrorAt)}
                             </p>
-                            {reading.overrideHistory.map((event) => (
-                              <p key={event.id}>
-                                {event.performedByDisplay} ·{" "}
-                                {t(
-                                  `interpretation.${event.fromInterpretation}`,
-                                )}{" "}
-                                →{" "}
-                                {t(`interpretation.${event.toInterpretation}`)}:{" "}
-                                {event.reason}
+                          ) : (
+                            <div key={reading.id}>
+                              <p>
+                                {superseded && (
+                                  <>
+                                    <strong>
+                                      {t(
+                                        `historyStatus.${reading.historyStatus}`,
+                                      )}
+                                    </strong>{" "}
+                                    ·{" "}
+                                  </>
+                                )}
+                                {value} ·{" "}
+                                <Interpretation>
+                                  {t(
+                                    `interpretation.${reading.interpretation}`,
+                                  )}
+                                </Interpretation>{" "}
+                                · {labTimestamp(reading.createdAt)}
                               </p>
-                            ))}
-                          </div>
-                        ))}
+                              {reading.overrideHistory.map((event) => (
+                                <p key={event.id}>
+                                  {event.performedByDisplay} ·{" "}
+                                  {t(
+                                    `interpretation.${event.fromInterpretation}`,
+                                  )}{" "}
+                                  →{" "}
+                                  {t(
+                                    `interpretation.${event.toInterpretation}`,
+                                  )}
+                                  : {event.reason}
+                                </p>
+                              ))}
+                              {canEnter &&
+                                reading.source === "MANUAL_ENTRY" &&
+                                runEditable(run) &&
+                                button(
+                                  "entered-in-error",
+                                  isolate,
+                                  run,
+                                  reading,
+                                )}
+                            </div>
+                          );
+                        })}
                       </AccordionItem>
                     </Accordion>
                   </Stack>
@@ -731,7 +907,7 @@ export default function CaseAstWorkspace({
                   <Button
                     size="sm"
                     kind="ghost"
-                    disabled={busy}
+                    disabled={busy || !online}
                     onClick={() =>
                       reportAction({
                         action: "report-reset",
@@ -754,7 +930,10 @@ export default function CaseAstWorkspace({
           {data.dst.drugs.map((drug) => (
             <Stack gap={3} key={drug.antibioticId}>
               <p>
-                {drug.label}: {t(`interpretation.${drug.interpretation}`)}
+                {drug.label}:{" "}
+                {drug.notTestedReason
+                  ? `${t("notTested")} (${notTestedReason(drug)})`
+                  : t(`interpretation.${drug.interpretation}`)}
               </p>
               {drug.evidence.map((item) => (
                 <p key={`${item.source}-${item.sourceId}`}>
@@ -777,7 +956,7 @@ export default function CaseAstWorkspace({
                       action: "resolve",
                       antibioticId: drug.antibioticId,
                       evidenceFingerprint: drug.evidenceFingerprint,
-                      interpretation: "RESISTANT",
+                      interpretation: "",
                       reason: "",
                     });
                   }}
@@ -802,6 +981,7 @@ export default function CaseAstWorkspace({
           )}
           primaryButtonDisabled={
             busy ||
+            !online ||
             invalid ||
             (draft.action === "start" &&
               draft.awaitAnalyzerResults &&
@@ -841,7 +1021,7 @@ export default function CaseAstWorkspace({
                       id: "microbiology.ast.entryMode.manual",
                     })}
                   />
-                  {canListAnalyzers && (
+                  {canListAnalyzers && !draft.performingLabId && (
                     <SelectItem
                       value="ANALYZER"
                       text={intl.formatMessage({
@@ -908,25 +1088,50 @@ export default function CaseAstWorkspace({
                   />
                   <SelectItem
                     value="NON_MENINGITIS"
-                    text={t("clinicalContext.neither")}
+                    text={t("clinicalContext.NON_MENINGITIS")}
                   />
                   <SelectItem
                     value="NOT_STATED"
                     text={t("clinicalContext.notStated")}
                   />
                 </Select>
-                <ReagentLotPicker
-                  id="case-ast-lots"
-                  requirements={lots.requirements}
-                  selectedLots={selectedLots}
-                  disabled={busy}
-                  onChange={(lot) =>
-                    setSelectedLots((previous) => ({
-                      ...previous,
-                      [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
-                    }))
+                <PerformingLabFields
+                  id="case-ast"
+                  labs={labs || []}
+                  value={draft}
+                  onChange={(lab) =>
+                    setDraft({
+                      ...draft,
+                      ...lab,
+                      awaitAnalyzerResults: false,
+                      analyzerInstrumentId: "",
+                      analyzerCardId: "",
+                    })
                   }
                 />
+                {lotsFailed ? (
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage({
+                      id: "microbiology.case.loadError",
+                    })}
+                  />
+                ) : (
+                  <ReagentLotPicker
+                    id="case-ast-lots"
+                    requirements={lots.requirements}
+                    selectedLots={selectedLots}
+                    disabled={busy}
+                    onChange={(lot) =>
+                      setSelectedLots((previous) => ({
+                        ...previous,
+                        [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
+                      }))
+                    }
+                  />
+                )}
               </>
             )}
             {["start", "assign"].includes(draft.action) && (
@@ -945,9 +1150,32 @@ export default function CaseAstWorkspace({
                 }
               >
                 <SelectItem value="" text={t("choose")} />
-                {activeIsolate.panels.map((p) => (
-                  <SelectItem key={p.id} value={p.id} text={p.label} />
-                ))}
+                {activeIsolate.panels.map((p) => {
+                  const taken =
+                    draft.action === "start" && takenPanels.has(p.id);
+                  const assigned =
+                    draft.action === "assign" &&
+                    activeIsolate.assignments.some((a) => a.panelId === p.id);
+                  return (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      disabled={taken || assigned}
+                      text={
+                        taken || assigned
+                          ? intl.formatMessage(
+                              {
+                                id: taken
+                                  ? "microbiology.ast.panelHasRun"
+                                  : "microbiology.ast.panelAssigned",
+                              },
+                              { panel: p.label },
+                            )
+                          : p.label
+                      }
+                    />
+                  );
+                })}
               </Select>
             )}
             {draft.action === "start" && (
@@ -1033,29 +1261,53 @@ export default function CaseAstWorkspace({
                       />
                     ))}
                 </Select>
-                <ReagentLotPicker
-                  id="case-repeat-lots"
-                  requirements={lots.requirements}
-                  selectedLots={selectedLots}
-                  disabled={busy}
-                  onChange={(lot) =>
-                    setSelectedLots((previous) => ({
-                      ...previous,
-                      [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
-                    }))
-                  }
+                <PerformingLabFields
+                  id="case-repeat"
+                  labs={labs || []}
+                  value={draft}
+                  onChange={(lab) => setDraft({ ...draft, ...lab })}
                 />
+                {lotsFailed ? (
+                  <InlineNotification
+                    kind="error"
+                    lowContrast
+                    hideCloseButton
+                    title={intl.formatMessage({
+                      id: "microbiology.case.loadError",
+                    })}
+                  />
+                ) : (
+                  <ReagentLotPicker
+                    id="case-repeat-lots"
+                    requirements={lots.requirements}
+                    selectedLots={selectedLots}
+                    disabled={busy}
+                    onChange={(lot) =>
+                      setSelectedLots((previous) => ({
+                        ...previous,
+                        [`${lot.analysisId}:${lot.testReagentLinkId}`]: lot,
+                      }))
+                    }
+                  />
+                )}
               </>
             )}
             {["start", "repeat", "retest"].includes(draft.action) && (
               <Select
                 id="ast-technique"
-                labelText={t("technique")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("technique")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.technique}
                 onChange={(e) =>
                   setDraft({ ...draft, technique: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {techniques.map((value) => (
                   <SelectItem
                     key={value}
@@ -1086,14 +1338,24 @@ export default function CaseAstWorkspace({
                 ))}
               </Select>
             )}
-            {draft.action === "invalidate" && draft.analyzerInstrumentId && (
-              <TextInput
-                id="ast-replacement-card"
-                labelText={t("replacementCard")}
-                value={draft.analyzerCardId}
-                onChange={(e) =>
-                  setDraft({ ...draft, analyzerCardId: e.target.value })
-                }
+            {draft.action === "invalidate" &&
+              draft.analyzerInstrumentId &&
+              !draft.performingLabId && (
+                <TextInput
+                  id="ast-replacement-card"
+                  labelText={t("replacementCard")}
+                  value={draft.analyzerCardId}
+                  onChange={(e) =>
+                    setDraft({ ...draft, analyzerCardId: e.target.value })
+                  }
+                />
+              )}
+            {draft.action === "invalidate" && (
+              <PerformingLabFields
+                id="case-invalidate"
+                labs={labs || []}
+                value={draft}
+                onChange={(lab) => setDraft({ ...draft, ...lab })}
               />
             )}
             {draft.action === "reading" && (
@@ -1112,12 +1374,19 @@ export default function CaseAstWorkspace({
             {["override", "resolve"].includes(draft.action) && (
               <Select
                 id="ast-interpretation"
-                labelText={t("interpretation")}
+                {...requiredProps()}
+                labelText={
+                  <>
+                    {t("interpretation")}
+                    <RequiredMarker />
+                  </>
+                }
                 value={draft.interpretation}
                 onChange={(e) =>
                   setDraft({ ...draft, interpretation: e.target.value })
                 }
               >
+                <SelectItem value="" text={t("choose")} />
                 {(draft.action === "resolve"
                   ? ["SUSCEPTIBLE", "RESISTANT"]
                   : ["SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"]
@@ -1130,16 +1399,88 @@ export default function CaseAstWorkspace({
                 ))}
               </Select>
             )}
+            {draft.action === "not-tested" &&
+              (draft.readingId ? (
+                <>
+                  <InlineNotification
+                    kind="info"
+                    lowContrast
+                    hideCloseButton
+                    title={t("notTestedHasReading")}
+                  />
+                  {draftReading?.source === "MANUAL_ENTRY" && (
+                    <Button
+                      kind="tertiary"
+                      size="sm"
+                      onClick={() =>
+                        open(
+                          "entered-in-error",
+                          activeIsolate,
+                          draftRun,
+                          draftReading,
+                        )
+                      }
+                    >
+                      {t("action.entered-in-error")}
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Select
+                    id="ast-not-tested-reason"
+                    {...requiredProps()}
+                    labelText={
+                      <>
+                        {t("reason")}
+                        <RequiredMarker />
+                      </>
+                    }
+                    value={draft.reason}
+                    onChange={(e) =>
+                      setDraft({ ...draft, reason: e.target.value })
+                    }
+                  >
+                    <SelectItem value="" text={t("choose")} />
+                    {notTestedReasons.map((value) => (
+                      <SelectItem
+                        key={value}
+                        value={value}
+                        text={t(`notTestedReason.${value}`)}
+                      />
+                    ))}
+                  </Select>
+                  <TextInput
+                    id="ast-not-tested-note"
+                    {...requiredProps(draft.reason === "OTHER")}
+                    labelText={
+                      <>
+                        {t("notTestedNote")}
+                        <RequiredMarker required={draft.reason === "OTHER"} />
+                      </>
+                    }
+                    value={draft.note}
+                    maxLength={4000}
+                    onChange={(e) =>
+                      setDraft({ ...draft, note: e.target.value })
+                    }
+                  />
+                </>
+              ))}
             {needsReason && (
               <MacroTextArea
                 id="ast-reason"
                 context="MICROBIOLOGY_OVERRIDE_REASON"
+                {...requiredProps()}
                 labelText={
-                  panelChanged
-                    ? intl.formatMessage({
-                        id: "microbiology.ast.panelAdjustmentReason",
-                      })
-                    : t("reason")
+                  <>
+                    {panelChanged
+                      ? intl.formatMessage({
+                          id: "microbiology.ast.panelAdjustmentReason",
+                        })
+                      : t("reason")}
+                    <RequiredMarker />
+                  </>
                 }
                 value={draft.reason}
                 maxLength={4000}

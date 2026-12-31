@@ -123,6 +123,7 @@ export const parseWhonetSearch = (search = "", now = labNow()) => {
     ),
     includeScreening: enabled(params, "includeScreening"),
     includeUnspecified: enabled(params, "includeUnspecified"),
+    excludeTaggedPurposes: enabled(params, "excludeTaggedPurposes"),
     dedup: DEDUP_POLICIES.has(dedup) ? dedup : "FIRST_ISOLATE_7_DAY",
     dedupBasis: allowedValue(
       params,
@@ -178,6 +179,7 @@ export const buildWhonetSearch = (state, now = labNow()) => {
     "includeEnvironmentalIsolates",
     "excludeContaminants",
   ].forEach((key) => draft.set(key, String(Boolean(state[key]))));
+  if (state.excludeTaggedPurposes) draft.set("excludeTaggedPurposes", "true");
   const normalized = parseWhonetSearch(draft.toString(), now);
   const params = new URLSearchParams();
   ["from", "to"].forEach((key) => params.set(key, String(normalized[key])));
@@ -195,6 +197,9 @@ export const buildWhonetSearch = (state, now = labNow()) => {
     "includeUnspecified",
     "includeEnvironmentalIsolates",
   ].forEach((key) => params.set(key, String(normalized[key])));
+  if (normalized.excludeTaggedPurposes) {
+    params.set("excludeTaggedPurposes", "true");
+  }
   params.set("dedup", String(normalized.dedup));
   params.set("dedupBasis", String(normalized.dedupBasis));
   params.set("dedupScope", String(normalized.dedupScope));
@@ -275,6 +280,7 @@ export const toWhonetRequest = (state) => ({
   surveyProgramIds: [...(state.surveyProgramIds || [])],
   includeScreening: state.includeScreening,
   includeUnspecified: state.includeUnspecified,
+  ...(state.excludeTaggedPurposes ? { excludeTaggedPurposes: true } : {}),
   dedup: state.dedup,
   dedupBasis: state.dedupBasis,
   dedupScope: state.dedupScope,

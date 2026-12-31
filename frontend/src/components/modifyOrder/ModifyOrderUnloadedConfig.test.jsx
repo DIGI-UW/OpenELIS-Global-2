@@ -44,7 +44,7 @@ vi.mock("./EditOrderEntryAdditionalQuestions", () => ({
 vi.mock("../addOrder/OrderSuccessMessage", () => ({ default: () => <div /> }));
 vi.mock("../common/PatientHeader", () => ({ default: () => <div /> }));
 vi.mock("../common/PageBreadCrumb", () => ({ default: () => <div /> }));
-vi.mock("../addOrder/Index", () => ({
+vi.mock("../addOrder/sampleObject", () => ({
   sampleObject: { sampleTypeId: "", tests: [], sampleXML: {} },
 }));
 

@@ -8,7 +8,6 @@ vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
-// eslint-disable-next-line import/first
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
@@ -17,6 +16,7 @@ const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
 const postMock = postToOpenElisServerJsonResponse as ReturnType<typeof vi.fn>;
 
 import ReagentsQcSection from "./ReagentsQcSection";
+import { ConfigurationContext } from "../../layout/contexts";
 
 /**
  * OGC-1024 (R5) — reagent links (catalog) + FEFO lots (inventory) + record
@@ -109,6 +109,36 @@ describe("ReagentsQcSection (R5/R6)", () => {
     expect(
       screen.getByText("Recorded 1 mL — consumed FEFO across lots."),
     ).toBeInTheDocument();
+  });
+
+  it("dates a lot's expiry in the site's date format", () => {
+    respondWith({
+      "/rest/results-entry/test/6/reagents": LINKS,
+      "/rest/inventory/lots/item/1/available": [
+        { ...LOTS[0], expirationDate: Date.UTC(2027, 11, 31, 12) },
+      ],
+    });
+    render(
+      <ConfigurationContext.Provider
+        value={
+          {
+            configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" },
+          } as React.ContextType<typeof ConfigurationContext>
+        }
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <ReagentsQcSection
+            testId="6"
+            analysisId="28"
+            editable
+            open
+            onToggle={() => {}}
+          />
+        </IntlProvider>
+      </ConfigurationContext.Provider>,
+    );
+
+    expect(screen.getByText(/31\/12\/2027/)).toBeInTheDocument();
   });
 
   it("no linked reagents renders the R5 gray state", () => {
@@ -642,5 +672,44 @@ describe("ReagentsQcSection (R5/R6)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Recorded 1 mL/)).toBeNull();
     expect(screen.queryByText("Failed to fetch")).toBeNull();
+  });
+
+  it("renders fallback reagent picker under the run summary when a saved row has a run and no linked reagents", () => {
+    respondWith({
+      "/rest/results-entry/test/6/reagents": [],
+      "/rest/results-entry/runs/2": {
+        id: 2,
+        qcStatus: "PASSED",
+        controlCount: 0,
+        reagentLotCount: 0,
+      },
+      "/rest/inventory/reagent-consumption-events/analysis/28": {
+        activeEntries: [
+          {
+            lotId: 11,
+            lotNumber: "WGR-OLD",
+            reagentId: 1,
+            reagentName: "Glucose HK",
+            quantityUsed: 2,
+            unit: "mL",
+            remainingQuantity: 3,
+          },
+        ],
+        events: [],
+      },
+    });
+    wrap(
+      <ReagentsQcSection
+        testId="6"
+        analysisId="28"
+        runId={2}
+        hasSavedResult
+        editable
+        open
+        onToggle={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("reagent-fallback-picker")).toBeInTheDocument();
+    expect(screen.getByText(/WGR-OLD/)).toBeInTheDocument();
   });
 });

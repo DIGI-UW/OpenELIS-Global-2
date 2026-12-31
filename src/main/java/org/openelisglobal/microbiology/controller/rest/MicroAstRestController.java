@@ -85,7 +85,7 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
     public ResponseEntity<MicroAstRunForm> invalidateAndRepeat(@PathVariable String runId,
             @RequestBody MicroAstRunRequestForm request, HttpServletRequest httpRequest) {
         return ResponseEntity.ok(responses.toRunFormWithReadings(astService.invalidateAndRepeat(runId, request.reason,
-                request.analyzerCardId, authenticatedUserId(httpRequest))));
+                request.analyzerCardId, null, null, authenticatedUserId(httpRequest))));
     }
 
     @PostMapping("/runs/{sourceRunId}/attempts")

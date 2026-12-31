@@ -386,6 +386,30 @@ public class LocationsRestControllerTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void site_keepsTheShortNameTypedOnCreateAndOnEdit() throws Exception {
+        Map<String, Object> site = new java.util.HashMap<>(
+                Map.of("kind", "site", "name", "Laloki intake", "shortName", "Laloki", "parentId", LAE_ID,
+                        "identifiers", List.of(Map.of("label", "Code", "value", "WS-HIR-01", "reporting", true))));
+        MvcResult created = mockMvc
+                .perform(post("/rest/locations/organizations").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(site)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.detail.row.shortName").value("Laloki"))
+                .andExpect(jsonPath("$.detail.row.code").value("WS-HIR-01")).andReturn();
+        String id = json(created).get("detail").get("row").get("id").asText();
+        assertEquals("Laloki", jdbc.queryForObject("SELECT short_name FROM clinlims.organization WHERE id = ?::numeric",
+                String.class, id));
+        assertEquals("WS-HIR-01", jdbc.queryForObject(
+                "SELECT code FROM clinlims.vector_sampling_site WHERE organization_id = ?::numeric", String.class, id));
+
+        site.put("shortName", "Laloki weir");
+        mockMvc.perform(put("/rest/locations/organizations/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(site))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.detail.row.shortName").value("Laloki weir"));
+        mockMvc.perform(get("/rest/locations/organizations/" + id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.row.shortName").value("Laloki weir"));
+    }
+
+    @Test
     public void lists_offerTheAdminManagedValueListsAndTheFacilityTypes() throws Exception {
         mockMvc.perform(get("/rest/locations/lists")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.serviceTypes.length()").value(7))
@@ -575,5 +599,172 @@ public class LocationsRestControllerTest extends BaseWebContextSensitiveTest {
                 .andExpect(jsonPath("$[0].value").value("QADUP2")).andExpect(jsonPath("$[0].records.length()").value(2))
                 .andExpect(jsonPath("$[0].records[0].name").value("Collision Clinic One"))
                 .andExpect(jsonPath("$[0].records[1].id").value("9171"));
+    }
+
+    private Map<String, Object> hsiEdit(long token) {
+        Map<String, Object> edit = new java.util.HashMap<>();
+        edit.put("name", "Health Services Inc");
+        edit.put("typeIds", List.of("1"));
+        edit.put("parentId", LAE_ID);
+        edit.put("identifiers", List.of(Map.of("label", "Code", "value", "HSI002", "reporting", true),
+                Map.of("label", "DHIS2 ID", "value", "Qw8LmZa21Ks", "reporting", false)));
+        edit.put("lastupdated", token);
+        return edit;
+    }
+
+    private long token(String id) throws Exception {
+        return json(mockMvc.perform(get("/rest/locations/organizations/" + id)).andReturn()).get("lastupdated")
+                .asLong();
+    }
+
+    private String stored(String column, String id) {
+        return jdbc.queryForObject("SELECT " + column + " FROM clinlims.organization WHERE id = ?::numeric",
+                String.class, id);
+    }
+
+    /**
+     * OGC-1506 FR-B1: a facility's Result delivery addresses are saved apart from
+     * its general email, an address typed twice is kept once, a save that leaves
+     * them out keeps them, an empty list and a blank number clear them, and each
+     * change is in the record's history.
+     */
+    @Test
+    public void facility_keepsItsReportAddressesApartFromItsEmail_onceEach_untilASaveClearsThem() throws Exception {
+        Map<String, Object> edit = hsiEdit(token("4"));
+        edit.put("email", "front.desk@hsi.example.org");
+        edit.put("reportEmails", java.util.Arrays.asList("Results@hsi.example.org", " results@HSI.example.org ",
+                "lab.head@hsi.example.org", "", null));
+        edit.put("reportPhone", "+256 700 000 111");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.detail.reportEmails.length()").value(2))
+                .andExpect(jsonPath("$.detail.reportEmails[0]").value("Results@hsi.example.org"))
+                .andExpect(jsonPath("$.detail.reportEmails[1]").value("lab.head@hsi.example.org"))
+                .andExpect(jsonPath("$.detail.reportPhone").value("+256 700 000 111"));
+        assertEquals("Results@hsi.example.org;lab.head@hsi.example.org", stored("report_email", "4"));
+        assertEquals("+256 700 000 111", stored("report_phone", "4"));
+        assertEquals("front.desk@hsi.example.org", stored("email", "4"));
+
+        Map<String, Object> other = hsiEdit(token("4"));
+        other.put("email", "front.desk@hsi.example.org");
+        other.put("contactName", "Ruth Kila");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(other))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.detail.reportEmails.length()").value(2));
+        assertEquals("Results@hsi.example.org;lab.head@hsi.example.org", stored("report_email", "4"));
+        assertEquals("+256 700 000 111", stored("report_phone", "4"));
+
+        MvcResult history = mockMvc.perform(get("/rest/locations/organizations/4/history")).andExpect(status().isOk())
+                .andReturn();
+        String addressChange = null;
+        String numberChange = null;
+        for (JsonNode entry : json(history)) {
+            for (JsonNode change : entry.get("changes")) {
+                if ("reportEmails".equals(change.get("field").asText())) {
+                    addressChange = change.get("newValue").asText();
+                }
+                if ("reportPhone".equals(change.get("field").asText())) {
+                    numberChange = change.get("newValue").asText();
+                }
+            }
+        }
+        assertEquals("Results@hsi.example.org; lab.head@hsi.example.org", addressChange);
+        assertEquals("+256 700 000 111", numberChange);
+
+        Map<String, Object> clear = hsiEdit(token("4"));
+        clear.put("email", "front.desk@hsi.example.org");
+        clear.put("reportEmails", List.of());
+        clear.put("reportPhone", " ");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(clear))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.detail.reportEmails.length()").value(0));
+        assertEquals(null, stored("report_email", "4"));
+        assertEquals(null, stored("report_phone", "4"));
+        assertEquals("front.desk@hsi.example.org", stored("email", "4"));
+    }
+
+    /**
+     * OGC-1506 FR-B1: a report address that is not an email, or one holding a
+     * second address, and a report number with letters are refused, naming the
+     * address, and nothing is stored.
+     */
+    @Test
+    public void facility_refusesAReportAddressOrNumberThatCannotBeReached() throws Exception {
+        Map<String, Object> edit = hsiEdit(token("4"));
+        edit.put("reportEmails", List.of("results@hsi.example.org", "not-an-address"));
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportEmails").value("not-an-address is not a valid email address"));
+
+        edit.put("reportEmails", List.of("a@hsi.example.org;b@hsi.example.org"));
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportEmails")
+                        .value("a@hsi.example.org;b@hsi.example.org is not a valid email address"));
+
+        edit.put("reportEmails", List.of("results@hsi.example.org"));
+        edit.put("reportPhone", "call the lab");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportPhone")
+                        .value("Enter a phone number: digits, with an optional leading +"));
+
+        edit.put("reportPhone", "+256 700 333 444 5555");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportPhone")
+                        .value("Report SMS or WhatsApp number can be at most 20 characters"));
+        assertEquals(null, stored("report_email", "4"));
+        assertEquals(null, stored("report_phone", "4"));
+
+        edit.put("reportPhone", "+256 700 333 444 555");
+        mockMvc.perform(put("/rest/locations/organizations/4").contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(edit))).andExpect(status().isOk());
+        assertEquals("+256 700 333 444 555", stored("report_phone", "4"));
+    }
+
+    /**
+     * OGC-1506 FR-B1: a ward keeps report addresses of its own, shown in its
+     * facility's ward list, kept by a save that leaves them out and checked like
+     * the facility's.
+     */
+    @Test
+    public void ward_keepsReportAddressesOfItsOwn() throws Exception {
+        Map<String, Object> ward = Map.of("name", "Maternity Ward", "code", "HSI-MAT", "serviceType", "Maternity",
+                "reportEmails", List.of("maternity@hsi.example.org", "MATERNITY@hsi.example.org"));
+        MvcResult created = mockMvc
+                .perform(post("/rest/locations/organizations/4/wards").contentType(MediaType.APPLICATION_JSON)
+                        .content(JSON.writeValueAsString(ward)))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.reportEmails.length()").value(1))
+                .andExpect(jsonPath("$.reportEmails[0]").value("maternity@hsi.example.org")).andReturn();
+        String wardId = json(created).get("id").asText();
+        assertEquals("maternity@hsi.example.org", stored("report_email", wardId));
+
+        mockMvc.perform(put("/rest/locations/organizations/4/wards/" + wardId).contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of("name", "Maternity Ward B", "serviceType", "Maternity"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reportEmails[0]").value("maternity@hsi.example.org"));
+        MvcResult detail = mockMvc.perform(get("/rest/locations/organizations/4")).andExpect(status().isOk())
+                .andReturn();
+        boolean listed = false;
+        for (JsonNode row : json(detail).get("wards")) {
+            if (wardId.equals(row.get("id").asText())) {
+                assertEquals("maternity@hsi.example.org", row.get("reportEmails").get(0).asText());
+                listed = true;
+            }
+        }
+        assertTrue("the ward is in its facility's list", listed);
+
+        mockMvc.perform(put("/rest/locations/organizations/4/wards/" + wardId).contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(Map.of("name", "Maternity Ward B", "serviceType", "Maternity",
+                        "reportEmails", List.of("ward")))))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.fieldErrors.reportEmails").value("ward is not a valid email address"));
+        assertEquals("maternity@hsi.example.org", stored("report_email", wardId));
+
+        mockMvc.perform(put("/rest/locations/organizations/4/wards/" + wardId).contentType(MediaType.APPLICATION_JSON)
+                .content(JSON.writeValueAsString(
+                        Map.of("name", "Maternity Ward B", "serviceType", "Maternity", "reportEmails", List.of()))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reportEmails.length()").value(0));
+        assertEquals(null, stored("report_email", wardId));
     }
 }

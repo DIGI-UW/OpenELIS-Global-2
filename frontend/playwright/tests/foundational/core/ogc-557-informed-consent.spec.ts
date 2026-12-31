@@ -4,6 +4,7 @@ import {
   UI_TIMEOUT,
   LONG_TIMEOUT,
 } from "../../../helpers/timeouts";
+import { serverOrderDates } from "../../../helpers/seed-tat-data";
 
 /**
  * OGC-557 — Informed consent capture
@@ -16,7 +17,7 @@ import {
  *
  * UI behavior of the consent component (Accordion render, Tag visibility,
  * checkbox toggle reveals reference field) is covered by:
- *   - Component-level visual verification on /SamplePatientEntry below
+ *   - The Prepare Samples check below, which shows a saved consent
  *   - Backend unit test SampleOrderItemValidationTest (already shipped) for
  *     the @Pattern + @Size annotations driving these messages
  *
@@ -35,6 +36,19 @@ interface PostResult {
   parsed?: Record<string, unknown>;
 }
 
+/**
+ * Today, a date a year on and the time now, in the server's own zone and date
+ * format. The open configuration endpoint has no DEFAULT_DATE_LOCALE, so
+ * reading the day/month order from it always fell back to day-first, and a
+ * month-first site refused every order.
+ */
+async function serverDates(page: Page) {
+  const response = await page.request.get(
+    `${API_PREFIX}/rest/open-configuration-properties`,
+  );
+  return serverOrderDates(await response.json());
+}
+
 /** Build a SamplePatientEntry form payload with optional consent fields. */
 async function buildOrderForm(
   page: Page,
@@ -45,30 +59,7 @@ async function buildOrderForm(
     consentRecordedBy?: string;
   },
 ): Promise<Record<string, unknown>> {
-  // Match the locale-aware date format the seed-tat-data.ts helper uses.
-  const dateFormatRes = await page.request.get(
-    `${API_PREFIX}/rest/open-configuration-properties`,
-  );
-  const configProps = await dateFormatRes.json();
-  const dateLocale = configProps?.DEFAULT_DATE_LOCALE || "fr-FR";
-  const useMDY = dateLocale.startsWith("en");
-  // UTC-based so the test is deterministic regardless of the runner's local
-  // timezone. Server defaults to UTC (see docker-compose TZ); aligning the
-  // client here prevents "today/yesterday" flips near midnight.
-  const now = new Date();
-  const dd = String(now.getUTCDate()).padStart(2, "0");
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = now.getUTCFullYear();
-  const today = useMDY ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
-  const time = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
-  // nextVisitDate must be strictly after today (@ValidDate(FUTURE) on the form).
-  // Parity with `seed-tat-data.ts` createSampleOrder — using today yields HTTP 400.
-  // UTC-based for the same midnight-drift reason as today/time above.
-  const tomorrowDate = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-  const tdd = String(tomorrowDate.getUTCDate()).padStart(2, "0");
-  const tmm = String(tomorrowDate.getUTCMonth() + 1).padStart(2, "0");
-  const tyyyy = tomorrowDate.getUTCFullYear();
-  const tomorrow = useMDY ? `${tmm}/${tdd}/${tyyyy}` : `${tdd}/${tmm}/${tyyyy}`;
+  const { today, nextVisit, time } = await serverDates(page);
   const uniqueId = String(Date.now());
 
   // Generate accession number via the same endpoint the React UI uses.
@@ -129,7 +120,7 @@ async function buildOrderForm(
       requestDate: today,
       receivedDateForDisplay: today,
       receivedTime: time,
-      nextVisitDate: tomorrow,
+      nextVisitDate: nextVisit,
       requesterSampleID: "",
       referringPatientNumber: "",
       referringSiteId: "9000100",
@@ -196,8 +187,9 @@ async function postOrder(
     consentRecordedBy?: string;
   },
 ): Promise<PostResult> {
-  // Navigate so the browser context has a CSRF token + JSESSIONID for SamplePatientEntry.
-  await page.goto("/SamplePatientEntry", {
+  // Open the app so the browser context has a CSRF token + JSESSIONID. The
+  // home page, not an order form: an order form generates a lab number.
+  await page.goto("/", {
     waitUntil: "domcontentloaded",
     timeout: 15_000,
   });
@@ -354,18 +346,7 @@ test.describe("OGC-557 — informed consent (API-driven)", () => {
   test("OGC-558: order persists with both consentRecordedAt and consentRecordedBy", async ({
     page,
   }) => {
-    // Build today's date in the locale-aware format the picker emits.
-    const dateFormatRes = await page.request.get(
-      `${API_PREFIX}/rest/open-configuration-properties`,
-    );
-    const configProps = await dateFormatRes.json();
-    const dateLocale = configProps?.DEFAULT_DATE_LOCALE || "fr-FR";
-    const useMDY = dateLocale.startsWith("en");
-    const now = new Date();
-    const dd = String(now.getUTCDate()).padStart(2, "0");
-    const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-    const yyyy = now.getUTCFullYear();
-    const today = useMDY ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
+    const { today } = await serverDates(page);
 
     const result = await postOrder(page, {
       consentGiven: true,
@@ -391,95 +372,61 @@ test.describe("OGC-557 — informed consent (API-driven)", () => {
   test("OGC-558: future consentRecordedAt is rejected by @ValidDate(PAST)", async ({
     page,
   }) => {
-    // Build a date 10 days in the future, in locale-aware format.
-    const dateFormatRes = await page.request.get(
-      `${API_PREFIX}/rest/open-configuration-properties`,
-    );
-    const configProps = await dateFormatRes.json();
-    const dateLocale = configProps?.DEFAULT_DATE_LOCALE || "fr-FR";
-    const useMDY = dateLocale.startsWith("en");
-    const future = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-    const dd = String(future.getUTCDate()).padStart(2, "0");
-    const mm = String(future.getUTCMonth() + 1).padStart(2, "0");
-    const yyyy = future.getUTCFullYear();
-    const futureStr = useMDY ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
+    const { nextVisit: futureStr } = await serverDates(page);
 
     const result = await postOrder(page, {
       consentGiven: true,
       consentRecordedAt: futureStr,
       consentRecordedBy: "Dr. Test Smith",
     });
-    // Either 4xx from BindingResult, or 200 with an error signal in the body —
-    // both prove the future date was not silently accepted.
-    if (result.ok) {
-      const bodyJson = JSON.stringify(result.parsed || {}).toLowerCase();
-      expect(
-        bodyJson.includes("invalid") ||
-          bodyJson.includes("error") ||
-          bodyJson.includes("date"),
-      ).toBe(true);
-    } else {
-      expect(result.status).toBeGreaterThanOrEqual(400);
-      expect(result.status).toBeLessThan(500);
-    }
+    const refusedFields = (
+      (result.parsed?.fieldErrors as { field?: string }[] | undefined) ?? []
+    ).map((error) => error.field);
+    expect(
+      refusedFields,
+      formatErr("OGC-558 future consent date", result),
+    ).toContain("sampleOrderItems.consentRecordedAt");
   });
 });
 
-// ─── UI smoke test ──────────────────────────────────────────────────────────
+// ─── UI check ───────────────────────────────────────────────────────────────
 
-test.describe("OGC-557 — UI smoke", () => {
-  test("SamplePatientEntry page loads and consent component imports resolve", async ({
+test.describe("OGC-557: UI", () => {
+  test("Prepare Samples shows the consent saved with the order", async ({
     page,
   }) => {
-    // Smoke test: just verify the page loads without errors. Catches regressions
-    // where renamed imports or dropped components break the bundle.
     const errors: string[] = [];
     page.on("pageerror", (err) => errors.push(err.message));
-
-    await page.goto("/SamplePatientEntry", {
-      waitUntil: "domcontentloaded",
-      timeout: 15_000,
+    const result = await postOrder(page, {
+      consentGiven: true,
+      consentFormReference: "CF-2026-00557",
     });
+    expect(result.ok, formatErr("UI", result)).toBe(true);
+    const labNo = (result.parsed as { sampleOrderItems?: { labNo?: string } })
+      ?.sampleOrderItems?.labNo;
+    expect(labNo, "saved lab number").toBeTruthy();
 
-    // Wait for the patient search tab — proves React rendered the page.
-    await expect(
-      page.locator('[data-cy="searchPatientTabButton"]'),
-    ).toBeVisible({ timeout: LONG_TIMEOUT });
-
-    // No JS errors during render
+    await page.goto(
+      `/order/clinical/collect?labNumber=${encodeURIComponent(labNo!)}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const consent = page.locator("#consent-section");
+    await expect(consent).toContainText(/Informed Consent/i, {
+      timeout: LONG_TIMEOUT,
+    });
+    await expect(consent.locator("#consentGiven")).toBeChecked({
+      timeout: UI_TIMEOUT,
+    });
+    await expect(consent.locator("#consentFormReference")).toHaveValue(
+      "CF-2026-00557",
+    );
     expect(
       errors,
-      `Page errors during SamplePatientEntry load:\n${errors.join("\n")}`,
+      `Page errors on Prepare Samples:\n${errors.join("\n")}`,
     ).toHaveLength(0);
-  });
-
-  test("OrderCollect route renders ConsentAccordionSection if reachable", async ({
-    page,
-  }) => {
-    // The newer order-workflow may not be reachable from the main menu in all
-    // deployments. Skip gracefully if so. When reachable, assert the Accordion
-    // renders.
-    const response = await page.goto("/order/collect", {
-      waitUntil: "domcontentloaded",
-    });
-    if (!response || response.status() >= 400) {
-      test.skip(true, "OrderCollect route unavailable in this deployment");
-      return;
-    }
-
-    const accordionTitle = page.getByText(/informed consent/i).first();
-    if ((await accordionTitle.count()) === 0) {
-      test.skip(
-        true,
-        "ConsentAccordionSection not rendered without an active order context",
-      );
-      return;
-    }
-    await expect(accordionTitle).toBeVisible({ timeout: UI_TIMEOUT });
   });
 });
 
 // Reference unused timeout symbols to keep the import surface small but
 // available for follow-up specs.
 void SHORT_TIMEOUT;
-void UI_TIMEOUT;

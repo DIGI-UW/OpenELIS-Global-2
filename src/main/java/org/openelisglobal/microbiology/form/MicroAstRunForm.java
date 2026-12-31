@@ -23,6 +23,8 @@ public class MicroAstRunForm {
     public String method;
     public String technique;
     public String clinicalContext;
+    public String performingLabId;
+    public String referenceLabNumber;
     public String measurementType;
     public boolean reportable;
     public String status;
@@ -52,4 +54,5 @@ public class MicroAstRunForm {
     public boolean intrinsicContradiction;
     public List<MicroAstRunAntibioticForm> orderedAntibiotics = new ArrayList<>();
     public List<MicroAstReadingForm> readings = new ArrayList<>();
+    public List<MicroAstReadingForm> history = new ArrayList<>();
 }

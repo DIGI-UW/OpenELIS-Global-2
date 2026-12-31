@@ -13,6 +13,7 @@ import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,10 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
  * retrieving merge details, validating merge requests, and executing patient
  * merges.
  *
- * Security: All endpoints require ROLE_RECEPTION enforced programmatically.
+ * Security: All endpoints require ROLE_RECEPTION enforced via
+ * {@code @PreAuthorize} and checked programmatically against the session user.
  */
 @RestController
 @RequestMapping("/rest/patient/merge")
+@PreAuthorize("hasRole('RECEPTION')")
 public class PatientMergeRestController extends BaseRestController {
 
     @Autowired
@@ -103,7 +106,9 @@ public class PatientMergeRestController extends BaseRestController {
     }
 
     /**
-     * POST /api/patient/merge/execute Executes a patient merge operation.
+     * POST /api/patient/merge/execute Executes a patient merge operation. A merge
+     * refused because of the patients' FHIR resources answers 409 with the reason,
+     * so it is not reported as a missing patient.
      *
      * @param mergeRequest The merge request containing patient IDs and merge
      *                     parameters.
@@ -140,6 +145,9 @@ public class PatientMergeRestController extends BaseRestController {
         // Handle failure cases
         if (!result.isSuccess()) {
             String message = result.getMessage() != null ? result.getMessage().toLowerCase() : "";
+            if (message.contains("fhir")) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(result);
+            }
             if (message.contains("not found")) {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(result);
             }

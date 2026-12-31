@@ -17,10 +17,12 @@ import org.openelisglobal.sample.service.SampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/rest")
+@PreAuthorize("hasAnyRole('RECEPTION', 'ADMIN')")
 public class OrderProgramsDashboardController extends BaseRestController {
 
     @Autowired
@@ -50,9 +52,7 @@ public class OrderProgramsDashboardController extends BaseRestController {
         if (requestedPage == null || requestedPage.isBlank()) {
 
             List<ProgramSample> samples = programSampleLabUnitScope.visible(getSysUserId(request),
-                    (filter != null && !filter.isEmpty())
-                            ? programSampleService.getProgramSamplesByAccessionNumberOrProgramName(filter)
-                            : programSampleService.getAll());
+                    programSampleService.getOrderProgramEntries(filter));
 
             orderPrograms = samples.stream().map(this::convertToOrderPrograms).toList();
 

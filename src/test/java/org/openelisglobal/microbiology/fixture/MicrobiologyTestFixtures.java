@@ -145,6 +145,34 @@ public class MicrobiologyTestFixtures {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService fixtureOrganizations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationTypeService fixtureOrganizationTypes;
+
+    public org.openelisglobal.organization.valueholder.Organization createReferralLab(String name) {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName(name + " " + UUID.randomUUID().toString().substring(0, 8));
+        lab.setIsActive("Y");
+        lab.setMlsSentinelLabFlag("N");
+        lab.setSysUserId(defaultUserId());
+        fixtureOrganizations.insert(lab);
+        fixtureOrganizations.linkOrganizationAndType(lab, referralLabType().getId());
+        return lab;
+    }
+
+    private org.openelisglobal.organization.valueholder.OrganizationType referralLabType() {
+        var type = fixtureOrganizationTypes.getOrganizationTypeByName("referralLab");
+        if (type == null) {
+            type = new org.openelisglobal.organization.valueholder.OrganizationType();
+            type.setName("referralLab");
+            type.setDescription("Referral laboratory");
+            type.setSysUserId(defaultUserId());
+            fixtureOrganizationTypes.insert(type);
+        }
+        return type;
+    }
+
     public String defaultUserId() {
         return systemUserService.getAllSystemUsers().stream().filter(user -> "Y".equalsIgnoreCase(user.getIsActive()))
                 .sorted(Comparator.comparing(SystemUser::getId)).findFirst()
@@ -216,7 +244,7 @@ public class MicrobiologyTestFixtures {
         Method method = new Method();
         method.setMethodName("Micro " + suffix);
         method.setDescription("Service-created microbiology integration test method");
-        method.setCode("MCR" + suffix);
+        method.setCode("MCR" + suffix.toUpperCase());
         method.setIsActive(IActionConstants.YES);
         method.setSysUserId(defaultUserId());
         return methodService.insert(method);

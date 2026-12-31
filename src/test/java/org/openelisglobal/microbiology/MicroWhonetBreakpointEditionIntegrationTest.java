@@ -68,6 +68,8 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
     @Autowired
     private MicroBreakpointAdminService breakpointAdmin;
     @Autowired
+    private org.openelisglobal.microbiology.service.MicroAstResponseService responses;
+    @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
     private SiteInformationService settings;
@@ -304,6 +306,56 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
     }
 
     @Test
+    public void aReadingInTheDoseDependentRangeIsSusceptibleDoseDependent() throws Exception {
+        organismTable.processConfiguration(stream("WHONET_ORG_CODE\tORGANISM\tTAXONOMIC_STATUS\tFAMILY_CODE\n"
+                + "eco\tEscherichia coli\tC\tEBC\nefm\tEnterococcus faecium\tC\t\ncgl\tCandida glabrata\tC\t\n"),
+                "Organisms.txt");
+        antibioticTable
+                .processConfiguration(
+                        stream("WHONET_ABX_CODE\tANTIBIOTIC\nFEP\tCefepime\n"
+                                + "TZP\tPiperacillin/Tazobactam\nDAP\tDaptomycin\nFLU\tFluconazole\n"),
+                        "Antibiotics.txt");
+        load(fileText() + String.join("\n",
+                "CLSI\t2026\tMIC\t\tEBC\tFAMILY_CODE\tHuman\tHuman\t\tTable 2A-1\t\tFEP\tFEP_NM\t16\t\t4-8\t2\t\t\t\t\t",
+                "CLSI\t2026\tDISK\t30µg\tEBC\tFAMILY_CODE\tHuman\tHuman\t\tTable 2A-1\t\tFEP\tFEP_ND30\t18\t\t19-24\t25\t\t\t\t\t",
+                "CLSI\t2026\tMIC\t\tEBC\tFAMILY_CODE\tHuman\tHuman\t\tTable 2A-1\t\tTZP\tTZP_NM\t32\t\t16\t8\t\t\t\t\t",
+                "CLSI\t2026\tMIC\t\tefm\tWHONET_ORG_CODE\tHuman\tHuman\t\tTable 2D\t5\tDAP\tDAP_NM\t8\t\t<=4\t0.0001\t\t\t\t\t",
+                "CLSI\t2026\tMIC\t\tcgl\tWHONET_ORG_CODE\tHuman\tHuman\t\tM27 Table 1\t\tFLU\tFLU_NM\t64\t\t<=32\t0.0001\t\t\t\t\t",
+                "CLSI\t2026\tDISK\t25µg\tcgl\tWHONET_ORG_CODE\tHuman\tHuman\t\tTable 1\t\tFLU\tFLU_ND25\t14\t\t15-79\t80\t\t\t\t\t")
+                + "\n", PACKAGE_FILE);
+
+        assertReadings("eco", "FEP", MicroAstMethod.MIC, null, "2", "4", "8", "16");
+        assertReadings("eco", "FEP", MicroAstMethod.ZONE, "30 mcg", "25", "24", "19", "18");
+        assertReadings("eco", "TZP", MicroAstMethod.MIC, null, "8", "12", "16", "32");
+        assertReadings("efm", "DAP", MicroAstMethod.MIC, null, null, "0.5", "4", "8");
+        assertReadings("cgl", "FLU", MicroAstMethod.MIC, null, null, "1", "32", "64");
+        assertReadings("cgl", "FLU", MicroAstMethod.ZONE, "25 mcg", "80", "79", "15", "14");
+    }
+
+    private void assertReadings(String organism, String antibiotic, MicroAstMethod method, String disk,
+            String susceptible, String firstDoseDependent, String lastDoseDependent, String resistant) {
+        MicroBreakpointRule rule = breakpoints.findWhonetBreakpointRule(edition("CLSI", "2026-2026.4").getId(),
+                organisms.findByWhonetCodeIgnoreCase(organism).orElseThrow().getId(),
+                antibiotics.findByWhonetCodeIgnoreCase(antibiotic).orElseThrow().getId(), method.name(), disk, null,
+                null);
+        String label = antibiotic + " " + method + " ";
+        if (susceptible != null) {
+            assertEquals(label + susceptible, MicroAstInterpretation.SUSCEPTIBLE,
+                    interpreter.interpret(rule, method, value(susceptible), "CLSI"));
+        }
+        for (String reading : List.of(firstDoseDependent, lastDoseDependent)) {
+            assertEquals(label + reading, MicroAstInterpretation.SUSCEPTIBLE_DOSE_DEPENDENT,
+                    interpreter.interpret(rule, method, value(reading), "CLSI"));
+        }
+        assertEquals(label + resistant, MicroAstInterpretation.RESISTANT,
+                interpreter.interpret(rule, method, value(resistant), "CLSI"));
+    }
+
+    private static ByteArrayInputStream stream(String text) {
+        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
     public void aReadingIsInterpretedAgainstTheEdition() throws Exception {
         load(fileText(), PACKAGE_FILE);
         String klebsiella = organisms.findByWhonetCodeIgnoreCase("kpn").orElseThrow().getId();
@@ -332,6 +384,29 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
     }
 
     @Test
+    public void aRuleWithOnlyASusceptibleValueGivesSusceptibleOnThatSideAndNoBreakpointBeyondIt() throws Exception {
+        load(susceptibleOnly(), PACKAGE_FILE);
+        String clsi = edition("CLSI", "2026-2026.4").getId();
+        String klebsiella = organisms.findByWhonetCodeIgnoreCase("kpn").orElseThrow().getId();
+        String amikacin = antibiotics.findByWhonetCodeIgnoreCase("AMK").orElseThrow().getId();
+
+        MicroBreakpointRule mic = breakpoints.findWhonetBreakpointRule(clsi, klebsiella, amikacin, "MIC", null, null,
+                null);
+        assertNull(mic.getResistantValue());
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE,
+                interpreter.interpret(mic, MicroAstMethod.MIC, value("3"), "CLSI"));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(mic, MicroAstMethod.MIC, value("5"), "CLSI"));
+
+        MicroBreakpointRule zone = breakpoints.findWhonetBreakpointRule(clsi, klebsiella, amikacin, "ZONE", "30 mcg",
+                null, null);
+        assertNull(zone.getResistantValue());
+        assertEquals(MicroAstInterpretation.SUSCEPTIBLE, interpreter.interpret(zone, MicroAstMethod.ZONE, value("20")));
+        assertEquals(MicroAstInterpretation.NO_BREAKPOINT,
+                interpreter.interpret(zone, MicroAstMethod.ZONE, value("19")));
+    }
+
+    @Test
     public void aUrineSpecimenTakesTheUrinaryBreakpointAndOthersNeverDo() throws Exception {
         load(fileText(), PACKAGE_FILE);
         String eucast = edition("EUCAST", "2026-2026.4").getId();
@@ -347,6 +422,18 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
                 "MIC", null, "ur", null);
         assertEquals("Oral, Uncomplicated urinary tract infection", urinary.getSiteOfInfection());
         assertEquals(0, new BigDecimal("32").compareTo(urinary.getSusceptibleValue()));
+    }
+
+    @Test
+    public void aReadingSaysWhichIndicationItsBreakpointIsFor() throws Exception {
+        load(fileText(), PACKAGE_FILE);
+        var reading = new org.openelisglobal.microbiology.valueholder.MicroAstReading();
+
+        reading.setBreakpointRuleId(rule("EUCAST", "2026-2026.4", "AMC", "MIC", "Intravenous").getId());
+        assertEquals("Intravenous", responses.toReadingForm(reading).breakpointSiteOfInfection);
+
+        reading.setBreakpointRuleId(rule("CLSI", "2026-2026.4", "AMK", "MIC", null).getId());
+        assertNull(responses.toReadingForm(reading).breakpointSiteOfInfection);
     }
 
     @Test
@@ -440,6 +527,14 @@ public class MicroWhonetBreakpointEditionIntegrationTest extends BaseWebContextS
         String text = fileText();
         assertTrue(text.contains(row + "4\t"));
         return text.replace(row + "4\t", row + "2\t");
+    }
+
+    private String susceptibleOnly() throws Exception {
+        String mic = "\tAMK\tAMK_NM\t16\t8\t\t4\t", disk = "\tAMK\tAMK_ND30\t16\t17-19\t\t20\t";
+        String text = fileText();
+        assertTrue(text.contains("Table 2A-1\t" + mic) && text.contains("Table 2A-1\t" + disk));
+        return text.replace("Table 2A-1\t" + mic, "Table 2A-1\t\tAMK\tAMK_NM\t\t\t\t4\t").replace("Table 2A-1\t" + disk,
+                "Table 2A-1\t\tAMK\tAMK_ND30\t\t-\t\t20\t");
     }
 
     private static BigDecimal value(String text) {

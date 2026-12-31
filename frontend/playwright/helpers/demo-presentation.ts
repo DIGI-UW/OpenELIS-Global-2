@@ -4,6 +4,7 @@ import { Locator, Page, TestInfo } from "@playwright/test";
 import {
   showCaption,
   showHighlight,
+  showPointer,
   showSceneLabel,
   showStepCard,
   showTitleCard,
@@ -42,7 +43,9 @@ export type DemoPresentation = {
   caption: (text: string | null) => Promise<void>;
   /** Draws the eye to the element that shows the outcome. */
   highlight: (locator: Locator, durationMs?: number) => Promise<void>;
-  /** Closes a story on the outcome its assertions just read back. */
+  /** Moves the pointer to the control the story uses next, so the viewer sees it coming. */
+  point: (locator: Locator) => Promise<void>;
+  /** Closes a story on the outcome its assertions just read back; the card stays up to the end. */
   verified: (title: string, subtitle?: string) => Promise<void>;
   pause: (ms: number) => Promise<void>;
   evidence: (
@@ -100,6 +103,7 @@ export function createDemoPresentation(
     },
     highlight: (locator, durationMs = 2500) =>
       showHighlight(locator, durationMs, testInfo),
+    point: (locator) => showPointer(locator, testInfo),
     verified: async (title, subtitle) => {
       if (!isVideo) return;
       caption = null;
@@ -107,6 +111,7 @@ export function createDemoPresentation(
       await showTitleCard(page, title, subtitle, 4500, testInfo, {
         eyebrow: "Verified",
         accent: "#24a148",
+        hold: true,
       });
     },
     pause: (ms) => videoPause(page, ms, testInfo),

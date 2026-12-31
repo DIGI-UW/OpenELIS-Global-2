@@ -20,7 +20,10 @@ const detail = {
   gender: "F",
   birthDate: "2000-01-01",
   culturePurpose: "ROUTINE_MONITORING",
-  purposeOptions: ["ROUTINE_MONITORING", "OUTBREAK_INVESTIGATION"],
+  purposes: [
+    { code: "ROUTINE_MONITORING" },
+    { code: "OUTBREAK_INVESTIGATION" },
+  ],
   replicateCount: 2,
   orderCaseCount: 3,
   canWrite: true,
@@ -106,4 +109,20 @@ test("a writable case with no purpose can set purpose and program", async () => 
       replicateCount: 2,
     }),
   );
+});
+
+test("environmental header names the order's requester, organisation and phone", async () => {
+  mount({
+    getCase: vi.fn().mockResolvedValue({
+      ...detail,
+      requesterName: "Qaenv Requester",
+      requesterOrganization: "Gerehu General Hospital",
+      requesterPhone: "555-0100",
+    }),
+  });
+  expect(
+    await screen.findByText(
+      "Requester: Qaenv Requester · Gerehu General Hospital · 555-0100",
+    ),
+  ).toBeTruthy();
 });

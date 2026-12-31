@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.sql.Timestamp;
 import java.util.List;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
+import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionDAO;
 import org.openelisglobal.microbiology.dao.MicroReportVersionSourceDAO;
 import org.openelisglobal.microbiology.form.MicroReportVersionForm;
@@ -24,11 +25,13 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
     private final MicroCaseAnalysisDAO caseAnalysisDAO;
     private final MicroReportProjectionService reportProjectionService;
     private final MicroReportVersionSourceDAO reportVersionSourceDAO;
+    private final MicroCaseDAO caseDAO;
 
     public MicroReportVersionServiceImpl(MicroReportVersionDAO reportVersionDAO, MicroCaseAnalysisDAO caseAnalysisDAO,
             MicroReportProjectionService reportProjectionService, MicroReportVersionSourceDAO reportVersionSourceDAO,
-            MicroPatientReportService patientReports) {
+            MicroPatientReportService patientReports, MicroCaseDAO caseDAO) {
         this.patientReports = patientReports;
+        this.caseDAO = caseDAO;
         this.reportVersionDAO = reportVersionDAO;
         this.caseAnalysisDAO = caseAnalysisDAO;
         this.reportProjectionService = reportProjectionService;
@@ -68,6 +71,8 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
         var existing = reportVersionDAO.getLatestByCaseId(caseId);
         if (existing != null && !MicroReportVersionType.PRELIMINARY.name().equals(existing.getReleaseType()))
             throw new MicroCaseLockedException("FINAL_CASE_LOCKED");
+        if (existing != null && existing.getContent().equals(projection.getContent()))
+            throw new MicroAstConflictException("PARTIAL_REPORT_UNCHANGED");
         return append(caseId, null, existing == null ? 1 : existing.getVersionNumber() + 1,
                 MicroReportVersionType.PRELIMINARY, projection, MicroCaseServiceImpl.now(), performedBy, null);
     }
@@ -82,6 +87,13 @@ public class MicroReportVersionServiceImpl implements MicroReportVersionService 
         }
         return append(amendment.getCaseId(), amendment.getId(), previous.getVersionNumber() + 1,
                 MicroReportVersionType.AMENDED, projection, MicroCaseServiceImpl.now(), performedBy, previous.getId());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Timestamp lastAmendedReleaseForOrder(String sampleId) {
+        return MicroReportVersionService.lastAmendedRelease(caseDAO.getByOrder(sampleId).stream()
+                .flatMap(microCase -> reportVersionDAO.getByCaseId(microCase.getId()).stream()).toList());
     }
 
     @Override

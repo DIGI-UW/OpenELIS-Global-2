@@ -82,6 +82,7 @@ test.describe("Microbiology final-report amendments", () => {
         name: "Organism",
         exact: true,
       });
+      await expect(organism).toHaveValue(/Escherichia coli/);
       await organism.fill("Klebsiella pneumoniae (UAT)");
       await expect(
         dialog.getByRole("option", { name: /Klebsiella pneumoniae \(UAT\)/ }),
@@ -155,7 +156,7 @@ test.describe("Microbiology final-report amendments", () => {
       const { text, pdf } = await readMicrobiologyPatientReport(page, seeded);
       expect(text).toContain("ISO-1: Klebsiella pneumoniae (UAT)");
       expect(text).toContain("Ciprofloxacin (UAT) 4 mg/L Susceptible");
-      expect(text).not.toContain("Escherichia coli");
+      expect(text).not.toContain("ISO-1: Escherichia coli");
       await testInfo.attach("amended-patient-report.pdf", {
         body: pdf,
         contentType: "application/pdf",

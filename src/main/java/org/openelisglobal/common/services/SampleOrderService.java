@@ -43,6 +43,9 @@ import org.openelisglobal.provider.valueholder.Provider;
 import org.openelisglobal.questionnaire.service.QuestionnaireStorageService;
 import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.sample.bean.SampleOrderItem;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.samplehuman.service.SampleHumanService;
@@ -210,9 +213,10 @@ public class SampleOrderService {
             sampleOrder.setReferringSiteCode(requesterService.getReferringSiteCode());
             sampleOrder.setReferringSiteName(requesterService.getReferringSiteName());
             if (requesterService.getOrganization() != null) {
-                sampleOrder.setReferringSitePhone(requesterService.getOrganization().getPhone());
-                sampleOrder.setReferringSiteFax(requesterService.getOrganization().getFax());
-                sampleOrder.setReferringSiteEmail(requesterService.getOrganization().getEmail());
+                Organization site = requesterService.getOrganization();
+                sampleOrder.setReferringSitePhone(requesterService.getSitePhoneForOrder(site));
+                sampleOrder.setReferringSiteFax(requesterService.getSiteFaxForOrder(site));
+                sampleOrder.setReferringSiteEmail(requesterService.getSiteEmailForOrder(site));
             }
 
             // Env/Vector Requestor contact — independent of Provider above
@@ -231,11 +235,29 @@ public class SampleOrderService {
             sampleOrder.setConsentRecordedBy(sample.getConsentRecordedBy());
             sampleOrder.setConsentGiven(sample.getConsentGiven());
             sampleOrder.setConsentFormReference(sample.getConsentFormReference());
+            putNoPatientDecision(sampleOrder, sample);
 
             sampleOrder.setReadOnly(readOnly);
         }
 
         return sampleOrder;
+    }
+
+    /**
+     * The no-patient decision recorded with the order: whether it was taken without
+     * a patient, why (EQA, or the reason the user gave), and so whether it is an
+     * EQA panel. Modify Order reads it to say the order has no patient and to ask
+     * no referring site of an EQA panel (OGC-1239).
+     */
+    private static void putNoPatientDecision(SampleOrderItem sampleOrder, Sample sample) {
+        SpringContext.getBean(SampleOrderOverrideService.class)
+                .findBySampleIdAndType(Long.valueOf(sample.getId()), OverrideType.NO_PATIENT).ifPresent(decision -> {
+                    sampleOrder.setNoPatientOverride(true);
+                    sampleOrder.setIsEQASample(decision.getReasonCode() == OverrideReasonCode.EQA);
+                    sampleOrder.setNoPatientReasonCode(
+                            decision.getReasonCode() == null ? null : decision.getReasonCode().name());
+                    sampleOrder.setNoPatientReason(decision.getReason());
+                });
     }
 
     public SampleOrderPersistenceArtifacts getPersistenceArtifacts(Sample sample, String currentUserId) {
@@ -551,6 +573,7 @@ public class SampleOrderService {
             artifacts.setDeletableSampleOrganizationRequester(orgRequester);
             return;
         }
+        SampleRequester storedState = orgRequester.storedCopy();
 
         Organization org = null;
         if (GenericValidator.isBlankOrNull(sampleOrder.getReferringSiteId())) {
@@ -576,7 +599,7 @@ public class SampleOrderService {
             } else {
                 org = orgService.getOrganizationById(String.valueOf(sampleOrder.getReferringSiteId()));
                 if (org != null) {
-                    orgRequester.setRequesterId(sampleOrder.getReferringSiteId());
+                    orgRequester.moveTo(sampleOrder.getReferringSiteId());
                     updateExistingOrganizationCode(sampleOrder, currentUserId, artifacts, org);
                 }
             }
@@ -584,6 +607,7 @@ public class SampleOrderService {
         if (org != null) {
             orgRequester.setSysUserId(currentUserId);
             artifacts.setSampleOrganizationRequester(orgRequester);
+            artifacts.setStoredSampleOrganizationRequester(storedState);
         }
     }
 
@@ -628,6 +652,7 @@ public class SampleOrderService {
         private SampleRequester deletableSamplePersonRequester;
         private List<ObservationHistory> observations = new ArrayList<>();
         private SampleRequester sampleOrganizationRequester;
+        private SampleRequester storedSampleOrganizationRequester;
         private SampleRequester samplePersonRequester;
         private SampleRequester sampleOrganizationDepartRequester;
 
@@ -669,6 +694,18 @@ public class SampleOrderService {
 
         public void setSampleOrganizationRequester(SampleRequester sampleRequester) {
             sampleOrganizationRequester = sampleRequester;
+        }
+
+        /**
+         * The order's existing site link as it was stored before this save, for its
+         * audit trail; null when the save links a site for the first time.
+         */
+        public SampleRequester getStoredSampleOrganizationRequester() {
+            return storedSampleOrganizationRequester;
+        }
+
+        public void setStoredSampleOrganizationRequester(SampleRequester storedSampleOrganizationRequester) {
+            this.storedSampleOrganizationRequester = storedSampleOrganizationRequester;
         }
 
         public SampleRequester getDeletableSampleOrganizationRequester() {

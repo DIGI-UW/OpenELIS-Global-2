@@ -1,0 +1,2 @@
+name,value,domainName,valueType,description,instructionKey,group,encrypted,createOnly
+labNumberTemplate,{PREFIX}-{YYYY}-{SEQ:5},labNumberManagement,text,Template for the CUSTOM lab number format,,0,false,true

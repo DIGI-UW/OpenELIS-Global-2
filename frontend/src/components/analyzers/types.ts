@@ -31,6 +31,8 @@ export interface AnalyzerConnectionField {
     operator: "EQUALS" | "NOT_EQUALS" | "IN" | "NOT_IN";
     value: unknown;
   };
+  /** Absolute folders the value must lie under, as the Bridge is configured. */
+  allowedRoots?: string[];
   validationErrors: string[];
 }
 
@@ -59,6 +61,8 @@ export interface AnalyzerConnection {
   } | null;
   desiredRuntimeState: string;
   actualRuntimeState: string;
+  /** The saved revision the Bridge is receiving on, when it is receiving. */
+  activeRuntimeRef?: { configRevision: number } | null;
   updatedAt: string;
 }
 
@@ -76,6 +80,7 @@ export interface Analyzer {
   profileId?: string | null;
   profileRevision?: number | null;
   profileFingerprint?: string | null;
+  bridgeId?: string | null;
   bridgeConnectionId?: string | null;
   heldResultCount?: number;
   connected?: boolean;

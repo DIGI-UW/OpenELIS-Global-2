@@ -14,25 +14,43 @@ public class MicroPatientReportForm {
     public List<Note> notes = new ArrayList<>();
     public int validatedResults;
 
-    public record Test(String analysisId, String name, List<Value> values) {
+    public record Test(String analysisId, String name, List<Value> values, String performingLab) {
     }
 
     public record Value(String resultId, String componentId, String component, String value) {
     }
 
-    public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
-            BigDecimal incubationHours) {
+    public record Lab(String name, String number) {
     }
 
-    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
+    public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
+            BigDecimal incubationHours, String colonyCount, Lab lab) {
+        public Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
+                BigDecimal incubationHours) {
+            this(id, label, outcome, inoculatedAt, outcomeAt, incubationHours, null, null);
+        }
+    }
+
+    public record Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested,
+            Lab identificationLab, List<Lab> astLabs) {
+        public Isolate(String id, String label, String organism, List<Susceptibility> susceptibilities, int tested) {
+            this(id, label, organism, susceptibilities, tested, null, List.of());
+        }
     }
 
     public record Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
             String units, String interpretation, String standard, String version, String matchedBy,
-            String clinicalContext) {
+            String clinicalContext, boolean manualInterpretation, String breakpointSiteOfInfection) {
         public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
                 String units, String interpretation, String standard, String version, String matchedBy) {
             this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy, null);
+        }
+
+        public Susceptibility(String antibioticId, String agent, String readingId, String runId, String raw,
+                String units, String interpretation, String standard, String version, String matchedBy,
+                String clinicalContext) {
+            this(antibioticId, agent, readingId, runId, raw, units, interpretation, standard, version, matchedBy,
+                    clinicalContext, false, null);
         }
     }
 

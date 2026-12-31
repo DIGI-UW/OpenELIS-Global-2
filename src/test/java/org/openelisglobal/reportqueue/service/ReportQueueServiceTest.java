@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +37,7 @@ import org.openelisglobal.microbiology.form.MicroPatientReportForm;
 import org.openelisglobal.microbiology.service.MicroPatientReportService;
 import org.openelisglobal.microbiology.service.MicroReportProjectionResult;
 import org.openelisglobal.microbiology.service.MicroReportProjectionService;
+import org.openelisglobal.microbiology.service.MicroReportReleaseService;
 import org.openelisglobal.microbiology.service.MicroReportVersionService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAmendment;
@@ -49,9 +51,22 @@ import org.openelisglobal.reportqueue.dto.ReportQueueRequest;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDTO;
 import org.openelisglobal.reportqueue.dto.ReportQueueRowDetailDTO;
 import org.openelisglobal.reportqueue.service.ReportQueueService.PrintOutcome;
+import org.openelisglobal.role.service.RoleService;
+import org.openelisglobal.sample.override.service.SampleOrderOverrideService;
+import org.openelisglobal.sample.override.valueholder.OverrideReasonCode;
+import org.openelisglobal.sample.override.valueholder.OverrideType;
+import org.openelisglobal.systemuser.service.SystemUserService;
+import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.testsupport.PdfText;
 import org.openelisglobal.userrole.service.UserRoleService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextImpl;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * The Report Print Queue on one clinical order (FRS OGC-1031 r4, AC-2 to AC-6,
@@ -99,6 +114,21 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroReportProjectionService microProjections;
 
+    @Autowired
+    private SampleOrderOverrideService overrideService;
+
+    @Autowired
+    private MicroReportReleaseService microReleases;
+
+    @Autowired
+    private UserService userService;
+
+    @Autowired
+    private SystemUserService systemUserService;
+
+    @Autowired
+    private RoleService roleService;
+
     private String originalBillingLabel;
 
     @Before
@@ -130,6 +160,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     @After
     public void revokeAdminRole() {
         jdbcTemplate.update("DELETE FROM clinlims.system_user_role WHERE system_user_id = 9301");
+        RequestContextHolder.resetRequestAttributes();
     }
 
     /**
@@ -147,6 +178,65 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         jdbcTemplate.update("DELETE FROM clinlims.report_version_item WHERE report_version_id IN"
                 + " (SELECT id FROM clinlims.report_version WHERE sample_id = 9301)");
         jdbcTemplate.update("DELETE FROM clinlims.report_version WHERE sample_id = 9301");
+    }
+
+    /**
+     * The order's patient link and any no-patient decision a test gave it are put
+     * back, so the next test and the report tests sharing the fixture see the order
+     * as loaded.
+     */
+    @After
+    public void restorePatientLink() {
+        jdbcTemplate.update("DELETE FROM clinlims.sample_order_override WHERE sample_id = ?", SAMPLE);
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = 9301 WHERE samp_id = ?", SAMPLE);
+    }
+
+    /**
+     * Order entry links every order it saves, an order taken without a patient
+     * included, with the patient left empty; the decision says why.
+     */
+    private void takeWithoutPatient(OverrideReasonCode code, String reason) {
+        jdbcTemplate.update("UPDATE clinlims.sample_human SET patient_id = NULL WHERE samp_id = ?", SAMPLE);
+        overrideService.record(SAMPLE, OverrideType.NO_PATIENT, code, reason, Long.valueOf(ADMIN));
+    }
+
+    /**
+     * An order taken without a patient whose results go to a clinician is listed
+     * and printed like any other, named by its no-patient decision (OGC-1239).
+     */
+    @Test
+    public void anOrderTakenWithoutAPatientIsListedWithItsDecisionAndPrints() {
+        takeWithoutPatient(OverrideReasonCode.MANUAL, "Unconscious, unidentified");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("MANUAL", row.getNoPatientReasonCode());
+        assertEquals("Unconscious, unidentified", row.getNoPatientReason());
+
+        PrintOutcome print = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        assertEquals(1, print.getVersion());
+        assertTrue(print.getPdf().length > 1000);
+        assertEquals("PRINTED", row(list("all")).getPrintStatus());
+    }
+
+    /**
+     * An EQA panel stays on the queue it was on when a placeholder patient stood in
+     * for it, now named as an EQA panel.
+     */
+    @Test
+    public void anEqaPanelIsListedAsOne() {
+        takeWithoutPatient(OverrideReasonCode.EQA, "EQA");
+
+        ReportQueueRowDTO row = row(list("all"));
+        assertNull(row.getPatientName());
+        assertEquals("EQA", row.getNoPatientReasonCode());
+    }
+
+    @Test
+    public void anOrderWithAPatientCarriesNoDecision() {
+        ReportQueueRowDTO row = row(list("all"));
+        assertEquals("Kila, Mary", row.getPatientName());
+        assertNull(row.getNoPatientReasonCode());
     }
 
     @Test
@@ -408,6 +498,7 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(culture, "FINAL_RELEASED");
         PrintOutcome first = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
         assertFalse(PdfText.of(first.getPdf()).contains("Ceftriaxone"));
+        assertFalse(PdfText.of(first.getPdf()).contains("Corrected report."));
 
         microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
 
@@ -423,9 +514,354 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
                         Boolean.class, SAMPLE));
         String text = PdfText.of(amended.getPdf());
         assertTrue(text, text.contains("Ceftriaxone"));
+        assertTrue(text, text.contains("Corrected report."));
         row = row(list("all"));
         assertEquals("AMENDED", row.getState());
         assertEquals("PRINTED", row.getPrintStatus());
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportIsTitledAsAnAmendedReport() throws Exception {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+
+        String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf());
+        assertTrue(text, text.contains("Results: amended report"));
+        assertFalse(text, text.contains("Results: final report"));
+    }
+
+    @Test
+    public void anAmendedCultureReportCarriesItsReleaseNumberAndNamesTheReleaseItReplaces() throws Exception {
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        jdbcTemplate.update("UPDATE clinlims.analysis SET released_date = ? WHERE id = 9301",
+                Timestamp.valueOf("2026-12-17 17:48:00"));
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        releasedAt(culture, 1, "2026-12-17 17:48:00");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        issuedAt(1, "2026-12-17 17:52:00");
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+        releasedAt(culture, 2, "2026-12-17 17:59:00");
+        String second = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
+                " ");
+        issuedAt(2, "2026-12-17 18:01:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin"), "9302");
+        releasedAt(culture, 3, "2026-12-17 18:09:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), "9303");
+        releasedAt(culture, 4, "2026-12-17 18:15:00");
+
+        var fourthPrint = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        String fourth = PdfText.of(fourthPrint.getPdf()).replaceAll("\\s+", " ");
+
+        assertTrue(second, second.contains(
+                "Version 2. Corrected report. Replaces the report issued " + reportTime("2026-12-17 17:48:00") + "."));
+        assertTrue(fourth, fourth.contains(
+                "Version 4. Corrected report. Replaces the report issued " + reportTime("2026-12-17 18:09:00") + "."));
+        assertTrue(fourth, fourth.contains("Tom Bench, " + reportTime("2026-12-17 18:15:00")));
+        assertFalse(fourth, fourth.contains(reportTime("2026-12-17 17:48:00")));
+        assertEquals(4, fourthPrint.getVersion());
+        assertEquals(Integer.valueOf(4), storedVersion());
+    }
+
+    @Test
+    public void aCultureOnlyOrderPrintedBeforeItsFirstReleaseDoesNotPrintAnEarlierVersionAfterIt() throws Exception {
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        jdbcTemplate.update("UPDATE clinlims.analysis SET released_date = ? WHERE id = 9301",
+                Timestamp.valueOf("2026-12-17 17:48:00"));
+        assertEquals(1, reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getVersion());
+        issuedAt(1, "2026-12-17 17:52:00");
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        releasedAt(culture, 1, "2026-12-17 17:59:00");
+
+        var printed = reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        String text = PdfText.of(printed.getPdf()).replaceAll("\\s+", " ");
+        assertTrue(text, text.contains("Version 2 · Issued"));
+        assertEquals(2, printed.getVersion());
+        assertEquals(Integer.valueOf(2), storedVersion());
+    }
+
+    @Test
+    public void aBatchPrintOfACultureOnlyOrderNumbersItsPartialReportByTheCultureRelease() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        assertFalse(batchPrint(), batchPrint().contains("Version"));
+
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Escherichia coli") && partial.contains("Version 1 · Issued"));
+    }
+
+    @Test
+    public void aPartialReportOfACultureOrderWithAFinalizedCaseTestIsIssuedAsAVersion() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id = 9301",
+                statusService.getStatusID(AnalysisStatus.Finalized));
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Results: partial report") && partial.contains("Version 1 · Issued"));
+        assertEquals(Integer.valueOf(1), storedVersion());
+    }
+
+    @Test
+    public void theFinalAfterOnePartialReportIsVersionTwo() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+        batchPrint();
+
+        releaseCultureFinal(culture);
+
+        String finalReport = batchPrint();
+        assertTrue(finalReport, finalReport.contains("Version 2 · Issued"));
+        assertEquals(Integer.valueOf(2), storedVersion());
+    }
+
+    @Test
+    public void aSecondPartialReportIsVersionTwoAndTheFinalAfterItVersionThree() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+        batchPrint();
+        MicroReportProjectionResult second = new MicroReportProjectionResult("ISO-1: Escherichia coli, Ceftriaxone",
+                true, List.of());
+        second.structuredContent = microReport("Ampicillin", "Ceftriaxone").structuredContent;
+        microVersions.recordPreliminary(culture.getId(), second, ADMIN);
+
+        String secondPartial = batchPrint();
+        assertTrue(secondPartial, secondPartial.contains("Version 2 · Issued"));
+
+        releaseCultureFinal(culture);
+        String finalReport = batchPrint();
+        assertTrue(finalReport, finalReport.contains("Version 3 · Issued"));
+        assertEquals(Integer.valueOf(3), storedVersion());
+    }
+
+    @Test
+    public void aBatchPrintOfAMixedOrderWithAPartialCultureShowsNoVersion() throws Exception {
+        signIn();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id IN (9301, 9305)",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        MicroCase culture = openCase();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Escherichia coli") && partial.contains("Urea (Urine)"));
+        assertFalse(partial, partial.contains("Version"));
+    }
+
+    private void releaseCultureFinal(MicroCase culture) {
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id = 9301",
+                statusService.getStatusID(AnalysisStatus.Finalized));
+    }
+
+    private MicroCase cultureOnlyAwaitingRelease() {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id IN (9301, 9305)",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        return culture;
+    }
+
+    private String batchPrint() throws Exception {
+        return PdfText.of(reportQueueService.printPatientReports(List.of(String.valueOf(SAMPLE)), ADMIN))
+                .replaceAll("\\s+", " ");
+    }
+
+    private Integer storedVersion() {
+        return jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
+                Integer.class, Long.valueOf(SAMPLE));
+    }
+
+    @Test
+    public void aPreliminaryReleaseLeavesTheResultsValidatorAsWhoValidatedAndReleasedThem() throws Exception {
+        MicroCase culture = openCase();
+        history("9301", "9301", "2026-10-01 10:15:00.400");
+        ensureSystemRole(Constants.ROLE_RESULTS);
+        userService.saveUserLabUnitRoles(systemUserService.get("9303"),
+                Map.of("9301", Set.of(roleService.getRoleByName(Constants.ROLE_RESULTS).getId())), ADMIN);
+        try {
+            microReleases.releasePreliminary(culture.getId(), "9303");
+
+            String text = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
+                    " ");
+
+            assertTrue(text, text.contains("Sarah Chen, " + reportTime("2026-10-01 10:15:00")));
+            assertFalse(text, text.contains("Tom Bench"));
+        } finally {
+            removeLabUnits("9303");
+        }
+    }
+
+    private void removeLabUnits(String user) {
+        Integer userId = Integer.valueOf(user);
+        List<Long> maps = jdbcTemplate.queryForList(
+                "SELECT lab_unit_role_map_id FROM clinlims.lab_unit_roles WHERE system_user_id = ?", Long.class,
+                userId);
+        jdbcTemplate.update("DELETE FROM clinlims.lab_unit_roles WHERE system_user_id = ?", userId);
+        for (Long map : maps) {
+            jdbcTemplate.update("DELETE FROM clinlims.lab_roles WHERE lab_unit_role_map_id = ?", map);
+            jdbcTemplate.update("DELETE FROM clinlims.lab_unit_role_map WHERE lab_unit_role_map_id = ?", map);
+        }
+        jdbcTemplate.update("DELETE FROM clinlims.user_lab_unit_roles WHERE system_user_id = ?", userId);
+    }
+
+    @Test
+    public void anOrderMixingACultureWithAnotherTestKeepsNumberingByPrintedCopies() throws Exception {
+        signIn();
+        release("9302");
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        releasedAt(culture, 1, "2026-12-17 17:48:00");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+        issuedAt(1, "2026-12-17 17:52:00");
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+        releasedAt(culture, 2, "2026-12-17 17:59:00");
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Gentamicin"), ADMIN);
+        releasedAt(culture, 3, "2026-12-17 18:09:00");
+
+        String second = PdfText.of(reportQueueService.print(SAMPLE, ADMIN).orElseThrow().getPdf()).replaceAll("\\s+",
+                " ");
+
+        assertTrue(second, second.contains("Urea (Urine)"));
+        assertTrue(second, second.contains(
+                "Version 2. Corrected report. Replaces the report issued " + reportTime("2026-12-17 17:52:00") + "."));
+        assertFalse(second, second.contains("Version 3."));
+        assertFalse(second, second.contains(reportTime("2026-12-17 17:59:00")));
+    }
+
+    // Regular tests reach the PDF only through the signed-in user's lab units.
+    private void signIn() {
+        SecurityContextImpl context = new SecurityContextImpl(new UsernamePasswordAuthenticationToken(
+                User.withUsername("v1-" + ADMIN).password("N/A").roles("ADMIN").build(), "N/A"));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.getSession(true).setAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY,
+                context);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+
+    private void releasedAt(MicroCase microCase, int version, String at) {
+        jdbcTemplate.update(
+                "UPDATE clinlims.micro_report_version SET released_at = ? WHERE case_id = ? AND version_number = ?",
+                Timestamp.valueOf(at), microCase.getId(), version);
+    }
+
+    private void issuedAt(int version, String at) {
+        jdbcTemplate.update("UPDATE clinlims.report_version SET issued_at = ? WHERE sample_id = ? AND version = ?",
+                Timestamp.valueOf(at), SAMPLE, version);
+    }
+
+    private static String reportTime(String at) {
+        return org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit
+                .reportTime(Timestamp.valueOf(at));
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportPrintedOutsideTheQueueIsMarkedAmended() throws Exception {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        assertFalse(printedOutsideTheQueue().contains("Corrected report."));
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin", "Ceftriaxone"), ADMIN);
+
+        String text = printedOutsideTheQueue();
+        assertTrue(text, text.contains("Corrected report."));
+        assertTrue(text, text.contains("Results: amended report"));
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportWithNoListedChangeSaysTheReportWasAmended() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture), microReport("Ampicillin"), ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals("Microbiology report amended",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
+    private String printedOutsideTheQueue() throws Exception {
+        var report = new org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit();
+        report.setSystemUserId(ADMIN);
+        report.setRequestedReport(
+                org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit.REPORT_NAME);
+        var form = new org.openelisglobal.reports.form.ReportForm();
+        form.setAnalysisIds(analysisService.getAnalysesBySampleId(String.valueOf(SAMPLE)).stream()
+                .map(org.openelisglobal.analysis.valueholder.Analysis::getId).toList());
+        report.initializeReport(form);
+        return PdfText.of(report.runReport());
+    }
+
+    @Test
+    public void anAmendedMicrobiologyReportListsWhatChangedInTheSummary() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(),
+                microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Gentamicin"),
+                        isolate("ISO-2", "Proteus mirabilis", "SUSCEPTIBLE", "Ampicillin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolate("ISO-1", "Escherichia coli", "RESISTANT", "Ampicillin", "Ceftriaxone"),
+                        isolate("ISO-3", "Klebsiella pneumoniae", "RESISTANT", "Ampicillin")),
+                ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals(
+                "ISO-1 Escherichia coli, Ampicillin Susceptible → Resistant; Removed: ISO-1 Escherichia coli,"
+                        + " Gentamicin, ISO-2 Proteus mirabilis; Added: ISO-1 Escherichia coli, Ceftriaxone,"
+                        + " ISO-3 Klebsiella pneumoniae",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
+    @Test
+    public void aReidentifiedIsolateIsListedAsTheOldOrganismRemovedAndTheNewOneAdded() {
+        MicroCase culture = openCase();
+        microVersions.recordInitialFinal(culture.getId(), microReport(
+                isolateWithId("isolate", "ISO-1", "Klebsiella pneumoniae", "SUSCEPTIBLE", "Ampicillin", "Gentamicin")),
+                ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolateWithId("isolate", "ISO-1", "Escherichia coli", "RESISTANT", "Ampicillin")), ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        String summary = jdbcTemplate.queryForObject(
+                "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2", String.class,
+                SAMPLE);
+        assertEquals("Removed: ISO-1 Klebsiella pneumoniae; Added: ISO-1 Escherichia coli", summary);
     }
 
     @Test
@@ -640,11 +1076,22 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void reportPreviewFlagsAStrictBoundAtTheNormalLimit() {
+        correctAwaitingValidation("9301", ">5.8");
+        release("9301");
+        ReportQueueRowDetailDTO.TestRowDTO test = reportQueueService.detail(SAMPLE, ADMIN).orElseThrow().getTests()
+                .stream().filter(t -> "9301".equals(String.valueOf(t.getAnalysisId()))).findFirst().orElseThrow();
+        assertEquals(">5.8", test.getResult());
+        assertEquals("E", test.getFlag());
+    }
+
+    @Test
     public void reportPreviewRetainsAQualifiedBound() {
         jdbcTemplate.update("UPDATE clinlims.result SET value = '<5.84', reporting_decimal_places = 0 WHERE id = 9301");
         ReportQueueRowDetailDTO.TestRowDTO test = reportQueueService.detail(SAMPLE, ADMIN).orElseThrow().getTests()
                 .stream().filter(t -> "9301".equals(String.valueOf(t.getAnalysisId()))).findFirst().orElseThrow();
         assertTrue(test.getResult(), test.getResult().startsWith("<5.84"));
+        assertEquals("", test.getFlag());
     }
 
     /**
@@ -927,18 +1374,54 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         setReleaseState(microCase, "FINAL_RELEASED");
     }
 
+    @Test
+    public void aDrugDroppedFromOneOfTwoIsolatesOfTheSameOrganismNamesThatIsolate() {
+        MicroCase culture = openCase();
+        microVersions
+                .recordInitialFinal(culture.getId(),
+                        microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin"),
+                                isolate("ISO-2", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin")),
+                        ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        microVersions.recordAmendedFinal(amendment(culture),
+                microReport(isolate("ISO-1", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin", "Nitrofurantoin"),
+                        isolate("ISO-2", "Escherichia coli", "SUSCEPTIBLE", "Ampicillin")),
+                ADMIN);
+        reportQueueService.print(SAMPLE, ADMIN).orElseThrow();
+
+        assertEquals("Removed: ISO-2 Escherichia coli, Nitrofurantoin",
+                jdbcTemplate.queryForObject(
+                        "SELECT change_summary FROM clinlims.report_version WHERE sample_id = ? AND version = 2",
+                        String.class, SAMPLE));
+    }
+
     private MicroReportProjectionResult microReport(String... agents) {
+        return microReport(isolate("ISO-1", "Escherichia coli", "RESISTANT", agents));
+    }
+
+    private MicroPatientReportForm.Isolate isolate(String label, String organism, String interpretation,
+            String... agents) {
+        return isolateWithId(label, label, organism, interpretation, agents);
+    }
+
+    private MicroPatientReportForm.Isolate isolateWithId(String id, String label, String organism,
+            String interpretation, String... agents) {
+        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
+        for (String agent : agents) {
+            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", interpretation,
+                    "EUCAST", "2026", "EXACT"));
+        }
+        return new MicroPatientReportForm.Isolate(id, label, organism, rows, rows.size());
+    }
+
+    private MicroReportProjectionResult microReport(MicroPatientReportForm.Isolate... isolates) {
         MicroPatientReportForm report = new MicroPatientReportForm();
         report.labUnitId = "9301";
         report.labUnitName = "Chemistry";
         report.classification = "NOT_APPLICABLE";
-        List<MicroPatientReportForm.Susceptibility> rows = new ArrayList<>();
-        for (String agent : agents) {
-            rows.add(new MicroPatientReportForm.Susceptibility(agent, agent, agent, "run", "1", "mg/L", "RESISTANT",
-                    "EUCAST", "2026", "EXACT"));
-        }
-        report.isolates
-                .add(new MicroPatientReportForm.Isolate("isolate", "ISO-1", "Escherichia coli", rows, rows.size()));
+        report.isolates.addAll(List.of(isolates));
         MicroReportProjectionResult projection = new MicroReportProjectionResult("ISO-1: Escherichia coli", true,
                 List.of());
         projection.structuredContent = microPatientReports.encode(report);
@@ -953,7 +1436,9 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
     private MicroCaseAmendment amendment(MicroCase microCase) {
         MicroCaseAmendment amendment = new MicroCaseAmendment();
         amendment.setCaseId(microCase.getId());
-        amendment.setSequenceNumber(1);
+        amendment.setSequenceNumber(
+                jdbcTemplate.queryForObject("SELECT count(*) + 1 FROM clinlims.micro_case_amendment WHERE case_id = ?",
+                        Integer.class, microCase.getId()));
         amendment.setStatus("RELEASED");
         amendment.setReason("Ceftriaxone added");
         amendment.setOpenedAt(new Timestamp(System.currentTimeMillis()));

@@ -137,7 +137,10 @@ final class PatientResultsPdf {
     }
 
     private String title(PatientReportOrder order) {
-        return messages.get(order.isComplete() ? "report.patient.title.final" : "report.patient.title.partial");
+        if (!order.isComplete()) {
+            return messages.get("report.patient.title.partial");
+        }
+        return messages.get(order.isCorrected() ? "report.patient.title.amended" : "report.patient.title.final");
     }
 
     private static boolean anyDagger(List<ClinicalPatientData> rows) {
@@ -725,8 +728,10 @@ final class PatientResultsPdf {
         PdfPCell released = new PdfPCell();
         released.setBorder(Rectangle.TOP);
         released.setBorderWidthTop(1);
-        released.addElement(new Phrase(messages.get("report.patient.releasedBy").toUpperCase(messages.getLocale()),
-                fonts.bold(6.5f, GRAY)));
+        if (!order.getValidators().isEmpty()) {
+            released.addElement(new Phrase(messages.get("report.patient.releasedBy").toUpperCase(messages.getLocale()),
+                    fonts.bold(6.5f, GRAY)));
+        }
         for (String validator : order.getValidators()) {
             released.addElement(new Paragraph(10, validator, fonts.regular(8, Color.BLACK)));
         }

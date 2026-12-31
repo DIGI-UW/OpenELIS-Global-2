@@ -71,7 +71,7 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         if (profileRevision < 1) {
             throw new IllegalArgumentException("Profile revision must be at least 1");
         }
-        BridgeAnalyzerProfile profile = findProfile(normalizedProfileId, profileRevision);
+        BridgeAnalyzerProfile profile = findProfile(analyzer.getBridgeId(), normalizedProfileId, profileRevision);
         if (!"ACTIVE".equals(profile.status())) {
             throw new IllegalArgumentException(profileLabel(normalizedProfileId, profileRevision) + " is not active");
         }
@@ -115,7 +115,7 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         if (profileRevision <= current.getProfileRevision()) {
             throw new IllegalArgumentException("Adoption moves to a newer revision of " + current.getProfileId());
         }
-        BridgeAnalyzerProfile profile = findProfile(current.getProfileId(), profileRevision);
+        BridgeAnalyzerProfile profile = findProfile(analyzer.getBridgeId(), current.getProfileId(), profileRevision);
         if (!"ACTIVE".equals(profile.status())) {
             throw new IllegalArgumentException(
                     profileLabel(current.getProfileId(), profileRevision) + " is not active");
@@ -138,9 +138,9 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         return mappingDAO.get(requireText(mappingId, "mapping ID")).map(this::load);
     }
 
-    private BridgeAnalyzerProfile findProfile(String profileId, int profileRevision) {
-        return profileCatalogService.getCatalog().profiles().stream()
-                .map(revision -> BridgeAnalyzerProfile.from(revision.profile()))
+    private BridgeAnalyzerProfile findProfile(String bridgeId, String profileId, int profileRevision) {
+        return (bridgeId == null ? profileCatalogService : profileCatalogService.remote(bridgeId)).getCatalog()
+                .profiles().stream().map(revision -> BridgeAnalyzerProfile.from(revision.profile()))
                 .filter(profile -> profileId.equals(profile.profileId()) && profileRevision == profile.revision())
                 .findFirst().orElseThrow(() -> new IllegalArgumentException(
                         profileLabel(profileId, profileRevision) + " was not found"));

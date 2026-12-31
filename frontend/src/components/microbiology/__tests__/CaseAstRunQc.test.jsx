@@ -188,17 +188,56 @@ it("cannot record a control lot that has no QC range for every antibiotic", asyn
   expect(within(dialog).getByRole("button", { name: "Record" })).toBeDisabled();
 });
 
-it("says the AST QC test must be chosen before controls can be recorded", async () => {
+it("names the QC strains a control lot must use when none is set up", async () => {
   const service = {
-    getAstQc: vi.fn().mockResolvedValue(view({ configured: false })),
+    getAstQc: vi.fn().mockResolvedValue(
+      view({
+        configured: false,
+        controlLots: [],
+        qcStrains: ["E. coli ATCC 25922", "S. aureus ATCC 29213"],
+      }),
+    ),
   };
   show(service);
   expect(
     await screen.findByText(
-      "Choose the AST QC test in the microbiology settings before recording controls.",
+      "No active control lot is set up for this run's QC strains. Set up a control lot with no analyzer whose control material is one of: E. coli ATCC 25922, S. aureus ATCC 29213.",
     ),
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Record control result" }),
   ).not.toBeInTheDocument();
+});
+it("keeps Record disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show({
+      getAstQc: vi.fn().mockResolvedValue(view()),
+      recordAstQc: vi.fn(),
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Record control result" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Record control result",
+    });
+    fireEvent.change(within(dialog).getByLabelText("Control lot"), {
+      target: { value: "ecoli" },
+    });
+    fireEvent.change(
+      within(dialog).getByLabelText("Measured value Ampicillin"),
+      { target: { value: "2" } },
+    );
+    fireEvent.change(
+      within(dialog).getByLabelText("Measured value Gentamicin"),
+      { target: { value: "50" } },
+    );
+    expect(
+      within(dialog).getByRole("button", { name: "Record" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
 });

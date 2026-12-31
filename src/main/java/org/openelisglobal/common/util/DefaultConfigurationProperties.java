@@ -36,6 +36,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.EnumUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.externalconnections.service.BasicAuthenticationDataService;
@@ -283,6 +284,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.PATIENT_DATA_ON_RESULTS_BY_ROLE, "false");
         properties.setPropertyValue(Property.USE_PAGE_NUMBERS_ON_REPORTS, "true");
         properties.setPropertyValue(Property.REPORT_PAPER_SIZE, "A4");
+        properties.setPropertyValue(Property.ENV_REPORT_RESULTS_LAYOUT, "Table");
         properties.setPropertyValue(Property.QA_SORT_EVENT_LIST, "true");
         properties.setPropertyValue(Property.ALWAYS_VALIDATE_RESULTS, "true");
         properties.setPropertyValue(Property.ADDITIONAL_SITE_INFO, "");
@@ -388,6 +390,7 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.CONTACT_TRACING, "false");
         properties.setPropertyValue(Property.ALPHANUM_ACCESSION_PREFIX, "");
         properties.setPropertyValue(Property.USE_ALPHANUM_ACCESSION_PREFIX, "false");
+        properties.setPropertyValue(Property.LAB_NUMBER_TEMPLATE, "");
         properties.setPropertyValue(Property.REQUIRE_LAB_UNIT_AT_LOGIN, "false");
         properties.setPropertyValue(Property.ENABLE_CLIENT_REGISTRY, "false");
         properties.setPropertyValue(Property.BAR_CODE_TYPE, "BARCODE");
@@ -722,8 +725,15 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
                     break;
                 case "text":
                     if ("localization".equals(siteInformation.getTag())) {
-                        Localization localization = SpringContext.getBean(LocalizationService.class)
-                                .get(siteInformation.getValue());
+                        Localization localization = StringUtils.isBlank(siteInformation.getValue()) ? null
+                                : SpringContext.getBean(LocalizationService.class)
+                                        .getMatch("id", siteInformation.getValue()).orElse(null);
+                        if (localization == null) {
+                            LogEvent.logWarn(this.getClass().getSimpleName(), "setFullValue",
+                                    "setting " + siteInformation.getName() + " names translations "
+                                            + siteInformation.getValue() + " that do not exist; it is not loaded");
+                            break;
+                        }
                         PropertyHolder propertyHolder = allProperties.getOrDefault(
                                 namePortions[namePortions.length - 1], new PropertyHolder(localization.getId(), true));
                         if (LOCALIZATION_PREFIX.equals(namePortions[0])) {

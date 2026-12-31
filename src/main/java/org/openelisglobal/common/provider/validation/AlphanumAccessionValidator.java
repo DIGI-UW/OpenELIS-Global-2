@@ -260,10 +260,33 @@ public class AlphanumAccessionValidator implements IAccessionNumberGenerator {
         return humanReadableAccessionNumber.replace("-", "");
     }
 
+    /**
+     * Whether a lab number was made by this generator: a two-digit year, an
+     * optional site prefix and six base-27 characters, with no dash. Orders keep
+     * the number they were given when the site changes its format, and a number of
+     * another shape (DEV01260000000000001, 26-000001, 260000001) is shown as it is
+     * rather than cut into the alphanumeric groups.
+     */
+    static boolean hasAlphanumericShape(String accessionNumber) {
+        if (GenericValidator.isBlankOrNull(accessionNumber) || accessionNumber.length() < 8
+                || accessionNumber.contains("-") || !Character.isDigit(accessionNumber.charAt(0))
+                || !Character.isDigit(accessionNumber.charAt(1))) {
+            return false;
+        }
+        try {
+            IntegerUtil.parseIntBase27(accessionNumber.substring(accessionNumber.length() - 6).toUpperCase());
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        String prefix = accessionNumber.substring(2, accessionNumber.length() - 6);
+        return prefix.isEmpty() || !prefix.chars().allMatch(Character::isDigit) || prefix
+                .equals(ConfigurationProperties.getInstance().getPropertyValue(Property.ALPHANUM_ACCESSION_PREFIX));
+    }
+
     // turns format from YYPrefix6AlphaNum to YY-Prefix-3AlphaNum-3AlphaNum
     // or YY6AlphaNum to YY-3AlphaNum-3AlphaNum
     public static String convertAlphaNumLabNumForDisplay(String accessionNumber) {
-        if (GenericValidator.isBlankOrNull(accessionNumber)) {
+        if (!hasAlphanumericShape(accessionNumber)) {
             return accessionNumber;
         }
         StringBuilder builder = new StringBuilder();

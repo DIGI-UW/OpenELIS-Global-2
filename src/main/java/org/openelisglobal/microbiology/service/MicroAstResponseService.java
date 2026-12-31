@@ -23,6 +23,10 @@ public class MicroAstResponseService {
     private org.openelisglobal.microbiology.dao.MicroBreakpointStandardDAO standards;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.microbiology.dao.MicroAstPanelDAO panels;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.systemuser.service.SystemUserService systemUserService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroBreakpointRuleDAO breakpointRules;
     private final MicroAstService astService;
 
     public MicroAstResponseService(MicroAstService astService) {
@@ -52,6 +56,24 @@ public class MicroAstResponseService {
         for (MicroAstReading reading : astService.getReadingsForRun(run.getId())) {
             form.readings.add(toReadingForm(reading, overrideHistory));
         }
+        Set<String> live = form.readings.stream().map(reading -> reading.id).collect(Collectors.toSet());
+        Set<String> current = astService.latestReadings(run.getId()).stream().map(MicroAstReading::getId)
+                .collect(Collectors.toSet());
+        Map<String, String> userDisplayById = new java.util.HashMap<>();
+        for (MicroAstReading reading : astService.getReadingHistoryForRun(run.getId())) {
+            MicroAstReadingForm entry = toReadingForm(reading, overrideHistory);
+            entry.historyStatus = reading.getEnteredInErrorAt() != null ? "ENTERED_IN_ERROR"
+                    : current.contains(reading.getId()) ? "CURRENT"
+                            : live.contains(reading.getId()) ? "REPLACED" : "VOIDED";
+            if (reading.getEnteredInErrorAt() != null) {
+                entry.enteredInErrorAt = reading.getEnteredInErrorAt();
+                entry.enteredInErrorBy = reading.getEnteredInErrorBy();
+                entry.enteredInErrorByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService,
+                        reading.getEnteredInErrorBy(), userDisplayById);
+                entry.enteredInErrorReason = reading.getEnteredInErrorReason();
+            }
+            form.history.add(entry);
+        }
         return form;
     }
 
@@ -74,6 +96,8 @@ public class MicroAstResponseService {
         form.method = run.getMethod();
         form.technique = run.getTechnique();
         form.clinicalContext = run.getClinicalContext();
+        form.performingLabId = run.getPerformingLabId();
+        form.referenceLabNumber = run.getReferenceLabNumber();
         form.measurementType = run.getMethod();
         form.reportable = run.isReportable();
         form.status = run.getStatus();
@@ -122,6 +146,8 @@ public class MicroAstResponseService {
                 orderedForm.ruleNote = rule == null ? null : rule.noteFor(interpretation);
             }
             orderedForm.reported = ordered.isReported();
+            orderedForm.notTestedReason = ordered.getNotTestedReason();
+            orderedForm.notTestedNote = ordered.getNotTestedNote();
             orderedForm.reportManual = ordered.isReportManual();
             form.orderedAntibiotics.add(orderedForm);
         }
@@ -143,6 +169,10 @@ public class MicroAstResponseService {
         form.rawText = reading.getRawText();
         form.interpretation = reading.getInterpretation();
         form.breakpointRuleId = reading.getBreakpointRuleId();
+        form.breakpointSiteOfInfection = reading.getBreakpointRuleId() == null ? null
+                : breakpointRules.get(reading.getBreakpointRuleId())
+                        .map(org.openelisglobal.microbiology.valueholder.MicroBreakpointRule::getSiteOfInfection)
+                        .orElse(null);
         form.source = reading.getSource();
         form.matchedBy = reading.getMatchedBy();
         form.units = reading.getUnits();
@@ -151,6 +181,7 @@ public class MicroAstResponseService {
         form.overrideInterpretation = reading.getOverrideInterpretation();
         form.overrideReason = reading.getOverrideReason();
         form.overrideRuleId = reading.getOverrideRuleId();
+        form.overrideRuleVersion = reading.getOverrideRuleVersion();
         form.createdAt = reading.getCreatedAt();
         form.createdBy = reading.getCreatedBy();
         form.overrideHistory = overrideHistory.stream().filter(event -> reading.getId().equals(event.readingId))

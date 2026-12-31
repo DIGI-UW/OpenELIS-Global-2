@@ -263,12 +263,16 @@ export interface SampleConfig {
   sampleTypeId?: string;
   /** Comma-separated test ids for that sample type. */
   testIds?: string;
+  /** Comma-separated panel ids those tests were ordered through. */
+  panelIds?: string;
   /** Provider person id; defaults to the id seeded with the TAT data. */
   providerPersonId?: string;
   /** Referring site (organization) id; defaults to the TAT-seeded site. */
   referringSiteId?: string;
   /** Overrides for the new patient, e.g. a blank sex or birth date. */
   patient?: { gender?: string; birthDateForDisplay?: string };
+  /** Tubes of the sample type to collect, each with the same tests; 1 by default. */
+  tubes?: number;
 }
 
 /**
@@ -299,7 +303,7 @@ export function serverOrderDates(configProps: {
   ) {
     throw new Error(
       `open-configuration-properties reported the date "${today}" and the ` +
-        `time "${time}"; createSampleOrder needs both, as DD/MM/YYYY or ` +
+        `time "${time}"; an order seed needs both, as DD/MM/YYYY or ` +
         "MM/DD/YYYY and HH:MM, to date the order the way the server does.",
     );
   }
@@ -334,10 +338,10 @@ export async function createSampleOrder(
   const providerPersonId = config.providerPersonId || "9000002";
   const referringSiteId = config.referringSiteId || "9000100";
 
-  // Navigate to Add Order page so the browser has the right session
-  // context. The fetch() below runs inside the browser, same as the
-  // React UI.
-  await page.goto("/SamplePatientEntry", {
+  // Open the app so the browser has the session the requests below use.
+  // The home page, not an order form: the order form generates a lab
+  // number as it opens.
+  await page.goto("/", {
     waitUntil: "domcontentloaded",
     timeout: 15_000,
   });
@@ -385,12 +389,16 @@ export async function createSampleOrder(
     sampleTypes: null,
     sampleXML:
       `<?xml version="1.0" encoding="utf-8"?>` +
-      `<samples><sample sampleID='${sampleTypeId}' date='' time='' ` +
-      `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
-      `panels='' rejected='false' rejectReasonId='' initialConditionIds='' ` +
-      `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
-      `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
-      `numOrderLabels='1' numSpecimenLabels='1'/></samples>`,
+      `<samples>` +
+      (
+        `<sample sampleID='${sampleTypeId}' date='' time='' ` +
+        `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
+        `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
+        `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
+        `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
+        `numOrderLabels='1' numSpecimenLabels='1'/>`
+      ).repeat(Math.max(1, config.tubes || 1)) +
+      `</samples>`,
     patientProperties: {
       patientPK: "",
       patientUpdateStatus: "ADD",

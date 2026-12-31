@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.QuestionnaireResponse;
 import org.openelisglobal.address.valueholder.OrganizationAddress;
+import org.openelisglobal.clinicalfinding.bean.ClinicalFindingSelection;
 import org.openelisglobal.common.formfields.FormFields;
 import org.openelisglobal.common.formfields.FormFields.Field;
 import org.openelisglobal.common.log.LogEvent;
@@ -44,6 +45,7 @@ import org.openelisglobal.common.util.IsoDateNormalizer;
 import org.openelisglobal.common.util.StringUtil;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.service.order.ElectronicOrderService;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
 import org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType;
 import org.openelisglobal.observationhistory.valueholder.ObservationHistory;
@@ -119,6 +121,7 @@ public class SamplePatientUpdateData {
     private ProgramSampleService programSampleService = SpringContext.getBean(ProgramSampleService.class);
     private List<ObservationHistory> observations = new ArrayList<>();
     private List<String> clearedObservationTypeIds = new ArrayList<>();
+    private List<ClinicalFindingSelection> clinicalFindings;
     private List<OrganizationAddress> orgAddressExtra = new ArrayList<>();
     private final String currentUserId;
 
@@ -302,6 +305,14 @@ public class SamplePatientUpdateData {
 
     public List<ObservationHistory> getObservations() {
         return observations;
+    }
+
+    /**
+     * OGC-1686: the clinical findings the save sends, or null when it sends none,
+     * which leaves the order's findings as they are.
+     */
+    public List<ClinicalFindingSelection> getClinicalFindings() {
+        return clinicalFindings;
     }
 
     /**
@@ -702,37 +713,31 @@ public class SamplePatientUpdateData {
     }
 
     /**
-     * Requesting Organization's own phone/fax/email are updated whenever a supplied
-     * value differs from what's stored, independent of the referring-code change
-     * check in {@link #updateCurrentOrgIfNeeded}, so contact info stays fresh even
-     * when the code is unchanged.
+     * Keeps the referring site's phone, fax and email typed at order entry on the
+     * order's own link to the site, and never on the site's Organization record
+     * (OGC-1506 FR-B8, RD-X4): the Organization row is shared by every order that
+     * names the site, so an address typed for one order must not reach the others.
+     * Its contacts change through Organization management only.
      *
      * <p>
-     * The merge is PATCH-style: a blank or absent incoming value means "not
-     * supplied" and leaves the stored value alone. The referring Organization row
-     * is shared by every order that references it, and several callers post only
-     * {@code referringSiteId} without any contact fields (batch entry and the
-     * legacy sample-entry controller), so treating absent fields as an instruction
-     * to clear would silently wipe the site's contact details for all other orders.
-     * Clearing a stored value is therefore done through Organization management,
-     * not through order entry.
+     * A value is kept only when it is supplied and differs from the site's own; a
+     * blank value, or one equal to the site's, is kept as null, so the order reads
+     * the site's current value. A site created at order entry still takes its first
+     * contacts from the form through {@link #initializeNewOrganization}.
      */
-    public void updateOrganizationContactInfoIfNeeded(SampleOrderItem orderItem, String orgId) {
-        Organization org = currentOrganization != null ? currentOrganization : orgService.getOrganizationById(orgId);
-        boolean changed = isSuppliedAndDifferent(orderItem.getReferringSitePhone(), org.getPhone())
-                || isSuppliedAndDifferent(orderItem.getReferringSiteFax(), org.getFax())
-                || isSuppliedAndDifferent(orderItem.getReferringSiteEmail(), org.getEmail());
-        if (changed) {
-            setIfSupplied(orderItem.getReferringSitePhone(), org::setPhone);
-            setIfSupplied(orderItem.getReferringSiteFax(), org::setFax);
-            setIfSupplied(orderItem.getReferringSiteEmail(), org::setEmail);
-            org.setSysUserId(currentUserId);
-            currentOrganization = org;
-        }
+    void keepOrderOnlySiteContact(SampleRequester siteLink, SampleOrderItem orderItem, String orgId) {
+        Organization site = orgService.getOrganizationById(orgId);
+        siteLink.setContactPhone(orderOnly(orderItem.getReferringSitePhone(), site == null ? null : site.getPhone()));
+        siteLink.setContactFax(orderOnly(orderItem.getReferringSiteFax(), site == null ? null : site.getFax()));
+        siteLink.setContactEmail(orderOnly(orderItem.getReferringSiteEmail(), site == null ? null : site.getEmail()));
     }
 
-    private boolean isSuppliedAndDifferent(String incoming, String stored) {
-        return !GenericValidator.isBlankOrNull(incoming) && StringUtil.compareWithNulls(incoming, stored) != 0;
+    private String orderOnly(String typed, String sitesOwn) {
+        if (GenericValidator.isBlankOrNull(typed)) {
+            return null;
+        }
+        String value = typed.trim();
+        return StringUtil.compareWithNulls(value, sitesOwn == null ? null : sitesOwn.trim()) == 0 ? null : value;
     }
 
     public void initializeRequester(SampleOrderItem sampleOrder) {
@@ -853,7 +858,7 @@ public class SamplePatientUpdateData {
             if (FormFields.getInstance().useField(Field.SampleEntryReferralSiteCode)) {
                 updateCurrentOrgIfNeeded(orderItem.getReferringSiteCode(), orgId);
             }
-            updateOrganizationContactInfoIfNeeded(orderItem, orgId);
+            keepOrderOnlySiteContact(requester, orderItem, orgId);
 
         } else if (!GenericValidator.isBlankOrNull(orderItem.getNewRequesterName())) {
 
@@ -882,6 +887,7 @@ public class SamplePatientUpdateData {
 
                 if (!GenericValidator.isBlankOrNull(orgId)) {
                     requester = createSiteRequester(orgId, TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+                    keepOrderOnlySiteContact(requester, orderItem, orgId);
                 }
             }
         }
@@ -922,6 +928,7 @@ public class SamplePatientUpdateData {
             SampleOrderItem sampleOrder) {
         createPopulatedSample(receivedDate, sampleOrder);
         addObservations(sampleOrder, trackPayments);
+        clinicalFindings = sampleOrder == null ? null : sampleOrder.getClinicalFindings();
 
         SampleAddService sampleAddService = new SampleAddService(sampleXML, currentUserId, getSample(), receivedDate);
         List<SampleTestCollection> sampleItems = sampleAddService.createSampleTestCollection();
@@ -1154,13 +1161,13 @@ public class SamplePatientUpdateData {
         createObservation(getStringValue(envFields, "vecLifecycleStage"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_LIFECYCLE_STAGE),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapTypeId"),
+        createClearableObservation(getStringValue(envFields, "vecTrapTypeId"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_TYPE_ID),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapCount"),
+        createClearableObservation(getStringValue(envFields, "vecTrapCount"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_COUNT),
                 ValueType.LITERAL);
-        createObservation(getStringValue(envFields, "vecTrapNights"),
+        createClearableObservation(getStringValue(envFields, "vecTrapNights"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_TRAP_NIGHTS),
                 ValueType.LITERAL);
         createObservation(getStringValue(envFields, "vecPoolingMethod"),
@@ -1205,6 +1212,132 @@ public class SamplePatientUpdateData {
         createClearableObservation(getStringValue(envFields, "vecCollectionNotes"),
                 observationHistoryService.getObservationTypeIdForType(ObservationType.VS_COLLECTION_NOTES),
                 ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecLure")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_LURE), ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecDeploymentStart")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_DEPLOYMENT_START),
+                ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecDeploymentEnd")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_DEPLOYMENT_END),
+                ValueType.LITERAL);
+        createClearableObservation(trimmed(getStringValue(envFields, "vecStorageTemperatureC")),
+                observationHistoryService.getObservationTypeIdForType(ObservationType.VS_STORAGE_TEMPERATURE_C),
+                ValueType.LITERAL);
+    }
+
+    private static final int LURE_LENGTH = 200;
+
+    /**
+     * Refuses, before the order writes anything, trap details the order cannot
+     * keep: a lure longer than {@value #LURE_LENGTH} characters, a deployment start
+     * or end that is not a date (yyyy-MM-dd) or a date and time (yyyy-MM-ddTHH:mm),
+     * and a storage temperature that is not a number. A deployment that ends before
+     * it starts is kept: the form warns about it, and only the person who set the
+     * trap knows which time is wrong.
+     */
+    public static void rejectInvalidTrapDetails(SampleOrderItem sampleOrder, Errors errors) {
+        if (sampleOrder == null || sampleOrder.getEnvironmentalFields() == null
+                || !"vector".equals(sampleOrder.getEnvironmentalFieldAsString("workflowType"))) {
+            return;
+        }
+        String lure = trimmed(sampleOrder.getEnvironmentalFieldAsString("vecLure"));
+        if (lure != null && lure.length() > LURE_LENGTH) {
+            errors.rejectValue("sampleOrderItems", "order.trap.lure.tooLong", new Object[] { LURE_LENGTH },
+                    MessageUtil.getMessage("order.trap.lure.tooLong", new String[] { String.valueOf(LURE_LENGTH) }));
+        }
+        for (String field : new String[] { "vecDeploymentStart", "vecDeploymentEnd" }) {
+            String value = trimmed(sampleOrder.getEnvironmentalFieldAsString(field));
+            if (!GenericValidator.isBlankOrNull(value) && !isDateTime(value)) {
+                errors.rejectValue("sampleOrderItems", "order.trap.deployment.invalid", new Object[] { value },
+                        MessageUtil.getMessage("order.trap.deployment.invalid", new String[] { value }));
+            }
+        }
+        String temperature = trimmed(sampleOrder.getEnvironmentalFieldAsString("vecStorageTemperatureC"));
+        if (!GenericValidator.isBlankOrNull(temperature) && !isDecimal(temperature)) {
+            errors.rejectValue("sampleOrderItems", "order.trap.temperature.invalid", new Object[] { temperature },
+                    MessageUtil.getMessage("order.trap.temperature.invalid", new String[] { temperature }));
+        }
+    }
+
+    private static boolean isDateTime(String value) {
+        try {
+            if (value.contains("T")) {
+                java.time.LocalDateTime.parse(value);
+            } else {
+                java.time.LocalDate.parse(value);
+            }
+            return true;
+        } catch (java.time.format.DateTimeParseException e) {
+            return false;
+        }
+    }
+
+    private static boolean isDecimal(String value) {
+        try {
+            new java.math.BigDecimal(value);
+            return true;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Site id, code and name, as the environmental and the vector order send them.
+     */
+    private static final String[][] SITE_FIELDS = { { "samplingSiteId", "samplingSiteCode", "samplingSiteName" },
+            { "vecCollectionSiteId", "vecCollectionSiteCode", "vecCollectionSiteName" } };
+
+    private static final int SITE_CODE_LENGTH = 20;
+
+    private static final int SITE_NAME_LENGTH = 200;
+
+    /**
+     * Refuses, before the order writes anything, a site the order cannot save: a
+     * code or name longer than the site keeps, or an Edit details that gives a
+     * picked site the code another site holds, naming that site. Each failed at
+     * commit with a bare server error.
+     */
+    public static void rejectInvalidSamplingSiteFields(SampleOrderItem sampleOrder, Errors errors) {
+        if (sampleOrder == null || sampleOrder.getEnvironmentalFields() == null) {
+            return;
+        }
+        VectorSamplingSiteService samplingSiteService = SpringContext.getBean(VectorSamplingSiteService.class);
+        for (String[] fields : SITE_FIELDS) {
+            String siteId = sampleOrder.getEnvironmentalFieldAsString(fields[0]);
+            String code = trimmed(sampleOrder.getEnvironmentalFieldAsString(fields[1]));
+            String name = trimmed(sampleOrder.getEnvironmentalFieldAsString(fields[2]));
+            rejectLongerThan(code, SITE_CODE_LENGTH, "order.site.code.tooLong", errors);
+            rejectLongerThan(name, SITE_NAME_LENGTH, "order.site.name.tooLong", errors);
+            if (GenericValidator.isBlankOrNull(code) || siteId == null || !GenericValidator.isInt(siteId.trim())) {
+                continue;
+            }
+            samplingSiteService.otherSiteHolding(Integer.valueOf(siteId.trim()), code)
+                    .ifPresent(holder -> errors.rejectValue("sampleOrderItems", "order.site.code.taken",
+                            new Object[] { code, holder.getName() }, siteCodeTaken(code, holder)));
+        }
+    }
+
+    /** A typed site value without the spaces around it, as the site keeps it. */
+    private static String trimmed(String value) {
+        return value == null ? null : value.trim();
+    }
+
+    private static void rejectLongerThan(String value, int length, String messageKey, Errors errors) {
+        if (value != null && value.length() > length) {
+            errors.rejectValue("sampleOrderItems", messageKey, new Object[] { length },
+                    MessageUtil.getMessage(messageKey, new String[] { String.valueOf(length) }));
+        }
+    }
+
+    private static String siteCodeTaken(String code, VectorSamplingSite holder) {
+        return MessageUtil.getMessage("order.site.code.taken", new String[] { code, holder.getName() });
+    }
+
+    private void refuseCodeOfAnotherSite(VectorSamplingSiteService samplingSiteService, VectorSamplingSite site,
+            String code) {
+        samplingSiteService.otherSiteHolding(site.getId(), code).ifPresent(holder -> {
+            throw new IllegalArgumentException(siteCodeTaken(code, holder));
+        });
     }
 
     /**
@@ -1212,8 +1345,10 @@ public class SamplePatientUpdateData {
      * in place), or resolves-or-creates one by code when {@code siteId} is blank
      * (deferred "+ Add new site" creation).
      */
-    private String resolveOrCreateSamplingSiteId(String siteId, String siteName, String siteCode, String siteType) {
+    private String resolveOrCreateSamplingSiteId(String siteId, String typedName, String typedCode, String siteType) {
         VectorSamplingSiteService samplingSiteService = SpringContext.getBean(VectorSamplingSiteService.class);
+        String siteName = trimmed(typedName);
+        String siteCode = trimmed(typedCode);
 
         if (!GenericValidator.isBlankOrNull(siteId)) {
             try {
@@ -1224,6 +1359,7 @@ public class SamplePatientUpdateData {
                     changed = true;
                 }
                 if (!GenericValidator.isBlankOrNull(siteCode) && !siteCode.equals(existingSite.getCode())) {
+                    refuseCodeOfAnotherSite(samplingSiteService, existingSite, siteCode);
                     existingSite.setCode(siteCode);
                     changed = true;
                 }
@@ -1233,7 +1369,7 @@ public class SamplePatientUpdateData {
                 }
                 if (changed) {
                     existingSite.setSysUserId(currentUserId);
-                    samplingSiteService.update(existingSite);
+                    samplingSiteService.updateWithOrganization(existingSite);
                 }
             } catch (NumberFormatException | org.hibernate.ObjectNotFoundException e) {
                 LogEvent.logError(this.getClass().getName(), "resolveOrCreateSamplingSiteId",

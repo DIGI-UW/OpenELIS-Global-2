@@ -140,6 +140,11 @@ public final class ComplianceMessages {
                 "Parameter " + parameterCode + " already exists in group");
     }
 
+    public static String recordNotFound() {
+        return resolve("error.compliance.notFound", null,
+                "This record no longer exists. Reload the page to see the current list.");
+    }
+
     public static String parameterGroupCannotDeleteWithThresholds() {
         return resolve("error.compliance.parameterGroup.cannotDeleteWithThresholds", null,
                 "Cannot delete parameter group while thresholds reference it. Remove the thresholds first.");

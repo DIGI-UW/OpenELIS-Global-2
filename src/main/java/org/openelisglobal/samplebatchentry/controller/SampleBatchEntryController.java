@@ -231,6 +231,10 @@ public class SampleBatchEntryController extends BaseController {
             saveErrors(result);
             request.setAttribute(ALLOW_EDITS_KEY, "false");
             return findForward(FWD_FAIL_INSERT, form);
+        } catch (IllegalArgumentException e) {
+            result.reject("order.save.refused", e.getMessage());
+            saveErrors(result);
+            return findForward(FWD_FAIL_INSERT, form);
         }
 
         redirectAttributes.addFlashAttribute(FWD_SUCCESS, true);

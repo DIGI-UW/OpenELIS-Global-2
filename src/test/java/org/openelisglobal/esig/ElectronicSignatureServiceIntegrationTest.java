@@ -9,12 +9,14 @@ import static org.junit.Assert.fail;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.esig.service.ElectronicSignatureService;
+import org.openelisglobal.esig.service.ElectronicSignatureService.ResultSignature;
 import org.openelisglobal.esig.valueholder.AuthMethod;
 import org.openelisglobal.esig.valueholder.ElectronicSignature;
 import org.openelisglobal.esig.valueholder.EsigFirstUseCertification;
@@ -334,6 +336,127 @@ public class ElectronicSignatureServiceIntegrationTest extends BaseWebContextSen
     }
 
     // ========================================================================
+    // RESULTS SIGNED TOGETHER
+    // ========================================================================
+
+    @Test
+    public void testGrantResultSignatures_UnknownAnalysis_GrantsAndRecordsNothing() {
+        certifyTestUser();
+        int before = electronicSignatureService.getSignaturesForRecord("RESULT", 917661L).size();
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD,
+                    List.of(new ResultSignature(917661L, SignatureMeaning.AUTHORED)), null, null);
+            fail("Should have thrown IllegalArgumentException for an analysis that does not exist");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("917661"));
+        }
+
+        assertEquals("Nothing is signed for an analysis that does not exist", before,
+                electronicSignatureService.getSignaturesForRecord("RESULT", 917661L).size());
+        assertEquals(0, electronicSignatureService.getSessionSigningCount(TEST_USERNAME));
+    }
+
+    @Test
+    public void testGrantResultSignatures_InvalidPassword_GrantsNothing() {
+        certifyTestUser();
+        int before = electronicSignatureService.getSignaturesForRecord("RESULT", 917671L).size();
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, "wrongPassword",
+                    List.of(new ResultSignature(917671L, SignatureMeaning.AUTHORED),
+                            new ResultSignature(917671L, SignatureMeaning.AUTHORED)),
+                    null, null);
+            fail("Should have thrown IllegalArgumentException for wrong password");
+        } catch (IllegalArgumentException e) {
+            // Expected
+        }
+
+        assertEquals("A refused ceremony records no signature", before,
+                electronicSignatureService.getSignaturesForRecord("RESULT", 917671L).size());
+        assertEquals(0, electronicSignatureService.getSessionSigningCount(TEST_USERNAME));
+    }
+
+    @Test
+    public void testGrantResultSignatures_RefusesAMeaningResultEntryDoesNotSign() {
+        certifyTestUser();
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD,
+                    List.of(new ResultSignature(917681L, SignatureMeaning.AUTHORED),
+                            new ResultSignature(917682L, SignatureMeaning.VALIDATED_AND_RELEASED)),
+                    null, null);
+            fail("Should have thrown IllegalArgumentException for a validation meaning");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("VALIDATED_AND_RELEASED"));
+        }
+    }
+
+    @Test
+    public void testGrantResultSignatures_RefusesAnEmptyOrOversizedBatch() {
+        certifyTestUser();
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD, List.of(), null, null);
+            fail("Should have thrown IllegalArgumentException for an empty batch");
+        } catch (IllegalArgumentException e) {
+            // Expected
+        }
+
+        List<ResultSignature> tooMany = new ArrayList<>();
+        for (int i = 0; i <= ElectronicSignatureService.MAX_RESULT_SIGNATURES; i++) {
+            tooMany.add(new ResultSignature(917691L, SignatureMeaning.AUTHORED));
+        }
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD, tooMany, null, null);
+            fail("Should have thrown IllegalArgumentException for an oversized batch");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(String.valueOf(tooMany.size())));
+        }
+    }
+
+    @Test
+    public void testGrantResultSignatures_EsigDisabled_ThrowsException() {
+        certifyTestUser();
+        enableEsig(false);
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD,
+                    List.of(new ResultSignature(917701L, SignatureMeaning.AUTHORED)), null, null);
+            fail("Should have thrown IllegalStateException when e-sig disabled");
+        } catch (IllegalStateException e) {
+            // Expected
+        } finally {
+            enableEsig(true);
+        }
+    }
+
+    @Test
+    public void testGrantResultSignatures_NotCertified_ThrowsException() {
+        assertFalse("Precondition: user should not be certified",
+                electronicSignatureService.isUserCertified(TEST_USERNAME));
+
+        try {
+            electronicSignatureService.grantResultSignatures(TEST_USERNAME, TEST_PASSWORD,
+                    List.of(new ResultSignature(917711L, SignatureMeaning.AUTHORED)), null, null);
+            fail("Should have thrown IllegalArgumentException for uncertified user");
+        } catch (IllegalArgumentException e) {
+            // Expected
+        }
+    }
+
+    @Test
+    public void testGrantedResultRecorder_RefusesAGrantNeverGiven() {
+        try {
+            electronicSignatureService.grantedResultRecorder("no-such-grant", adminUser.getId(), "917721");
+            fail("Should have thrown IllegalArgumentException for a grant never given");
+        } catch (IllegalArgumentException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("analysis 917721"));
+            assertFalse("the grant itself is not logged", e.getMessage().contains("no-such-grant"));
+        }
+    }
+
+    // ========================================================================
     // SESSION-BASED SIGNING TESTS (§11.200(a)(1)(i))
     // ========================================================================
 
@@ -444,6 +567,36 @@ public class ElectronicSignatureServiceIntegrationTest extends BaseWebContextSen
                 signatures.stream().anyMatch(s -> s.getSignatureMeaning() == SignatureMeaning.AUTHORED));
         assertTrue("Should have VALIDATED_AND_RELEASED signature",
                 signatures.stream().anyMatch(s -> s.getSignatureMeaning() == SignatureMeaning.VALIDATED_AND_RELEASED));
+    }
+
+    @Test
+    public void testExecuteSignature_aValidationOfOneResultIsStoredUnderItsOwnType() {
+        certifyTestUser();
+
+        ElectronicSignature signature = electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION", Long.valueOf(457L), null, null, null);
+
+        assertEquals("VALIDATION", electronicSignatureService.get(signature.getId()).getRecordType());
+    }
+
+    @Test
+    public void testGetValidationSignatures_findsAResultReleasedAloneOrAtTheHeadOfABatch() {
+        certifyTestUser();
+        Long alone = Long.valueOf(System.currentTimeMillis());
+        Long head = alone + 1;
+
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION", alone, null, null, null);
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD,
+                SignatureMeaning.VALIDATED_AND_RELEASED, "VALIDATION_BATCH", head, null, null, null);
+        electronicSignatureService.executeSignature(TEST_USERNAME, TEST_PASSWORD, SignatureMeaning.AUTHORED, "RESULT",
+                alone, null, null, null);
+
+        assertEquals(List.of("VALIDATION"), electronicSignatureService.getValidationSignatures(alone).stream()
+                .map(ElectronicSignature::getRecordType).toList());
+        assertEquals(List.of("VALIDATION_BATCH"), electronicSignatureService.getValidationSignatures(head).stream()
+                .map(ElectronicSignature::getRecordType).toList());
+        assertTrue(electronicSignatureService.getValidationSignatures(head + 1).isEmpty());
     }
 
     @Test

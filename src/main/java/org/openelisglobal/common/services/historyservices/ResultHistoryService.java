@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.openelisglobal.analysis.service.AnalysisServiceImpl;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
 import org.openelisglobal.audittrail.valueholder.History;
@@ -48,8 +49,8 @@ public class ResultHistoryService extends AbstractHistoryService {
             newValueMap = new HashMap<>();
             newValueMap.put(VALUE_ATTRIBUTE, getViewableValue(result.getValue(), result));
 
-            identifier = TestServiceImpl.getLocalizedTestNameWithType(analysis.getTest()) + " - "
-                    + analysis.getAnalysisType();
+            identifier = TestServiceImpl.getLocalizedTestNameWithType(analysis.getTest(),
+                    AnalysisServiceImpl.specimenNameFor(analysis)) + " - " + analysis.getAnalysisType();
         } else {
             historyList = new ArrayList<>();
         }

@@ -18,6 +18,7 @@ import {
   TextInput,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
+import { useLabTimestamp } from "../../microbiology/MicrobiologyTime";
 import config from "../../../config.json";
 import OrganismPicker, {
   OrganismName,
@@ -26,6 +27,7 @@ import {
   getInterpretationRules,
   getReferenceOptions,
   getReportingRuleHistory,
+  getInterpretationRuleHistory,
   getReportingRules,
   getReportingRuleSettings,
   previewReportingRules,
@@ -39,6 +41,7 @@ const emptyRule = {
   organismId: "",
   organismGroup: "",
   sampleTypeIds: [],
+  locationIds: [],
   clinicalContext: "",
   reportBehavior: "ALWAYS",
   cascadeCondition: "",
@@ -76,7 +79,24 @@ const noteWhens = {
 const indications = {
   MENINGITIS: "MENINGITIS",
   ENDOCARDITIS: "ENDOCARDITIS",
-  NON_MENINGITIS: "neither",
+  NON_MENINGITIS: "NON_MENINGITIS",
+};
+
+const historyFields = {
+  antibioticId: "antibiotic",
+  organismId: "organism",
+  organismGroup: "organismGroup",
+  interpretation: "then",
+  source: "source",
+  sampleTypeIds: "sampleTypes",
+  locationIds: "locations",
+  clinicalContext: "indication",
+  reportBehavior: "reportDefault",
+  cascadeCondition: "cascadeCondition",
+  note: "note",
+  noteWhen: "noteWhen",
+  addAutomatically: "addAutomatically",
+  active: "active",
 };
 
 const displayValue = (value) => {
@@ -87,6 +107,7 @@ const displayValue = (value) => {
 
 export default function AstRulesPage() {
   const intl = useIntl();
+  const labTimestamp = useLabTimestamp();
   const t = (key) =>
     intl.formatMessage({ id: `microbiology.admin.astRules.${key}` });
   const indication = (key) =>
@@ -106,6 +127,7 @@ export default function AstRulesPage() {
     antibiotics: [],
     organismGroups: [],
     sampleTypes: [],
+    locations: [],
   });
   const [draft, setDraft] = useState(null);
   const [interpretationDraft, setInterpretationDraft] = useState(null);
@@ -114,6 +136,7 @@ export default function AstRulesPage() {
     organismId: "",
     sampleTypeId: "",
     clinicalContext: "",
+    locationId: "",
     readings: [],
   });
   const [previewResult, setPreviewResult] = useState(null);
@@ -131,6 +154,7 @@ export default function AstRulesPage() {
       getReferenceOptions("antibiotics", controller.signal),
       getReferenceOptions("lab-organism-groups", controller.signal),
       getReferenceOptions("specimen-types", controller.signal),
+      getReferenceOptions("requesting-locations", controller.signal),
     ])
       .then(
         ([
@@ -140,6 +164,7 @@ export default function AstRulesPage() {
           antibiotics,
           organismGroups,
           sampleTypes,
+          locations,
         ]) => {
           setRules(nextRules || []);
           setSettings(nextSettings || {});
@@ -148,6 +173,7 @@ export default function AstRulesPage() {
             antibiotics: antibiotics || [],
             organismGroups: organismGroups || [],
             sampleTypes: sampleTypes || [],
+            locations: locations || [],
           });
         },
       )
@@ -192,10 +218,10 @@ export default function AstRulesPage() {
       ),
     });
 
-  const openHistory = async (rule) => {
+  const openHistory = async (rule, load = getReportingRuleHistory) => {
     setError(false);
     try {
-      const entries = await getReportingRuleHistory(rule.id);
+      const entries = await load(rule.id);
       setHistory({ rule, entries: entries || [] });
     } catch {
       setError(true);
@@ -306,8 +332,22 @@ export default function AstRulesPage() {
   const named = {
     antibioticId: options.antibiotics,
     sampleTypeIds: options.sampleTypes,
+    locationIds: options.locations,
+  };
+  const coded = {
+    reportBehavior: (value) => behaviors[value] && t(behaviors[value]),
+    interpretation: (value) => value === "RESISTANT" && t("alwaysR"),
+    noteWhen: (value) => noteWhens[value] && t(noteWhens[value]),
+    clinicalContext: (value) =>
+      indications[value] && indication(indications[value]),
+    addAutomatically: (value) =>
+      typeof value === "boolean" && t(value ? "yes" : "no"),
+    active: (value) =>
+      typeof value === "boolean" && t(value ? "active" : "inactive"),
   };
   const historyValue = (key, value) => {
+    const codedLabel = coded[key]?.(value);
+    if (codedLabel) return codedLabel;
     if (key === "organismId" && value)
       return <OrganismName id={value} fallback={value} />;
     const label = (id) =>
@@ -328,13 +368,25 @@ export default function AstRulesPage() {
         message: intl.formatMessage(
           { id: "microbiology.admin.astRules.change" },
           {
-            field: key,
+            field: historyFields[key] ? t(historyFields[key]) : key,
             before: historyValue(key, before[key]),
             after: historyValue(key, after[key]),
           },
         ),
       }));
   };
+
+  const savedRule = rules.find((rule) => draft && rule.id === draft.id);
+  const locationItems = options.locations.concat(
+    (savedRule?.locationIds || [])
+      .map((id, index) => ({
+        id,
+        label: savedRule.locationNames?.[index] ?? id,
+      }))
+      .filter(
+        (item) => !options.locations.some((option) => option.id === item.id),
+      ),
+  );
 
   return (
     <Stack gap={5}>
@@ -378,12 +430,14 @@ export default function AstRulesPage() {
       >
         {t("export")}
       </Button>
+      <p>{t("exportWithoutLocations")}</p>
       <Table aria-label={t("rulesTable")}>
         <TableHead>
           <TableRow>
             {[
               "antibiotic",
               "sampleTypes",
+              "locations",
               "indication",
               "reportDefault",
               "condition",
@@ -399,7 +453,7 @@ export default function AstRulesPage() {
           {groups.map((group) => (
             <React.Fragment key={group.key}>
               <TableRow>
-                <TableCell colSpan={8}>{group.label}</TableCell>
+                <TableCell colSpan={9}>{group.label}</TableCell>
               </TableRow>
               {group.rules.map((rule) => (
                 <TableRow key={rule.id}>
@@ -411,6 +465,11 @@ export default function AstRulesPage() {
                     {rule.sampleTypeNames?.length
                       ? rule.sampleTypeNames.join(", ")
                       : t("anySampleType")}
+                  </TableCell>
+                  <TableCell>
+                    {rule.locationNames?.length
+                      ? rule.locationNames.join(", ")
+                      : t("anyLocation")}
                   </TableCell>
                   <TableCell>
                     {rule.clinicalContext
@@ -445,6 +504,7 @@ export default function AstRulesPage() {
                         setDraft({
                           ...rule,
                           sampleTypeIds: [...(rule.sampleTypeIds || [])],
+                          locationIds: [...(rule.locationIds || [])],
                         })
                       }
                     >
@@ -480,6 +540,7 @@ export default function AstRulesPage() {
               "antibiotic",
               "then",
               "source",
+              "version",
               "status",
               "actions",
             ].map((header) => (
@@ -496,6 +557,7 @@ export default function AstRulesPage() {
                 {rule.interpretation === "RESISTANT" ? t("alwaysR") : ""}
               </TableCell>
               <TableCell>{rule.source || ""}</TableCell>
+              <TableCell>{rule.version}</TableCell>
               <TableCell>
                 {rule.active === false ? t("inactive") : t("active")}
               </TableCell>
@@ -511,6 +573,19 @@ export default function AstRulesPage() {
                   }
                 >
                   {t("edit")}
+                </Button>
+                <Button
+                  kind="ghost"
+                  size="sm"
+                  aria-label={intl.formatMessage(
+                    { id: "microbiology.admin.astRules.historyFor" },
+                    { antibiotic: rule.antibioticName },
+                  )}
+                  onClick={() =>
+                    openHistory(rule, getInterpretationRuleHistory)
+                  }
+                >
+                  {t("history")}
                 </Button>
               </TableCell>
             </TableRow>
@@ -595,7 +670,12 @@ export default function AstRulesPage() {
           modalHeading={draft.id ? t("editRule") : t("addRule")}
           primaryButtonText={t("save")}
           secondaryButtonText={t("cancel")}
-          onRequestClose={() => !busy && setDraft(null)}
+          onRequestClose={(event) =>
+            // Carbon's Modal takes Escape before an open list sees it, so close the list here.
+            event?.target?.getAttribute?.("aria-expanded") === "true"
+              ? event.target.click()
+              : !busy && setDraft(null)
+          }
           onRequestSubmit={save}
           primaryButtonDisabled={busy}
         >
@@ -641,6 +721,23 @@ export default function AstRulesPage() {
                   setDraft({
                     ...draft,
                     sampleTypeIds: selectedItems.map((item) => item.id),
+                  })
+                }
+                disabled={busy}
+              />
+              <MultiSelect
+                id="reporting-rule-locations"
+                titleText={t("locations")}
+                label={t("chooseLocations")}
+                items={locationItems}
+                itemToString={(item) => item.label}
+                selectedItems={locationItems.filter((item) =>
+                  (draft.locationIds || []).includes(item.id),
+                )}
+                onChange={({ selectedItems }) =>
+                  setDraft({
+                    ...draft,
+                    locationIds: selectedItems.map((item) => item.id),
                   })
                 }
                 disabled={busy}
@@ -742,11 +839,12 @@ export default function AstRulesPage() {
             {history.entries.map((entry, index) => (
               <div key={entry.revision || index}>
                 <p>
-                  {intl.formatDate(new Date(entry.changedAt), {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
+                  {intl.formatMessage(
+                    { id: "microbiology.admin.astRules.historyVersion" },
+                    { version: entry.revision },
+                  )}
                 </p>
+                <p>{labTimestamp(entry.changedAt)}</p>
                 <p>{entry.changedByName}</p>
                 {changes(entry).map((change) => (
                   <p key={change.key}>{change.message}</p>
@@ -786,6 +884,19 @@ export default function AstRulesPage() {
           }
         >
           {indicationItems}
+        </Select>
+        <Select
+          id="reporting-rule-preview-location"
+          labelText={t("previewLocation")}
+          value={preview.locationId}
+          onChange={(event) =>
+            changePreview({ ...preview, locationId: event.target.value })
+          }
+        >
+          <SelectItem value="" text={t("anyLocation")} />
+          {options.locations.map((item) => (
+            <SelectItem key={item.id} value={item.id} text={item.label} />
+          ))}
         </Select>
         {preview.readings.map((reading, index) => (
           <div key={index}>

@@ -18,16 +18,25 @@ public class NotificationSubscriptionDAOImpl implements NotificationSubscription
         entityManager.persist(notificationSubscription);
     }
 
+    /**
+     * The user's most recent subscription. SystemUser.id is mapped as String, so
+     * the id is bound as one; a user may hold several rows saved while the lookup
+     * found none, and the newest is the browser that subscribed last.
+     */
     @Override
     public NotificationSubscriptions getNotificationSubscriptionByUserId(Long id) {
+        return entityManager
+                .createQuery("SELECT ns FROM NotificationSubscriptions ns WHERE ns.user.id = :id ORDER BY ns.id DESC",
+                        NotificationSubscriptions.class)
+                .setParameter("id", String.valueOf(id)).setMaxResults(1).getResultList().stream().findFirst()
+                .orElse(null);
+    }
 
-        try {
-            return entityManager.createQuery("SELECT ns FROM NotificationSubscriptions ns WHERE ns.user.id = :id",
-                    NotificationSubscriptions.class).setParameter("id", id).getSingleResult();
-        } catch (Exception e) {
-            return null;
-        }
-
+    @Override
+    @Transactional
+    public void deleteByUserId(Long id) {
+        entityManager.createQuery("DELETE FROM NotificationSubscriptions ns WHERE ns.user.id = :id")
+                .setParameter("id", String.valueOf(id)).executeUpdate();
     }
 
     @Override

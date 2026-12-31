@@ -26,16 +26,15 @@ public interface NonConformanceExportDAO extends BaseDAO<NcEvent, Integer> {
     Stream<RejectionRow> rejections(ExportSnapshot request, boolean rejectedSpecimensOnly);
 
     /**
-     * A specimen rejected at order entry or since, with no recorded rejection
-     * occurrence (OGC-1656).
+     * A specimen rejected at order entry or since (OGC-1656).
      */
     record SpecimenRejectionRow(String specimenId, String accession, String rejectReasonId, Timestamp rejectedAt) {
     }
 
     /**
-     * Rejected specimens that no rejection occurrence records, by when they were
-     * rejected: the rejection-reason note order entry writes, else the specimen's
-     * last change.
+     * Rejections dated by a reason note when no occurrence covers the specimen in
+     * the requested period. The specimen's last change supplies a fallback date
+     * only when neither a dated note nor an occurrence exists.
      */
     Stream<SpecimenRejectionRow> specimenRejections(ExportSnapshot request);
 

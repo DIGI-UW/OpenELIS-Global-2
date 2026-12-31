@@ -189,6 +189,24 @@ describe("Search by patient on the unified worklist", () => {
     expect(screen.getByRole("combobox", { name: /Lab Unit/i })).toBeEnabled();
   });
 
+  it("clearing the patient returns to a worklist filtered only by test date", () => {
+    // a refreshed or shared link to a worklist filtered only by test date
+    window.history.replaceState(
+      null,
+      "",
+      "/Results?collectionDate=05%2F05%2F2026",
+    );
+    renderPage();
+    fireEvent.click(searchByPatient());
+    fireEvent.click(screen.getByTestId("mock-pick-patient"));
+
+    fireEvent.click(screen.getByTestId("clear-patient"));
+
+    const params = lastWorklistParams();
+    expect(params.has("patientPK")).toBe(false);
+    expect(params.get("collectionDate")).toBe("05/05/2026");
+  });
+
   it("reopening the search drops the patientId from the URL so the form does not reselect it", () => {
     renderPage();
     fireEvent.click(searchByPatient());

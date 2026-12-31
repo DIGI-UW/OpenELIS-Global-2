@@ -7,7 +7,6 @@ import messages from "../../../languages/en.json";
 vi.mock("../../utils/Utils", () => ({
   getFromOpenElisServer: vi.fn(),
 }));
-// eslint-disable-next-line import/first
 import { getFromOpenElisServer } from "../../utils/Utils";
 const getMock = getFromOpenElisServer as ReturnType<typeof vi.fn>;
 

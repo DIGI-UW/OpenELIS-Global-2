@@ -109,7 +109,7 @@ public class TestAddControllerUtills {
             test.setInLabOnly("Y".equals(testAddParams.inLabOnly));
             test.setAntimicrobialResistance("Y".equals(testAddParams.antimicrobialResistance));
             test.setTimeHolding(testAddParams.timeHolding);
-            test.setIsReportable("N");
+            test.setIsReportable("Y");
             test.setTestSection(testSection);
             test.setGuid(String.valueOf(UUID.randomUUID()));
             ArrayList<String> orderedTests = testAddParams.sampleList.get(i).orderedTests;

@@ -1,0 +1,10 @@
+export const AST_TECHNIQUES = {
+  BROTH_MICRODILUTION: "MIC",
+  DISK_DIFFUSION: "ZONE",
+  ETEST: "MIC",
+  VITEK_2: "MIC",
+  PHOENIX: "MIC",
+  MGIT: "MIC",
+  LJ: "MIC",
+  AGAR_PROPORTION: "MIC",
+};

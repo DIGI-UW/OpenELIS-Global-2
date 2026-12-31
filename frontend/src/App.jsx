@@ -69,6 +69,9 @@ const AnalyzersPage = lazyWithRetry(() => import("./pages/AnalyzersPage"));
 const AnalyzerTypesPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypesPage"),
 );
+const AnalyzerTypeDraftPage = lazyWithRetry(
+  () => import("./pages/AnalyzerTypeDraftPage"),
+);
 const AnalyzerTypeMappingPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypeMappingPage"),
 );
@@ -113,10 +116,11 @@ import PatientManagement from "./components/patient/PatientManagement";
 import PatientHistory from "./components/patient/PatientHistory";
 import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
-import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
-import AddOrder from "./components/addOrder/Index";
+import WorkplanPrintList from "./components/workplan/batch/WorkplanPrintList";
+import { LegacyWorkplanRedirect } from "./components/workplan/legacyWorkplanRedirects";
+import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
 import RoutineReports from "./components/reports/Routine";
@@ -127,6 +131,7 @@ import ReportingRoute from "./components/reports/CustomDataExport/ReportingRoute
 import { REPORTING_ROUTE_PATHS } from "./components/reports/CustomDataExport/routes";
 import VectorSurveillanceReport from "./components/reports/vectorSurveillance/Index";
 import StudyValidation from "./components/validation/Index";
+import { LegacyAnalyzerResultsRedirect } from "./components/analyserResults/analyzerResultsRoutes.jsx";
 const AnalyserResultIndex = lazyWithRetry(
   () => import("./components/analyserResults/Index"),
 );
@@ -182,9 +187,11 @@ const GenericSampleResults = lazyWithRetry(
 
 import ShipmentSettings from "./components/shipment/ShipmentSettings";
 import RouteErrorBoundary from "./components/common/RouteErrorBoundary";
+import HelpViewer from "./components/help/HelpViewer";
 import {
   OrderProvider,
   OrderDashboard,
+  OrderEntryStep,
   ClinicalOrderEnter,
   EnvironmentalOrderEnter,
   VectorOrderEnter,
@@ -299,7 +306,7 @@ export default function App() {
     const retrier = createServerRetrier();
     state.retrier = retrier;
     try {
-      for (let failures = 0; ; ) {
+      for (let failures = 0; ;) {
         try {
           const jsonResp = await requestSession(
             config.serverBaseUrl + `/session`,
@@ -393,13 +400,10 @@ export default function App() {
     // the best bundle (exact, then base language, then English) so a
     // configured locale like fr_MG lands on its own translations.
     // The bundle downloads first, so the page never shows the old language's
-    // strings under the new locale while it is on its way; a switch overtaken
-    // by a later one applies nothing and stores nothing.
-    switchLocale(lang).then((loaded) => {
-      if (loaded) {
-        localStorage.setItem("locale", loaded.code);
-      }
-    });
+    // strings under the new locale while it is on its way; the hook stores
+    // the locale before the page renders in it, and a switch overtaken by a
+    // later one applies nothing and stores nothing.
+    switchLocale(lang);
   };
 
   const changeLanguageBackend = async (lang) => {
@@ -443,11 +447,6 @@ export default function App() {
   const routeErrorResultsSearch = {
     titleKey: "errorBoundary.route.resultsSearch.title",
     messageKey: "errorBoundary.route.resultsSearch.message",
-  };
-
-  const routeErrorSamplePatientEntry = {
-    titleKey: "errorBoundary.route.samplePatientEntry.title",
-    messageKey: "errorBoundary.route.samplePatientEntry.message",
   };
 
   const routeErrorModifyOrder = {
@@ -502,6 +501,11 @@ export default function App() {
                   render={() => <ChangePassword />}
                 />
                 <Route path="/landing" exact render={() => <LandingPage />} />
+                <SecureRoute
+                  path="/help/:slug?"
+                  render={() => <HelpViewer />}
+                  role=""
+                />
                 <SecureRoute path="/" exact render={() => <Home />} role="" />
                 <SecureRoute
                   path="/Dashboard"
@@ -623,7 +627,7 @@ export default function App() {
                 <SecureRoute
                   path={`${MICROBIOLOGY_CASE_PATH}/:caseId`}
                   exact
-                  component={() => (
+                  render={() => (
                     <Suspense fallback={null}>
                       <MicrobiologyPage />
                     </Suspense>
@@ -633,7 +637,7 @@ export default function App() {
                 <SecureRoute
                   path={MICROBIOLOGY_WORKLIST_PATH}
                   exact
-                  component={() => (
+                  render={() => (
                     <Suspense fallback={null}>
                       <MicrobiologyWorklistPage />
                     </Suspense>
@@ -643,7 +647,7 @@ export default function App() {
                 <SecureRoute
                   path={MICROBIOLOGY_WHONET_PATH}
                   exact
-                  component={() => (
+                  render={() => (
                     <Suspense fallback={null}>
                       <MicrobiologyWhonetPage />
                     </Suspense>
@@ -713,15 +717,10 @@ export default function App() {
                   )}
                   role={[Roles.RECEPTION, Roles.GLOBAL_ADMIN]}
                 />
-                <SecureRoute
+                <Route
                   path="/SamplePatientEntry"
                   exact
-                  render={() => (
-                    <RouteErrorBoundary {...routeErrorSamplePatientEntry}>
-                      <AddOrder />
-                    </RouteErrorBoundary>
-                  )}
-                  role={Roles.RECEPTION}
+                  component={LegacyOrderEntryRedirect}
                 />
                 {/* Clinical Order Workflow */}
                 <Route
@@ -740,7 +739,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <ClinicalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <ClinicalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -793,7 +794,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <EnvironmentalOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <EnvironmentalOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -831,7 +834,9 @@ export default function App() {
                           exact
                           render={() => (
                             <RouteErrorBoundary {...routeErrorOrderEntry}>
-                              <VectorOrderEnter />
+                              <OrderEntryStep workflowPrefix={match.path}>
+                                <VectorOrderEnter />
+                              </OrderEntryStep>
                             </RouteErrorBoundary>
                           )}
                           role={Roles.RECEPTION}
@@ -1024,28 +1029,28 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/my-cycles"
                   exact
-                  component={() => <MyCyclesPage />}
+                  render={() => <MyCyclesPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/my-programs"
                   exact
-                  component={() => <MyProgramsPage />}
+                  render={() => <MyProgramsPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/management"
                   exact
-                  component={() => <EQAProgramManagement />}
+                  render={() => <EQAProgramManagement />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/participants"
                   exact
-                  component={() => <EQAParticipantsPage />}
+                  render={() => <EQAParticipantsPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1055,7 +1060,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/provider/schemes/:schemeId/cycles/new"
                   exact
-                  component={() => <CycleWizard />}
+                  render={() => <CycleWizard />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1065,7 +1070,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/provider/schemes/:schemeId/performance"
                   exact
-                  component={() => <ParticipantPerformance />}
+                  render={() => <ParticipantPerformance />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1085,14 +1090,14 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/provider/schemes"
                   exact
-                  component={() => <ProviderSchemeList />}
+                  render={() => <ProviderSchemeList />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/provider/cycles/:cycleId/workbench"
                   exact
-                  component={() => <ProviderWorkbenchPage />}
+                  render={() => <ProviderWorkbenchPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1108,7 +1113,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/follow-up-queue"
                   exact
-                  component={() => <FollowUpQueuePage />}
+                  render={() => <FollowUpQueuePage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1117,7 +1122,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/provider/follow-ups"
                   exact
-                  component={() => <ProviderFollowupRegister />}
+                  render={() => <ProviderFollowupRegister />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1132,14 +1137,14 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/lab-performance/recent"
                   exact
-                  component={() => <LabPerformancePage view="recent" />}
+                  render={() => <LabPerformancePage view="recent" />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/lab-performance/coverage"
                   exact
-                  component={() => <LabPerformancePage view="coverage" />}
+                  render={() => <LabPerformancePage view="coverage" />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1155,7 +1160,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/analyst-competency"
                   exact
-                  component={() => <AnalystCompetencyPage />}
+                  render={() => <AnalystCompetencyPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1165,14 +1170,14 @@ export default function App() {
                 <SecureRoute
                   path="/qa/eqa/in-house/new"
                   exact
-                  component={() => <BlindingWizard />}
+                  render={() => <BlindingWizard />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
                 <SecureRoute
                   path="/qa/eqa/in-house"
                   exact
-                  component={() => <InHousePanelsPage />}
+                  render={() => <InHousePanelsPage />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.GLOBAL_ADMIN]}
                   permission="qa.view.eqa"
                 />
@@ -1182,19 +1187,19 @@ export default function App() {
                 <SecureRoute
                   path="/qa/overview"
                   exact
-                  component={() => <QAOverview />}
+                  render={() => <QAOverview />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.VALIDATION]}
                 />
                 <SecureRoute
                   path="/qa/qc/reagent-qc"
                   exact
-                  component={() => <QAPlaceholder feature="reagent-qc" />}
+                  render={() => <QAPlaceholder feature="reagent-qc" />}
                   role={Roles.LAB_SUPERVISOR}
                 />
                 <SecureRoute
                   path="/qa/qc/manual-qc"
                   exact
-                  component={() => <QAPlaceholder feature="manual-qc" />}
+                  render={() => <QAPlaceholder feature="manual-qc" />}
                   role={Roles.LAB_SUPERVISOR}
                 />
                 {/* QA v1 MVP (OGC-695/696): QI Dashboard replaces the pillar
@@ -1203,20 +1208,20 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qi/dashboard"
                   exact
-                  component={() => <QIDashboard />}
+                  render={() => <QIDashboard />}
                   role={[Roles.RECEPTION, Roles.RESULTS, Roles.VALIDATION]}
                 />
                 <SecureRoute
                   path="/qa/qi/config"
                   exact
-                  component={() => <QIConfigList />}
+                  render={() => <QIConfigList />}
                   permission="qa.manage.qi"
                   role={Roles.GLOBAL_ADMIN}
                 />
                 <SecureRoute
                   path="/qa/qi/tat"
                   exact
-                  component={() => (
+                  render={() => (
                     <QIEnabledRoute indicator="TAT">
                       <TATReport breadcrumbs={qaTatBreadcrumbs} />
                     </QIEnabledRoute>
@@ -1226,7 +1231,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qi/rejection"
                   exact
-                  component={() => (
+                  render={() => (
                     <QIEnabledRoute indicator="REJECTION">
                       <RejectionReport />
                     </QIEnabledRoute>
@@ -1236,7 +1241,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qi/amendment"
                   exact
-                  component={() => (
+                  render={() => (
                     <QIEnabledRoute indicator="AMENDMENT">
                       <AmendmentReport />
                     </QIEnabledRoute>
@@ -1246,7 +1251,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qi/callback"
                   exact
-                  component={() => (
+                  render={() => (
                     <QIEnabledRoute indicator="CALLBACK">
                       <CallbackReport />
                     </QIEnabledRoute>
@@ -1256,7 +1261,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qms/nce-register"
                   exact
-                  component={() => (
+                  render={() => (
                     <NonConformIndex form="ViewNonConformingEvent" />
                   )}
                   role={[Roles.RECEPTION, Roles.VALIDATION]}
@@ -1265,27 +1270,27 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qms/audit-trail"
                   exact
-                  component={() => <AuditTrailReportIndex />}
+                  render={() => <AuditTrailReportIndex />}
                   role={Roles.GLOBAL_ADMIN}
                 />
                 <SecureRoute
                   path="/qa/qms/e-signature-log"
                   exact
-                  component={() => <ESignatureLog />}
+                  render={() => <ESignatureLog />}
                   permission="qa.view.qms"
                   role={Roles.GLOBAL_ADMIN}
                 />
                 <SecureRoute
                   path="/qa/qms/capa-register"
                   exact
-                  component={() => <CapaRegister />}
+                  render={() => <CapaRegister />}
                   permission="qa.view.qms"
                   role={Roles.GLOBAL_ADMIN}
                 />
                 <SecureRoute
                   path="/qa/qms/accreditation"
                   exact
-                  component={() => <Accreditation />}
+                  render={() => <Accreditation />}
                   permission="qa.view.qms"
                   role={Roles.GLOBAL_ADMIN}
                 />
@@ -1495,9 +1500,21 @@ export default function App() {
                   role={ANALYZER_SETUP_ROLES}
                 />
                 <SecureRoute
+                  path="/analyzers/types/drafts/:draftId"
+                  exact
+                  render={() => (
+                    <RouteErrorBoundary {...routeErrorAnalyzers}>
+                      <Suspense fallback={null}>
+                        <AnalyzerTypeDraftPage />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  )}
+                  role={ANALYZER_SETUP_ROLES}
+                />
+                <SecureRoute
                   path="/analyzers/types/:profileId/mapping"
                   exact
-                  component={() => (
+                  render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzers}>
                       <Suspense fallback={null}>
                         <AnalyzerTypeMappingPage />
@@ -1509,7 +1526,7 @@ export default function App() {
                 <SecureRoute
                   path="/analyzers/:analyzerId/mapping"
                   exact
-                  component={() => (
+                  render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzers}>
                       <Suspense fallback={null}>
                         <AnalyzerTypeMappingPage />
@@ -1521,7 +1538,7 @@ export default function App() {
                 <SecureRoute
                   path="/analyzers/:analyzerId/adoption"
                   exact
-                  component={() => (
+                  render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzers}>
                       <Suspense fallback={null}>
                         <AnalyzerTypeMappingPage />
@@ -1554,7 +1571,7 @@ export default function App() {
                 <SecureRoute
                   path="/qa/qc/alerts"
                   exact
-                  component={() => <QCDashboard initialTab={1} />}
+                  render={() => <QCDashboard initialTab={1} />}
                   role={Roles.LAB_SUPERVISOR}
                 />
                 <SecureRoute
@@ -1642,37 +1659,44 @@ export default function App() {
                 <SecureRoute
                   path="/Workplan"
                   exact
-                  component={() => <BatchWorkplan />}
+                  render={() => <BatchWorkplan />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
+                  path="/Workplan/print"
+                  exact
+                  render={() => <WorkplanPrintList />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/Workplan/batch/:id/print"
                   exact
-                  component={() => <BatchWorkplanPrint />}
+                  render={() => <BatchWorkplanPrint />}
                   role={Roles.RESULTS}
                 />
+                {/* #3491: legacy workplan URLs redirect to the unified batch workplan */}
                 <SecureRoute
                   path="/WorkPlanByTestSection"
                   exact
-                  render={() => <Workplan type="unit" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByTest"
                   exact
-                  render={() => <Workplan type="test" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPanel"
                   exact
-                  render={() => <Workplan type="panel" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPriority"
                   exact
-                  render={() => <Workplan type="priority" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 {/* OGC-1020 (R1): the one results-entry page; the legacy
@@ -1826,7 +1850,10 @@ export default function App() {
                   role={Roles.VALIDATION}
                 />
                 <SecureRoute
-                  path="/AnalyzerResults"
+                  path={[
+                    "/analyzers/import-issues",
+                    "/analyzers/:analyzerId/results",
+                  ]}
                   exact
                   render={() => (
                     <RouteErrorBoundary {...routeErrorAnalyzerResults}>
@@ -1835,6 +1862,12 @@ export default function App() {
                       </Suspense>
                     </RouteErrorBoundary>
                   )}
+                  role={ANALYZER_RESULTS_ROLES}
+                />
+                <SecureRoute
+                  path="/AnalyzerResults"
+                  exact
+                  render={() => <LegacyAnalyzerResultsRedirect />}
                   role={ANALYZER_RESULTS_ROLES}
                 />
                 {/* Pages of installed modules, /m/<module id>/..., before the catch-all */}

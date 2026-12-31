@@ -25,35 +25,6 @@ describe("General Configurations", function () {
         generalConfigurationsPage.validatePageTitle("Edit Record");
         generalConfigurationsPage.checkValue("False");
         generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("false");
-
-        // Test True
-        generalConfigurationsPage.validatePageTitle(title);
-        generalConfigurationsPage.selectItem();
-        generalConfigurationsPage.clickModifyButton();
-        generalConfigurationsPage.validatePageTitle("Edit Record");
-        generalConfigurationsPage.checkValue("True");
-        generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("true");
-      });
-    });
-  };
-
-  // Shared test actions for type configurations
-  const testTypeConfiguration = (configName, title) => {
-    describe(`${configName} Configuration`, () => {
-      before(() => {
-        generalConfigurationsPage = adminPage[`goTo${configName}Config`]();
-      });
-
-      it(`Edit ${configName} configuration value`, () => {
-        // Test False
-        generalConfigurationsPage.validatePageTitle(title);
-        generalConfigurationsPage.selectItem();
-        generalConfigurationsPage.clickModifyButton();
-        generalConfigurationsPage.validatePageTitle("Edit Record");
-        generalConfigurationsPage.typeValue("False");
-        generalConfigurationsPage.saveChanges();
         generalConfigurationsPage.validateStatus("False");
 
         // Test True
@@ -61,7 +32,7 @@ describe("General Configurations", function () {
         generalConfigurationsPage.selectItem();
         generalConfigurationsPage.clickModifyButton();
         generalConfigurationsPage.validatePageTitle("Edit Record");
-        generalConfigurationsPage.typeValue("True");
+        generalConfigurationsPage.checkValue("True");
         generalConfigurationsPage.saveChanges();
         generalConfigurationsPage.validateStatus("True");
       });
@@ -87,7 +58,6 @@ describe("General Configurations", function () {
 
   testToggleConfiguration("PatientEntity", "Patient Entry Configuration");
   testToggleConfiguration("OrderEntity", "Order Entry Configuration");
-  testTypeConfiguration("PrintedReport", "Printed Report Configuration");
 
   describe("Validation Configuration", () => {
     it("Navigate to Validation Configuration", () => {

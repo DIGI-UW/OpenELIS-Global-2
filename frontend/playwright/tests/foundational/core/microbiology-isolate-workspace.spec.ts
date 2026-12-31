@@ -1,9 +1,13 @@
 import {
+  createMicrobiologyIsolate,
   openMicrobiologyCaseScope,
   selectCultureMedium,
 } from "../../../helpers/microbiology-ui";
 import { expect, test } from "../../../helpers/test-base";
-import { seedMicrobiologyIsolateWorkspace } from "../../../helpers/seed-microbiology-data";
+import {
+  ensureWorkspaceGrowthCulture,
+  seedMicrobiologyIsolateWorkspace,
+} from "../../../helpers/seed-microbiology-data";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 import type { Locator } from "@playwright/test";
 
@@ -182,20 +186,20 @@ test("received isolate preserves sender identification and requires validator ac
     waitUntil: "domcontentloaded",
   });
   await openMicrobiologyCaseScope(page, "CULTURE");
-  const culture = page.locator('[data-testid^="culture-row-"]');
-  await expect(culture).toHaveCount(1, { timeout: LONG_TIMEOUT });
   await expect(
-    culture.getByRole("button", { name: "Pick isolate", exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    culture.getByRole("button", { name: "Edit positive time", exact: true }),
-  ).toHaveCount(0);
+    page.getByText(/: Received, viability not checked$/),
+  ).toBeVisible({ timeout: LONG_TIMEOUT });
+  await expect(page.locator('[data-testid^="culture-row-"]')).toHaveCount(0);
   await openMicrobiologyCaseScope(page, "ISOLATES");
   const isolate = page.locator('[data-testid^="isolate-"]');
-  await expect(isolate).toHaveCount(1, { timeout: LONG_TIMEOUT });
   await expect(
     page.getByRole("button", { name: "Pick isolate", exact: true }),
-  ).toBeDisabled();
+  ).toBeDisabled({ timeout: LONG_TIMEOUT });
+  await expect(isolate).toHaveCount(0);
+  await ensureWorkspaceGrowthCulture(page, seeded);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await createMicrobiologyIsolate(page, seeded);
+  await expect(isolate).toHaveCount(1, { timeout: LONG_TIMEOUT });
   const dialog = page.getByRole("dialog");
   await expect(
     isolate.getByText("Growth (received isolate)", { exact: true }),
@@ -247,7 +251,7 @@ test("received isolate preserves sender identification and requires validator ac
     })
     .click();
   await dialog
-    .getByLabel("Re-identification reason")
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Reviewed sending organization report");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(isolate.getByText(/Mismatch acknowledged by/)).toBeVisible({

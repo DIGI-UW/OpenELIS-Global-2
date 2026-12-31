@@ -2,6 +2,8 @@ package org.openelisglobal.microbiology;
 
 import static org.junit.Assert.*;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.sql.Timestamp;
@@ -10,6 +12,8 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.microbiology.form.MicroCaseDetailForm;
@@ -44,6 +48,10 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
     private MicroCaseAnalysisDAO links;
     @Autowired
     private MicroCaseMembershipService membership;
+    @Autowired
+    private MicroCaseActivityDAO activities;
+    @Autowired
+    private LocalizationService localizationService;
     @Autowired
     private MicroCaseService caseService;
     @Autowired
@@ -102,6 +110,47 @@ public class MicroCaseMembershipIntegrationTest extends BaseWebContextSensitiveT
                 em.createQuery("select count(s) from SampleItem s", Long.class).getSingleResult());
         assertTrue(membership.getCaseSamples(microCase.getId()).isEmpty());
         assertEquals(1, membership.getCaseRequests(microCase.getId()).size());
+    }
+
+    @Test
+    public void membershipActivityNotesNameTheTestAndSpecimenAndKeepIdsInStructuredData() throws Exception {
+        Localization name = new Localization();
+        name.setDescription("Urine culture");
+        name.setEnglish("Urine culture");
+        name.setSysUserId(actor);
+        localizationService.insert(name);
+        test.setLocalizedTestName(name);
+        em.flush();
+        MicroCaseRequest owned = membership.ownRequest(microCase.getId(), request.getId(), test.getId(),
+                MicroCaseRole.DIRECT, false, actor);
+        Analysis analysis = fixtures.createAnalysis(sample, test);
+        membership.fulfillRequest(owned.getId(), sample.getId(), analysis.getId(), actor);
+        em.flush();
+
+        String testName = "Urine culture";
+        String specimen = sample.getSample().getAccessionNumber() + "-1";
+        java.util.Map<String, MicroCaseActivity> byType = activities.getByCaseId(microCase.getId()).stream()
+                .collect(java.util.stream.Collectors.toMap(MicroCaseActivity::getActivityType, a -> a));
+
+        ObjectMapper json = new ObjectMapper();
+        MicroCaseActivity requested = byType.get("REQUEST_OWNED");
+        assertEquals(testName + " on " + sample.getTypeOfSample().getDescription(), requested.getNote());
+        JsonNode requestedData = json.readTree(requested.getStructuredData());
+        assertEquals(owned.getId(), requestedData.path("requestId").asText());
+        assertEquals(test.getId(), requestedData.path("testId").asText());
+        assertEquals(testName, requestedData.path("testName").asText());
+        assertEquals(sample.getTypeOfSample().getDescription(), requestedData.path("specimen").asText());
+        MicroCaseActivity joined = byType.get("SAMPLE_JOINED");
+        assertEquals(specimen, joined.getNote());
+        assertEquals(sample.getId(), json.readTree(joined.getStructuredData()).path("sampleItemId").asText());
+        MicroCaseActivity fulfilled = byType.get("REQUEST_FULFILLED");
+        assertEquals(testName + " on " + specimen, fulfilled.getNote());
+        JsonNode fulfilledData = json.readTree(fulfilled.getStructuredData());
+        assertEquals(owned.getId(), fulfilledData.path("requestId").asText());
+        assertEquals(sample.getId(), fulfilledData.path("sampleItemId").asText());
+        assertEquals(analysis.getId(), fulfilledData.path("analysisId").asText());
+        assertEquals(testName, fulfilledData.path("testName").asText());
+        assertEquals(specimen, fulfilledData.path("specimen").asText());
     }
 
     @Test

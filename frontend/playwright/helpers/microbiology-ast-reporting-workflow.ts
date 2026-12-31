@@ -4,9 +4,9 @@ import { seedMicrobiologyAstReporting } from "./seed-microbiology-data";
 import { readMicrobiologyPatientReport } from "./microbiology-patient-report";
 import { LONG_TIMEOUT } from "./timeouts";
 import {
-  caseBarButton,
   openMicrobiologyCaseScope,
   releaseFinalReport,
+  releasePartialReport,
 } from "./microbiology-ui";
 
 export async function startAstRun(
@@ -24,6 +24,9 @@ export async function startAstRun(
   await dialog
     .getByRole("combobox", { name: "Clinical indication", exact: true })
     .selectOption("NOT_STATED");
+  await dialog
+    .getByRole("combobox", { name: "Technique", exact: true })
+    .selectOption("BROTH_MICRODILUTION");
   await expect(dialog.getByLabel(/Reason/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
 }
@@ -86,7 +89,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   );
   await enterAndValidateAstRun(page, firstRun, "4");
   await openMicrobiologyCaseScope(page, "REPORT");
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await expect(
     page.getByLabel("Report version", { exact: true }).locator("option"),
   ).toHaveCount(2, { timeout: LONG_TIMEOUT });
@@ -97,7 +100,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   );
   await firstRun.getByRole("button", { name: "Repeat", exact: true }).click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Confirm increased resistance");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(runs).toHaveCount(2, { timeout: LONG_TIMEOUT });
@@ -110,7 +113,7 @@ export async function runMicrobiologyAstReportingWorkflow(
     .getByRole("button", { name: "Use for report", exact: true })
     .click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Repeat confirmed for this agent only");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: LONG_TIMEOUT });
@@ -122,7 +125,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   await expect(
     reportTable.getByRole("cell", { name: "Susceptible", exact: true }),
   ).toHaveCount(1);
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await checkpoint?.(
     3,
     "Select the repeat for one drug while retaining the other drug result",
@@ -140,7 +143,7 @@ export async function runMicrobiologyAstReportingWorkflow(
     "Verify that the earlier issued report remains unchanged",
   );
   await versions.selectOption("");
-  await releaseFinalReport(page);
+  await releaseFinalReport(page, true);
   await expect(versions.locator("option")).toHaveCount(4, {
     timeout: LONG_TIMEOUT,
   });

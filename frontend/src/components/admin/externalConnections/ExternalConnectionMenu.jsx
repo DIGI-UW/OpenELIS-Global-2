@@ -122,7 +122,7 @@ function ExternalConnectionMenu() {
   // is read follows the search box.
   const { data: connectionList } = useServerData(
     searchTerm
-      ? `/rest/SearchExternalConnectionMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${searchTerm}`
+      ? `/rest/SearchExternalConnectionMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(searchTerm)}`
       : `/rest/ExternalConnectionMenu?startingRecNo=${startingRecNo}`,
   );
   const invalidateServerData = useInvalidateServerData();
@@ -185,7 +185,7 @@ function ExternalConnectionMenu() {
           id={cell.id}
           checked={selectedRowIds.includes(row.id)}
           name="selectRowCheckbox"
-          ariaLabel="selectRows"
+          ariaLabel={intl.formatMessage({ id: "label.table.selectRow" })}
           onSelect={() => {
             if (selectedRowIds.includes(row.id)) {
               setSelectedRowIds(selectedRowIds.filter((id) => id !== row.id));

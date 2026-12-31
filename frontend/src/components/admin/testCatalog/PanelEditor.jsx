@@ -114,7 +114,7 @@ const PanelEditor = () => {
                   : panel?.name || ""}
               </h3>
               <Tag type="purple" size="sm">
-                PANEL
+                <FormattedMessage id="label.panel.tag" />
               </Tag>
               {!isCreate && panel?.domain && (
                 <Tag type={domainTagType(panel.domain)} size="sm">

@@ -41,14 +41,51 @@ describe("Modify Order validation — requester names (OGC-1366)", () => {
       ]),
     );
   });
+});
 
-  test("the referring site stays required either way", async () => {
+// OGC-1239 walk: Enter Order saves an order without a referring site (the
+// site setting only marks the field there, OGC-1201 K, and an EQA panel never
+// has one), and Modify Order then refused every change to it until a site was
+// invented, also where the deployment marks the site as required.
+describe("Modify Order validation: referring site (OGC-1239)", () => {
+  const orderWithoutSite = () => {
     const order = orderWithoutRequester();
     delete order.sampleOrderItems.referringSiteId;
+    return order;
+  };
+
+  test("holds no save where SampleEntryReferralSiteNameRequired is on, as on Enter Order", async () => {
     await expect(
       createModifyOrderEntryValidationSchema({
         REQUESTER_REQUIRED: "false",
+        SampleEntryReferralSiteNameRequired: "true",
+      }).validate(orderWithoutSite()),
+    ).resolves.toBeTruthy();
+  });
+
+  test("is optional where it is off", async () => {
+    await expect(
+      createModifyOrderEntryValidationSchema({
+        SampleEntryReferralSiteNameRequired: "false",
+      }).validate(orderWithoutSite()),
+    ).resolves.toBeTruthy();
+  });
+
+  test("is never asked of an EQA panel, even where it is required", async () => {
+    const order = orderWithoutSite();
+    order.sampleOrderItems.isEQASample = true;
+    await expect(
+      createModifyOrderEntryValidationSchema({
+        SampleEntryReferralSiteNameRequired: "true",
       }).validate(order),
-    ).rejects.toThrow("Referring Site is required");
+    ).resolves.toBeTruthy();
+  });
+
+  test("is optional when the property is not published", async () => {
+    await expect(
+      createModifyOrderEntryValidationSchema(undefined).validate(
+        orderWithoutSite(),
+      ),
+    ).resolves.toBeTruthy();
   });
 });

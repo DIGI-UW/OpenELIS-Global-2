@@ -7,6 +7,8 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import CaseTestingWorkspace from "../CaseTestingWorkspace";
+import { ConfigurationContext } from "../../layout/Layout";
+import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import messages from "../../../languages/en.json";
 import { getTextMacros } from "../../common/textMacro/TextMacroService";
 import {
@@ -14,6 +16,16 @@ import {
   offerOnePhrasePerContext,
   typePhraseCode,
 } from "./phraseFields";
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+import { executeSignature, isEsigEnabled } from "../../esignature/api";
 vi.mock("../../utils/Utils", async () => ({
   ...(await vi.importActual("../../utils/Utils")),
   getFromOpenElisServer: vi.fn((url, cb) =>
@@ -76,6 +88,20 @@ const show = (api, data = detail) =>
     <IntlProvider locale="en" messages={messages}>
       <CaseTestingWorkspace detail={data} service={api} />
     </IntlProvider>,
+  );
+const showSignedIn = (api, onCaseChanged) =>
+  render(
+    <UserSessionDetailsContext.Provider
+      value={{ userSessionDetails: { userId: "1" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <CaseTestingWorkspace
+          detail={detail}
+          service={api}
+          onCaseChanged={onCaseChanged}
+        />
+      </IntlProvider>
+    </UserSessionDetailsContext.Provider>,
   );
 const openEditor = async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Enter or edit" }));
@@ -193,6 +219,87 @@ describe("case testing workspace", () => {
       ),
     );
     await screen.findByText("Awaiting validation");
+  });
+  test("saving and validating a result reload the case so its release buttons follow", async () => {
+    const api = service();
+    const awaiting = {
+      ...assay,
+      status: "TechnicalAcceptance",
+      canEdit: false,
+      canValidate: true,
+    };
+    api.saveResults.mockResolvedValue([awaiting]);
+    api.validateResult.mockResolvedValue([
+      { ...awaiting, status: "Finalized", canValidate: false },
+    ]);
+    const changed = vi.fn();
+    showSignedIn(api, changed);
+    await openEditor();
+    enter("MTB", "12");
+    enter("Rifampicin", "34");
+    fireEvent.click(screen.getByRole("button", { name: "Save results" }));
+    await screen.findByText("Awaiting validation");
+    expect(changed).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Validate" }));
+    await screen.findByText("Validated");
+    expect(api.validateResult).toHaveBeenCalledWith("case-1", "20", "123");
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+  test("a failed validation leaves the case as it was", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        status: "TechnicalAcceptance",
+        canEdit: false,
+        canValidate: true,
+      },
+    ]);
+    api.validateResult.mockRejectedValue(new Error("stale"));
+    const changed = vi.fn();
+    showSignedIn(api, changed);
+    fireEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    expect(
+      await screen.findByText(messages["microbiology.testing.saveError"]),
+    ).toBeVisible();
+    expect(changed).not.toHaveBeenCalled();
+  });
+  test("validating one test is signed as a validation of that result, not a batch", async () => {
+    isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        status: "TechnicalAcceptance",
+        canEdit: false,
+        canValidate: true,
+      },
+    ]);
+    api.validateResult.mockResolvedValue([
+      { ...assay, status: "Finalized", canValidate: false },
+    ]);
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { userId: "1", loginName: "admin" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <CaseTestingWorkspace detail={detail} service={api} />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Validate" }));
+    const password = await screen.findByLabelText("Password");
+    fireEvent.change(password, { target: { value: "adminADMIN!" } });
+    fireEvent.keyDown(password, { key: "Enter", code: "Enter" });
+
+    await waitFor(() =>
+      expect(executeSignature).toHaveBeenCalledWith(
+        expect.objectContaining({ recordType: "VALIDATION", recordId: 20 }),
+      ),
+    );
+    await waitFor(() =>
+      expect(api.validateResult).toHaveBeenCalledWith("case-1", "20", "123"),
+    );
   });
   test.each(["M", "C"])(
     "empty %s selections cannot be submitted",
@@ -449,6 +556,9 @@ describe("case testing workspace", () => {
     await openEditor();
     enter("MTB", "12");
     fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    fireEvent.change(screen.getByLabelText("Performer type"), {
+      target: { value: "user" },
+    });
     const picker = screen.getByRole("combobox", { name: "Performed by" });
     fireEvent.click(picker);
     fireEvent.keyDown(picker, { key: "ArrowDown" });
@@ -483,6 +593,42 @@ describe("case testing workspace", () => {
         "20",
         expect.objectContaining({ version: "124" }),
       ),
+    );
+  });
+  test("tested elsewhere starts on Laboratory with no performer after a result entered here", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    expect(screen.getByLabelText("Performer type")).toHaveValue("lab");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "",
+    );
+  });
+  test("a test saved as tested elsewhere by a person reopens on Person", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        testedElsewhere: true,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Other technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    expect(screen.getByLabelText("Performer type")).toHaveValue("user");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "Other technician",
     );
   });
 });
@@ -643,6 +789,46 @@ describe("culture test chooser", () => {
       ),
     );
   });
+  test("keeps Add selected tests disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      await openCulture(cultureApi());
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages["microbiology.culture.testOnCulture"],
+        }),
+      );
+      const chooser = document.getElementById("culture-test-chooser");
+      fireEvent.click(
+        within(chooser).getByRole("button", { name: /Sputum.*0/ }),
+      );
+      fireEvent.click(
+        await within(chooser).findByRole("button", { name: "Follow-up test" }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Add selected tests" }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+  test("keeps the Gram stain shortcut disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      await openCulture(cultureApi());
+      expect(
+        screen.getByRole("button", {
+          name: messages["microbiology.culture.gramStain"],
+        }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
 });
 
 it("honors the worklist setup action through the shared chooser and records the selected row outcome", async () => {
@@ -802,7 +988,9 @@ test("cancelling an AST run refreshes the case timeline", async () => {
   );
   const modal = screen.getByRole("dialog");
   fireEvent.change(
-    within(modal).getByLabelText(messages["microbiology.m6.reason"]),
+    within(modal).getByLabelText(messages["microbiology.m6.reason"], {
+      exact: false,
+    }),
     { target: { value: "Started on the wrong isolate" } },
   );
   const fetched = api.getTimeline.mock.calls.length;
@@ -868,6 +1056,45 @@ test("a locked case still lets results users log a critical call", async () => {
   expect(
     await screen.findByRole("button", { name: "Log communication" }),
   ).toBeInTheDocument();
+});
+
+test("offers the case's results as critical call targets by name", async () => {
+  const api = service();
+  api.getTests.mockResolvedValue([
+    {
+      ...assay,
+      components: [
+        {
+          ...component("primary", "Two-component assay - MTB"),
+          resultId: "result-1",
+        },
+        {
+          ...component("rif", "Two-component assay - Rifampicin"),
+          resultId: "result-2",
+        },
+      ],
+    },
+  ]);
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace
+        detail={detail}
+        service={api}
+        scanSearch="?scope=CRITICAL"
+      />
+    </IntlProvider>,
+  );
+  await screen.findByRole("option", { name: "Result" });
+  fireEvent.change(screen.getByLabelText("Critical result target"), {
+    target: { value: "RESULT" },
+  });
+  expect(
+    screen.getByRole("option", { name: "Two-component assay - MTB" }),
+  ).toHaveValue("result-1");
+  expect(
+    screen.getByRole("option", { name: "Two-component assay - Rifampicin" }),
+  ).toHaveValue("result-2");
 });
 
 test("re-identifying from the Isolates section refreshes the case timeline", async () => {
@@ -1090,4 +1317,104 @@ test("pending AST links focus the requested isolate after loading and navigation
   await waitFor(() =>
     expect(screen.getByTestId("ast-isolate-i1")).toHaveFocus(),
   );
+});
+test("keeps Save note disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show(service());
+    fireEvent.change(await screen.findByLabelText("New note"), {
+      target: { value: "Follow up" },
+    });
+    expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("keeps the result editor's saves disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show(service());
+    await openEditor();
+    enter("MTB", "12");
+    expect(screen.getByRole("button", { name: "Save results" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Save provenance" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("keeps Validate disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      { ...assay, canValidate: true, status: "TechnicalAcceptance" },
+    ]);
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { userId: "1" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <CaseTestingWorkspace detail={detail} service={api} />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Validate" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("says testing data could not be loaded and clears it after a later load", async () => {
+  const api = service();
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  api.getNceCategories = vi.fn().mockResolvedValue([]);
+  api.getNceReportingUnits = vi.fn().mockResolvedValue([]);
+  api.getIsolates = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ isolates: [], referrals: [] });
+  const workspaceAt = (search) => (
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace detail={detail} service={api} scanSearch={search} />
+    </IntlProvider>
+  );
+  const { rerender } = render(workspaceAt("?section=critical-communication"));
+  expect(
+    await screen.findByText(messages["microbiology.case.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.testing.saveError"]),
+  ).toBeNull();
+  rerender(workspaceAt("?section=nonconformance"));
+  await waitFor(() => expect(api.getIsolates).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(
+      screen.queryByText(messages["microbiology.case.loadError"]),
+    ).toBeNull(),
+  );
+});
+test("prints the date a test was performed in the site's date format", async () => {
+  const api = service();
+  api.getTests.mockResolvedValue([
+    { ...assay, performedAt: "2026-10-05", performedByDisplay: "Tech" },
+  ]);
+  render(
+    <ConfigurationContext.Provider
+      value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <CaseTestingWorkspace detail={detail} service={api} />
+      </IntlProvider>
+    </ConfigurationContext.Provider>,
+  );
+  expect(await screen.findByText("05/10/2026")).toBeInTheDocument();
 });

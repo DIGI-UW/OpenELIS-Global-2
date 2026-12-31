@@ -101,6 +101,7 @@ import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType;
+import org.openelisglobal.userrole.service.LabUnitStaffService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -131,6 +132,11 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
 
     private static final ObjectMapper AUDIT_PAYLOAD_MAPPER = new ObjectMapper();
 
+    // the test section whose Results role a technician on these cases needs
+    private static final String LAB_UNIT = "Pathology";
+
+    @Autowired
+    private LabUnitStaffService labUnitStaffService;
     @Autowired
     protected PathologySampleDAO baseObjectDAO;
 
@@ -367,6 +373,8 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
             pathologySample.setPathologist(systemUserService.get(form.getAssignedPathologistId()));
         }
         if (!GenericValidator.isBlankOrNull(form.getAssignedTechnicianId())) {
+            labUnitStaffService.checkTechnician(form.getAssignedTechnicianId(), pathologySample.getTechnician(),
+                    LAB_UNIT);
             pathologySample.setTechnician(systemUserService.get(form.getAssignedTechnicianId()));
         }
         DesignationScheme scheme = DesignationScheme.fromConfiguration();
@@ -1398,7 +1406,9 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
     }
 
     /** Signed out: on Completed and released, so nothing on the case changes. */
-    private boolean isSignedOut(PathologySample pathologySample) {
+    @Transactional
+    @Override
+    public boolean isSignedOut(PathologySample pathologySample) {
         return pathologySample.getStatus() == PathologyStatus.COMPLETED && hasBeenReleased(pathologySample);
     }
 
@@ -1928,7 +1938,8 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
      * history.activity is a one-character code, so the verb travels in the changes
      * payload, which never carries anything about the patient.
      */
-    private void recordRowEvent(String referenceTableName, String referenceId, String activity,
+    @Override
+    public void recordRowEvent(String referenceTableName, String referenceId, String activity,
             Map<String, Object> payload, String sysUserId) {
         ReferenceTables referenceTable = referenceTablesService.getReferenceTableByName(referenceTableName);
         if (referenceTable == null) {
@@ -2387,31 +2398,20 @@ public class PathologySampleServiceImpl extends AuditableBaseObjectServiceImpl<P
 
     @Override
     public List<PathologySample> searchWithStatusAndTerm(List<PathologyStatus> statuses, String searchTerm) {
-        List<PathologySample> pathologySamples = baseObjectDAO.getWithStatus(statuses);
-        if (StringUtils.isNotBlank(searchTerm)) {
+        String term = StringUtils.trim(searchTerm);
+        if (StringUtils.isNotBlank(term)) {
             // The search is by the order's own lab number, not the term: a scanned
             // label carries more than the lab number.
-            Sample sample = sampleService.getSampleByAccessionNumber(searchTerm);
+            Sample sample = sampleService.getSampleByAccessionNumber(term);
             if (sample == null) {
-                sample = sampleOfScannedLabel(searchTerm);
+                sample = sampleOfScannedLabel(term);
             }
             if (sample != null) {
-                pathologySamples = baseObjectDAO.searchWithStatusAndAccesionNumber(statuses,
-                        sample.getAccessionNumber());
-            } else {
-                List<PathologySample> filteredpathologySamples = new ArrayList<>();
-                pathologySamples.forEach(pathologySample -> {
-                    Patient patient = sampleService.getPatient(pathologySample.getSample());
-                    if (patient.getPerson().getFirstName().equals(searchTerm)
-                            || patient.getPerson().getLastName().equals(searchTerm)) {
-                        filteredpathologySamples.add(pathologySample);
-                    }
-                });
-                pathologySamples = filteredpathologySamples;
+                return baseObjectDAO.searchWithStatusAndAccesionNumber(statuses, sample.getAccessionNumber());
             }
+            return baseObjectDAO.searchWithStatusAndTerm(statuses, term);
         }
-
-        return pathologySamples;
+        return baseObjectDAO.getWithStatus(statuses);
     }
 
     /**

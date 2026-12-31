@@ -34,7 +34,7 @@
         locale="en" value="River Water" />
 
     <!-- method -->
-    <method id="9001" name="spectroscopy"
+    <method id="9001" name="spectroscopy" code="SPECTROSCOPY"
         description="spectroscopy method" name_localization_id="9001"
         reporting_description="" is_active="Y" active_begin="2012-11-01"
         lastUpdated="2023-10-01 12:00:00" />
@@ -49,14 +49,14 @@
     <!-- 1 test with LOINC 5685-3 mapped to 3 sample types -->
     <test id="9001" method_id="9001" description="Mercury in water"
         is_active="Y" active_begin="2025-01-01 12:00:00"
-        active_end="2027-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
+        active_end="2099-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
         sort_order="5" loinc="5685-3" name="Mercury" guid="merc-001"
         name_localization_id="9001" test_section_id="9001" orderable="true" />
 
     <!-- 1 test with LOINC 7439-92 mapped to 1 sample type -->
     <test id="9002" method_id="9001" description="Lead in serum"
         is_active="Y" active_begin="2025-01-01 12:00:00"
-        active_end="2027-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
+        active_end="2099-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
         sort_order="6" loinc="7439-92" name="Lead" guid="lead-001"
         name_localization_id="9005" test_section_id="9001" orderable="true" />
 
@@ -65,7 +65,7 @@
         createMapsForTests must also match on localized name) -->
     <test id="9003" method_id="9001" description="Arsenic in water"
         is_active="Y" active_begin="2025-01-01 12:00:00"
-        active_end="2027-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
+        active_end="2099-12-31 12:00:00" lastupdated="2023-11-01 12:00:00"
         sort_order="7" loinc="7440-38" name="Arsenic" guid="arse-001"
         name_localization_id="9007" test_section_id="9001" orderable="true" />
 

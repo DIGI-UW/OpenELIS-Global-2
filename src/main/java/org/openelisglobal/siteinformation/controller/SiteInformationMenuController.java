@@ -142,7 +142,7 @@ public class SiteInformationMenuController extends BaseMenuController<SiteInform
             request.setAttribute(TITLE_KEY, "MenuStatementConfig.browse.title");
         } else if ("validationConfig".equals(domainName)) {
             dbDomainName = "validationConfig";
-            request.setAttribute(TITLE_KEY, "validationConfig.browse.title");
+            request.setAttribute(TITLE_KEY, "validationconfiguration.browse.title");
         }
 
         int startingRecNo = Integer.parseInt((String) request.getAttribute("startingRecNo"));

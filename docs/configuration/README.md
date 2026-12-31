@@ -46,6 +46,15 @@ District → Sub-District → Village).
 - **Features:** Configurable hierarchy levels, parent-child relationships,
   backward compatible with Health Region/District
 
+### [Units of Measure Configuration](units-of-measure-configuration.md)
+
+Configure the units tests and result components name, before those load.
+
+- **Location:** `configuration/backend/units-of-measure/`
+- **Format:** CSV
+- **Features:** name, description, code, UCUM code, result or sample collection
+  use; a tests row naming an unknown unit warns on its line
+
 ### [Microbiology Reference Configuration](microbiology-reference-packages.md)
 
 - **Locations:** `configuration/backend/microbiology-whonet-organisms/`,
@@ -75,6 +84,55 @@ Microbiology lab unit and Blood Culture specimen have been configured:
 testName,testSection,sampleType,localCode,opensMicrobiologyCase,microbiologyCaseRole,collectedInSets
 Blood culture,Microbiology,Blood Culture,BCULT,Y,CULTURE,Y
 ```
+
+### Microbiology culture media
+
+`configuration/backend/microbiology-media/*.csv` sets up culture media and the
+culture defaults that each culture test uses. Each row links one medium to one
+test. The loader runs at load order 370, after tests, sample types, and the
+`Culture atmosphere` dictionary entries.
+
+```csv
+mediumName,category,units,trackLots,testCode,sampleTypeAbbrev,usageType,cultureDuration,cultureDurationUnit,cultureCheckIntervalHours,cultureLoopVolume,cultureAtmosphere,cultureTemperature
+Blood agar,Culture media,plate,Y,BCULT,,PRIMARY,5,DAYS,24,,Aerobic,35
+Blood agar,Culture media,plate,Y,UCULT,Urine,PRIMARY,24,HOURS,,1,Aerobic,35
+Chocolate agar,Culture media,plate,N,CSFCULT,CSF,SECONDARY,48,HOURS,12,10,CO2,35
+```
+
+- `mediumName`: the inventory item. The loader matches an existing item by name,
+  ignoring case, or creates one. It marks the item as a microbiology medium. A
+  row that names an inactive item fails; reactivate the item in Inventory first.
+- `category` and `units`: the item's category and units. `units` is required.
+- `trackLots`: `Y` or `N`. The loader never creates lots. Receive lots in
+  Inventory.
+- `testCode`: the test's `localCode` from the tests CSV.
+- `sampleTypeAbbrev`: optional. The `localAbbreviation` of a sample type that
+  the test takes.
+- `usageType`: `PRIMARY` or `SECONDARY`.
+- `cultureDuration` with `cultureDurationUnit` (`HOURS`, `DAYS`, or `WEEKS`),
+  `cultureCheckIntervalHours`, `cultureLoopVolume`, and `cultureTemperature`:
+  optional. The limits of the culture media defaults in the Test Catalog apply.
+- `cultureAtmosphere`: optional. The name of an active entry in the
+  `Culture atmosphere` dictionary category.
+
+A blank optional cell keeps the stored value, so a reload does not clear a value
+that an administrator set. The loader writes a medium or a link only when a
+value differs. A file loads whole or not at all. An inactive medium, an unknown
+test, a sample type that the test does not take, an unknown or inactive
+atmosphere, or an invalid culture default fails the file, and the error names
+the line.
+
+### Phrase library packages
+
+`configuration/text-macro-packages/*.csv` loads a reviewed phrase package into
+the phrase library. Columns: `package`, `version`, `code`, `expansion_text`,
+`category`, `contexts` (context names separated by `|`) and an optional
+`active`. A phrase the laboratory does not have is added as packaged, with the
+package's name and version. A packaged phrase is refreshed to the package's text
+and contexts; its active state stays as the laboratory set it. A local phrase
+with the same code and category is kept, and the row is reported as skipped with
+the reason. Nothing is deleted. Editing a packaged phrase makes it local, so a
+later package does not change it. Core ships no package.
 
 ## How Configuration Loading Works
 
@@ -131,13 +189,23 @@ Reporting track concepts use the existing dictionary loader and
 `configuration/microbiology-reporting-tracks/default.csv`. This catalog has its
 own configuration domain so an unrelated dictionary catalog cannot hide it.
 `configuration/program-reporting-tracks/*.csv` assigns those configured tracks
-to existing Programs, after dictionary and questionnaire loading. Its columns
-are `programCode,reportingTrack` and an optional `showOnMicroCase`; a track must
-be an active entry in the `Reporting track` category. A blank track leaves the
-Program's track, and `showOnMicroCase` takes `true`, `false` or blank (left as
-it is). Unmatched Program codes are left alone. Imports follow the normal
-configuration checksum and reload behavior. Program administrators can also
-select the track in Program management.
+to Programs, after dictionary and questionnaire loading. Its columns are
+`programCode,reportingTrack` and the optional `showOnMicroCase`, `programName`
+and `domain`; a track must be an active entry in the `Reporting track` category.
+A blank track leaves the Program's track, and `showOnMicroCase` takes `true`,
+`false` or blank (left as it is). A code that matches no Program creates one
+when the row gives a `programName`, in its `domain` (`CLINICAL`, `ENVIRONMENTAL`
+or `VECTOR`, default `CLINICAL`); without a name the code is left alone, and a
+`programName` without a `programCode` stops the import. An existing Program
+keeps its name and domain. Imports follow the normal configuration checksum and
+reload behavior. Program administrators can also select the track in Program
+management.
+
+`configuration/microbiology-culture-purposes/*.csv` adds, renames and
+deactivates culture purposes, with the columns
+`code,displayName,displayKey,surveillanceUse,environmental,isActive,sortOrder`
+(`displayKey` optional); `surveillanceUse` is one of `INCLUDE`,
+`INCLUDE_TAGGED`, `SCREENING`, `SURVEY` or `EXCLUDE`.
 
 These catalogs are configuration, not Liquibase seed data. The M8 migration only
 changes storage and converts existing legacy case data.

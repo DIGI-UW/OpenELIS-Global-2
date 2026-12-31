@@ -59,6 +59,10 @@ public interface MicroAstService {
             MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
             String performedBy);
 
+    MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
+            MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
+            String performingLabId, String referenceLabNumber, String performedBy);
+
     MicroAstReading recordReading(String runId, String antibioticId, BigDecimal rawValue, String performedBy);
 
     MicroAstReading recordReading(String runId, String antibioticId, MicroAstMethod method, BigDecimal rawValue,
@@ -82,11 +86,21 @@ public interface MicroAstService {
 
     MicroAstRun overrideQcFailure(String runId, String reason, String performedBy);
 
-    MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performedBy);
+    MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performingLabId,
+            String referenceLabNumber, String performedBy);
 
     MicroAstRun cancelRun(String runId, String reason, String performedBy);
 
+    MicroAstReading markEnteredInError(String readingId, String reason, String performedBy);
+
+    MicroAstRunAntibiotic markNotTested(String runId, String antibioticId, String reason, String note,
+            String performedBy);
+
+    List<MicroAstReading> getReadingHistoryForRun(String runId);
+
     MicroAstRun selectReportableRun(String runId, String performedBy);
+
+    void selectNotTested(String runId, String antibioticId, String reason, String performedBy);
 
     List<MicroAstRun> getRunsForIsolate(String isolateId);
 

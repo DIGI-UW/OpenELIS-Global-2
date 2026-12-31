@@ -18,6 +18,7 @@ public class MicroAstReadingForm {
     public String rawText;
     public String interpretation;
     public String breakpointRuleId;
+    public String breakpointSiteOfInfection;
     public String source;
     public String matchedBy;
     public String units;
@@ -26,7 +27,13 @@ public class MicroAstReadingForm {
     public String overrideInterpretation;
     public String overrideReason;
     public String overrideRuleId;
+    public Integer overrideRuleVersion;
     public Timestamp createdAt;
     public String createdBy;
+    public Timestamp enteredInErrorAt;
+    public String enteredInErrorBy;
+    public String enteredInErrorByDisplay;
+    public String enteredInErrorReason;
+    public String historyStatus;
     public List<MicroAstOverrideEventForm> overrideHistory = new ArrayList<>();
 }

@@ -21,6 +21,7 @@ import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.SampleStatus;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.inventory.service.InventoryItemService;
 import org.openelisglobal.inventory.service.InventoryLotService;
 import org.openelisglobal.inventory.service.InventoryManagementService;
@@ -51,6 +52,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
@@ -80,7 +82,6 @@ import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
 import org.openelisglobal.testmethod.service.TestMethodService;
 import org.openelisglobal.testmethod.valueholder.TestMethod;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
-import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
@@ -249,6 +250,8 @@ public class MicrobiologyUatScenarioService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.observationhistory.service.ObservationHistoryService environmentalObservations;
     @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @org.springframework.beans.factory.annotation.Autowired
     private MicroOrderRoutingService environmentalRouting;
 
     @Transactional
@@ -302,8 +305,7 @@ public class MicrobiologyUatScenarioService {
             sampleItem.setLocationDetails("Outlet tap " + suffix);
             sampleItem = sampleItemService.update(sampleItem);
             var types = org.openelisglobal.observationhistory.service.ObservationHistoryServiceImpl.ObservationType.class;
-            for (var entry : java.util.Map.of("ENV_CONTACT_PERSON", "M8 requester", "ENV_CONTACT_PHONE",
-                    "+1-202-555-0100", "ENV_SAMPLING_SITE_ID", site.getId().toString()).entrySet()) {
+            for (var entry : java.util.Map.of("ENV_SAMPLING_SITE_ID", site.getId().toString()).entrySet()) {
                 var type = java.lang.Enum.valueOf(types, entry.getKey());
                 if (environmentalObservations.getObservationForSample(type, sample.getId()) != null)
                     continue;
@@ -314,6 +316,20 @@ public class MicrobiologyUatScenarioService {
                 observation.setValue(entry.getValue());
                 observation.setSysUserId(performedBy);
                 environmentalObservations.insert(observation);
+            }
+            long requestorType = TableIdService.getInstance().REQUESTOR_CONTACT_REQUESTER_TYPE_ID;
+            if (sampleService.getPersonRequester(sample, requestorType) == null) {
+                var requester = new Person();
+                requester.setFirstName("Water");
+                requester.setLastName("requester");
+                requester.setWorkPhone("+1-202-555-0100");
+                requester.setSysUserId(performedBy);
+                var link = new org.openelisglobal.requester.valueholder.SampleRequester();
+                link.setSampleId(Long.parseLong(sample.getId()));
+                link.setRequesterId(personService.insert(requester));
+                link.setRequesterTypeId(requestorType);
+                link.setSysUserId(performedBy);
+                sampleRequesters.insert(link);
             }
         }
         AstReferenceData astReferenceData = AST_REPORTING_SCENARIO.equals(scenario)
@@ -500,7 +516,10 @@ public class MicrobiologyUatScenarioService {
             entityManager.merge(microCase);
             membership.addSample(microCase.getId(), sampleItemId, performedBy);
         }
-        var caseAnalysis = caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId());
+        var caseAnalysis = environmental || INITIAL_TESTING_SCENARIO.equals(scenario)
+                ? caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId())
+                : caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId(),
+                        MicroCaseRole.CULTURE, false);
         if (environmental && !"FINAL_RELEASED".equals(microCase.getFinalReleaseState())
                 && MicroPatientReportService.selected(caseAnalysis))
             patientReports.selectAnalysis(microCase.getId(), analysis.getId(), false, performedBy);
@@ -787,12 +806,7 @@ public class MicrobiologyUatScenarioService {
     }
 
     private InventoryItem getOrCreateInventoryItem(String name, String tag, String units, String performedBy) {
-        InventoryItem item = inventoryItemService.searchByName(name).stream()
-                .filter(candidate -> name.equals(candidate.getName())).findFirst().orElse(null);
-        if (item == null) {
-            item = new InventoryItem();
-            item.setFhirUuid(UUID.randomUUID());
-            item.setName(name);
+        return TestReagents.getOrCreateItem(inventoryItemService, name, item -> {
             item.setDescription("Property-gated microbiology UAT traceability fixture");
             item.setTags(new java.util.LinkedHashSet<>(java.util.List.of(tag)));
             item.setCategory("Microbiology UAT");
@@ -802,28 +816,16 @@ public class MicrobiologyUatScenarioService {
             item.setExpirationAlertDays(30);
             item.setIsActive(IActionConstants.YES);
             item.setSysUserId(performedBy);
-            inventoryItemService.insert(item);
-        }
-        return item;
+        });
     }
 
     private void getOrCreateReagentLink(Test test, InventoryItem item, String role, String unit, String performedBy) {
-        TestReagentLink link = testReagentLinkService.getByTestIdAndReagentId(test.getId(), item.getId());
-        boolean created = link == null;
-        if (created) {
-            link = new TestReagentLink();
-            link.setTestId(test.getId());
-            link.setReagentId(item.getId());
-        }
-        link.setUsageType(role);
-        link.setQuantityPerTest(BigDecimal.ONE);
-        link.setQuantityUnit(unit);
-        link.setSysUserId(performedBy);
-        if (created) {
-            testReagentLinkService.insert(link);
-        } else {
-            testReagentLinkService.update(link);
-        }
+        TestReagents.upsertLink(testReagentLinkService, test.getId(), item.getId(), link -> {
+            link.setUsageType(role);
+            link.setQuantityPerTest(BigDecimal.ONE);
+            link.setQuantityUnit(unit);
+            link.setSysUserId(performedBy);
+        });
     }
 
     private void ensureLot(InventoryItem item, String lotNumber, int expiresInDays, double quantity,
@@ -1106,7 +1108,6 @@ public class MicrobiologyUatScenarioService {
             outcome.outcome = "GROWTH";
             cultures.act(c.getId(), row.id, "outcome", outcome, actor);
         }
-        patientReports.selectAnalysis(c.getId(), analysis.getId(), false, actor);
     }
 
     private AstReferenceData createAstReferenceData(String performedBy) {

@@ -13,14 +13,17 @@
  */
 package org.openelisglobal.common.services.historyservices;
 
+import java.sql.Timestamp;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.audittrail.action.workers.AuditTrailItem;
 import org.openelisglobal.audittrail.valueholder.History;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.RequesterService;
 import org.openelisglobal.common.services.TableIdService;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.history.service.HistoryService;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.organization.service.OrganizationService;
@@ -43,6 +46,10 @@ public class OrderHistoryService extends AbstractHistoryService {
     private static final String ACCESSION_ATTRIBUTE = "accessionNumber";
     private static final String ORGANIZATION_ATTRIBUTE = "requestingOrganization";
     private static final String PROVIDER_ATTRIBUTE = "requestingProvider";
+    private static final String COLLECTION_DATE_ATTRIBUTE = "collectionDate";
+    private static final String RECEIVED_DATE_ATTRIBUTE = "receivedTimestamp";
+
+    private String accessionNumber;
 
     private String currentProviderRequestLinkId;
 
@@ -57,7 +64,8 @@ public class OrderHistoryService extends AbstractHistoryService {
 
     @SuppressWarnings("unchecked")
     private void setUpForOrder(Sample sample) {
-        identifier = sample.getAccessionNumber();
+        accessionNumber = sample.getAccessionNumber();
+        identifier = accessionNumber;
 
         attributeToIdentifierMap = new HashMap<>();
         attributeToIdentifierMap.put(ORGANIZATION_ATTRIBUTE, MessageUtil.getMessage("organization.organization"));
@@ -65,6 +73,8 @@ public class OrderHistoryService extends AbstractHistoryService {
                 MessageUtil.getContextualMessage("nonconformity.provider.label"));
         attributeToIdentifierMap.put(ACCESSION_ATTRIBUTE,
                 MessageUtil.getContextualMessage("quick.entry.accession.number"));
+        attributeToIdentifierMap.put(COLLECTION_DATE_ATTRIBUTE, MessageUtil.getMessage("sample.collectionDate"));
+        attributeToIdentifierMap.put(RECEIVED_DATE_ATTRIBUTE, MessageUtil.getMessage("sample.receivedDate"));
 
         History searchHistory = new History();
         searchHistory.setReferenceId(sample.getId());
@@ -77,6 +87,27 @@ public class OrderHistoryService extends AbstractHistoryService {
         newValueMap.put(STATUS_ATTRIBUTE,
                 SpringContext.getBean(IStatusService.class).getStatusNameFromId(sample.getStatusId()));
         newValueMap.put(ACCESSION_ATTRIBUTE, sample.getAccessionNumber());
+        newValueMap.put(COLLECTION_DATE_ATTRIBUTE, dateAndTime(sample.getCollectionDate()));
+        newValueMap.put(RECEIVED_DATE_ATTRIBUTE, dateAndTime(sample.getReceivedTimestamp()));
+    }
+
+    private static String dateAndTime(Timestamp timestamp) {
+        return timestamp == null ? "" : DateUtil.convertTimestampToStringDateAndConfiguredHourTime(timestamp);
+    }
+
+    /**
+     * A date the sample's history stored as {@link Timestamp#toString()}, shown the
+     * way the current value is; a value that is not a timestamp is shown as stored.
+     */
+    private static String storedDateAndTime(String stored) {
+        if (GenericValidator.isBlankOrNull(stored)) {
+            return "";
+        }
+        try {
+            return dateAndTime(Timestamp.valueOf(stored));
+        } catch (IllegalArgumentException e) {
+            return stored;
+        }
     }
 
     private void addReferrerHistory(Sample sample, History searchHistory) {
@@ -107,9 +138,17 @@ public class OrderHistoryService extends AbstractHistoryService {
         }
     }
 
+    /**
+     * The order's creation row names the order by its lab number; the identifier
+     * the base class carries is the name of whichever field the last change row
+     * showed, such as the received date.
+     */
     @Override
     protected void addInsertion(History history, List<AuditTrailItem> items) {
         AuditTrailItem item = getCoreTrail(history);
+        if (history.getReferenceTable().equals(SAMPLE_TABLE_ID)) {
+            item.setIdentifier(accessionNumber);
+        }
         if (history.getReferenceTable().equals(SAMPLE_REQUESTER_TABLE_ID)) {
             if (history.getReferenceId().equals(currentProviderRequestLinkId)) {
                 item.setIdentifier("Provider");
@@ -129,6 +168,14 @@ public class OrderHistoryService extends AbstractHistoryService {
             changeMap.put(STATUS_ATTRIBUTE, status);
         }
         simpleChange(changeMap, changes, ACCESSION_ATTRIBUTE);
+        if (history.getReferenceTable().equals(SAMPLE_TABLE_ID)) {
+            for (String dateAttribute : new String[] { COLLECTION_DATE_ATTRIBUTE, RECEIVED_DATE_ATTRIBUTE }) {
+                String stored = extractSimple(changes, dateAttribute);
+                if (stored != null) {
+                    changeMap.put(dateAttribute, storedDateAndTime(stored));
+                }
+            }
+        }
 
         if (history.getReferenceTable().equals(SAMPLE_REQUESTER_TABLE_ID)) {
             if (history.getReferenceId().equals(currentProviderRequestLinkId)) {

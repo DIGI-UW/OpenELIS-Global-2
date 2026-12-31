@@ -6,6 +6,7 @@ vi.mock("./api", () => ({
   saveReportingRuleSettings: vi.fn(),
   getReferenceOptions: vi.fn(),
   getInterpretationRules: vi.fn(),
+  getInterpretationRuleHistory: vi.fn(),
   saveInterpretationRule: vi.fn(),
   previewReportingRules: vi.fn(),
 }));
@@ -18,12 +19,14 @@ vi.mock("../../microbiology/OrganismSearch", async (original) => ({
 }));
 
 import React from "react";
+import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import {
+  getInterpretationRuleHistory,
   getInterpretationRules,
   getReferenceOptions,
   getReportingRuleHistory,
@@ -35,6 +38,7 @@ import {
   previewReportingRules,
 } from "./api";
 import AstRulesPage from "./AstRulesPage";
+import { ConfigurationContext } from "../../layout/contexts";
 import { isKnownSection } from "./sectionConfig";
 
 const rule = {
@@ -62,6 +66,7 @@ const options = {
     { id: "Enterobacterales", label: "Enterobacterales" },
   ],
   "specimen-types": [{ id: "7", label: "Blood" }],
+  "requesting-locations": [{ id: "w3", label: "Ward 3" }],
 };
 const show = () =>
   render(
@@ -98,6 +103,7 @@ beforeEach(() => {
       interpretation: "RESISTANT",
       source: "EUCAST expected phenotypes",
       active: true,
+      version: 3,
     },
   ]);
   getReferenceOptions.mockImplementation((resource) =>
@@ -142,6 +148,98 @@ it("offers the laboratory's organism groups, not the reference package's", async
   ).not.toBeInTheDocument();
 });
 
+it("shows the locations or wards a rule is limited to, and Any location otherwise", async () => {
+  getReportingRules.mockResolvedValue([
+    rule,
+    {
+      ...rule,
+      id: "r2",
+      antibioticId: "amk",
+      antibioticName: "Amikacin",
+      locationIds: ["w3"],
+      locationNames: ["Ward 3"],
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  expect(
+    within(table).getByRole("columnheader", { name: "Locations or wards" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("Any location")).toBeInTheDocument();
+  expect(within(table).getByText("Ward 3")).toBeInTheDocument();
+});
+
+it("limits a new rule to a chosen ward", async () => {
+  saveReportingRule.mockResolvedValue({});
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  fireEvent.change(within(dialog).getByLabelText("Organism group"), {
+    target: { value: "Enterobacterales" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await user.click(
+    await within(dialog).findByRole("option", { name: "Ward 3" }),
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w3"] }),
+    ),
+  );
+});
+
+it("closes an open list on Escape and keeps the rule dialog and its entry", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(await within(dialog).findByLabelText("Antibiotic"), {
+    target: { value: "amk" },
+  });
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  await within(dialog).findByRole("option", { name: "Ward 3" });
+  await user.keyboard("{Escape}");
+  expect(
+    within(dialog).queryByRole("option", { name: "Ward 3" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Antibiotic")).toHaveValue("amk");
+});
+
+it("keeps a saved ward that is no longer offered when the rule is edited", async () => {
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w9"], locationNames: ["Closed ward"] },
+  ]);
+  saveReportingRule.mockResolvedValue({});
+  show();
+  const table = await screen.findByRole("table", { name: "Reporting rules" });
+  fireEvent.click(within(table).getByRole("button", { name: "Edit" }));
+  const dialog = await screen.findByRole("dialog");
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: /Locations or wards/ }),
+  );
+  expect(
+    await within(dialog).findByRole("option", { name: "Closed ward" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await user.click(within(dialog).getByRole("option", { name: "Ward 3" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(saveReportingRule).toHaveBeenCalledWith(
+      expect.objectContaining({ locationIds: ["w9", "w3"] }),
+    ),
+  );
+});
+
 it("adds a rule and reloads the table", async () => {
   saveReportingRule.mockResolvedValue({});
   show();
@@ -173,7 +271,7 @@ const indications = [
   "Any",
   "Meningitis",
   "Endocarditis",
-  "Neither (other than meningitis or endocarditis)",
+  "General breakpoints",
 ];
 const optionNames = (select) =>
   within(select)
@@ -229,7 +327,7 @@ it("names each rule's indication in the list", async () => {
   const indicationOf = (antibiotic) =>
     within(within(table).getByText(antibiotic).closest("tr")).getAllByRole(
       "cell",
-    )[2].textContent;
+    )[3].textContent;
   expect({
     Ceftriaxone: indicationOf("Ceftriaxone"),
     Amikacin: indicationOf("Amikacin"),
@@ -239,7 +337,7 @@ it("names each rule's indication in the list", async () => {
     Ceftriaxone: "Any",
     Amikacin: "Meningitis",
     Gentamicin: "Endocarditis",
-    Ampicillin: "Neither meningitis nor endocarditis",
+    Ampicillin: "General breakpoints",
   });
 });
 
@@ -322,8 +420,9 @@ it("lists only the fields a rule was created with", async () => {
     await screen.findByRole("button", { name: "History Ceftriaxone" }),
   );
   expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
-  expect(screen.getByText(/reportBehavior/)).toBeInTheDocument();
-  expect(screen.queryByText(/organismGroup/)).not.toBeInTheDocument();
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(/Report default/)).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Organism group/)).not.toBeInTheDocument();
 });
 
 it("names the drug, organism and sample types in a rule's history", async () => {
@@ -342,11 +441,85 @@ it("names the drug, organism and sample types in a rule's history", async () => 
     await screen.findByRole("button", { name: "History Ceftriaxone" }),
   );
   await screen.findByText("Kila Lavu");
-  expect(screen.getByText("antibioticId: → Amikacin")).toBeInTheDocument();
+  expect(screen.getByText("Antibiotic: → Amikacin")).toBeInTheDocument();
   expect(
-    await screen.findByText("organismId: → Acinetobacter baumannii"),
+    await screen.findByText("Organism: → Acinetobacter baumannii"),
   ).toBeInTheDocument();
-  expect(screen.getByText("sampleTypeIds: → Blood")).toBeInTheDocument();
+  expect(screen.getByText("Sample types: → Blood")).toBeInTheDocument();
+});
+
+it("dates a rule's history in the site's date format", async () => {
+  getReportingRuleHistory.mockResolvedValue([
+    {
+      revision: 1,
+      changedAt: "2026-10-26T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before: null,
+      after: '{"antibioticId":"amk"}',
+    },
+  ]);
+  render(
+    <ConfigurationContext.Provider
+      value={{ configurationProperties: { DEFAULT_DATE_LOCALE: "fr-FR" } }}
+    >
+      <IntlProvider locale="en" messages={messages}>
+        <AstRulesPage />
+      </IntlProvider>
+    </ConfigurationContext.Provider>,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "History Ceftriaxone" }),
+  );
+  await screen.findByText("Kila Lavu");
+  expect(screen.getByText(/^26\/10\/2026 \d\d:\d\d/)).toBeInTheDocument();
+});
+
+const openHistory = async (before, after) => {
+  getReportingRuleHistory.mockResolvedValue([
+    {
+      revision: 2,
+      changedAt: "2026-10-26T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before,
+      after,
+    },
+  ]);
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "History Ceftriaxone" }),
+  );
+  await screen.findByText("Kila Lavu");
+};
+
+it("words a rule's history with the labels of the rules table", async () => {
+  await openHistory(
+    '{"reportBehavior":"SUPPRESS_UNLESS_RESISTANT","noteWhen":"ALWAYS","clinicalContext":null,"addAutomatically":false,"active":true}',
+    '{"reportBehavior":"ALWAYS","noteWhen":"WHEN_R","clinicalContext":"MENINGITIS","addAutomatically":true,"active":false}',
+  );
+  expect(
+    screen.getByText("Report default: Report only if R → Report"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Note applies: Always → When R")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      `Indication: → ${messages["microbiology.m6.clinicalContext.MENINGITIS"]}`,
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Add automatically: No → Yes")).toBeInTheDocument();
+  expect(screen.getByText("Active: Active → Inactive")).toBeInTheDocument();
+});
+
+it("shows a field or value the page has no label for as recorded", async () => {
+  await openHistory(
+    '{"reportBehavior":"ALWAYS"}',
+    '{"reportBehavior":"NEW_BEHAVIOR","futureField":"x"}',
+  );
+  expect(
+    screen.getByText("Report default: Report → NEW_BEHAVIOR"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("futureField: → x")).toBeInTheDocument();
 });
 
 it("names a local standard the way the picker does", async () => {
@@ -439,6 +612,34 @@ it("limits a rule note to 1,000 characters and counts them", async () => {
   expect(within(dialog).getByText("0/1000")).toBeInTheDocument();
 });
 
+it("shows how an interpretation rule changed in its history", async () => {
+  getInterpretationRuleHistory.mockResolvedValue([
+    {
+      revision: 2,
+      changedAt: "2026-12-20T10:00:00Z",
+      changedBy: "5",
+      changedByName: "Kila Lavu",
+      before: '{"source":"EUCAST expected phenotypes","active":true}',
+      after: '{"source":"EUCAST expected phenotypes 2026","active":true}',
+    },
+  ]);
+  show();
+  const table = await screen.findByRole("table", {
+    name: "Interpretation rules",
+  });
+  fireEvent.click(
+    within(table).getByRole("button", { name: "History Ampicillin" }),
+  );
+  expect(await screen.findByText("Kila Lavu")).toBeInTheDocument();
+  expect(getInterpretationRuleHistory).toHaveBeenCalledWith("i1");
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Version 2")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText(/EUCAST expected phenotypes 2026/),
+  ).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Active/)).not.toBeInTheDocument();
+});
+
 it("lists interpretation rules on the same page", async () => {
   show();
   const table = await screen.findByRole("table", {
@@ -450,6 +651,10 @@ it("lists interpretation rules on the same page", async () => {
   expect(
     within(table).getByText("EUCAST expected phenotypes"),
   ).toBeInTheDocument();
+  expect(
+    within(table).getByRole("columnheader", { name: "Version" }),
+  ).toBeInTheDocument();
+  expect(within(table).getByText("3")).toBeInTheDocument();
 });
 
 it("adds an always resistant rule", async () => {
@@ -582,6 +787,24 @@ it("previews for every indication", async () => {
   await waitFor(() =>
     expect(previewReportingRules).toHaveBeenCalledWith(
       expect.objectContaining({ clinicalContext: "MENINGITIS" }),
+    ),
+  );
+});
+
+it("previews for an order from a chosen ward", async () => {
+  previewReportingRules.mockResolvedValue({ defaultPanelName: null, rows: [] });
+  getReportingRules.mockResolvedValue([
+    { ...rule, locationIds: ["w3"], locationNames: ["Ward 3"] },
+  ]);
+  show();
+  await pickPreviewOrganism();
+  const location = screen.getByLabelText("Preview location or ward");
+  expect(optionNames(location)).toEqual(["Any location", "Ward 3"]);
+  fireEvent.change(location, { target: { value: "w3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+  await waitFor(() =>
+    expect(previewReportingRules).toHaveBeenCalledWith(
+      expect.objectContaining({ locationId: "w3" }),
     ),
   );
 });

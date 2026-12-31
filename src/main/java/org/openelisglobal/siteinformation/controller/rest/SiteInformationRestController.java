@@ -6,10 +6,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
 import org.hibernate.StaleObjectStateException;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.services.DisplayListService;
@@ -20,6 +23,7 @@ import org.openelisglobal.common.util.URLUtil;
 import org.openelisglobal.common.validator.BaseErrors;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
 import org.openelisglobal.sample.service.SampleService;
@@ -30,6 +34,7 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.validator.SiteInformationFormValidator;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.siteinformation.valueholder.SiteInformationDomain;
+import org.openelisglobal.validation.constraintvalidator.NameValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -37,6 +42,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.Errors;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.InitBinder;
@@ -57,6 +63,10 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class SiteInformationRestController extends BaseController {
 
     private static final String[] ALLOWED_FIELDS = new String[] { "paramName", "value", "localization.localeValues*" };
+
+    private static final String SAFE_HTML_CODE = "SafeHtml";
+
+    private static final String MARKUP_REFUSED = "error.SiteInformation.markup";
 
     @Autowired
     SiteInformationFormValidator formValidator;
@@ -125,6 +135,7 @@ public class SiteInformationRestController extends BaseController {
 
             newForm.setParamName(siteInformation.getName());
             newForm.setDescription(getInstruction(siteInformation));
+            newForm.setDescriptionTranslated(SiteInformationInstructions.isTranslated(siteInformation));
             newForm.setValue(siteInformation.getValue());
             setLocalizationValues(newForm, siteInformation);
             newForm.setEncrypted(siteInformation.isEncrypted());
@@ -133,6 +144,10 @@ public class SiteInformationRestController extends BaseController {
             newForm.setTag(siteInformation.getTag());
             newForm.setLastupdated(
                     siteInformation.getLastupdated() == null ? null : siteInformation.getLastupdated().getTime());
+            // saving a translation leaves the setting's own row untouched
+            if ("localization".equals(siteInformation.getTag())) {
+                newForm.setLastupdated(localizationService.lastChanged(newForm.getLocalization()));
+            }
 
             if ("dictionary".equals(siteInformation.getValueType())) {
                 List<String> dictionaryValues = new ArrayList<>();
@@ -243,7 +258,7 @@ public class SiteInformationRestController extends BaseController {
         formValidator.validate(form, result);
         if (result.hasErrors()) {
             saveErrors(result);
-            return org.springframework.http.ResponseEntity.ok(form);
+            return ResponseEntity.badRequest().body(refusalBody(request));
         }
         if (isStale(request.getParameter(ID), form)) {
             return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
@@ -267,6 +282,9 @@ public class SiteInformationRestController extends BaseController {
         } else {
             forward = validateAndUpdateSiteInformation(request, response, form, isNew);
         }
+        if (FWD_FAIL_INSERT.equals(forward)) {
+            return ResponseEntity.badRequest().body(refusalBody(request));
+        }
         // makes the changes take effect immediately
         ConfigurationProperties.loadDBValuesIntoConfiguration();
         DisplayListService.getInstance().refreshLists();
@@ -279,13 +297,43 @@ public class SiteInformationRestController extends BaseController {
     }
 
     /**
+     * Why a save stored nothing, as its message key and that message in the user's
+     * language. A refused save used to answer 200 with the form, so the page said
+     * the setting was saved (OGC-1786: an unreadable list of allowed login
+     * characters was refused, and the page still said Saved). The same held for a
+     * value the form checks refused (a switch that is neither true nor false, a
+     * value with markup), until OGC-1111. A value with markup is named as such:
+     * settings take plain text, and the reports print them as typed.
+     */
+    private Map<String, String> refusalBody(HttpServletRequest request) {
+        Errors refused = (Errors) request.getAttribute(Constants.REQUEST_ERRORS);
+        ObjectError first = refused == null ? null
+                : refused.getAllErrors().stream().filter(error -> error.getCode() != null).findFirst().orElse(null);
+        String code = first == null ? "errors.UpdateException" : first.getCode();
+        Object[] arguments = first == null ? null : first.getArguments();
+        if (SAFE_HTML_CODE.equals(code)) {
+            code = MARKUP_REFUSED;
+            arguments = null;
+        }
+        Map<String, String> body = new HashMap<>();
+        body.put("errorKey", code);
+        body.put("error", MessageUtil.getMessage(code, arguments));
+        return body;
+    }
+
+    /**
      * Whether the page that sent this save loaded an older version of the setting
      * than the one stored now. A form without a version (older clients) is not
      * checked.
      */
     private boolean isStale(String id, SiteInformationForm form) {
-        if (id == null || "0".equals(id) || "localization".equals(form.getTag())) {
+        if (id == null || "0".equals(id)) {
             return false;
+        }
+        if ("localization".equals(form.getTag())) {
+            Long loaded = form.getLastupdated();
+            return loaded != null
+                    && !loaded.equals(localizationService.lastChanged(localizationService.get(form.getValue())));
         }
         return siteInformationService.changedSince(id, form.getLastupdated());
     }
@@ -375,6 +423,14 @@ public class SiteInformationRestController extends BaseController {
     private boolean isValid(HttpServletRequest request, String name, String value, Errors errors) {
         if (GenericValidator.isBlankOrNull(name)) {
             errors.reject("error.SiteInformation.name.required");
+            saveErrors(errors);
+
+            return false;
+        }
+
+        if (NameValidator.isCharacterListSetting(name) && !NameValidator.isReadableCharacterList(value)) {
+            errors.reject("error.SiteInformation.charset.unreadable", new Object[] { value == null ? "" : value },
+                    "error.SiteInformation.charset.unreadable");
             saveErrors(errors);
 
             return false;

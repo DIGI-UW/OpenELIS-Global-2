@@ -12,6 +12,7 @@ import jakarta.persistence.OneToMany;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.openelisglobal.common.valueholder.BaseObject;
@@ -100,6 +101,13 @@ public class Calculation extends BaseObject<Integer> {
         this.testId = testId;
     }
 
+    /**
+     * The operations in their order, as a sorted copy (OGC-1821, OGC-1822). Sorting
+     * the stored list in place marked it changed, and every results save reads
+     * every active rule, so each save rewrote every rule and moved its version: the
+     * rule page then refused its next save as changed by someone else, and two
+     * results saved at once refused each other.
+     */
     public List<Operation> getOperations() {
         List<Operation> operations = this.operations;
         if (operations == null)
@@ -107,8 +115,9 @@ public class Calculation extends BaseObject<Integer> {
         if (operations.stream().anyMatch(operation -> operation == null || operation.getOrder() == null)) {
             throw new IllegalArgumentException("Every calculation operation needs an order");
         }
-        Collections.sort(operations);
-        return operations;
+        List<Operation> sorted = new ArrayList<>(operations);
+        Collections.sort(sorted);
+        return sorted;
     }
 
     public void setOperations(List<Operation> operations) {

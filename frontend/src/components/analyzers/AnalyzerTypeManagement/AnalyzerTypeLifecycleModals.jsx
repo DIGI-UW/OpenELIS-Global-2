@@ -21,12 +21,10 @@ import {
 import {
   createAnalyzerTypeDraft,
   duplicateAnalyzerType,
-  getAnalyzerTypeDraft,
   getAnalyzerTypeRevision,
-  publishAnalyzerTypeDraft,
   updateSharedAnalyzerType,
 } from "../../../services/analyzerService";
-import ProfileDraftEditor from "./ProfileDraftEditor";
+import { withQueryParam } from "../../utils/UrlUtils";
 import AffectedAnalyzerList from "./AffectedAnalyzerList";
 
 const nextDuplicateName = (displayName, types) => {
@@ -45,55 +43,17 @@ const isExactUpdateDraft = (draft, profile) =>
   draft.baseProfileId === profile.profileId &&
   draft.baseRevision === profile.revision;
 
-const DraftLoadingModal = ({ headingId, onClose }) => {
-  const intl = useIntl();
-  return (
-    <Modal
-      open
-      passiveModal
-      modalHeading={intl.formatMessage({ id: headingId })}
-      onRequestClose={onClose}
-      size="sm"
-    >
-      <div className="analyzer-type-modal__loading">
-        <Loading
-          withOverlay={false}
-          description={intl.formatMessage({
-            id: "analyzerType.draft.loading",
-          })}
-        />
-      </div>
-    </Modal>
-  );
-};
-
+// Names a new type; its draft then opens on its own page.
 const CreateProfileModal = ({
   types,
-  draftId,
+  bridgeId,
   onClose,
   onError,
-  onSuccess,
   onDraftCreated,
 }) => {
   const intl = useIntl();
   const [displayName, setDisplayName] = useState("");
-  const [draft, setDraft] = useState(null);
-  const [editorState, setEditorState] = useState({ publishable: false });
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!draftId || draft?.draftId === draftId) {
-      return;
-    }
-    getAnalyzerTypeDraft(draftId, (response) => {
-      if (hasError(response) || response.kind !== "CREATE") {
-        onError(response?.error);
-        return;
-      }
-      setDraft(response);
-      setDisplayName(response.profile?.profileMeta?.displayName || "");
-    });
-  }, [draft?.draftId, draftId, onError]);
 
   const normalizedName = displayName.trim();
   const duplicateName = types.some(
@@ -106,73 +66,19 @@ const CreateProfileModal = ({
       return;
     }
     setSubmitting(true);
-    createAnalyzerTypeDraft(normalizedName, (response) => {
-      setSubmitting(false);
-      if (hasError(response) || !response.draftId) {
-        onError(response?.error);
-        return;
-      }
-      setDraft(response);
-      onDraftCreated(response.draftId);
-    });
+    createAnalyzerTypeDraft(
+      normalizedName,
+      (response) => {
+        setSubmitting(false);
+        if (hasError(response) || !response.draftId) {
+          onError(response?.error);
+          return;
+        }
+        onDraftCreated(response.draftId);
+      },
+      bridgeId,
+    );
   };
-
-  const activeDraft = draft?.draftId === draftId ? draft : null;
-
-  if (draftId && !activeDraft) {
-    return (
-      <DraftLoadingModal
-        headingId="analyzerType.button.create"
-        onClose={onClose}
-      />
-    );
-  }
-
-  if (activeDraft) {
-    return (
-      <Modal
-        open
-        primaryButtonText={intl.formatMessage({
-          id: "analyzerType.button.publish",
-        })}
-        primaryButtonDisabled={!editorState.publishable || submitting}
-        onRequestSubmit={() => {
-          if (!editorState.publishable || submitting) return;
-          setSubmitting(true);
-          publishAnalyzerTypeDraft(activeDraft.draftId, (response) => {
-            setSubmitting(false);
-            if (hasError(response)) {
-              onError(response?.error);
-              return;
-            }
-            onSuccess("create");
-          });
-        }}
-        modalHeading={intl.formatMessage({
-          id: "analyzerType.button.create",
-        })}
-        onRequestClose={onClose}
-        size="lg"
-      >
-        <InlineNotification
-          kind="success"
-          lowContrast
-          hideCloseButton
-          title={intl.formatMessage({
-            id: "analyzerType.draft.created.title",
-          })}
-          subtitle={intl.formatMessage({
-            id: "analyzerType.draft.created.subtitle",
-          })}
-        />
-        <ProfileDraftEditor
-          key={activeDraft.draftId}
-          draft={activeDraft}
-          onStateChange={setEditorState}
-        />
-      </Modal>
-    );
-  }
 
   return (
     <Modal
@@ -211,13 +117,14 @@ const CreateProfileModal = ({
   );
 };
 
+// Chooses the type to copy and names the copy; its draft then opens on its
+// own page.
 const DuplicateProfileModal = ({
   types,
+  bridgeId,
   initialProfileId,
   initialRevision,
-  draftId,
   onClose,
-  onSuccess,
   onError,
   onDraftCreated,
 }) => {
@@ -238,36 +145,28 @@ const DuplicateProfileModal = ({
     initialSource ? nextDuplicateName(initialSource.displayName, types) : "",
   );
   const [pinnedSource, setPinnedSource] = useState(initialPinnedSource);
-  const [draft, setDraft] = useState(null);
-  const [recognitionState, setRecognitionState] = useState({
-    loaded: false,
-    dirty: false,
-    valid: false,
-    publishable: false,
-    validationIssues: [],
-  });
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (
-      draftId ||
-      !initialProfileId ||
-      !initialRevision ||
-      initialPinnedSource
-    ) {
+    if (!initialProfileId || !initialRevision || initialPinnedSource) {
       return;
     }
-    getAnalyzerTypeRevision(initialProfileId, initialRevision, (response) => {
-      if (hasError(response)) {
-        onError(response?.error);
-        return;
-      }
-      setPinnedSource(response);
-      setSourceId(response.profileId);
-      setDisplayName(nextDuplicateName(response.displayName, types));
-    });
+    getAnalyzerTypeRevision(
+      initialProfileId,
+      initialRevision,
+      (response) => {
+        if (hasError(response)) {
+          onError(response?.error);
+          return;
+        }
+        setPinnedSource(response);
+        setSourceId(response.profileId);
+        setDisplayName(nextDuplicateName(response.displayName, types));
+      },
+      bridgeId,
+    );
   }, [
-    draftId,
+    bridgeId,
     initialPinnedSource,
     initialProfileId,
     initialRevision,
@@ -275,24 +174,8 @@ const DuplicateProfileModal = ({
     types,
   ]);
 
-  useEffect(() => {
-    if (!draftId || draft?.draftId === draftId) {
-      return;
-    }
-    getAnalyzerTypeDraft(draftId, (response) => {
-      if (hasError(response) || response.kind !== "DUPLICATE") {
-        onError(response?.error);
-        return;
-      }
-      setDraft(response);
-      setSourceId(response.baseProfileId || "");
-      setDisplayName(response.profile?.profileMeta?.displayName || "");
-    });
-  }, [draft?.draftId, draftId, onError]);
-
-  const activeDraft = draft?.draftId === draftId ? draft : null;
   const exactInitialRevisionRequested =
-    !draftId && initialProfileId === sourceId && Boolean(initialRevision);
+    initialProfileId === sourceId && Boolean(initialRevision);
   const source = exactInitialRevisionRequested
     ? pinnedSource?.profileId === sourceId
       ? pinnedSource
@@ -302,10 +185,7 @@ const DuplicateProfileModal = ({
   const duplicateName = types.some(
     (type) => type.displayName.toLowerCase() === normalizedName.toLowerCase(),
   );
-  const publishable = Boolean(activeDraft) && recognitionState.publishable;
-  const valid = activeDraft
-    ? publishable
-    : Boolean(source) && Boolean(normalizedName) && !duplicateName;
+  const valid = Boolean(source) && Boolean(normalizedName) && !duplicateName;
 
   const changeSource = (profileId) => {
     const nextSource = activeTypes.find((type) => type.profileId === profileId);
@@ -321,17 +201,6 @@ const DuplicateProfileModal = ({
       return;
     }
     setSubmitting(true);
-    if (activeDraft) {
-      publishAnalyzerTypeDraft(activeDraft.draftId, (response) => {
-        setSubmitting(false);
-        if (hasError(response)) {
-          onError(response?.error);
-          return;
-        }
-        onSuccess("duplicate");
-      });
-      return;
-    }
     duplicateAnalyzerType(
       source.profileId,
       source.revision,
@@ -342,20 +211,11 @@ const DuplicateProfileModal = ({
           onError(response?.error);
           return;
         }
-        setDraft(response);
         onDraftCreated(response.draftId);
       },
+      bridgeId,
     );
   };
-
-  if (draftId && !activeDraft) {
-    return (
-      <DraftLoadingModal
-        headingId="analyzerType.button.duplicate"
-        onClose={onClose}
-      />
-    );
-  }
 
   return (
     <Modal
@@ -364,9 +224,7 @@ const DuplicateProfileModal = ({
         id: "analyzerType.button.duplicate",
       })}
       primaryButtonText={intl.formatMessage({
-        id: activeDraft
-          ? "analyzerType.button.publish"
-          : "analyzerType.button.duplicate",
+        id: "analyzerType.button.duplicate",
       })}
       secondaryButtonText={intl.formatMessage({
         id: "analyzerType.button.cancel",
@@ -375,77 +233,47 @@ const DuplicateProfileModal = ({
       onRequestClose={onClose}
       onSecondarySubmit={onClose}
       onRequestSubmit={submit}
-      size={activeDraft ? "lg" : "sm"}
+      size="sm"
     >
       <div className="analyzer-type-modal__form">
-        {activeDraft ? (
-          <>
-            <InlineNotification
-              kind={publishable ? "success" : "info"}
-              lowContrast
-              hideCloseButton
-              title={intl.formatMessage({
-                id: publishable
-                  ? "analyzerType.draft.publish.ready.title"
-                  : "analyzerType.draft.publish.review.title",
-              })}
-              subtitle={intl.formatMessage(
-                {
-                  id: publishable
-                    ? "analyzerType.draft.publish.ready.subtitle"
-                    : "analyzerType.draft.publish.review.subtitle",
-                },
-                { name: normalizedName },
-              )}
+        <Select
+          id="analyzer-type-duplicate-source"
+          aria-label={intl.formatMessage({
+            id: "analyzerType.field.sourceProfile",
+          })}
+          labelText={intl.formatMessage({
+            id: "analyzerType.field.sourceProfile",
+          })}
+          value={sourceId}
+          onChange={(event) => changeSource(event.target.value)}
+        >
+          <SelectItem
+            value=""
+            text={intl.formatMessage({
+              id: "analyzerType.field.sourceProfile.placeholder",
+            })}
+          />
+          {activeTypes.map((type) => (
+            <SelectItem
+              key={type.profileId}
+              value={type.profileId}
+              text={`${type.displayName} · ${type.protocol}`}
             />
-            <ProfileDraftEditor
-              key={activeDraft.draftId}
-              draft={activeDraft}
-              onStateChange={setRecognitionState}
-            />
-          </>
-        ) : (
-          <>
-            <Select
-              id="analyzer-type-duplicate-source"
-              aria-label={intl.formatMessage({
-                id: "analyzerType.field.sourceProfile",
-              })}
-              labelText={intl.formatMessage({
-                id: "analyzerType.field.sourceProfile",
-              })}
-              value={sourceId}
-              onChange={(event) => changeSource(event.target.value)}
-            >
-              <SelectItem
-                value=""
-                text={intl.formatMessage({
-                  id: "analyzerType.field.sourceProfile.placeholder",
-                })}
-              />
-              {activeTypes.map((type) => (
-                <SelectItem
-                  key={type.profileId}
-                  value={type.profileId}
-                  text={`${type.displayName} · ${type.protocol}`}
-                />
-              ))}
-            </Select>
-            <TextInput
-              id="analyzer-type-duplicate-name"
-              labelText={intl.formatMessage({
-                id: "analyzerType.field.newProfileName",
-              })}
-              value={displayName}
-              invalid={Boolean(normalizedName) && duplicateName}
-              invalidText={intl.formatMessage({
-                id: "analyzerType.error.nameUnique",
-              })}
-              onChange={(event) => setDisplayName(event.target.value)}
-            />
-          </>
-        )}
-        {!activeDraft && source && (
+          ))}
+        </Select>
+        <TextInput
+          id="analyzer-type-duplicate-name"
+          labelText={intl.formatMessage({
+            id: "analyzerType.field.newProfileName",
+          })}
+          value={displayName}
+          invalid={Boolean(normalizedName) && duplicateName}
+          invalidText={intl.formatMessage({
+            id: "analyzerType.error.nameUnique",
+          })}
+          onChange={(event) => setDisplayName(event.target.value)}
+        />
+        {source && (
           <InlineNotification
             kind="info"
             lowContrast
@@ -467,63 +295,27 @@ const DuplicateProfileModal = ({
   );
 };
 
+// Says what a new revision of a shared type does; its draft then opens on
+// its own page.
 const UpdateSharedProfileModal = ({
   profile,
-  draftId,
+  bridgeId,
   onClose,
-  onSuccess,
   onError,
   onDraftCreated,
 }) => {
   const intl = useIntl();
-  const [draft, setDraft] = useState(null);
-  const [recognitionState, setRecognitionState] = useState({
-    loaded: false,
-    dirty: false,
-    valid: false,
-    publishable: false,
-    validationIssues: [],
-  });
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (!draftId || draft?.draftId === draftId) {
-      return;
-    }
-    getAnalyzerTypeDraft(draftId, (response) => {
-      if (hasError(response) || !isExactUpdateDraft(response, profile)) {
-        onError(response?.error);
-        return;
-      }
-      setDraft(response);
-    });
-  }, [draft?.draftId, draftId, onError, profile]);
-
-  const activeDraft =
-    draft?.draftId === draftId && isExactUpdateDraft(draft, profile)
-      ? draft
-      : null;
   const title = intl.formatMessage(
     { id: "analyzerType.modal.update.title" },
     { name: profile.displayName },
   );
 
   const submit = () => {
-    if (submitting || (activeDraft && !recognitionState.publishable)) {
+    if (submitting) {
       return;
     }
     setSubmitting(true);
-    if (activeDraft) {
-      publishAnalyzerTypeDraft(activeDraft.draftId, (response) => {
-        setSubmitting(false);
-        if (hasError(response)) {
-          onError(response?.error);
-          return;
-        }
-        onSuccess("update");
-      });
-      return;
-    }
     updateSharedAnalyzerType(
       profile.profileId,
       profile.revision,
@@ -537,59 +329,11 @@ const UpdateSharedProfileModal = ({
           onError(response?.error);
           return;
         }
-        setDraft(response);
         onDraftCreated(response.draftId);
       },
+      bridgeId,
     );
   };
-
-  if (draftId && !activeDraft) {
-    return (
-      <DraftLoadingModal
-        headingId="analyzerType.draft.update.loading"
-        onClose={onClose}
-      />
-    );
-  }
-
-  if (activeDraft) {
-    return (
-      <Modal
-        open
-        modalHeading={title}
-        primaryButtonText={intl.formatMessage({
-          id: "analyzerType.button.publish",
-        })}
-        secondaryButtonText={intl.formatMessage({
-          id: "analyzerType.button.cancel",
-        })}
-        primaryButtonDisabled={!recognitionState.publishable || submitting}
-        onRequestClose={onClose}
-        onSecondarySubmit={onClose}
-        onRequestSubmit={submit}
-        size="lg"
-      >
-        <div className="analyzer-type-modal__form">
-          <InlineNotification
-            kind="info"
-            lowContrast
-            hideCloseButton
-            title={intl.formatMessage({
-              id: "analyzerType.draft.update.title",
-            })}
-            subtitle={intl.formatMessage({
-              id: "analyzerType.draft.update.subtitle",
-            })}
-          />
-          <ProfileDraftEditor
-            key={activeDraft.draftId}
-            draft={activeDraft}
-            onStateChange={setRecognitionState}
-          />
-        </div>
-      </Modal>
-    );
-  }
 
   return (
     <Modal
@@ -624,6 +368,7 @@ const UpdateSharedProfileModal = ({
 const LifecycleConfirmationModal = ({
   action,
   profile,
+  bridgeId,
   onClose,
   onSuccess,
   onError,
@@ -646,7 +391,11 @@ const LifecycleConfirmationModal = ({
     }
     setSubmitting(true);
     postToOpenElisServerJsonResponse(
-      `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/${action}`,
+      withQueryParam(
+        `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/${action}`,
+        "bridgeId",
+        bridgeId,
+      ),
       "{}",
       (response) => {
         setSubmitting(false);
@@ -691,14 +440,18 @@ const LifecycleConfirmationModal = ({
   );
 };
 
-const ProfileHistoryModal = ({ profile, onClose, onError }) => {
+const ProfileHistoryModal = ({ profile, bridgeId, onClose, onError }) => {
   const intl = useIntl();
   const [history, setHistory] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     getFromOpenElisServer(
-      `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/history`,
+      withQueryParam(
+        `/rest/analyzer-types/${encodeURIComponent(profile.profileId)}/history`,
+        "bridgeId",
+        bridgeId,
+      ),
       (response) => {
         setLoading(false);
         if (!Array.isArray(response)) {
@@ -708,7 +461,7 @@ const ProfileHistoryModal = ({ profile, onClose, onError }) => {
         setHistory(response);
       },
     );
-  }, [onError, profile.profileId]);
+  }, [bridgeId, onError, profile.profileId]);
 
   const actionLabel = (action) =>
     intl.formatMessage({
@@ -805,9 +558,9 @@ const ProfileHistoryModal = ({ profile, onClose, onError }) => {
 
 const AnalyzerTypeLifecycleModals = ({
   action,
+  bridgeId,
   profileId,
   revision,
-  draftId,
   types,
   onClose,
   onSuccess,
@@ -819,9 +572,8 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "create") {
     return (
       <CreateProfileModal
+        bridgeId={bridgeId}
         types={types}
-        onSuccess={onSuccess}
-        draftId={draftId}
         onClose={onClose}
         onError={onError}
         onDraftCreated={onDraftCreated}
@@ -831,12 +583,11 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "duplicate") {
     return (
       <DuplicateProfileModal
+        bridgeId={bridgeId}
         types={types}
         initialProfileId={profileId}
         initialRevision={revision}
-        draftId={draftId}
         onClose={onClose}
-        onSuccess={onSuccess}
         onError={onError}
         onDraftCreated={onDraftCreated}
       />
@@ -845,6 +596,7 @@ const AnalyzerTypeLifecycleModals = ({
   if (action === "history" && profile) {
     return (
       <ProfileHistoryModal
+        bridgeId={bridgeId}
         profile={profile}
         onClose={onClose}
         onError={onError}
@@ -858,10 +610,9 @@ const AnalyzerTypeLifecycleModals = ({
   ) {
     return (
       <UpdateSharedProfileModal
+        bridgeId={bridgeId}
         profile={profile}
-        draftId={draftId}
         onClose={onClose}
-        onSuccess={onSuccess}
         onError={onError}
         onDraftCreated={onDraftCreated}
       />
@@ -870,6 +621,7 @@ const AnalyzerTypeLifecycleModals = ({
   if ((action === "deactivate" || action === "reactivate") && profile) {
     return (
       <LifecycleConfirmationModal
+        bridgeId={bridgeId}
         action={action}
         profile={profile}
         onClose={onClose}

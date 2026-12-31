@@ -246,6 +246,18 @@ li.clickableUserDetails:hover {
   background-color: #bfc2bc;
 }
 
+/* Carbon fixes a single date picker at 288px; a questionnaire's date fills its
+   column like the other questions. */
+.questionnaireDate .cds--date-picker.cds--date-picker--single,
+.questionnaireDate .cds--date-picker-container,
+.questionnaireDate
+  .cds--date-picker.cds--date-picker--single
+  .cds--date-picker__input {
+  width: 100%;
+  max-width: none;
+  inline-size: 100%;
+}
+
 .resultPageContent {
   margin-left: 1%;
   margin-right: 0%;
@@ -425,6 +437,14 @@ button {
   max-width: 200px;
 }
 
+/* Each half of a date range keeps to its own field. Order entry's stylesheet
+   sets every date input to 33rem (!important), so under the 200px cap each half
+   was wider than its 143.5px field and the From calendar icon sat on the To
+   date (OGC-1496). */
+.cds--date-picker--range .cds--date-picker__input {
+  width: 100% !important;
+}
+
 /* .cds--select-input {
   max-width: 200px;
 }
@@ -474,10 +494,12 @@ button {
 
 @media screen and (max-width: 792px) {
   .banner h5 {
-    font-size: 1.8vw;
+    font-size: clamp(10px, 2vw, 14px);
+    line-height: 1.2;
   }
   .banner p {
-    font-size: 1.4vw;
+    font-size: clamp(10px, 1.9vw, 12px);
+    line-height: 1.2;
   }
   .formInlineDiv {
     grid-template-columns: 1fr;
@@ -512,15 +534,20 @@ button {
   #header-logo {
     margin-left: 0px;
   }
-
-  .banner p {
-    font-size: 1.6vw;
-  }
 }
 
 @media screen and (max-width: 375px) {
   .headerPanel {
     width: 14rem;
+  }
+}
+
+/* Keep header action icons visible on narrow screens */
+@media screen and (max-width: 350px) {
+  #mainHeader .cds--header__action {
+    width: 40px;
+    min-width: 40px;
+    flex: 0 0 40px;
   }
 }
 
@@ -546,6 +573,56 @@ button {
 .selectLocale .cds--form__helper-text {
   background: transparent !important;
   color: #ffffff !important;
+}
+
+/*
+ * In-app help viewer (/help). Standalone surface opened in its own tab.
+ * SideNav TOC on the left, article on the right. Narrow viewports collapse
+ * the side nav above the content (FRS AC 18, usable at 480 px and 360 px).
+ */
+.content-standalone {
+  margin-left: 0 !important;
+  width: 100% !important;
+  min-height: 100vh;
+}
+
+.help-viewer {
+  display: grid;
+  grid-template-columns: 16rem 1fr;
+  min-height: 100vh;
+}
+
+.help-viewer__content {
+  padding: 1.5rem 2rem;
+  max-width: 60rem;
+}
+
+.help-viewer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.help-viewer__page-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.help-viewer__page-body img {
+  max-width: 100%;
+  height: auto;
+}
+
+@media screen and (max-width: 768px) {
+  .help-viewer {
+    grid-template-columns: 1fr;
+  }
+  .help-viewer__content {
+    padding: 1rem;
+  }
 }
 
 /* Ensure select input sits on blue header without white fill */

@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -17,6 +18,7 @@ import org.openelisglobal.delivery.dao.DeliveryQueueSearch;
 import org.openelisglobal.notification.valueholder.NotificationChannel;
 import org.openelisglobal.notification.valueholder.NotificationLog;
 import org.openelisglobal.notification.valueholder.NotificationLogChannel.ChannelStatus;
+import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -92,15 +94,30 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
     }
 
     @Override
+    public Timestamp databaseNow() {
+        try {
+            long micros = ((Number) entityManager
+                    .createNativeQuery("SELECT CAST(floor(extract(epoch FROM now()) * 1000000) AS bigint)")
+                    .getSingleResult()).longValue();
+            return Timestamp.from(Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+                    Math.floorMod(micros, 1_000_000L) * 1_000L));
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue databaseNow()", e);
+        }
+    }
+
+    @Override
     public void recordAttempt(Long logId, NotificationChannel channel, ChannelStatus status, int attempts, String error,
-            Timestamp nextAttemptAt, String gatewayMessageId) {
+            Integer retryInSeconds, String gatewayMessageId) {
         try {
             // A null parameter is sent as bytea, which no cast repairs, so each
             // optional value is either bound or written as NULL in the statement.
             String sql = "UPDATE clinlims.notification_log_channel SET status = :status, attempts = attempts + 1,"
                     + " error_message = " + (error == null ? "NULL" : ":error") + ", last_attempted_at = now(),"
-                    + " next_attempt_at = " + (nextAttemptAt == null ? "NULL" : ":next") + ", gateway_message_id = "
-                    + (gatewayMessageId == null ? "gateway_message_id" : ":gatewayId")
+                    + " next_attempt_at = "
+                    + (retryInSeconds == null ? "NULL" : "now() + make_interval(secs => :retryIn)")
+                    + ", gateway_message_id = " + (gatewayMessageId == null ? "gateway_message_id" : ":gatewayId")
                     + ", locked_by = NULL, locked_until = NULL"
                     + " WHERE notification_log_id = :logId AND channel = :channel";
             Query query = entityManager.createNativeQuery(sql).setParameter("status", status.name())
@@ -108,8 +125,8 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
             if (error != null) {
                 query.setParameter("error", error.substring(0, Math.min(error.length(), 2000)));
             }
-            if (nextAttemptAt != null) {
-                query.setParameter("next", nextAttemptAt);
+            if (retryInSeconds != null) {
+                query.setParameter("retryIn", retryInSeconds);
             }
             if (gatewayMessageId != null) {
                 query.setParameter("gatewayId", gatewayMessageId);
@@ -139,6 +156,43 @@ public class DeliveryQueueDAOImpl implements DeliveryQueueDAO {
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in DeliveryQueue refreshOverallStatus()", e);
+        }
+    }
+
+    /** Advisory lock namespace for one-off messages per lab number. */
+    private static final int REFERENCE_LOCK_NAMESPACE = 1506;
+
+    @Override
+    public void lockReference(String referenceAccession) {
+        try {
+            entityManager
+                    .createNativeQuery("SELECT CAST(pg_advisory_xact_lock(:namespace, hashtext(:reference)) AS text)")
+                    .setParameter("namespace", REFERENCE_LOCK_NAMESPACE)
+                    .setParameter("reference", referenceAccession == null ? "" : referenceAccession).getSingleResult();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue lockReference()", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean exists(NotificationLog.Product product, String eventCode, String referenceAccession,
+            NotificationRecipientType recipientType, NotificationChannel channel) {
+        try {
+            Object found = entityManager.createNativeQuery("""
+                    SELECT count(*) FROM clinlims.notification_log l
+                    JOIN clinlims.notification_log_channel c ON c.notification_log_id = l.id
+                    WHERE l.product = :product AND l.event_code = :eventCode
+                      AND l.reference_accession = :reference AND l.recipient_type = :recipientType
+                      AND c.channel = :channel
+                    """).setParameter("product", product.name()).setParameter("eventCode", eventCode)
+                    .setParameter("reference", referenceAccession).setParameter("recipientType", recipientType.name())
+                    .setParameter("channel", channel.name()).getSingleResult();
+            return found != null && ((Number) found).longValue() > 0;
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in DeliveryQueue exists()", e);
         }
     }
 

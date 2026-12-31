@@ -15,11 +15,18 @@ import {
   Column,
   Accordion,
   AccordionItem,
+  Pagination,
+  Search,
 } from "@carbon/react";
 import { Add, Subtract } from "@carbon/react/icons";
 import AutoComplete from "../../common/AutoComplete";
+import { placeOf, rowKey, withoutRow, withStoredIds } from "../../utils/rowKey";
 import RuleBuilderFormValues from "../../formModel/innitialValues/RuleBuilderFormValues";
-import { getFromOpenElisServer, postToOpenElisServer } from "../../utils/Utils";
+import {
+  getFromOpenElisServer,
+  postToOpenElisServerFullResponse,
+  resolveApiErrorMessage,
+} from "../../utils/Utils";
 import { NotificationContext } from "../../layout/Layout";
 import {
   AlertDialog,
@@ -29,8 +36,64 @@ import { FormattedMessage, useIntl } from "react-intl";
 import "./ReflexStyles.css";
 import "../ruleBuilderAccordion.css";
 
-var defaultTestResultList = {};
-var defaultSampleTests = { conditions: {}, actions: {} };
+const RULE_PAGE_SIZES = [10, 20, 50];
+
+/**
+ * Merges what the saved rules' tests give into a map kept per rule and per
+ * condition or action place ({ruleIndex: {itemIndex: value}}). An entry
+ * already there wins, since it was set by a pick made after the saved rules'
+ * tests were asked for.
+ */
+const mergeKeepingCurrent = (current, incoming) => {
+  const merged = { ...current };
+  Object.keys(incoming).forEach((index) => {
+    merged[index] = { ...incoming[index], ...(current[index] || {}) };
+  });
+  return merged;
+};
+
+const PAGE_OWNED = ["ruleName", "overall", "toggled", "conditions", "actions"];
+
+/**
+ * The rule on the page with what only the server knows taken from its stored
+ * copy (OGC-1821): the id a new rule was given, the version a save must name,
+ * whether it is on, and the ids of its conditions and actions. What the page
+ * edits stays as the page has it.
+ */
+const withStoredCopy = (rule, stored) => {
+  const serverOwned = { ...stored };
+  PAGE_OWNED.forEach((field) => delete serverOwned[field]);
+  return {
+    ...rule,
+    ...serverOwned,
+    conditions: withStoredIds(
+      rule.conditions,
+      stored.conditions,
+      ["sampleId", "testId", "relation", "value", "value2"],
+      ["id", "testAnalyteId"],
+    ),
+    actions: withStoredIds(
+      rule.actions,
+      stored.actions,
+      [
+        "sampleId",
+        "reflexTestId",
+        "internalNote",
+        "externalNote",
+        "addNotification",
+      ],
+      ["id", "testReflexId"],
+    ),
+  };
+};
+
+const bodyOf = async (response) => {
+  try {
+    return await response.clone().json();
+  } catch {
+    return null;
+  }
+};
 
 function ReflexRule() {
   const componentMounted = useRef(false);
@@ -74,24 +137,38 @@ function ReflexRule() {
     actions: [actionObj],
   };
 
-  const [ruleList, setRuleList] = useState([RuleBuilderFormValues]);
+  const [ruleList, setRuleList] = useState(() => [
+    JSON.parse(JSON.stringify(RuleBuilderFormValues)),
+  ]);
   const [sampleList, setSampleList] = useState([]);
   const [generalRelationOptions, setGeneralRelationOptions] = useState([]);
   const [numericRelationOptions, setNumericRelationOptions] = useState([]);
   const [overallOptions, setOverallOptions] = useState([]);
-  const [testResultList, setTestResultList] = useState({
-    0: { 0: { type: "N", list: [] } },
-  }); //{index :{field_index:{type : "T" ,list : []}}}
+  const [testResultList, setTestResultList] = useState({}); //{index :{field_index:{type : "T" ,list : []}}}
   const [sampleTestList, setSampleTestList] = useState({
     conditions: {},
     actions: {},
   }); //{field :{index :{field_index:[]}}}
-  const [counter, setCounter] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState({});
   const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
+  const [ruleSearch, setRuleSearch] = useState("");
+  const [searchMatches, setSearchMatches] = useState(null);
+  const [rulePage, setRulePage] = useState(1);
+  const [rulePageSize, setRulePageSize] = useState(RULE_PAGE_SIZES[1]);
+  const ruleSearchRef = useRef("");
+  const ruleListRef = useRef(ruleList);
+  const sampleTestListRef = useRef(sampleTestList);
+
+  useEffect(() => {
+    ruleListRef.current = ruleList;
+  }, [ruleList]);
+
+  useEffect(() => {
+    sampleTestListRef.current = sampleTestList;
+  }, [sampleTestList]);
 
   useEffect(() => {
     componentMounted.current = true;
@@ -115,74 +192,97 @@ function ReflexRule() {
     };
   }, []);
 
-  useEffect(() => {
-    if (loading) {
-      loadDefaultTestResultList();
-    }
-  }, [ruleList]);
-
-  const loadDefaultTestResultList = () => {
-    var sampleList = [];
-    ruleList.forEach(function (rule, _index) {
-      if (rule.conditions) {
-        rule.conditions.forEach(function (condition, _conditionIndex) {
-          if (condition.sampleId) {
-            sampleList.push(condition.sampleId);
-          }
-        });
-      }
-      if (rule.actions) {
-        rule.actions.forEach(function (action, _actionIndex) {
-          if (action.sampleId) {
-            sampleList.push(action.sampleId);
-          }
-        });
-      }
+  /**
+   * Asks once for the tests of every sample type the saved rules name, each
+   * named once (OGC-1821): the request repeated a sample type for every
+   * condition and action, 1,000 entries at 500 rules. The spinner ends when
+   * the tests arrive, or at once when no rule names a sample type; it used to
+   * spin for ever then.
+   */
+  const loadDefaultTestResultList = (rules) => {
+    const sampleTypes = new Set();
+    rules.forEach((rule) => {
+      [...(rule.conditions || []), ...(rule.actions || [])].forEach((item) => {
+        if (item.sampleId) {
+          sampleTypes.add(item.sampleId);
+        }
+      });
     });
-
+    if (sampleTypes.size === 0) {
+      setLoading(false);
+      return;
+    }
     getFromOpenElisServer(
-      "/rest/test-display-beans-map?samplesTypes=" + sampleList.join(","),
-      (resp) => buildSampleTests(resp),
+      "/rest/test-display-beans-map?samplesTypes=" + [...sampleTypes].join(","),
+      (resp) => buildSampleTests(resp || {}, rules),
     );
   };
 
-  const buildSampleTests = (sampleTestsMap) => {
-    let processedAny = false;
-    ruleList.forEach(function (rule, index) {
-      if (rule.conditions) {
-        rule.conditions.forEach(function (condition, conditionIndex) {
-          if (condition.sampleId) {
-            fetchDeafultTests(
-              sampleTestsMap[condition.sampleId],
-              index,
-              conditionIndex,
-              FIELD.conditions,
-              condition,
-            );
-            processedAny = true;
-          }
-        });
-      }
-      if (rule.actions) {
-        rule.actions.forEach(function (action, actionIndex) {
-          if (action.sampleId) {
-            fetchDeafultTests(
-              sampleTestsMap[action.sampleId],
-              index,
-              actionIndex,
-              FIELD.actions,
-              null,
-            );
-            processedAny = true;
-          }
-        });
-      }
-    });
-    if (processedAny) {
-      setSampleTestList(defaultSampleTests);
-      setTestResultList(defaultTestResultList);
-      setLoading(false);
+  /**
+   * Gives every saved rule the tests of its sample types, and each condition
+   * the results of its test, in one update (OGC-1821). A test or sample type
+   * picked while the tests were on their way is kept. The search is matched
+   * again against the list as it is now, so a rule found by a test shows once
+   * the tests are known and a rule added meanwhile is found; a rule already
+   * shown stays, even one renamed so that it no longer fits the search.
+   */
+  const buildSampleTests = (sampleTestsMap, rules) => {
+    if (!componentMounted.current) {
+      return;
     }
+    const conditionTests = {};
+    const actionTests = {};
+    const results = {};
+    rules.forEach((rule, index) => {
+      (rule.conditions || []).forEach((condition, conditionIndex) => {
+        if (!condition.sampleId) {
+          return;
+        }
+        const tests = sampleTestsMap[condition.sampleId] || [];
+        conditionTests[index] = conditionTests[index] || {};
+        conditionTests[index][conditionIndex] = tests;
+        const test = condition.value
+          ? tests.find(
+              (t) => String(t.id).trim() === String(condition.testId).trim(),
+            )
+          : undefined;
+        if (test) {
+          results[index] = results[index] || {};
+          results[index][conditionIndex] = {
+            list: test.resultList,
+            type: test.resultType,
+          };
+        }
+      });
+      (rule.actions || []).forEach((action, actionIndex) => {
+        if (!action.sampleId) {
+          return;
+        }
+        actionTests[index] = actionTests[index] || {};
+        actionTests[index][actionIndex] = sampleTestsMap[action.sampleId] || [];
+      });
+    });
+    const current = sampleTestListRef.current;
+    const merged = {
+      conditions: mergeKeepingCurrent(current.conditions, conditionTests),
+      actions: mergeKeepingCurrent(current.actions, actionTests),
+    };
+    sampleTestListRef.current = merged;
+    setSampleTestList(merged);
+    setTestResultList((currentResults) =>
+      mergeKeepingCurrent(currentResults, results),
+    );
+    const found = rulesMatching(
+      ruleSearchRef.current,
+      ruleListRef.current,
+      merged,
+    );
+    setSearchMatches((shown) =>
+      found && shown
+        ? [...new Set([...shown, ...found])].sort((a, b) => a - b)
+        : found,
+    );
+    setLoading(false);
   };
 
   const addError = (errorObj) => {
@@ -197,45 +297,6 @@ function ReflexRule() {
     setErrors(error);
   };
 
-  const fetchDeafultTests = (testList, index, item_index, field, condition) => {
-    loadDeafultSampleTestList(field, index, item_index, testList);
-
-    if (field == FIELD.conditions) {
-      if (condition.value) {
-        const test = defaultSampleTests.conditions[index][item_index].find(
-          (test) => {
-            if (test.id.trim() === condition.testId) {
-              return true;
-            }
-          },
-        );
-
-        if (test) {
-          loadDefaultResultList(index, item_index, test);
-        }
-      }
-    }
-  };
-
-  const loadDeafultSampleTestList = (field, index, item_index, resulList) => {
-    if (!defaultSampleTests[field][index]) {
-      defaultSampleTests[field][index] = {};
-    }
-    defaultSampleTests[field][index][item_index] = resulList;
-  };
-
-  const loadDefaultResultList = (index, item_index, test) => {
-    if (!defaultTestResultList[index]) {
-      defaultTestResultList[index] = {};
-    }
-    if (!defaultTestResultList[index][item_index]) {
-      defaultTestResultList[index][item_index] = {};
-    }
-
-    defaultTestResultList[index][item_index]["list"] = test.resultList;
-    defaultTestResultList[index][item_index]["type"] = test.resultType;
-  };
-
   const handleRuleFieldChange = (e, index) => {
     const { name, value } = e.target;
     const list = [...ruleList];
@@ -243,10 +304,21 @@ function ReflexRule() {
     setRuleList(list);
   };
 
+  /**
+   * Changes one field of a condition or action. A new sample type clears the
+   * row's test and what was read off it (OGC-1821): the row kept a test its
+   * new sample type does not offer, showed that test's raw id in its search
+   * box and saved it under the new sample type. The search box is keyed on
+   * the sample type, so it is drawn afresh and empty: the shared box keeps
+   * the text of the test it was first given.
+   */
   const handleRuleFieldItemChange = (e, index, itemIndex, field) => {
     const { name, value } = e.target;
     const list = [...ruleList];
     list[index][field][itemIndex][name] = value;
+    if (name === "sampleId") {
+      clearRowTest(list[index][field][itemIndex], index, itemIndex, field);
+    }
     if (name === "componentId") {
       // The new component reports its own type and offers its own options, so a
       // value picked from the previous one no longer means anything here.
@@ -254,6 +326,35 @@ function ReflexRule() {
       list[index][field][itemIndex].componentPending = false;
     }
     setRuleList(list);
+  };
+
+  /**
+   * Takes a condition's or an action's test off it, with the component, value
+   * and result list a condition read off that test, and the tests its old
+   * sample type offered: one of those could be picked while the new sample
+   * type's tests loaded, and was saved under a sample type that does not
+   * offer it.
+   */
+  const clearRowTest = (row, index, itemIndex, field) => {
+    loadSampleTestList(field, index, itemIndex, []);
+    if (field === FIELD.actions) {
+      row.reflexTestId = "";
+      row.reflexTestName = "";
+      return;
+    }
+    row.testId = "";
+    row.testName = "";
+    row.componentId = "";
+    row.componentPending = false;
+    row.value = "0";
+    setTestResultList((current) => {
+      if (!current[index]?.[itemIndex]) {
+        return current;
+      }
+      const rows = { ...current[index] };
+      delete rows[itemIndex];
+      return { ...current, [index]: rows };
+    });
   };
 
   const handleAutoCompleteRuleFieldItemChange = (
@@ -276,16 +377,16 @@ function ReflexRule() {
       );
     }
 
-    const results = { ...testResultList };
-    if (!results[index]) {
-      results[index] = {};
-    }
-    if (!results[index][item_index]) {
-      results[index][item_index] = {};
-    }
-    results[index][item_index]["list"] = testDetails.resultList;
-    results[index][item_index]["type"] = testDetails.resultType;
-    setTestResultList(results);
+    setTestResultList((current) => ({
+      ...current,
+      [index]: {
+        ...(current[index] || {}),
+        [item_index]: {
+          list: testDetails?.resultList,
+          type: testDetails?.resultType,
+        },
+      },
+    }));
 
     // A new test invalidates the component chosen under the old one, and with
     // it the type and the options that were read off that component.
@@ -395,50 +496,169 @@ function ReflexRule() {
     return testResultList[index]?.[item_index]?.type;
   };
 
+  /**
+   * Gives one condition or action the tests of the sample type just picked,
+   * merged into the lists as they are when the answer comes, so it neither
+   * loses nor overwrites the saved rules' tests whichever answer is first.
+   */
   const loadSampleTestList = (field, index, item_index, resulList) => {
-    const results = { ...sampleTestList };
-    if (!results[field][index]) {
-      results[field][index] = {};
-    }
-    results[field][index][item_index] = resulList;
-    setSampleTestList(results);
+    const current = sampleTestListRef.current;
+    const updated = {
+      ...current,
+      [field]: {
+        ...current[field],
+        [index]: { ...(current[field][index] || {}), [item_index]: resulList },
+      },
+    };
+    sampleTestListRef.current = updated;
+    setSampleTestList(updated);
   };
 
+  /**
+   * Asks for the tests of the sample type just picked for one condition or
+   * action. The answer goes to that row wherever it is when the answer comes
+   * (OGC-1821): a row removed above it meanwhile moved it up, and its tests
+   * went to its old place, so it offered none and the next row added there
+   * started with them.
+   */
   const handleSampleSelected = (e, index, item_index, field) => {
     const { value } = e.target;
+    const row = ruleList[index]?.[field]?.[item_index];
+    const key = row ? rowKey(row) : null;
     getFromOpenElisServer(
       "/rest/test-display-beans?sampleType=" + value,
-      (resp) => fetchTests(resp, index, item_index, field),
+      (resp) => fetchTests(resp, index, key, value, field),
     );
   };
 
+  /** A new rule goes last, so the search is cleared and its page opened. */
   const handleRuleAdd = () => {
-    setRuleList([...ruleList, ruleObj]);
+    setRuleList((current) => [...current, ruleObj]);
+    ruleSearchRef.current = "";
+    setRuleSearch("");
+    setSearchMatches(null);
+    setRulePage(Math.ceil((ruleList.length + 1) / rulePageSize));
   };
 
+  const testNameOf = (tests, testId) =>
+    (tests || []).find((test) => String(test.id) === String(testId))?.value ||
+    "";
+
+  /**
+   * The places in the whole list, which every handler is keyed on, of the
+   * rules a search names by rule name or by a test a condition reads or an
+   * action orders; null when nothing is searched. The match is taken when the
+   * search is typed and again when the rules' tests arrive, so a rule being
+   * edited stays on screen once its new name no longer fits the search.
+   */
+  const rulesMatching = (search, rules, tests) => {
+    const wanted = search.trim().toLowerCase();
+    if (!wanted) {
+      return null;
+    }
+    const fits = (text) => text.toLowerCase().includes(wanted);
+    return rules.flatMap((rule, index) =>
+      fits(rule.ruleName || "") ||
+      (rule.conditions || []).some((condition, conditionIndex) =>
+        fits(
+          testNameOf(
+            tests.conditions[index]?.[conditionIndex],
+            condition.testId,
+          ),
+        ),
+      ) ||
+      (rule.actions || []).some((action, actionIndex) =>
+        fits(
+          testNameOf(tests.actions[index]?.[actionIndex], action.reflexTestId),
+        ),
+      )
+        ? [index]
+        : [],
+    );
+  };
+
+  const matchingRules = (searchMatches ?? ruleList.map((_rule, index) => index))
+    .filter((index) => index < ruleList.length)
+    .map((index) => ({ rule: ruleList[index], index }));
+  const rulesOnPage = matchingRules.slice(
+    (rulePage - 1) * rulePageSize,
+    rulePage * rulePageSize,
+  );
+
+  /**
+   * Takes the stored copy of a rule after a save or a switch (OGC-1821), so
+   * the rule can be switched and saved again without reloading the page: a
+   * rule made here kept no id, so its switch sent nothing, and every rule kept
+   * the version it was loaded with, so its next save was refused as stale.
+   */
+  const takeStoredCopy = (index, id, done = () => {}) => {
+    if (id == null) {
+      done();
+      return;
+    }
+    getFromOpenElisServer(
+      `/rest/reflexrules?id=${encodeURIComponent(id)}`,
+      (stored) => {
+        if (componentMounted.current && Array.isArray(stored) && stored[0]) {
+          setRuleList((current) =>
+            current.map((rule, place) =>
+              place === index ? withStoredCopy(rule, stored[0]) : rule,
+            ),
+          );
+        }
+        done();
+      },
+    );
+  };
+
+  const releaseSubmit = () => {
+    if (componentMounted.current) {
+      setIsSubmitting(false);
+    }
+  };
+
+  /**
+   * Switches one rule. A switch the server refuses turns back only that rule,
+   * as the list is when the answer comes; it wrote back the whole list as it
+   * was at the click, losing a rule added while the request was out. Saves
+   * and switches wait until the switched rule's stored copy is in, so none
+   * of them names the version the switch replaced. The switch names the
+   * version the page read, so a rule changed elsewhere since is refused with
+   * the reason rather than switched: taking the newer version for the page's
+   * older conditions would let the next save overwrite that change.
+   */
   const toggleRule = (e, index) => {
-    const list = [...ruleList];
-    const rule = list[index];
-    list[index]["active"] = e;
-    setRuleList(list);
+    const rule = ruleList[index];
+    const setActive = (active) =>
+      setRuleList((current) =>
+        current.map((r, place) => (place === index ? { ...r, active } : r)),
+      );
+    setActive(e);
 
     if (rule.id != null) {
+      setIsSubmitting(true);
       const endpoint = e
         ? "/rest/activate-reflexrule/" + rule.id
         : "/rest/deactivate-reflexrule/" + rule.id;
-      postToOpenElisServer(endpoint, {}, (status) => {
-        if (status != 200) {
-          const revert = [...list];
-          revert[index]["active"] = !e;
-          setRuleList(revert);
-          setNotificationVisible(true);
-          addNotification({
-            kind: NotificationKinds.error,
-            title: intl.formatMessage({ id: "notification.title" }),
-            message: intl.formatMessage({ id: "save.error.msg" }),
-          });
-        }
-      });
+      postToOpenElisServerFullResponse(
+        endpoint,
+        JSON.stringify({ lastupdated: rule.lastupdated }),
+        async (response) => {
+          if (response?.status === 200) {
+            takeStoredCopy(index, rule.id, releaseSubmit);
+          } else {
+            const body = await bodyOf(response);
+            releaseSubmit();
+            setActive(!e);
+            setNotificationVisible(true);
+            addNotification({
+              kind: NotificationKinds.error,
+              title: intl.formatMessage({ id: "notification.title" }),
+              message: resolveApiErrorMessage(intl, body, "save.error.msg"),
+            });
+          }
+        },
+      );
     }
   };
 
@@ -448,28 +668,73 @@ function ReflexRule() {
     setRuleList(list);
   };
 
+  /**
+   * Takes one condition or action off a rule. The tests and results the page
+   * keeps for each row are keyed by the row's place, so the rows after the
+   * removed one move up with their own lists (OGC-1821). The row that took the
+   * removed row's place read the removed row's tests: a condition on another
+   * sample type lost its test, component, relation and value, and its rule
+   * could not be saved.
+   */
   const handleRuleFieldItemRemove = (index, itemIndex, field) => {
     const list = [...ruleList];
     list[index][field].splice(itemIndex, 1);
     setRuleList(list);
+    const current = sampleTestListRef.current;
+    const updated = {
+      ...current,
+      [field]: {
+        ...current[field],
+        [index]: withoutRow(current[field][index], itemIndex),
+      },
+    };
+    sampleTestListRef.current = updated;
+    setSampleTestList(updated);
+    if (field === FIELD.conditions) {
+      setTestResultList((results) => ({
+        ...results,
+        [index]: withoutRow(results[index], itemIndex),
+      }));
+    }
   };
 
-  const handleSubmited = (status, index) => {
-    setIsSubmitting(false);
-    setNotificationVisible(true);
-    if (status == "200") {
-      const element = document.getElementById("submit_" + index);
-      element.disabled = true;
+  /**
+   * Tells how a save went. A saved rule whose card is off the page when the
+   * answer comes still says it was saved, and takes its stored copy before
+   * Submit and the switches are offered again, so the next save or switch
+   * names the rule as stored. A new rule takes the id the save answered at
+   * once, so its switch works even when the stored copy cannot be read. A
+   * refusal says what the server gave as the reason (a duplicate or
+   * switched-off name, a condition left unfinished, a rule changed since the
+   * page loaded it); every refusal read "Duplicate Calculation Name or Error
+   * while saving".
+   */
+  const handleSubmited = async (response, index) => {
+    if (response?.status === 200) {
+      const saved = await bodyOf(response);
+      const id = saved?.id ?? ruleListRef.current[index]?.id;
+      if (id != null && componentMounted.current) {
+        setRuleList((current) =>
+          current.map((rule, place) =>
+            place === index && rule.id == null ? { ...rule, id } : rule,
+          ),
+        );
+      }
+      takeStoredCopy(index, id, releaseSubmit);
+      setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.success,
         title: intl.formatMessage({ id: "notification.title" }),
         message: intl.formatMessage({ id: "save.success" }),
       });
     } else {
+      const body = await bodyOf(response);
+      setIsSubmitting(false);
+      setNotificationVisible(true);
       addNotification({
         kind: NotificationKinds.error,
         title: intl.formatMessage({ id: "notification.title" }),
-        message: intl.formatMessage({ id: "error.duplicate.calculationname" }),
+        message: resolveApiErrorMessage(intl, body, "save.error.msg"),
       });
     }
   };
@@ -502,13 +767,28 @@ function ReflexRule() {
       ),
     };
     console.debug(JSON.stringify(rule));
-    postToOpenElisServer("/rest/reflexrule", JSON.stringify(rule), (status) =>
-      handleSubmited(status, index),
+    postToOpenElisServerFullResponse(
+      "/rest/reflexrule",
+      JSON.stringify(rule),
+      (response) => handleSubmited(response, index),
     );
   };
 
-  const fetchTests = (testList, index, item_index, field) => {
-    loadSampleTestList(field, index, item_index, testList);
+  /**
+   * Writes a sample type's tests at the place the row holds now. An answer for
+   * a row since removed, or for a sample type the row no longer names, is
+   * dropped.
+   */
+  const fetchTests = (testList, index, key, sampleType, field) => {
+    if (!componentMounted.current) {
+      return;
+    }
+    const rows = ruleListRef.current[index]?.[field];
+    const place = placeOf(rows, key);
+    if (place < 0 || String(rows[place].sampleId) !== String(sampleType)) {
+      return;
+    }
+    loadSampleTestList(field, index, place, testList);
   };
 
   const fetchSamples = (sampleList) => {
@@ -519,9 +799,10 @@ function ReflexRule() {
 
   const fetchReflexRules = (reflexRuleList) => {
     if (componentMounted.current) {
-      // console.debug(JSON.stringify(reflexRuleList))
-      if (reflexRuleList.length > 0) {
+      if (reflexRuleList && reflexRuleList.length > 0) {
+        ruleListRef.current = reflexRuleList;
         setRuleList(reflexRuleList);
+        loadDefaultTestResultList(reflexRuleList);
       } else {
         setLoading(false);
       }
@@ -537,15 +818,6 @@ function ReflexRule() {
         setOverallOptions(options.overallOptions);
       }
     }
-  };
-
-  const handleClick = () => {
-    var count = counter + 1;
-    if (count == 1) {
-      setTestResultList(defaultTestResultList);
-      setSampleTestList(defaultSampleTests);
-    }
-    setCounter(count);
   };
 
   const validateTextInPut = (value, type) => {
@@ -592,7 +864,24 @@ function ReflexRule() {
     <>
       {notificationVisible === true ? <AlertDialog /> : ""}
       {loading && <Loading></Loading>}
-      {ruleList.map((rule, index) => (
+      <div style={{ margin: "1rem 30px", maxWidth: "40rem" }}>
+        <Search
+          id="reflex-rule-search"
+          size="lg"
+          labelText={intl.formatMessage({ id: "reflex.search.label" })}
+          placeholder={intl.formatMessage({ id: "reflex.search.placeholder" })}
+          value={ruleSearch}
+          onChange={(e) => {
+            ruleSearchRef.current = e.target.value;
+            setRuleSearch(e.target.value);
+            setSearchMatches(
+              rulesMatching(e.target.value, ruleList, sampleTestList),
+            );
+            setRulePage(1);
+          }}
+        />
+      </div>
+      {rulesOnPage.map(({ rule, index }) => (
         <div key={index} className="rules">
           <div className="first-division">
             <Form onSubmit={(e) => handleSubmit(e, index)}>
@@ -622,13 +911,15 @@ function ReflexRule() {
                           <div style={{ whiteSpace: "nowrap" }}>
                             <Toggle
                               toggled={!!rule.active}
-                              aria-label="toggle button"
+                              aria-label={intl.formatMessage({
+                                id: "rulebuilder.label.toggleRule",
+                              })}
                               id={index + "_toggle"}
+                              disabled={isSubmitting}
                               labelText={intl.formatMessage({
                                 id: "rulebuilder.label.toggleRule",
                               })}
                               onToggle={(e) => toggleRule(e, index)}
-                              onClick={handleClick}
                             />
                           </div>
                         </Column>
@@ -636,7 +927,16 @@ function ReflexRule() {
                         <Column lg={5} md={2} sm={4}>
                           <div>
                             <Checkbox
-                              labelText={"Active: " + rule.active}
+                              labelText={intl.formatMessage(
+                                { id: "rulebuilder.label.activeState" },
+                                {
+                                  state: intl.formatMessage({
+                                    id: rule.active
+                                      ? "true.label"
+                                      : "false.label",
+                                  }),
+                                },
+                              )}
                               name="active"
                               id={index + "_active"}
                               checked={!!rule.active}
@@ -710,7 +1010,7 @@ function ReflexRule() {
                           </Grid>
                           {rule.conditions.map((condition, condition_index) => {
                             return (
-                              <Grid key={index + "_" + condition_index}>
+                              <Grid key={rowKey(condition)}>
                                 <Column lg={2} md={2} sm={4}>
                                   <Select
                                     data-cy="addSample"
@@ -754,6 +1054,7 @@ function ReflexRule() {
 
                                 <Column lg={4} md={1} sm={4}>
                                   <AutoComplete
+                                    key={`sample-${condition.sampleId}`}
                                     id={
                                       index +
                                       "_" +
@@ -1184,7 +1485,7 @@ function ReflexRule() {
                             </div>
                           </div>
                           {rule.actions.map((action, action_index) => (
-                            <Grid key={index + "_" + action_index}>
+                            <Grid key={rowKey(action)}>
                               <Column lg={3} sm={4}>
                                 <Select
                                   data-cy="selectSample"
@@ -1224,6 +1525,7 @@ function ReflexRule() {
                               </Column>
                               <Column lg={3} sm={4}>
                                 <AutoComplete
+                                  key={`sample-${action.sampleId}`}
                                   id={
                                     index + "_" + action_index + "_reflexTestId"
                                   }
@@ -1248,6 +1550,7 @@ function ReflexRule() {
                                         ]
                                       : []
                                   }
+                                  required
                                 />
                               </Column>
                               <Column lg={4} sm={4}>
@@ -1403,21 +1706,55 @@ function ReflexRule() {
                 </div>
               </Stack>
             </Form>
-            {ruleList.length - 1 === index && (
-              <Button
-                data-cy="rule"
-                onClick={handleRuleAdd}
-                size="lg"
-                kind="tertiary"
-                renderIcon={Add}
-                style={{ marginLeft: "30px", marginTop: "1rem" }}
-              >
-                <FormattedMessage id="rulebuilder.label.addRule" />
-              </Button>
-            )}
           </div>
         </div>
       ))}
+      {ruleSearch.trim() && matchingRules.length === 0 && (
+        <p style={{ margin: "1rem 30px" }}>
+          <FormattedMessage
+            id="reflex.search.noMatch"
+            values={{ search: ruleSearch.trim() }}
+          />
+        </p>
+      )}
+      {matchingRules.length > 0 && (
+        <div style={{ margin: "1rem 30px" }}>
+          <Pagination
+            page={rulePage}
+            pageSize={rulePageSize}
+            pageSizes={RULE_PAGE_SIZES}
+            totalItems={matchingRules.length}
+            onChange={({ page, pageSize }) => {
+              setRulePage(page);
+              setRulePageSize(pageSize);
+            }}
+            forwardText={intl.formatMessage({ id: "pagination.forward" })}
+            backwardText={intl.formatMessage({ id: "pagination.backward" })}
+            itemsPerPageText={intl.formatMessage({
+              id: "pagination.items-per-page",
+            })}
+            itemRangeText={(min, max, total) =>
+              intl.formatMessage(
+                { id: "pagination.item-range" },
+                { min, max, total },
+              )
+            }
+            pageRangeText={(_current, total) =>
+              intl.formatMessage({ id: "pagination.page-range" }, { total })
+            }
+          />
+        </div>
+      )}
+      <Button
+        data-cy="rule"
+        onClick={handleRuleAdd}
+        size="lg"
+        kind="tertiary"
+        renderIcon={Add}
+        style={{ marginLeft: "30px", marginTop: "1rem" }}
+      >
+        <FormattedMessage id="rulebuilder.label.addRule" />
+      </Button>
     </>
   );
 }

@@ -39,6 +39,9 @@ public class TestAddServiceTest extends BaseWebContextSensitiveTest {
     private TestAddService testAddService;
 
     @Autowired
+    private org.openelisglobal.testconfiguration.action.TestAddControllerUtills testAddControllerUtills;
+
+    @Autowired
     private TestAddController testAddController;
 
     @Autowired
@@ -106,6 +109,22 @@ public class TestAddServiceTest extends BaseWebContextSensitiveTest {
     private Localization reportingLocalization(String en, String fr) {
         return LocalizationServiceImpl.createNewLocalization(en, fr,
                 LocalizationServiceImpl.LocalizationType.REPORTING_TEST_NAME);
+    }
+
+    @Test
+    public void aTestAddedThroughTheApiOrAnOclImportIsReportable() throws Exception {
+        String body = "{\"testNameEnglish\":\"Reportable add\",\"testSection\":\"" + SECTION_ID + "\",\"resultType\":\""
+                + org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl.ResultType.ALPHA.getId()
+                + "\",\"active\":\"Y\",\"orderable\":\"Y\",\"panels\":[],\"sampleTypes\":[{\"typeId\":\""
+                + SAMPLE_TYPE_ID + "\",\"tests\":[]}]}";
+        org.json.simple.parser.JSONParser parser = new org.json.simple.parser.JSONParser();
+        var params = testAddControllerUtills.extractTestAddParms((org.json.simple.JSONObject) parser.parse(body),
+                parser);
+
+        List<TestSet> sets = testAddControllerUtills.createTestSets(params);
+
+        assertEquals(1, sets.size());
+        assertEquals("Y", sets.get(0).test.getIsReportable());
     }
 
     @Test

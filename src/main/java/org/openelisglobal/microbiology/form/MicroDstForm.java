@@ -13,7 +13,7 @@ public class MicroDstForm {
 
     public record Drug(String antibioticId, String label, String role, String interpretation, boolean discordant,
             String evidenceFingerprint, String resolutionReason, String resolvedBy, Timestamp resolvedAt,
-            List<Evidence> evidence) {
+            List<Evidence> evidence, String notTestedReason, String notTestedNote) {
     }
 
     public static class ResolutionRequest {

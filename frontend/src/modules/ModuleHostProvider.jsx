@@ -37,6 +37,11 @@ export const ModuleHostContext = createContext({
  * signed-out user's request is refused, the refusal is ignored, and the read
  * runs again once the session reports a sign-in.
  *
+ * The sign-in page waits for the session answer instead. Nobody there is
+ * signed in, and the refused read is redirected to the server's login page:
+ * when that answer lands after a quick sign-in, its fresh session cookie
+ * replaces the signed-in one and the user is sent back to sign in.
+ *
  * In development, `localStorage["oe.module-override.<id>"]` may point a
  * module's remote entry at the module's own Vite dev server.
  */
@@ -64,7 +69,7 @@ export default function ModuleHostProvider({ children }) {
   const inFlight = useRef(null);
 
   useEffect(() => {
-    if (sessionAnswered && !authenticated) {
+    if (sessionAnswered ? !authenticated : onSignInPage()) {
       inFlight.current = null;
       setStatus("idle");
       setRegistry(null);
@@ -145,6 +150,10 @@ export default function ModuleHostProvider({ children }) {
 
 export function useModuleHost() {
   return useContext(ModuleHostContext);
+}
+
+function onSignInPage() {
+  return window.location.pathname.replace(/\/+$/, "") === "/login";
 }
 
 /**

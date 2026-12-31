@@ -71,6 +71,15 @@ const renderPage = (component) =>
 
 const query = { ...DEFAULT_REFERENCE_QUERY };
 
+const fillOrganism = (dialog) => {
+  fireEvent.change(dialog.querySelector("#microbiology-displayName"), {
+    target: { value: "Escherichia coli" },
+  });
+  fireEvent.change(dialog.querySelector("#microbiology-whonetCode"), {
+    target: { value: "eco" },
+  });
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   getDefaultBreakpointStandard.mockResolvedValue({
@@ -204,8 +213,108 @@ describe("microbiology reference administration", () => {
         .querySelector(".requiredlabel");
 
     expect(await marker("WHONET code")).not.toBeNull();
+    expect(await marker("Susceptibility protocol")).not.toBeNull();
     expect(await marker("Organism group")).toBeNull();
     expect(await marker("Initial significance")).toBeNull();
+  });
+
+  it("lets an organism stored with no WHONET code be saved without one", async () => {
+    const organism = (whonetCode) => ({
+      id: "organism",
+      displayName: "Citrobacter koseri",
+      whonetCode,
+      susceptibilityProtocol: "GENERAL",
+      active: true,
+    });
+    const marker = (dialog) =>
+      within(dialog)
+        .getAllByText("WHONET code")
+        .find((node) => node.closest("label"))
+        .closest("label")
+        .querySelector(".requiredlabel");
+    const open = async (whonetCode) => {
+      getReferencePage.mockResolvedValue({
+        rows: [organism(whonetCode)],
+        total: 1,
+      });
+      const view = renderPage(
+        <ReferenceDataPage
+          definition={REFERENCE_DEFINITIONS.organisms}
+          query={{ ...query, edit: "organism" }}
+          setQuery={vi.fn()}
+        />,
+      );
+      const dialog = await screen.findByRole("dialog");
+      return { view, dialog };
+    };
+    const save = (dialog) =>
+      within(dialog).getByRole("button", { name: messages["button.save"] });
+
+    const codeless = await open(null);
+    expect(marker(codeless.dialog)).toBeNull();
+    expect(save(codeless.dialog)).toBeEnabled();
+    codeless.view.unmount();
+
+    const coded = await open("cko");
+    expect(marker(coded.dialog)).not.toBeNull();
+    fireEvent.change(coded.dialog.querySelector("#microbiology-whonetCode"), {
+      target: { value: "" },
+    });
+    expect(save(coded.dialog)).toBeDisabled();
+  });
+
+  it("says why Save is off when a required field is cleared", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "organism",
+          displayName: "Citrobacter koseri",
+          whonetCode: "cko",
+          susceptibilityProtocol: "GENERAL",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "organism" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const required = messages["error.field.required"];
+    expect(within(dialog).queryByText(required)).toBeNull();
+
+    fireEvent.change(dialog.querySelector("#microbiology-whonetCode"), {
+      target: { value: "" },
+    });
+
+    expect(
+      within(dialog).getByRole("button", { name: messages["button.save"] }),
+    ).toBeDisabled();
+    expect(within(dialog).getByText(required)).toBeInTheDocument();
+  });
+
+  it("says a required field is blank when the user tabs past it", async () => {
+    const user = userEvent.setup();
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const required = messages["error.field.required"];
+    expect(within(dialog).queryByText(required)).toBeNull();
+
+    await user.click(dialog.querySelector("#microbiology-displayName"));
+    await user.tab();
+
+    expect(within(dialog).getByText(required)).toBeInTheDocument();
   });
 
   it("marks the antibiotic fields the server requires", async () => {
@@ -231,6 +340,37 @@ describe("microbiology reference administration", () => {
     expect(await marker("Route")).toBeNull();
   });
 
+  it("keeps Save disabled while a required field is blank", async () => {
+    const user = userEvent.setup();
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS.organisms}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    const save = within(dialog).getByRole("button", {
+      name: messages["button.save"],
+    });
+
+    await user.type(dialog.querySelector("#microbiology-whonetCode"), "eco");
+    await user.type(dialog.querySelector("#microbiology-displayName"), "  ");
+    expect(save).toBeDisabled();
+    await user.type(
+      dialog.querySelector("#microbiology-displayName"),
+      "Escherichia coli",
+    );
+    expect(save).toBeEnabled();
+    await user.selectOptions(
+      dialog.querySelector("#microbiology-susceptibilityProtocol"),
+      "",
+    );
+    expect(save).toBeDisabled();
+  });
+
   it("drops the saved notice when a later save is refused", async () => {
     const user = userEvent.setup();
     getReferencePage.mockResolvedValue({ rows: [], total: 0 });
@@ -245,7 +385,9 @@ describe("microbiology reference administration", () => {
         setQuery={vi.fn()}
       />,
     );
-    const save = within(await screen.findByRole("dialog")).getByRole("button", {
+    const dialog = await screen.findByRole("dialog");
+    fillOrganism(dialog);
+    const save = within(dialog).getByRole("button", {
       name: messages["button.save"],
     });
 
@@ -295,6 +437,7 @@ describe("microbiology reference administration", () => {
       expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull(),
     );
     const activeDialog = document.activeElement.closest('[role="dialog"]');
+    fillOrganism(activeDialog);
     await user.click(
       within(activeDialog).getByRole("button", {
         name: messages["button.save"],
@@ -302,6 +445,144 @@ describe("microbiology reference administration", () => {
     );
     await waitFor(() => expect(saveReference).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(add).toHaveFocus());
+  });
+
+  it("adds a culture purpose and keeps an existing purpose's code fixed", async () => {
+    saveReference.mockResolvedValue({ id: "purpose-1" });
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+    const view = renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(dialog.querySelector("#microbiology-code"), {
+      target: { value: "OUTREACH_CLINIC" },
+    });
+    fireEvent.change(dialog.querySelector("#microbiology-displayName"), {
+      target: { value: "Outreach clinic" },
+    });
+    fireEvent.change(dialog.querySelector("#microbiology-surveillanceUse"), {
+      target: { value: "INCLUDE" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: messages["button.save"] }),
+    );
+    await waitFor(() =>
+      expect(saveReference).toHaveBeenCalledWith(
+        "culture-purposes",
+        expect.objectContaining({
+          code: "OUTREACH_CLINIC",
+          displayName: "Outreach clinic",
+          surveillanceUse: "INCLUDE",
+        }),
+      ),
+    );
+    view.unmount();
+
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "OUTREACH_CLINIC",
+          displayName: "Outreach clinic",
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "purpose-1" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    expect(
+      (await screen.findByRole("dialog")).querySelector("#microbiology-code"),
+    ).toBeDisabled();
+  });
+
+  it("names whether each culture purpose is for patient or environmental samples", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          environmental: false,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+        {
+          id: "purpose-2",
+          code: "ROUTINE_MONITORING",
+          displayName: "Routine monitoring",
+          environmental: true,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 2,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={query}
+        setQuery={vi.fn()}
+      />,
+    );
+
+    const diagnostic = (await screen.findByText("Diagnostic")).closest("tr");
+    expect(
+      within(diagnostic).getByText(
+        messages["microbiology.admin.culturePurposes.kind.clinical"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByText("Routine monitoring").closest("tr")).getByText(
+        messages["microbiology.admin.culturePurposes.kind.environmental"],
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says why a reference entry could not be made unavailable", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    setReferenceActive.mockRejectedValue(
+      new Error("New cases default to this purpose"),
+    );
+    getReferenceItem.mockResolvedValue({
+      id: "purpose-1",
+      code: "DIAGNOSTIC",
+      displayName: "Diagnostic",
+      active: true,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "deactivate:purpose-1" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Deactivate$/ }));
+
+    expect(
+      await screen.findByText("New cases default to this purpose"),
+    ).toBeInTheDocument();
   });
 
   it("renders Patient Origins as a read-only Carbon reference list", async () => {
@@ -998,6 +1279,40 @@ describe("microbiology reference administration", () => {
     expect(container.querySelector('input[type="file"]')).not.toBeNull();
   });
 
+  it("shows a strict MGIT critical concentration as above its cut-off", async () => {
+    getBreakpointStandard.mockResolvedValue({
+      id: "std-1",
+      authority: "WHO",
+      version: "2024",
+      lifecycleStatus: "LOADED",
+    });
+    getBreakpointRules.mockResolvedValue({
+      rows: [
+        {
+          id: "rule-1",
+          method: "MGIT",
+          breakpointType: "MIC",
+          organismName: "Mycobacterium tuberculosis",
+          antibioticName: "Isoniazid",
+          susceptibleValue: 0.1,
+          resistantValue: 0.1,
+          resistantInclusive: false,
+          seeded: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <BreakpointPage
+        standardId="std-1"
+        basePath="/MasterListsPage"
+        query={query}
+        setQuery={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText("> 0.1")).toBeInTheDocument();
+  });
+
   it.each(["rule:rule-1", "rule:new"])(
     "keeps package rules read-only even with edit link %s",
     async (edit) => {
@@ -1013,6 +1328,7 @@ describe("microbiology reference administration", () => {
           {
             id: "rule-1",
             method: "MIC",
+            breakpointType: "MIC",
             organismName: "Synthetic organism",
             antibioticName: "Synthetic agent",
             susceptibleValue: 0.0001,

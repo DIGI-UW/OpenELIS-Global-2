@@ -2,8 +2,10 @@ package org.openelisglobal.microbiology.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
 import org.openelisglobal.common.constants.Constants;
@@ -30,6 +32,9 @@ import org.springframework.web.server.ResponseStatusException;
 public class MicroCultureServiceImpl implements MicroCultureService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService displayUsers;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
+    private Clock clock = Clock.systemUTC();
     private final MicroCaseDAO cases;
     private final MicroCultureReadingDAO readings;
     private final MicroCultureExtensionDAO extensions;
@@ -91,6 +96,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.readings = choices("Culture reading");
         f.quantities = choices("Culture quantity");
         f.extensionReasons = choices("Extend incubation reason");
+        f.extendReasonOtherId = otherExtendReasonId();
         f.media = items.getAllActive().stream().filter(InventoryItem::isMicrobiologyMedium)
                 .map(item -> new MicroCultureOptionsForm.Medium(item.getId(), item.getName(), item.tracksLots(),
                         item.getUsualAtmosphereId(), item.getUsualTemperature(),
@@ -98,6 +104,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
                                 .map(lot -> new MicroCultureOptionsForm.Lot(lot.getId(), lot.getLotNumber())).toList()))
                 .toList();
         return f;
+    }
+
+    private static Timestamp receivedAt(SampleItem source) {
+        return source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp() : source.getReceivedDate();
     }
 
     @Override
@@ -110,7 +120,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
                         s.getExternalId() == null ? s.getSample().getAccessionNumber() + "-" + s.getSortOrder()
                                 : s.getExternalId(),
                         s.getTypeOfSample() == null ? null : s.getTypeOfSample().getId(),
-                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription()))
+                        s.getTypeOfSample() == null ? null : s.getTypeOfSample().getDescription(), receivedAt(s),
+                        MicroReceivedIsolateService.receivedIsolate(s)))
                 .toList();
         String gramTest = units.get(c.getLabUnitId()).getGramStainTestId();
         f.gramStainTest = units.getTestsInSection(c.getLabUnitId()).stream()
@@ -145,9 +156,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         if (r == null)
             bad("REQUIRED");
         var source = requireSource(caseId, r.sourceSampleItemId);
-        var received = source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp()
-                : source.getReceivedDate();
-        validateInoculated(r.inoculatedAt, received);
+        validateInoculated(r.inoculatedAt, receivedAt(source));
         MicroCultureTiming.milliseconds(r.duration, r.durationUnit);
         if (r.checkIntervalHours != null)
             MicroCultureTiming.milliseconds(r.checkIntervalHours, "HOURS");
@@ -186,6 +195,9 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         }
         text(r.containerIdentifier, 80);
         row.setContainerIdentifier(r.containerIdentifier.trim());
+        var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+        row.setPerformingLabId(lab.performingLabId());
+        row.setReferenceLabNumber(lab.referenceLabNumber());
         row.setMedia(medium.getName());
         row.setMediumItemId(medium.getId());
         row.setLotId(r.lotId);
@@ -199,7 +211,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         row.setOccurredAt(r.inoculatedAt);
         row.setPerformedBy(actor);
         row.setSysUserId(actor);
-        row.setActivityId((event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), r, actor) : event).getId());
+        Object data = lab.performingLabId() == null ? r
+                : new ObjectMapper().<ObjectNode>valueToTree(r).setAll(lab.named(organizations));
+        row.setActivityId(
+                (event == null ? audit(caseId, "CULTURE_INOCULATED", row.getId(), data, actor) : event).getId());
         rows.insert(row);
         if (List.of("RECEIVED", "INITIAL_TESTING", "SETUP_RECORDED").contains(c.getStage())) {
             c.setStage(MicroCaseStage.INCUBATING.name());
@@ -227,7 +242,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             bad("RECEIVED_ISOLATE_LOCKED");
         if (r == null)
             bad("REQUIRED");
-        Timestamp now = Timestamp.from(Instant.now());
+        // Bench undo compares JSON milliseconds with the stored row.
+        Timestamp now = Timestamp.from(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         if (!"outcome".equals(action)
                 && ("NO_GROWTH".equals(row.getOutcome()) || "CONTAMINATED".equals(row.getOutcome())))
             bad("CONCLUDED");
@@ -253,6 +269,8 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             MicroCultureTiming.milliseconds(r.extendBy, r.unit);
             coded(r.reasonId, "Extend incubation reason", true);
             note(r.note);
+            if (r.reasonId.equals(otherExtendReasonId()) && (r.note == null || r.note.isBlank()))
+                bad("NOTE_REQUIRED");
             var extension = new MicroCultureExtension();
             extension.setInoculation(row);
             extension.setExtendBy(r.extendBy);
@@ -269,9 +287,7 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             if (!row.getReadings().isEmpty())
                 bad("FIRST_READING_LOCK");
             var source = requireSource(caseId, row.getSourceSampleItemId());
-            validateInoculated(r.inoculatedAt,
-                    source.getReceivedDate() == null ? source.getSample().getReceivedTimestamp()
-                            : source.getReceivedDate());
+            validateInoculated(r.inoculatedAt, receivedAt(source));
             if (row.getPositiveAt() != null && row.getPositiveAt().before(r.inoculatedAt))
                 bad("POSITIVE_TIME");
             if (row.getSourceInoculationId() != null
@@ -337,11 +353,20 @@ public class MicroCultureServiceImpl implements MicroCultureService {
             row.setOutcomeBy(actor);
             row.setOutcomeAt(now);
         }
+        case "performing-lab" -> {
+            var lab = MicroPerformingLab.of(organizations, r.performingLabId, r.referenceLabNumber);
+            var before = new MicroPerformingLab(row.getPerformingLabId(), row.getReferenceLabNumber());
+            if (!before.equals(lab))
+                audit(caseId, "PERFORMING_LAB_CHANGED", rowId, Map.of("label", row.getContainerIdentifier(), "before",
+                        before.named(organizations), "after", lab.named(organizations)), actor);
+            row.setPerformingLabId(lab.performingLabId());
+            row.setReferenceLabNumber(lab.referenceLabNumber());
+        }
         default -> bad("ACTION");
         }
         row.setSysUserId(actor);
         rows.update(row);
-        if (event == null && !List.of("inoculated-time", "positive-time").contains(action))
+        if (event == null && !List.of("inoculated-time", "positive-time", "performing-lab").contains(action))
             audit(caseId, "CULTURE_" + action.toUpperCase(Locale.ROOT).replace('-', '_'), rowId, r, actor);
         return getRows(caseId);
     }
@@ -373,6 +398,11 @@ public class MicroCultureServiceImpl implements MicroCultureService {
     private List<IdValuePair> choices(String category) {
         return dictionaries.getActiveSortedEntriesByCategoryName(category).stream()
                 .map(d -> new IdValuePair(d.getId(), d.getLocalizedName())).toList();
+    }
+
+    private String otherExtendReasonId() {
+        var other = dictionaries.getDictionaryEntryByNameAndCategoryName("Other", "Extend incubation reason");
+        return other == null ? null : other.getId();
     }
 
     private void coded(String id, String category, boolean required) {
@@ -428,6 +458,10 @@ public class MicroCultureServiceImpl implements MicroCultureService {
         f.sourceSampleItemId = row.getSourceSampleItemId();
         f.subculturePurpose = row.getSubculturePurpose();
         f.containerIdentifier = row.getContainerIdentifier();
+        f.performingLabId = row.getPerformingLabId();
+        f.referenceLabNumber = row.getReferenceLabNumber();
+        var lab = row.getPerformingLabId() == null ? null : organizations.getOrganizationById(row.getPerformingLabId());
+        f.performingLabName = lab == null ? row.getPerformingLabId() : lab.getOrganizationName();
         f.mediumItemId = row.getMediumItemId();
         f.mediumName = row.getMedia();
         f.lotId = row.getLotId();

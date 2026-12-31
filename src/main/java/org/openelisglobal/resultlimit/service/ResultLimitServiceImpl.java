@@ -42,6 +42,8 @@ import org.openelisglobal.siteinformation.service.SiteInformationService;
 import org.openelisglobal.siteinformation.valueholder.SiteInformation;
 import org.openelisglobal.test.service.TestServiceImpl;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.testresult.service.TestResultService;
+import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
 import org.openelisglobal.testresultcomponent.valueholder.TestResultComponent;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultService;
@@ -88,6 +90,9 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
     private org.openelisglobal.analysis.service.AnalysisAnchorService analysisAnchorService;
     @Autowired
     private TestResultComponentService testResultComponentService;
+    @Lazy
+    @Autowired
+    private TestResultService testResultService;
 
     @PostConstruct
     public void initializeGlobalVariables() {
@@ -281,14 +286,18 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
      * missing only a range that does not depend on the missing value is used, never
      * a range borrowed from one sex or one age band. When nothing applies and a
      * range would have applied had the value been recorded, the selection carries
-     * that reason so it can be shown on the result.
+     * that reason so it can be shown on the result. Without a patient only a range
+     * scoped to neither sex nor age applies; when every range is scoped, the result
+     * is not evaluated and says there is no patient (OGC-1239).
      */
     private ResultLimitSelection selectForPatientWithReason(List<ResultLimit> resultLimits, Patient patient) {
         if (resultLimits.isEmpty()) {
             return ResultLimitSelection.of(null);
         }
         if (patient == null) {
-            return ResultLimitSelection.of(defaultResultLimit(resultLimits));
+            ResultLimit universal = neutralResultLimit(resultLimits);
+            return universal != null ? ResultLimitSelection.of(universal)
+                    : new ResultLimitSelection(new ResultLimit(), RangeNotAppliedReason.NO_PATIENT);
         }
         boolean sexMissing = GenericValidator.isBlankOrNull(patient.getGender());
         boolean ageMissing = patient.getBirthDate() == null;
@@ -591,6 +600,9 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
         return range;
     }
 
+    // absorbs rounding in stored ages, such as 334.58 days for 11 months
+    private static final double AGE_ROUNDING_TOLERANCE_DAYS = 0.01;
+
     @Override
     @Transactional(readOnly = true)
     public String getDisplayAgeRange(ResultLimit resultLimit, String separator) {
@@ -600,11 +612,11 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
 
         NumberFormat nf = DecimalFormat.getInstance();
         nf.setMaximumFractionDigits(0);
-        double minDays = resultLimit.getMinAge();
+        double minDays = resultLimit.getMinAge() + AGE_ROUNDING_TOLERANCE_DAYS;
         double minYears = Math.floor(minDays / 365);
         minDays = minDays - (minYears * 365);
-        double minMonths = Math.floor(minDays / (365 / 12));
-        minDays = minDays - Math.floor(minMonths * (365 / 12));
+        double minMonths = Math.floor(minDays * 12 / 365);
+        minDays = Math.floor(minDays - minMonths * 365 / 12);
 
         if (resultLimit.getMaxAge() == Float.POSITIVE_INFINITY) {
             return ">" + nf.format(minYears) + MessageUtil.getContextualMessage("abbreviation.year.single")
@@ -612,11 +624,11 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
                     + nf.format(minDays) + MessageUtil.getContextualMessage("abbreviation.day.single");
         }
 
-        double maxDays = resultLimit.getMaxAge();
+        double maxDays = resultLimit.getMaxAge() + AGE_ROUNDING_TOLERANCE_DAYS;
         double maxYears = Math.floor(maxDays / 365);
         maxDays = maxDays - (maxYears * 365);
-        double maxMonths = Math.floor(maxDays / (365 / 12));
-        maxDays = maxDays - Math.floor(maxMonths * (365 / 12));
+        double maxMonths = Math.floor(maxDays * 12 / 365);
+        maxDays = Math.floor(maxDays - maxMonths * 365 / 12);
 
         return nf.format(minDays) + MessageUtil.getContextualMessage("abbreviation.day.single") + "/"
                 + nf.format(minMonths) + MessageUtil.getContextualMessage("abbreviation.month.single") + "/"
@@ -797,6 +809,37 @@ public class ResultLimitServiceImpl extends AuditableBaseObjectServiceImpl<Resul
             }
         }
         return components.get(0);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void setNormalRangeWhereMissing(Result result) {
+        if (result == null || result.getAnalysis() == null || result.getAnalysis().getTest() == null
+                || result.getMinNormal() != null || result.getMaxNormal() != null) {
+            return;
+        }
+        ResultLimit resultLimit = getResultLimitForAnalysis(result.getAnalysis());
+        if (resultLimit != null) {
+            result.setMinNormal(resultLimit.getLowNormal());
+            result.setMaxNormal(resultLimit.getHighNormal());
+            Integer decimalPlaces = numericReportingDecimalPlaces(result.getAnalysis().getTest());
+            if (result.getReportingDecimalPlaces() < 0 && decimalPlaces != null) {
+                result.setReportingDecimalPlaces(decimalPlaces);
+            }
+        }
+    }
+
+    /**
+     * The decimal places a numeric test reports with, as the Results page reads
+     * them for a new row: from the test's first active result definition.
+     */
+    private Integer numericReportingDecimalPlaces(Test test) {
+        List<TestResult> testResults = testResultService.getAllActiveTestResultsPerTest(test);
+        if (testResults.isEmpty() || !"N".equals(testResults.get(0).getTestResultType())
+                || GenericValidator.isBlankOrNull(testResults.get(0).getReportingDecimalPlaces())) {
+            return null;
+        }
+        return Integer.valueOf(testResults.get(0).getReportingDecimalPlaces());
     }
 
     @Override

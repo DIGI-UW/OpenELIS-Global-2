@@ -20,6 +20,7 @@ import {
   RadioButtonGroup,
   RadioButton,
   InlineLoading,
+  InlineNotification,
 } from "@carbon/react";
 import { Launch, Subtract } from "@carbon/react/icons";
 import {
@@ -39,6 +40,7 @@ import QuestionnaireResponse from "../common/QuestionnaireResponse";
 import "../pathology/PathologyDashboard.css";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
+import { buildSpecimenPrintLabels } from "../barcodeWorkflow/specimenPrintLabels";
 let breadcrumbs = [
   { label: "home.label", link: "/" },
   { label: "cytology.label.dashboard", link: "/CytologyDashboard" },
@@ -87,6 +89,7 @@ function CytologyCaseView() {
   const [technicianUsers, setTechnicianUsers] = useState([]);
   const [pathologistUsers, setPathologistUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loadingReport, setLoadingReport] = useState(false);
   const [reportTypes, setReportTypes] = useState([]);
   const [slidesToAdd, setSlidesToAdd] = useState(1);
@@ -167,13 +170,10 @@ function CytologyCaseView() {
           accessionNumber,
         )}&type=order&quantity=1`,
       },
-      {
-        labelType: "specimen",
-        quantity: 1,
-        printUrl: `/LabelMakerServlet?labNo=${encodeURIComponent(
-          accessionNumber,
-        )}&type=specimen&quantity=1`,
-      },
+      ...buildSpecimenPrintLabels(
+        accessionNumber,
+        pathologySampleInfo.sampleItemSortOrders,
+      ),
       {
         labelType: "slide",
         quantity: slideQuantity,
@@ -327,6 +327,11 @@ function CytologyCaseView() {
   };
 
   const setInitialPathologySampleInfo = (e) => {
+    if (!e) {
+      setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
     if (
       hasRole(userSessionDetails, "Cytopathologist") &&
       !e.assignedPathologistId &&
@@ -334,11 +339,6 @@ function CytologyCaseView() {
     ) {
       e.assignedPathologistId = userSessionDetails.userId;
       e.assignedPathologist =
-        userSessionDetails.lastName + " " + userSessionDetails.firstName;
-    }
-    if (!e.assignedTechnicianId) {
-      e.assignedTechnicianId = userSessionDetails.userId;
-      e.assignedTechnician =
         userSessionDetails.lastName + " " + userSessionDetails.firstName;
     }
     setPathologySampleInfo(e);
@@ -409,7 +409,10 @@ function CytologyCaseView() {
       setReportTypeList,
     );
     //TODO make conclusions list instead of reusing pathrequest
-    getFromOpenElisServer("/rest/users", setTechnicianUsers);
+    getFromOpenElisServer(
+      "/rest/users/Results/labUnit/Cytology",
+      setTechnicianUsers,
+    );
     getFromOpenElisServer("/rest/users/Cytopathologist", setPathologistUsers);
     getFromOpenElisServer(
       "/rest/cytology/caseView/" + cytologySampleId,
@@ -420,6 +423,33 @@ function CytologyCaseView() {
       componentMounted.current = false;
     };
   }, []);
+
+  if (loadFailed) {
+    return (
+      <>
+        <PageBreadCrumb breadcrumbs={breadcrumbs} />
+        <Grid fullWidth={true}>
+          <Column lg={16} md={8} sm={4}>
+            <Section>
+              <Section>
+                <Heading>
+                  <FormattedMessage id="cytology.label.title" />
+                </Heading>
+              </Section>
+            </Section>
+          </Column>
+          <Column lg={16} md={8} sm={4}>
+            <InlineNotification
+              kind="error"
+              lowContrast
+              hideCloseButton
+              title={intl.formatMessage({ id: "caseView.error.loadFailed" })}
+            />
+          </Column>
+        </Grid>
+      </>
+    );
+  }
 
   return (
     <>
@@ -472,9 +502,13 @@ function CytologyCaseView() {
           </Section>
         </Column>
       </Grid>
-      <Grid fullWidth={true} className="orderLegendBody">
+      <Grid fullWidth={true} className="orderLegendBody case-view-order-band">
         {notificationVisible === true ? <AlertDialog /> : ""}
-        {loading && <Loading description="Loading Dasboard..." />}
+        {loading && (
+          <Loading
+            description={intl.formatMessage({ id: "dashboard.loading" })}
+          />
+        )}
         <ConfirmPopup
           isOpen={isConfirmOpen}
           onClose={() => setConfirmOpen(false)}
@@ -519,9 +553,13 @@ function CytologyCaseView() {
           >
             <SelectItem disabled value="placeholder" text="Status" />
 
-            {statuses.map((status, index) => {
+            {statuses.map((status) => {
               return (
-                <SelectItem key={index} text={status.value} value={status.id} />
+                <SelectItem
+                  key={status.id}
+                  text={status.value}
+                  value={status.id}
+                />
               );
             })}
           </Select>
@@ -532,7 +570,7 @@ function CytologyCaseView() {
             id="assignedTechnician"
             name="assignedTechnician"
             labelText={intl.formatMessage({ id: "assigned.technician.label" })}
-            value={pathologySampleInfo.assignedTechnicianId}
+            value={pathologySampleInfo.assignedTechnicianId ?? ""}
             onChange={(event) => {
               setPathologySampleInfo({
                 ...pathologySampleInfo,
@@ -541,9 +579,9 @@ function CytologyCaseView() {
             }}
           >
             <SelectItem value="" text="" />
-            {technicianUsers.map((user, index) => {
+            {technicianUsers.map((user) => {
               return (
-                <SelectItem key={index} text={user.value} value={user.id} />
+                <SelectItem key={user.id} text={user.value} value={user.id} />
               );
             })}
           </Select>
@@ -565,9 +603,9 @@ function CytologyCaseView() {
             }}
           >
             <SelectItem value="" text="" />
-            {pathologistUsers.map((user, index) => {
+            {pathologistUsers.map((user) => {
               return (
-                <SelectItem key={index} text={user.value} value={user.id} />
+                <SelectItem key={user.id} text={user.value} value={user.id} />
               );
             })}
           </Select>
@@ -782,10 +820,10 @@ function CytologyCaseView() {
                     id: "immunohistochemistry.label.addreport",
                   })}
                 />
-                {reportTypes.map((report, index) => {
+                {reportTypes.map((report) => {
                   return (
                     <SelectItem
-                      key={index}
+                      key={report.id}
                       text={report.value}
                       value={report.id}
                     />
@@ -952,10 +990,10 @@ function CytologyCaseView() {
                     }}
                   >
                     <SelectItem value="" text="" />
-                    {adequacySatisfactionList.map((user, index) => {
+                    {adequacySatisfactionList.map((user) => {
                       return (
                         <SelectItem
-                          key={index}
+                          key={user.id}
                           text={user.value}
                           value={user.id}
                         />
@@ -996,8 +1034,8 @@ function CytologyCaseView() {
                       <Column lg={8} md={4} sm={2}>
                         {pathologySampleInfo.specimenAdequacy &&
                           pathologySampleInfo.specimenAdequacy.values.map(
-                            (adequacy, index) => (
-                              <Tag key={index} onClose={() => {}}>
+                            (adequacy) => (
+                              <Tag key={adequacy.id} onClose={() => {}}>
                                 {adequacy.value}
                               </Tag>
                             ),
@@ -1030,7 +1068,7 @@ function CytologyCaseView() {
                     >
                       {satisfactoryForEvaluation.map((adequacy, index) => (
                         <RadioButton
-                          key={index}
+                          key={adequacy.id}
                           index={index}
                           id={"adquacy" + index}
                           labelText={adequacy.value}
@@ -1154,9 +1192,9 @@ function CytologyCaseView() {
                                     (item) => item.id == result.id,
                                   ),
                                 )
-                                ?.map((result, index) => (
+                                ?.map((result) => (
                                   <Tag
-                                    key={index}
+                                    key={result.id}
                                     filter
                                     onClose={() => {
                                       var diagnosisResultsMap =
@@ -1218,9 +1256,9 @@ function CytologyCaseView() {
                                     (item) => item.id == result.id,
                                   ),
                                 )
-                                ?.map((result, index) => (
+                                ?.map((result) => (
                                   <Tag
-                                    key={index}
+                                    key={result.id}
                                     filter
                                     onClose={() => {
                                       var diagnosisResultsMap =
@@ -1397,7 +1435,7 @@ function CytologyCaseView() {
                           "DICTIONARY",
                         )?.results.map((result, index) => (
                           <Tag
-                            key={index}
+                            key={result.id}
                             filter
                             onClose={() => {
                               var diagnosisResultsMap =
@@ -1501,7 +1539,7 @@ function CytologyCaseView() {
                           "DICTIONARY",
                         )?.results.map((result, index) => (
                           <Tag
-                            key={index}
+                            key={result.id}
                             filter
                             onClose={() => {
                               var diagnosisResultsMap =
@@ -1601,7 +1639,7 @@ function CytologyCaseView() {
                           "DICTIONARY",
                         )?.results.map((result, index) => (
                           <Tag
-                            key={index}
+                            key={result.id}
                             filter
                             onClose={() => {
                               var diagnosisResultsMap =
@@ -1700,7 +1738,7 @@ function CytologyCaseView() {
                           "DICTIONARY",
                         )?.results.map((result, index) => (
                           <Tag
-                            key={index}
+                            key={result.id}
                             filter
                             onClose={() => {
                               var diagnosisResultsMap =

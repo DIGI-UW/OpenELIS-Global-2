@@ -68,6 +68,7 @@ import ModulesAdminPage from "../../modules/ModulesAdminPage";
 import StuckAnalyzerEvents from "./StuckAnalyzerEvents";
 import MicrobiologyReferenceAdmin from "./microbiologyReference/MicrobiologyReferenceAdmin";
 import MacroLibraryPage from "./textMacro/MacroLibraryPage";
+import ReportManagement from "./reportManagement/ReportManagement";
 
 function Admin() {
   const { path } = useRouteMatch();
@@ -335,14 +336,10 @@ function Admin() {
           />
         )}
       />
-      <Route
-        path={`${path}/PrintedReportsConfigurationMenu`}
-        render={() => (
-          <ConfigMenuDisplay
-            menuType="PrintedReportsConfigurationMenu"
-            id="sidenav.label.admin.formEntry.PrintedReportsconfig"
-          />
-        )}
+      <Route path={`${path}/reportManagement`} component={ReportManagement} />
+      <Redirect
+        from={`${path}/PrintedReportsConfigurationMenu`}
+        to={`${path}/reportManagement`}
       />
       <Route
         path={`${path}/testNotificationConfigMenu`}

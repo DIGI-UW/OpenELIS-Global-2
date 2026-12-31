@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.domain.Domain;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseRequestDAO;
@@ -29,6 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
     @org.springframework.beans.factory.annotation.Autowired
     private MicroReceivedIsolateService receivedIsolates;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.sample.service.SampleService orders;
+    @org.springframework.beans.factory.annotation.Autowired
+    private MicroCulturePurposeService purposes;
     private final MicroCaseDAO cases;
     private final MicroCaseRequestDAO requests;
     private final MicroCaseAnalysisDAO links;
@@ -192,11 +197,7 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
                 return;
             MicroCase source = cases.getForUpdate(parent.getCaseId());
             membership.addSample(source.getId(), analysis.getSampleItem().getId(), actor);
-            var link = caseAnalyses.linkAnalysis(source, analysis, null);
-            link.setCaseRole(MicroCaseRole.DIRECT);
-            link.setCollectedInSets(false);
-            link.setPlacement("INITIAL");
-            links.update(link);
+            caseAnalyses.linkAnalysis(source, analysis, null, MicroCaseRole.DIRECT, false);
             return;
         }
         MicroCaseRoutingRule.requireCatalog(test);
@@ -209,11 +210,7 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
                 sites.resolve(sample.getSample(), sample.getCollectionLocationId(), test));
         membership.addSample(owner.getId(), sample.getId(), actor);
         receivedIsolates.receive(owner.getId(), sample, actor);
-        MicroCaseAnalysis link = caseAnalyses.linkAnalysis(owner, analysis, null);
-        link.setCaseRole(role(test));
-        link.setCollectedInSets(test.isCollectedInSets());
-        link.setPlacement("INITIAL");
-        links.update(link);
+        caseAnalyses.linkAnalysis(owner, analysis, null, role(test), test.isCollectedInSets());
     }
 
     @Override
@@ -274,11 +271,22 @@ public class MicroOrderRoutingServiceImpl implements MicroOrderRoutingService {
         created.setCreatedBy(actor);
         created.setSiteId(siteId);
         var orderProgram = programSamples.getProgrammeSampleBySample(Integer.valueOf(order.getId()), null);
-        if (orderProgram != null && orderProgram.getProgram().isShowOnMicroCase()) {
+        if (orderProgram != null && Domain.normalize(orderProgram.getProgram().getDomain())
+                .equals(Domain.normalize(order.getDomain()))) {
             created.setProgramId(orderProgram.getProgram().getId());
+        }
+        if (siteId == null && referredIsolate(order, typeId)
+                && purposes.options(false).contains(MicroCulturePurposeService.CONFIRMATORY_TESTING)) {
+            created.setCulturePurpose(MicroCulturePurposeService.CONFIRMATORY_TESTING);
         }
         cases.insert(created);
         return created;
+    }
+
+    private boolean referredIsolate(Sample order, String typeId) {
+        var type = sampleTypes.get(typeId);
+        return type != null && type.isMicrobiologyIsolate() && orders.getOrganizationRequester(order,
+                org.openelisglobal.common.services.TableIdService.getInstance().REFERRING_ORG_TYPE_ID) != null;
     }
 
     public List<MicroCaseRoutingRule.Candidate> candidates(String orderId) {

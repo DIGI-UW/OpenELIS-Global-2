@@ -9,7 +9,7 @@ import {
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
-import { labTimestamp } from "./MicrobiologyTime";
+import { useLabTimestamp } from "./MicrobiologyTime";
 import { MODAL_FIRST_FIELD, ReturnFocus } from "./returnFocus";
 import OfflineNotice, { useOnline } from "./OfflineNotice";
 
@@ -23,6 +23,7 @@ export default function CaseAttachmentNotes({
 }) {
   const intl = useIntl(),
     t = (id, values) => intl.formatMessage({ id }, values);
+  const labTimestamp = useLabTimestamp();
   const online = useOnline();
   const [open, setOpen] = useState(false),
     [text, setText] = useState(""),
@@ -88,8 +89,7 @@ export default function CaseAttachmentNotes({
                 </Tag>
                 <p>{note.note}</p>
                 <p>
-                  {note.performedByDisplay} ·{" "}
-                  {labTimestamp(intl, note.occurredAt)}
+                  {note.performedByDisplay} · {labTimestamp(note.occurredAt)}
                 </p>
               </div>
             ))}

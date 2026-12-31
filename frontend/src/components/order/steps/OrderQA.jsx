@@ -53,7 +53,6 @@ const OrderQA = () => {
     orderId,
     orderData,
     samples,
-    resetOrder,
     labNumber,
     markStepComplete,
     progress,
@@ -327,7 +326,6 @@ const OrderQA = () => {
   };
 
   const handleStartNewOrder = () => {
-    resetOrder();
     history.push(`${workflowPrefix}/enter`);
   };
 

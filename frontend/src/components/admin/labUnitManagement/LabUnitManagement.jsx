@@ -56,7 +56,9 @@ import {
 } from "./sectionConfig";
 import AssignedTestsSection from "./sections/AssignedTestsSection";
 import DisplayOrderSection from "./sections/DisplayOrderSection";
+import ImportExportSection from "./sections/ImportExportSection";
 import { Add, Edit, Save } from "@carbon/react/icons";
+import { DocumentImport } from "@carbon/icons-react";
 import { injectIntl, FormattedMessage } from "react-intl";
 import PageBreadCrumb from "../../common/PageBreadCrumb";
 import useDomains from "../../common/useDomains";
@@ -120,8 +122,14 @@ function LabUnitManagement({ intl }) {
     : "/MasterListsPage";
   const listUrl = `${basePath}/LabUnitManagement`;
 
-  // View is derived from the URL: no id → list, "new" → add, otherwise → editor.
-  const view = !labUnitId ? "list" : labUnitId === "new" ? "add" : "editor";
+  // View is derived from the URL: no id → list, "new" → add, "import-export" → import/export, otherwise → editor.
+  const view = !labUnitId
+    ? "list"
+    : labUnitId === "new"
+      ? "add"
+      : labUnitId === "import-export"
+        ? "import-export"
+        : "editor";
   const activeSection = isValidLabUnitSection(section)
     ? section
     : DEFAULT_LAB_UNIT_SECTION;
@@ -210,7 +218,11 @@ function LabUnitManagement({ intl }) {
         } else if (Array.isArray(response)) {
           resolve(response);
         } else {
-          reject(new Error("Invalid response format from lab units endpoint"));
+          reject(
+            new Error(
+              intl.formatMessage({ id: "label.labUnit.error.invalidResponse" }),
+            ),
+          );
         }
       });
     }).then((labUnitList) => {
@@ -218,7 +230,7 @@ function LabUnitManagement({ intl }) {
       setLabUnits(mapped);
       return mapped;
     });
-  }, []);
+  }, [intl]);
 
   // Load on mount, then re-sync every time we return to the list view: the
   // editor's section components (Assigned Tests, Display Order) mutate test
@@ -241,7 +253,10 @@ function LabUnitManagement({ intl }) {
         await refreshLabUnits();
       } catch (error) {
         setLoadError(
-          `Database connection failed: ${error.message}. Please ensure you are logged into OpenELIS with admin permissions and try refreshing the page.`,
+          intl.formatMessage(
+            { id: "label.labUnit.error.load" },
+            { reason: error.message },
+          ),
         );
         setLabUnits([]);
       } finally {
@@ -407,7 +422,11 @@ function LabUnitManagement({ intl }) {
 
   // Canonicalize the section into the URL so deep-links + the SideNav agree.
   useEffect(() => {
-    if (labUnitId && (!section || !isValidLabUnitSection(section))) {
+    if (
+      labUnitId &&
+      labUnitId !== "import-export" &&
+      (!section || !isValidLabUnitSection(section))
+    ) {
       history.replace(`${listUrl}/${labUnitId}/${DEFAULT_LAB_UNIT_SECTION}`);
     }
   }, [labUnitId, section, history, listUrl]);
@@ -421,6 +440,10 @@ function LabUnitManagement({ intl }) {
 
   const openAddForm = useCallback(() => {
     history.push(`${listUrl}/new/${DEFAULT_LAB_UNIT_SECTION}`);
+  }, [history, listUrl]);
+
+  const openImportExport = useCallback(() => {
+    history.push(`${listUrl}/import-export`);
   }, [history, listUrl]);
 
   const goToList = useCallback(() => {
@@ -527,7 +550,13 @@ function LabUnitManagement({ intl }) {
               } else if (result && (result.error || result.message)) {
                 reject(new Error(result.message || result.error));
               } else {
-                reject(new Error("Save failed"));
+                reject(
+                  new Error(
+                    intl.formatMessage({
+                      id: "label.labUnit.error.saveFailed",
+                    }),
+                  ),
+                );
               }
             },
           );
@@ -568,7 +597,11 @@ function LabUnitManagement({ intl }) {
               const refusal = new Error(
                 status === 409 && !isStaleConflict(status, body)
                   ? intl.formatMessage({ id: "error.labUnit.name.duplicate" })
-                  : body?.message || `Update failed (HTTP ${status})`,
+                  : body?.message ||
+                      intl.formatMessage(
+                        { id: "label.labUnit.error.updateHttp" },
+                        { status },
+                      ),
               );
               refusal.stale = isStaleConflict(status, body);
               reject(refusal);
@@ -598,9 +631,16 @@ function LabUnitManagement({ intl }) {
         setStaleSave(true);
         return;
       }
-      const operation = view === "add" ? "create" : "update";
       setFormErrors({
-        submit: `Failed to ${operation} lab unit: ${error.message}`,
+        submit: intl.formatMessage(
+          {
+            id:
+              view === "add"
+                ? "label.labUnit.error.create"
+                : "label.labUnit.error.update",
+          },
+          { reason: error.message },
+        ),
       });
     } finally {
       setIsSubmitting(false);
@@ -960,6 +1000,15 @@ function LabUnitManagement({ intl }) {
                         text={intl.formatMessage({ id: "label.inactive" })}
                       />
                     </Select>
+                    <Button
+                      kind="tertiary"
+                      size="sm"
+                      renderIcon={DocumentImport}
+                      onClick={openImportExport}
+                      style={{ whiteSpace: "nowrap", flex: "0 0 auto" }}
+                    >
+                      <FormattedMessage id="button.labUnit.importExport" />
+                    </Button>
                     <Button
                       kind="primary"
                       size="sm"
@@ -1851,9 +1900,66 @@ function LabUnitManagement({ intl }) {
                     </Tile>
                   </div>
                 )}
+
+                {activeSection === "import-export" && (
+                  <div>
+                    <ImportExportSection onImportApplied={refreshLabUnits} />
+                  </div>
+                )}
               </>
             )}
           </div>
+        </Stack>
+      </div>
+    );
+  }
+
+  // ─── IMPORT / EXPORT VIEW (standalone from list) ──────────────
+  if (view === "import-export") {
+    return (
+      <div className="adminPageContent">
+        <PageBreadCrumb breadcrumbs={breadcrumbs} />
+        <Stack gap={5}>
+          <Tile style={{ padding: "var(--cds-spacing-06)" }}>
+            <Grid>
+              <Column lg={12} md={6} sm={4}>
+                <h2
+                  style={{
+                    margin: "0 0 var(--cds-spacing-03) 0",
+                    color: "var(--cds-text-primary)",
+                    fontWeight: 600,
+                  }}
+                >
+                  <FormattedMessage id="heading.labUnit.management" />
+                </h2>
+                <p
+                  style={{
+                    fontSize: "14px",
+                    color: "var(--cds-text-secondary)",
+                    margin: 0,
+                    lineHeight: 1.4,
+                  }}
+                >
+                  <FormattedMessage id="label.labUnit.section.import-export" />
+                </p>
+              </Column>
+              <Column
+                lg={4}
+                md={2}
+                sm={4}
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  alignItems: "flex-start",
+                }}
+              >
+                <Button kind="ghost" size="sm" onClick={goToList}>
+                  <FormattedMessage id="button.back" />
+                </Button>
+              </Column>
+            </Grid>
+          </Tile>
+          <ImportExportSection onImportApplied={refreshLabUnits} />
         </Stack>
       </div>
     );

@@ -2,8 +2,8 @@ import { test, expect } from "../../../helpers/test-base";
 import { seedReviewedMicrobiologyCase } from "../../../helpers/seed-microbiology-data";
 import { readMicrobiologyPatientReport } from "../../../helpers/microbiology-patient-report";
 import {
-  caseBarButton,
   openMicrobiologyCaseScope,
+  releasePartialReport,
 } from "../../../helpers/microbiology-ui";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
@@ -18,7 +18,7 @@ test("preserves the original AST reading and reports the explicitly selected ret
   await original.getByRole("button", { name: "Retest", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Fresh inoculum after control failure");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   const runs = page.locator('[data-testid^="ast-run-"]');
@@ -45,14 +45,14 @@ test("preserves the original AST reading and reports the explicitly selected ret
     .getByRole("button", { name: "Use for report", exact: true })
     .click();
   await dialog
-    .getByLabel("Reason", { exact: true })
+    .getByRole("textbox", { name: "Reason", exact: true })
     .fill("Retest confirmed resistance");
   await dialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
     original.getByRole("row", { name: /Ciprofloxacin \(UAT\)/ }),
   ).toContainText("4");
   await openMicrobiologyCaseScope(page, "REPORT");
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await expect(
     page.getByLabel("Report version", { exact: true }).locator("option"),
   ).toHaveCount(2);

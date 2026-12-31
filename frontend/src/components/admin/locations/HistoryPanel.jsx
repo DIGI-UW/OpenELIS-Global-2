@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Select,
@@ -11,6 +11,8 @@ import {
   Tile,
 } from "@carbon/react";
 import { getHistory } from "./locationsApi";
+import { LocationsContext } from "./LocationsPage";
+import { fieldLabel, fieldValue } from "./fieldLabels";
 
 const ACTION_LABELS = {
   CREATED: "label.locations.history.action.created",
@@ -26,10 +28,12 @@ const ACTION_LABELS = {
 
 /**
  * Section K: the record's change history, newest first, filterable by action.
- * Each entry names who, when, what, and every field's old and new value.
+ * Each entry names who, when, what, and every field's old and new value, by
+ * the form's labels and list names (OGC-1753).
  */
 const HistoryPanel = ({ id, name }) => {
   const intl = useIntl();
+  const { lists } = useContext(LocationsContext);
   const [entries, setEntries] = useState(null);
   const [filter, setFilter] = useState("all");
 
@@ -107,14 +111,12 @@ const HistoryPanel = ({ id, name }) => {
                 <StructuredListCell>
                   {(entry.changes || []).map((change, index) => (
                     <div key={index}>
-                      {change.field}:{" "}
+                      {fieldLabel(intl, change.field)}:{" "}
                       <s>
-                        {change.oldValue ||
-                          intl.formatMessage({ id: "label.locations.empty" })}
+                        {fieldValue(intl, change.field, change.oldValue, lists)}
                       </s>{" "}
                       <strong>
-                        {change.newValue ||
-                          intl.formatMessage({ id: "label.locations.empty" })}
+                        {fieldValue(intl, change.field, change.newValue, lists)}
                       </strong>
                     </div>
                   ))}
