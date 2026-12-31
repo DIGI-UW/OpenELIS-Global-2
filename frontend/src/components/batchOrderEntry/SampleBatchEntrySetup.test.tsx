@@ -1,6 +1,7 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import "@testing-library/jest-dom";
 import { BrowserRouter } from "react-router-dom";
 import { IntlProvider } from "react-intl";
@@ -11,9 +12,10 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerFullResponse,
 } from "../utils/Utils";
+import type { IdValue } from "./types";
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
-  ...(await importOriginal()),
+  ...(await importOriginal<typeof import("../utils/Utils")>()),
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerFullResponse: vi.fn(),
 }));
@@ -44,32 +46,34 @@ const renderSetup = () =>
     </BrowserRouter>,
   );
 
-const box = (name) => screen.getByLabelText(name);
+const box = (name: string) => screen.getByLabelText(name);
 const next = () => screen.getByTestId("next-button-BatchOrderEntry");
 
-async function chooseEidWithMethod(user) {
+async function chooseEidWithMethod(user: UserEvent) {
   await user.selectOptions(screen.getByLabelText(/Form:/), "EID");
   await user.selectOptions(screen.getByLabelText("Methods"), "Pre-Printed");
 }
 
-async function postedForm(user) {
+async function postedForm(user: UserEvent) {
   await user.click(next());
-  const [, body] = postToOpenElisServerFullResponse.mock.calls[0];
-  return JSON.parse(body);
+  const [, body] = vi.mocked(postToOpenElisServerFullResponse).mock.calls[0];
+  return JSON.parse(body as string);
 }
 
 describe("SampleBatchEntrySetup EID form", () => {
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else {
-        callback([]);
-      }
-    });
-    postToOpenElisServerFullResponse.mockReset();
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else {
+          callback([]);
+        }
+      },
+    );
+    vi.mocked(postToOpenElisServerFullResponse).mockReset();
   });
 
   test("ticking a specimen does not select the DNA PCR test", async () => {
@@ -98,7 +102,7 @@ describe("SampleBatchEntrySetup EID form", () => {
       dnaPCR: true,
     });
     expect(form._ProjectDataEID.dbsTaken).toBeFalsy();
-    expect(form.tests.map((t) => t.value)).toEqual(["DNA PCR"]);
+    expect(form.tests.map((t: IdValue) => t.value)).toEqual(["DNA PCR"]);
   });
 
   test("unticking a specimen keeps the DNA PCR test selected", async () => {
@@ -116,7 +120,7 @@ describe("SampleBatchEntrySetup EID form", () => {
       dryTubeTaken: false,
       dnaPCR: true,
     });
-    expect(form.tests.map((t) => t.value)).toEqual(["DNA PCR"]);
+    expect(form.tests.map((t: IdValue) => t.value)).toEqual(["DNA PCR"]);
   });
 
   test("unticking DNA PCR clears the test", async () => {
@@ -135,15 +139,17 @@ describe("SampleBatchEntrySetup EID form", () => {
 describe("SampleBatchEntrySetup time validation and site/department guards", () => {
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else {
-        callback([]);
-      }
-    });
-    postToOpenElisServerFullResponse.mockReset();
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else {
+          callback([]);
+        }
+      },
+    );
+    vi.mocked(postToOpenElisServerFullResponse).mockReset();
   });
 
   test("rejects invalid Current Time and Reception Time and blocks submission", async () => {
@@ -153,8 +159,8 @@ describe("SampleBatchEntrySetup time validation and site/department guards", () 
     await user.click(box("DNA PCR"));
     expect(next()).toBeEnabled();
 
-    const currentTimeInput = document.getElementById("order_CurrentTime");
-    const receptionTimeInput = document.getElementById("order_ReceptionTime");
+    const currentTimeInput = document.getElementById("order_CurrentTime")!;
+    const receptionTimeInput = document.getElementById("order_ReceptionTime")!;
 
     await user.clear(currentTimeInput);
     await user.type(currentTimeInput, "12:ss");
@@ -187,7 +193,7 @@ describe("SampleBatchEntrySetup time validation and site/department guards", () 
     renderSetup();
     await chooseEidWithMethod(user);
 
-    const deptSelect = document.getElementById("requesterDepartmentId");
+    const deptSelect = document.getElementById("requesterDepartmentId")!;
     await user.selectOptions(deptSelect, "");
     expect(deptSelect).toHaveValue("");
   });
@@ -196,15 +202,17 @@ describe("SampleBatchEntrySetup time validation and site/department guards", () 
 describe("SampleBatchEntrySetup viral load form", () => {
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else {
-        callback([]);
-      }
-    });
-    postToOpenElisServerFullResponse.mockReset();
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else {
+          callback([]);
+        }
+      },
+    );
+    vi.mocked(postToOpenElisServerFullResponse).mockReset();
   });
 
   test("ticking a specimen does not select the viral load test", async () => {

@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { waitFor, within } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { BrowserRouter } from "react-router-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
@@ -12,14 +13,21 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
 } from "../utils/Utils";
+import type { Notification } from "../layout/contexts";
+import type { BatchOrderForm } from "./types";
+
+interface HarnessProps {
+  method: string;
+  extraValues?: Partial<BatchOrderForm>;
+}
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
-  ...(await importOriginal()),
+  ...(await importOriginal<typeof import("../utils/Utils")>()),
   getFromOpenElisServer: vi.fn(),
   postToOpenElisServerJsonResponse: vi.fn(),
 }));
 
-const baseOrderFormValues = {
+const baseOrderFormValues: BatchOrderForm = {
   patientProperties: {},
   sampleOrderItems: {
     labNo: "LAB-001",
@@ -31,6 +39,13 @@ const baseOrderFormValues = {
   },
   method: "On Demand",
   tests: [],
+  _ProjectDataVL: {
+    dryTubeTaken: "",
+    edtaTubeTaken: "",
+    dbsTaken: "",
+    viralLoadTest: "",
+  },
+  _ProjectDataEID: { dryTubeTaken: "", dbsTaken: "", dnaPCR: "" },
   sampleTypeSelect: "",
   sampleXML:
     "<?xml version='1.0' encoding='utf-8'?><samples><sample sampleID='1' tests='1' testSectionMap='' date='' time='' testSampleTypeMap='' panels='' numOrderLabels='2' numSpecimenLabels='3' initialConditionIds=''/></samples>",
@@ -61,18 +76,20 @@ const renderSampleBatchEntry = () =>
 describe("SampleBatchEntry rollout", () => {
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({
-          sampleOrderItems: {
-            referringSiteList: [],
-          },
-        });
-        return;
-      }
-      callback([]);
-    });
-    postToOpenElisServerJsonResponse.mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({
+            sampleOrderItems: {
+              referringSiteList: [],
+            },
+          });
+          return;
+        }
+        callback([]);
+      },
+    );
+    vi.mocked(postToOpenElisServerJsonResponse).mockReset();
   });
 
   afterEach(() => {
@@ -101,10 +118,10 @@ describe("SampleBatchEntry rollout", () => {
 
 describe("SampleBatchEntry saving", () => {
   const PRE_PRINTED_LAB_NO = "DEV01260000000000169";
-  const notifications = [];
+  const notifications: Notification[] = [];
 
-  const Harness = ({ method, extraValues }) => {
-    const [values, setValues] = useState({
+  const Harness = ({ method, extraValues }: HarnessProps) => {
+    const [values, setValues] = useState<BatchOrderForm>({
       ...baseOrderFormValues,
       ...extraValues,
       method,
@@ -118,7 +135,10 @@ describe("SampleBatchEntry saving", () => {
     );
   };
 
-  const renderBatch = (method, extraValues) =>
+  const renderBatch = (
+    method: string,
+    extraValues?: HarnessProps["extraValues"],
+  ) =>
     render(
       <BrowserRouter>
         <IntlProvider locale="en" messages={messages}>
@@ -129,7 +149,7 @@ describe("SampleBatchEntry saving", () => {
               value={{
                 notificationVisible: false,
                 setNotificationVisible: vi.fn(),
-                addNotification: (n) => notifications.push(n),
+                addNotification: (n: Notification) => notifications.push(n),
               }}
             >
               <Harness method={method} extraValues={extraValues} />
@@ -140,26 +160,30 @@ describe("SampleBatchEntry saving", () => {
     );
 
   const savedLabNos = () =>
-    postToOpenElisServerJsonResponse.mock.calls.map(
-      ([, body]) => JSON.parse(body).sampleOrderItems.labNo,
-    );
+    vi
+      .mocked(postToOpenElisServerJsonResponse)
+      .mock.calls.map(
+        ([, body]) => JSON.parse(body as string).sampleOrderItems.labNo,
+      );
 
   beforeEach(() => {
     window.scrollTo = vi.fn();
     notifications.length = 0;
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else if (endpoint === "/rest/SampleEntryGenerateScanProvider") {
-        callback({ status: true, body: "DEV01260000000000200" });
-      } else {
-        callback([]);
-      }
-    });
-    postToOpenElisServerJsonResponse.mockReset();
-    postToOpenElisServerJsonResponse.mockImplementation((_url, _body, cb) =>
-      cb({ statusCode: 200 }),
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else if (endpoint === "/rest/SampleEntryGenerateScanProvider") {
+          callback({ status: true, body: "DEV01260000000000200" });
+        } else {
+          callback([]);
+        }
+      },
+    );
+    vi.mocked(postToOpenElisServerJsonResponse).mockReset();
+    vi.mocked(postToOpenElisServerJsonResponse).mockImplementation(
+      (_url, _body, cb) => cb({ statusCode: 200 }),
     );
   });
 
@@ -192,7 +216,9 @@ describe("SampleBatchEntry saving", () => {
     await waitFor(() =>
       expect(postToOpenElisServerJsonResponse).toHaveBeenCalledTimes(1),
     );
-    const saved = JSON.parse(postToOpenElisServerJsonResponse.mock.calls[0][1]);
+    const saved = JSON.parse(
+      vi.mocked(postToOpenElisServerJsonResponse).mock.calls[0][1] as string,
+    );
     expect(saved._ProjectDataEID).toEqual({
       dryTubeTaken: true,
       dbsTaken: "",
@@ -225,15 +251,16 @@ describe("SampleBatchEntry saving", () => {
     expect(savedLabNos()).toEqual(["DEV01260000000000200"]);
     expect(
       within(
-        screen.getByText("Previously used Lab Number").closest("li"),
+        screen.getByText("Previously used Lab Number").closest("li")!,
       ).getByText("DEV01260000000000200"),
     ).toBeInTheDocument();
   });
 
   test("a rejected save reports the error and can be saved again", async () => {
     const user = userEvent.setup();
-    postToOpenElisServerJsonResponse.mockImplementationOnce((_u, _b, cb) =>
-      cb({ statusCode: 400, error: "accession number is used" }),
+    vi.mocked(postToOpenElisServerJsonResponse).mockImplementationOnce(
+      (_u, _b, cb) =>
+        cb({ statusCode: 400, error: "accession number is used" }),
     );
     renderBatch("Pre-Printed");
 
@@ -309,14 +336,16 @@ describe("SampleBatchEntry notifications", () => {
 
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else {
-        callback([]);
-      }
-    });
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else {
+          callback([]);
+        }
+      },
+    );
   });
 
   test("shows a notification once while the patient search is open", () => {
@@ -336,7 +365,7 @@ describe("SampleBatchEntry notifications", () => {
 });
 
 describe("SampleBatchEntry referring site departments effect", () => {
-  const buildOrderFormValues = (referringSiteId) => ({
+  const buildOrderFormValues = (referringSiteId: string) => ({
     ...baseOrderFormValues,
     sampleOrderItems: {
       ...baseOrderFormValues.sampleOrderItems,
@@ -344,7 +373,7 @@ describe("SampleBatchEntry referring site departments effect", () => {
     },
   });
 
-  const renderWithSite = (referringSiteId) => (
+  const renderWithSite = (referringSiteId: string) => (
     <BrowserRouter>
       <IntlProvider locale="en" messages={messages}>
         <ConfigurationContext.Provider value={{ configurationProperties: {} }}>
@@ -367,14 +396,16 @@ describe("SampleBatchEntry referring site departments effect", () => {
 
   beforeEach(() => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockReset();
-    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
-      if (endpoint === "/rest/SamplePatientEntry") {
-        callback({ sampleOrderItems: { referringSiteList: [] } });
-      } else {
-        callback([]);
-      }
-    });
+    vi.mocked(getFromOpenElisServer).mockReset();
+    vi.mocked(getFromOpenElisServer).mockImplementation(
+      (endpoint, callback) => {
+        if (endpoint === "/rest/SamplePatientEntry") {
+          callback({ sampleOrderItems: { referringSiteList: [] } });
+        } else {
+          callback([]);
+        }
+      },
+    );
   });
 
   afterEach(() => {
@@ -393,11 +424,13 @@ describe("SampleBatchEntry referring site departments effect", () => {
 
     rerender(renderWithSite("2"));
 
-    const departmentCalls = getFromOpenElisServer.mock.calls.filter(
-      ([endpoint]) =>
-        typeof endpoint === "string" &&
-        endpoint.startsWith("/rest/departments-for-site"),
-    );
+    const departmentCalls = vi
+      .mocked(getFromOpenElisServer)
+      .mock.calls.filter(
+        ([endpoint]) =>
+          typeof endpoint === "string" &&
+          endpoint.startsWith("/rest/departments-for-site"),
+      );
     expect(departmentCalls).toEqual([]);
   });
 });

@@ -1,5 +1,21 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
-import { ConfigurationContext, NotificationContext } from "../layout/Layout";
+import React, {
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  type ChangeEvent,
+  type Dispatch,
+  type KeyboardEvent,
+  type ReactNode,
+  type SetStateAction,
+  type SyntheticEvent,
+} from "react";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type Notification,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import {
   Button,
   Grid,
@@ -21,6 +37,7 @@ import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
   resolveApiErrorMessage,
+  type ApiMessagePayload,
 } from "../utils/Utils";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import PatientInfo from "../addOrder/PatientInfo";
@@ -28,13 +45,52 @@ import { createOrderEntryValidationSchema } from "../formModel/validationSchema/
 import LabelsSection from "../barcodeWorkflow/LabelsSection";
 import PostSavePrintDialog from "../barcodeWorkflow/PostSavePrintDialog";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import type { BatchOrderForm, IdValue, SampleEntryPreform } from "./types";
 
-const normalizeQuantity = (value) => {
-  const parsed = Number.parseInt(value, 10);
+type Quantity = string | number | null;
+
+/** The quantities LabelsSection reports. */
+interface LabelsModel {
+  orderRow?: { quantities?: { order?: Quantity } };
+  sampleRows?: Array<{ quantities?: { specimen?: Quantity } }>;
+}
+
+interface PrintableLabel {
+  labelType: string;
+  quantity: number;
+  printUrl: string;
+}
+
+interface BatchSaveResponse extends ApiMessagePayload {
+  status?: number;
+  statusCode?: number;
+  postSavePrintDialog?: {
+    accessionNumber?: string;
+    printableLabelTypes?: PrintableLabel[];
+  };
+}
+
+/** The parts of a yup ValidationError this page reads. */
+interface OrderValidationErrors {
+  errors?: string[];
+  inner?: Array<{ path?: string; message: string }>;
+}
+
+interface SampleBatchEntryProps {
+  orderFormValues: BatchOrderForm;
+  setOrderFormValues: Dispatch<SetStateAction<BatchOrderForm>>;
+}
+
+const normalizeQuantity = (value?: Quantity) => {
+  const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 };
 
-const upsertSampleAttribute = (sampleTag, attributeName, value) => {
+const upsertSampleAttribute = (
+  sampleTag: string,
+  attributeName: string,
+  value: number,
+) => {
   const attributePattern = new RegExp(`${attributeName}='[^']*'`);
   if (attributePattern.test(sampleTag)) {
     return sampleTag.replace(attributePattern, `${attributeName}='${value}'`);
@@ -43,9 +99,9 @@ const upsertSampleAttribute = (sampleTag, attributeName, value) => {
 };
 
 const updateSampleXmlLabelQuantities = (
-  sampleXml,
-  numOrderLabels,
-  numSpecimenLabels,
+  sampleXml: string | undefined,
+  numOrderLabels: number,
+  numSpecimenLabels: number,
 ) => {
   if (!sampleXml || !sampleXml.includes("<sample")) {
     return sampleXml;
@@ -66,7 +122,10 @@ const updateSampleXmlLabelQuantities = (
   });
 };
 
-const extractSampleXmlLabelQuantity = (sampleXml, attributeName) => {
+const extractSampleXmlLabelQuantity = (
+  sampleXml: string | undefined,
+  attributeName: string,
+) => {
   if (!sampleXml) {
     return 1;
   }
@@ -74,21 +133,25 @@ const extractSampleXmlLabelQuantity = (sampleXml, attributeName) => {
   return normalizeQuantity(match?.[1]);
 };
 
-const SampleBatchEntry = (props) => {
+const SampleBatchEntry = (props: SampleBatchEntryProps) => {
   const { orderFormValues, setOrderFormValues } = props;
   // const [notificationVisible, setNotificationVisible] = useState(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
-  const { configurationProperties } = useContext(ConfigurationContext);
+    useContext(NotificationContext) as NotificationContextValue;
+  const { configurationProperties } = useContext(ConfigurationContext) as {
+    configurationProperties: Record<string, unknown>;
+  };
   const intl = useIntl();
   const componentMounted = useRef(false);
 
-  const [, setSiteNames] = useState([]);
+  const [, setSiteNames] = useState<IdValue[]>([]);
   const [loading] = useState(false);
   const [showSampleComponent] = useState(false);
-  const [generatedLabNos, setGeneratedLabNos] = useState([]);
-  const [saveResponse, setSaveResponse] = useState(null);
-  const [errors, setErrors] = useState([]);
+  const [generatedLabNos, setGeneratedLabNos] = useState<string[]>([]);
+  const [saveResponse, setSaveResponse] = useState<
+    BatchSaveResponse | null | undefined
+  >(null);
+  const [errors, setErrors] = useState<OrderValidationErrors>({});
   const [generateSaveButtonDisabled, setGenerateSaveButtonDisabled] =
     useState(false);
   const [buttonDisabled, setButtonDisabled] = useState(true);
@@ -96,7 +159,7 @@ const SampleBatchEntry = (props) => {
   latestOrderFormValues.current = orderFormValues;
   const lastSavedLabNo = useRef("");
 
-  let breadcrumbs = [{ label: "home.label", link: "/" }];
+  const breadcrumbs = [{ label: "home.label", link: "/" }];
 
   useEffect(() => {
     componentMounted.current = true;
@@ -110,23 +173,23 @@ const SampleBatchEntry = (props) => {
   useEffect(() => {
     createOrderEntryValidationSchema(configurationProperties)
       .validate(orderFormValues, { abortEarly: false })
-      .then((validData) => {
-        setErrors([]);
+      .then((validData: unknown) => {
+        setErrors({});
         console.debug("Valid Data:", validData);
       })
-      .catch((errors) => {
+      .catch((errors: OrderValidationErrors) => {
         setErrors(errors);
         console.debug("Validation Errors:", errors.errors);
       });
   }, [configurationProperties, orderFormValues]);
 
-  const getSampleEntryPreform = (response) => {
-    if (componentMounted.current) {
+  const getSampleEntryPreform = (response?: SampleEntryPreform) => {
+    if (componentMounted.current && response) {
       setSiteNames(response.sampleOrderItems.referringSiteList);
     }
   };
 
-  function handleLabNo(e, rawVal) {
+  function handleLabNo(e: ChangeEvent<HTMLInputElement>, rawVal?: string) {
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
@@ -137,7 +200,7 @@ const SampleBatchEntry = (props) => {
     // setNotificationVisible(false);
   }
 
-  const showAlertMessage = (msg, kind) => {
+  const showAlertMessage = (msg: ReactNode, kind: Notification["kind"]) => {
     setNotificationVisible(true);
     addNotification({
       kind: kind,
@@ -146,7 +209,7 @@ const SampleBatchEntry = (props) => {
     });
   };
 
-  const handleKeyPress = (event) => {
+  const handleKeyPress = (event: KeyboardEvent) => {
     if (event.key === "Enter") {
       if (orderFormValues.method === "On Demand") {
         handleGenerateBarcodeAndSave(event);
@@ -157,7 +220,7 @@ const SampleBatchEntry = (props) => {
   };
 
   // On Demand allows one barcode until Next Label frees it for the next order.
-  const handleGenerateBarcodeAndSave = (e) => {
+  const handleGenerateBarcodeAndSave = (e: SyntheticEvent) => {
     if (generateSaveButtonDisabled) {
       e?.preventDefault();
       return;
@@ -166,8 +229,8 @@ const SampleBatchEntry = (props) => {
     setButtonDisabled(false);
     setGenerateSaveButtonDisabled(true);
   };
-  function fetchGeneratedAccessionNo(res) {
-    if (res.status) {
+  function fetchGeneratedAccessionNo(res?: { status: boolean; body: string }) {
+    if (res?.status) {
       setOrderFormValues({
         ...latestOrderFormValues.current,
         sampleOrderItems: {
@@ -184,7 +247,7 @@ const SampleBatchEntry = (props) => {
   }
 
   // Saves the order under labNo unless that number was already saved.
-  function saveOrder(labNo) {
+  function saveOrder(labNo: string) {
     if (!labNo || labNo === lastSavedLabNo.current) {
       return;
     }
@@ -218,7 +281,7 @@ const SampleBatchEntry = (props) => {
     );
   }
 
-  const handleLabNoGeneration = (e) => {
+  const handleLabNoGeneration = (e: SyntheticEvent) => {
     if (e) {
       e.preventDefault();
     }
@@ -228,7 +291,7 @@ const SampleBatchEntry = (props) => {
     );
   };
 
-  const printLabelSets = (res) => {
+  const printLabelSets = (res?: BatchSaveResponse) => {
     const responseStatus = res?.statusCode ?? res?.status ?? 200;
     if (!res?.error && responseStatus < 400) {
       showAlertMessage(
@@ -245,7 +308,7 @@ const SampleBatchEntry = (props) => {
     }
   };
 
-  const handleLabelsSectionChange = (labelsModel) => {
+  const handleLabelsSectionChange = (labelsModel?: LabelsModel) => {
     const numOrderLabels =
       labelsModel?.orderRow?.quantities?.order != null
         ? normalizeQuantity(labelsModel.orderRow.quantities.order)
@@ -265,7 +328,9 @@ const SampleBatchEntry = (props) => {
     }));
   };
 
-  const buildFallbackPrintableLabels = (accessionNumber) => {
+  const buildFallbackPrintableLabels = (
+    accessionNumber: string,
+  ): PrintableLabel[] => {
     const orderLabels = extractSampleXmlLabelQuantity(
       orderFormValues.sampleXML,
       "numOrderLabels",
@@ -289,9 +354,9 @@ const SampleBatchEntry = (props) => {
     ];
   };
 
-  const elementError = (path) => {
-    if (errors?.errors?.length > 0) {
-      let error = errors.inner?.find((e) => e.path === path);
+  const elementError = (path: string) => {
+    if ((errors?.errors?.length ?? 0) > 0) {
+      const error = errors.inner?.find((e) => e.path === path);
       if (error) {
         return error.message;
       } else {
@@ -354,7 +419,8 @@ const SampleBatchEntry = (props) => {
                     <TextInput
                       labelText={<FormattedMessage id="sample.receivedDate" />}
                       value={
-                        orderFormValues.sampleOrderItems.receivedDateForDisplay
+                        orderFormValues.sampleOrderItems
+                          .receivedDateForDisplay ?? undefined
                       }
                       readOnly
                       id="recieved-date"
@@ -363,7 +429,10 @@ const SampleBatchEntry = (props) => {
                   <Column lg={4}>
                     <TextInput
                       labelText={<FormattedMessage id="order.received.time" />}
-                      value={orderFormValues.sampleOrderItems.receivedTime}
+                      value={
+                        orderFormValues.sampleOrderItems.receivedTime ??
+                        undefined
+                      }
                       readOnly
                       id="recieved-time"
                     />
@@ -602,7 +671,7 @@ const SampleBatchEntry = (props) => {
                       orderLabelText={intl.formatMessage({
                         id: "barcode.labels.order.row",
                       })}
-                      specimenLabelFormatter={(sampleNumber) =>
+                      specimenLabelFormatter={(sampleNumber: number) =>
                         intl.formatMessage(
                           { id: "barcode.labels.sample.row" },
                           { sampleNumber },
