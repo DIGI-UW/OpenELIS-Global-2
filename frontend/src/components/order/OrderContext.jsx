@@ -249,9 +249,6 @@ const flattenSampleManifestFields = (
         s.labPerformedSampling === true || s.labPerformedSampling === "true",
       vectorFields: {
         vecLifecycleStage: envFields.vecLifecycleStage || "",
-        vecTrapTypeId: envFields.vecTrapTypeId || "",
-        vecTrapCount: envFields.vecTrapCount || "",
-        vecTrapNights: envFields.vecTrapNights || "",
         collectionVolume: s.quantity || "",
       },
     };
@@ -1272,7 +1269,7 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
     const workflowType = envFields.workflowType || "clinical";
 
     // For vector orders, stamp the lab clock on each sample and map per-sample vectorFields
-    // (collectionVolume, vecLifecycleStage, vecTrapTypeId).
+    // (collectionVolume, vecLifecycleStage).
     let entrySampleXML = "";
     if (workflowType === "vector" && samples.some((s) => s.sampleTypeId)) {
       const todayIso = todayLocalIso();
@@ -1291,24 +1288,17 @@ export const OrderProvider = ({ children, workflowType = "clinical" }) => {
             }
           : s,
       );
-      // Merge vector observation fields from first sample into environmentalFields
+      // Merge the first sample's lifecycle stage (and an older draft's trap fields) into environmentalFields
       const firstVectorFields =
         samples.find((s) => s.sampleTypeId)?.vectorFields || {};
-      if (
-        firstVectorFields.vecLifecycleStage ||
-        firstVectorFields.vecTrapTypeId ||
-        firstVectorFields.vecTrapCount ||
-        firstVectorFields.vecTrapNights
-      ) {
-        envFields.vecLifecycleStage =
-          firstVectorFields.vecLifecycleStage || envFields.vecLifecycleStage;
-        envFields.vecTrapTypeId =
-          firstVectorFields.vecTrapTypeId || envFields.vecTrapTypeId;
-        envFields.vecTrapCount =
-          firstVectorFields.vecTrapCount || envFields.vecTrapCount;
-        envFields.vecTrapNights =
-          firstVectorFields.vecTrapNights || envFields.vecTrapNights;
+      if (firstVectorFields.vecLifecycleStage) {
+        envFields.vecLifecycleStage = firstVectorFields.vecLifecycleStage;
       }
+      ["vecTrapTypeId", "vecTrapCount", "vecTrapNights"].forEach((field) => {
+        if (!envFields[field] && firstVectorFields[field]) {
+          envFields[field] = firstVectorFields[field];
+        }
+      });
       entrySampleXML = buildSampleXML(stampedSamples, envFields);
     }
     // Prepare order data WITHOUT sample items
