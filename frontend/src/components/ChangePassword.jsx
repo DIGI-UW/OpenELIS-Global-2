@@ -20,7 +20,8 @@ import { FormattedMessage, injectIntl, useIntl } from "react-intl";
 import { Formik } from "formik";
 import * as Yup from "yup";
 import { AlertDialog, NotificationKinds } from "./common/CustomNotification";
-import { NotificationContext } from "./layout/Layout";
+import { passwordRuleFor } from "./common/passwordRules";
+import { ConfigurationContext, NotificationContext } from "./layout/Layout";
 import UserSessionDetailsContext from "../UserSessionDetailsContext";
 
 function ChangePassword() {
@@ -28,6 +29,9 @@ function ChangePassword() {
   const { notificationVisible, addNotification, setNotificationVisible } =
     useContext(NotificationContext);
   const { userSessionDetails, logout } = useContext(UserSessionDetailsContext);
+  const passwordRule = passwordRuleFor(
+    useContext(ConfigurationContext)?.configurationProperties,
+  );
   const [submitting, setSubmitting] = useState(false);
 
   const changePassword = (values) => {
@@ -95,18 +99,11 @@ function ChangePassword() {
         <br />
         <h6>
           <UnorderedList nested={true}>
-            <ListItem>
-              <FormattedMessage id="login.complexity.message.1" />
-            </ListItem>
-            <ListItem>
-              <FormattedMessage id="login.complexity.message.2" />
-            </ListItem>
-            <ListItem>
-              <FormattedMessage id="login.complexity.message.3" />
-            </ListItem>
-            <ListItem>
-              <FormattedMessage id="login.complexity.message.4" />
-            </ListItem>
+            {passwordRule.instructions.map((id) => (
+              <ListItem key={id}>
+                <FormattedMessage id={id} />
+              </ListItem>
+            ))}
             <ListItem>
               <FormattedMessage id="login.complexity.new.message.1" />
             </ListItem>
@@ -148,18 +145,17 @@ function ChangePassword() {
                       intl.formatMessage({ id: "validation.field.required" }),
                     )
                     .min(
-                      7,
+                      passwordRule.minLength,
                       intl.formatMessage({
-                        id: "validation.password.minLength",
+                        id: passwordRule.minLengthMessage,
                       }),
                     )
-                    .matches(
-                      // matches backend complexity (HaitiPasswordValidation):
-                      // 7+ chars of letters/digits/_/*$#! with >=1 of *$#!
-                      /^(?=.*[*$#!])[A-Za-z0-9_*$#!]{7,}$/,
+                    .test(
+                      "allowed-by-site-rule",
                       intl.formatMessage({
-                        id: "validation.password.specialChar",
+                        id: passwordRule.notAllowedMessage,
                       }),
+                      (value) => !value || passwordRule.isAllowed(value),
                     )
                     .test(
                       "not-same-as-old",

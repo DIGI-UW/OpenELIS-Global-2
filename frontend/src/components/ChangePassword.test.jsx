@@ -7,12 +7,12 @@ import { IntlProvider } from "react-intl";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import messages from "../languages/en.json";
 import UserSessionDetailsContext from "../UserSessionDetailsContext";
-import { NotificationContext } from "./layout/contexts";
+import { ConfigurationContext, NotificationContext } from "./layout/contexts";
 import ChangePassword from "./ChangePassword";
 
 const OLD_PASSWORD = "oldPASS1!";
 
-const renderForm = () =>
+const renderForm = (configurationProperties = {}) =>
   render(
     <IntlProvider locale="en" messages={messages}>
       <UserSessionDetailsContext.Provider
@@ -28,7 +28,9 @@ const renderForm = () =>
             addNotification: vi.fn(),
           }}
         >
-          <ChangePassword />
+          <ConfigurationContext.Provider value={{ configurationProperties }}>
+            <ChangePassword />
+          </ConfigurationContext.Provider>
         </NotificationContext.Provider>
       </UserSessionDetailsContext.Provider>
     </IntlProvider>,
@@ -150,5 +152,52 @@ describe("ChangePassword validation", () => {
     const sent = new URLSearchParams(fetch.mock.calls[0][1].body);
     expect(sent.get("newPassword")).toBe("new_PASS1!");
     expect(sent.get("confirmPassword")).toBe("new_PASS1!");
+  });
+
+  describe("on a MINN site", () => {
+    const MINN = { PasswordRequirments: "MINN" };
+
+    test.each([["Password1"], ["Abcdef1%"]])(
+      "%s is accepted and sent, as on the server",
+      async (password) => {
+        const user = userEvent.setup();
+        renderForm(MINN);
+
+        await fillForm(user, password, password);
+
+        await waitFor(() => expect(submitButton()).toBeEnabled());
+        await user.click(submitButton());
+        await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+        const sent = new URLSearchParams(fetch.mock.calls[0][1].body);
+        expect(sent.get("newPassword")).toBe(password);
+      },
+    );
+
+    test.each([
+      ["abcde1!", "validation.password.minn.minLength"],
+      ["Abcdef1*", "validation.password.minn.characterTypes"],
+      ["abcdefg1", "validation.password.minn.characterTypes"],
+    ])("%s is refused before it is sent", async (password, messageId) => {
+      const user = userEvent.setup();
+      renderForm(MINN);
+
+      await fillForm(user, password, password);
+
+      await waitFor(() =>
+        expect(errorOf("new-password")).toBe(messages[messageId]),
+      );
+      expect(submitButton()).toBeDisabled();
+    });
+
+    test("the instructions describe the MINN rule", () => {
+      renderForm(MINN);
+
+      expect(
+        screen.getAllByText(messages["login.complexity.minn.message.1"]),
+      ).not.toHaveLength(0);
+      expect(
+        screen.queryByText(messages["login.complexity.message.1"]),
+      ).not.toBeInTheDocument();
+    });
   });
 });
