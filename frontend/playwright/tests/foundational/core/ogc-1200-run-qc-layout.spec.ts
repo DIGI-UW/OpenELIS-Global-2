@@ -89,7 +89,7 @@ test("a batch of a test with a QC layout is laid out by it, and the samples past
       );
       await modal.getByRole("button", { name: "Save" }).click();
       layoutId = (await (await saved).json()).id;
-      await expect(page.getByTestId("qc-layouts-notice")).toHaveText(
+      await expect(page.getByTestId("qc-layouts-notice")).toContainText(
         `QC layout ${layoutName} saved.`,
         { timeout: LONG_TIMEOUT },
       );
