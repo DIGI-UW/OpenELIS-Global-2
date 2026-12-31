@@ -352,6 +352,17 @@ export default function BatchTile({
             />
             {" · "}
             {formatDate(intl, batch.createdAt)}
+            {batch.qcLayoutName && (
+              <>
+                {" · "}
+                <span>
+                  <FormattedMessage
+                    id="workplan.batch.qcLayout.tile"
+                    values={{ name: batch.qcLayoutName }}
+                  />
+                </span>
+              </>
+            )}
           </span>
         </div>
         <div className="batch-workplan__tile-tags">

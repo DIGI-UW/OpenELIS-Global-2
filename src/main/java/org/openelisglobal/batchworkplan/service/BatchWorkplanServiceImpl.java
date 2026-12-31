@@ -49,6 +49,7 @@ import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.inventory.service.InventoryItemService;
 import org.openelisglobal.inventory.service.InventoryLotService;
 import org.openelisglobal.inventory.valueholder.InventoryItem;
@@ -64,17 +65,21 @@ import org.openelisglobal.qaevent.valueholder.NceCategory;
 import org.openelisglobal.qaevent.valueholder.NceSpecimen;
 import org.openelisglobal.qc.service.QCControlLotService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.resultrun.form.QcLayoutOption;
+import org.openelisglobal.resultrun.service.QcLayoutService;
 import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.service.UserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
+import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
 import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -117,6 +122,12 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
     private final NceSpecimenService nceSpecimenService;
     private final ResultRunService resultRunService;
     private final WorkplanRowDetails rowDetails;
+    @Lazy
+    @Autowired
+    private QcLayoutService qcLayoutService;
+    @Lazy
+    @Autowired
+    private TestService testService;
 
     public BatchWorkplanServiceImpl(BatchWorkplanDAO batchWorkplanDAO, BatchWorkplanItemDAO batchWorkplanItemDAO,
             AnalysisService analysisService, IStatusService statusService, UserService userService,
@@ -246,27 +257,58 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         validatePending(analyses);
         String testSectionId = singleLabUnit(analyses, StringUtils.trimToNull(request.getTestSectionId()));
 
-        BatchWorkplan batch = new BatchWorkplan();
-        batch.setName(StringUtils.defaultIfBlank(StringUtils.trimToNull(request.getName()),
-                "Batch " + LocalDateTime.now().format(BATCH_NAME_FORMAT)));
-        batch.setStatus(BatchWorkplanStatus.DRAFT);
-        batch.setTestSectionId(testSectionId);
-        batch.setNotes(StringUtils.trimToNull(request.getNotes()));
-        batch.setCreatedAt(Timestamp.from(Instant.now()));
-        batch.setSysUserId(sysUserId);
-        batch.setCreatedByUserId(ownerId);
-        batch.setUpdatedByUserId(ownerId);
-
-        for (int index = 0; index < analysisIds.size(); index++) {
-            BatchWorkplanItem item = new BatchWorkplanItem();
-            item.setAnalysisId(analysisIds.get(index));
-            item.setSortOrder(index + 1);
-            batch.addItem(item);
+        Long layoutId = request.getQcLayoutId();
+        List<List<String>> parts = List.of(analysisIds);
+        if (layoutId != null) {
+            int places = qcLayoutService.samplePlacesForBatch(
+                    layoutId, analyses.stream()
+                            .map(analysis -> analysis.getTest() == null ? null : analysis.getTest().getId()).toList(),
+                    testSectionId);
+            parts = partition(analysisIds, places);
         }
+        String name = StringUtils.defaultIfBlank(StringUtils.trimToNull(request.getName()),
+                "Batch " + LocalDateTime.now().format(BATCH_NAME_FORMAT));
+        Map<String, Analysis> analysesById = analysesByIdFromAnalyses(analyses);
+        RowContext rows = rowContext(analyses);
+        BatchWorkplanResponse first = null;
+        for (int part = 0; part < parts.size(); part++) {
+            String suffix = part == 0 ? "" : " (" + (part + 1) + ")";
+            BatchWorkplan batch = new BatchWorkplan();
+            batch.setName(StringUtils.left(name, MAX_NAME_LENGTH - suffix.length()) + suffix);
+            batch.setStatus(BatchWorkplanStatus.DRAFT);
+            batch.setTestSectionId(testSectionId);
+            batch.setNotes(StringUtils.trimToNull(request.getNotes()));
+            batch.setCreatedAt(Timestamp.from(Instant.now()));
+            batch.setSysUserId(sysUserId);
+            batch.setCreatedByUserId(ownerId);
+            batch.setUpdatedByUserId(ownerId);
+            batch.setQcLayoutId(layoutId);
+            List<String> partIds = parts.get(part);
+            for (int index = 0; index < partIds.size(); index++) {
+                BatchWorkplanItem item = new BatchWorkplanItem();
+                item.setAnalysisId(partIds.get(index));
+                item.setSortOrder(index + 1);
+                batch.addItem(item);
+            }
+            Long id = batchWorkplanDAO.insert(batch);
+            BatchWorkplanResponse response = toBatchResponse(batchWorkplanDAO.getWithItems(id).orElse(batch),
+                    analysesById, rows);
+            if (first == null) {
+                first = response;
+            } else {
+                first.getContinuedIn().add(response);
+            }
+        }
+        return first;
+    }
 
-        Long id = batchWorkplanDAO.insert(batch);
-        BatchWorkplan saved = batchWorkplanDAO.getWithItems(id).orElse(batch);
-        return toBatchResponse(saved, analysesByIdFromAnalyses(analyses), rowContext(analyses));
+    /** The ids in consecutive parts of at most {@code size}. */
+    private static List<List<String>> partition(List<String> ids, int size) {
+        List<List<String>> parts = new ArrayList<>();
+        for (int start = 0; start < ids.size(); start += size) {
+            parts.add(new ArrayList<>(ids.subList(start, Math.min(ids.size(), start + size))));
+        }
+        return parts;
     }
 
     @Override
@@ -291,6 +333,9 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
             }
             Set<String> current = batch.getItems().stream().map(BatchWorkplanItem::getAnalysisId)
                     .collect(Collectors.toSet());
+            if (batch.getQcLayoutId() != null) {
+                requireLayoutRoom(batch, analysisIds, current);
+            }
             List<String> added = analysisIds.stream().filter(analysisId -> !current.contains(analysisId))
                     .collect(Collectors.toList());
             if (!added.isEmpty()) {
@@ -347,7 +392,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
     }
 
     @Override
-    public BatchWorkplanResponse batchFromWorklist(List<String> analysisIds, String sysUserId) {
+    public BatchWorkplanResponse batchFromWorklist(List<String> analysisIds, Long qcLayoutId, String sysUserId) {
         List<String> ids = cleanIds(analysisIds == null ? List.of() : analysisIds);
         if (ids.size() < 2) {
             throw new IllegalArgumentException("Select two or more pending rows of one test to batch them");
@@ -359,7 +404,32 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         }
         BatchWorkplanRequest request = new BatchWorkplanRequest();
         request.setAnalysisIds(ids);
-        BatchWorkplan batch = requireOwnBatch(createBatch(request, sysUserId).getId(), sysUserId);
+        request.setQcLayoutId(qcLayoutId);
+        BatchWorkplanResponse created = createBatch(request, sysUserId);
+        BatchWorkplanResponse response = toBatchResponse(releaseAsRun(created.getId(), sysUserId));
+        for (BatchWorkplanResponse continued : created.getContinuedIn()) {
+            response.getContinuedIn().add(toBatchResponse(releaseAsRun(continued.getId(), sysUserId)));
+        }
+        return response;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<QcLayoutOption> qcLayoutOptions(String testId, String testSectionId, String sysUserId) {
+        String id = StringUtils.trimToNull(testId);
+        if (id == null || !userService.getUserTestIdsForLabUnitRoles(sysUserId, Constants.ROLE_RESULTS).contains(id)) {
+            return List.of();
+        }
+        String unit = StringUtils.trimToNull(testSectionId);
+        if (unit == null) {
+            Test test = testService.getTestById(id);
+            unit = test == null || test.getTestSection() == null ? null : test.getTestSection().getId();
+        }
+        return unit == null ? List.of() : qcLayoutService.optionsFor(id, unit);
+    }
+
+    private BatchWorkplan releaseAsRun(Long batchId, String sysUserId) {
+        BatchWorkplan batch = requireOwnBatch(batchId, sysUserId);
         Timestamp now = Timestamp.from(Instant.now());
         batch.setStatus(BatchWorkplanStatus.ACTIVE);
         batch.setActivatedAt(now);
@@ -368,7 +438,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         stampUpdate(batch, sysUserId);
         BatchWorkplan released = batchWorkplanDAO.update(batch);
         openRunOf(released, sysUserId);
-        return toBatchResponse(released);
+        return released;
     }
 
     @Override
@@ -482,6 +552,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         Integer actorId = requireUserId(sysUserId);
         BatchWorkplan batch = requireOwnBatch(id, sysUserId);
         requireDraft(batch);
+        requireLayoutFits(batch);
         if (batch.getReagentId() == null || batch.getReagentLotId() == null) {
             throw new IllegalArgumentException("Assign a reagent and lot before generating a workplan");
         }
@@ -843,6 +914,44 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         }
     }
 
+    /**
+     * OGC-1200 FR-I6: a batch laid out by a QC layout keeps one test, a test the
+     * layout serves, and no more samples than the layout has sample places. A
+     * change that only removes or reorders tests is always taken, so a draft that
+     * no longer fits a layout an administrator has shrunk or retired can be cut
+     * down to fit.
+     */
+    private void requireLayoutRoom(BatchWorkplan batch, List<String> analysisIds, Set<String> current) {
+        List<String> testIds = analysisService.getAnalysesByIdsWithDetails(analysisIds).stream()
+                .map(analysis -> analysis.getTest() == null ? null : analysis.getTest().getId()).distinct().toList();
+        if (testIds.size() != 1 || testIds.contains(null)) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.oneTest"));
+        }
+        if (current.containsAll(analysisIds)) {
+            return;
+        }
+        int places = qcLayoutService.samplePlacesForBatch(batch.getQcLayoutId(), testIds, batch.getTestSectionId());
+        if (analysisIds.size() > places) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.full",
+                    new Object[] { qcLayoutService.nameOf(batch.getQcLayoutId()), places }));
+        }
+    }
+
+    /**
+     * A draft laid out by a QC layout is released only while its samples fit the
+     * layout, which an administrator may have shrunk since the draft was made.
+     */
+    private void requireLayoutFits(BatchWorkplan batch) {
+        if (batch.getQcLayoutId() == null) {
+            return;
+        }
+        int places = qcLayoutService.samplePlaces(batch.getQcLayoutId());
+        if (batch.getItems().size() > places) {
+            throw new IllegalArgumentException(MessageUtil.getMessage("qc.layout.refusal.overRelease",
+                    new Object[] { qcLayoutService.nameOf(batch.getQcLayoutId()), places }));
+        }
+    }
+
     private void validateName(String name) {
         if (name != null && name.trim().length() > MAX_NAME_LENGTH) {
             throw new IllegalArgumentException("Batch name cannot exceed " + MAX_NAME_LENGTH + " characters");
@@ -1078,6 +1187,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
             }
         }
         response.setInstrumentId(batch.getInstrumentId());
+        response.setQcLayoutId(batch.getQcLayoutId());
+        response.setQcLayoutName(batch.getQcLayoutId() == null ? null : qcLayoutService.nameOf(batch.getQcLayoutId()));
         resultRunService.batchRun(batch.getId()).ifPresent(run -> {
             response.setRunId(run.getId());
             response.setRunOpen(run.getState().isActive());

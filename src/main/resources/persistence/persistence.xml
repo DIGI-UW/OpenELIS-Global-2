@@ -186,6 +186,9 @@
         <class>org.openelisglobal.resultrun.valueholder.ResultRunTestDisposition</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunQcItem</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunPosition</class>
+        <class>org.openelisglobal.resultrun.valueholder.QcLayout</class>
+        <class>org.openelisglobal.resultrun.valueholder.QcLayoutSlot</class>
+        <class>org.openelisglobal.resultrun.valueholder.QcLayoutTest</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunRetest</class>
         <class>org.openelisglobal.containertype.valueholder.ContainerType</class>
         <class>org.openelisglobal.containertype.valueholder.TestExpectedContainer</class>

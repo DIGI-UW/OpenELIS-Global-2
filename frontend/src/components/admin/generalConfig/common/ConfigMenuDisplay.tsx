@@ -36,6 +36,9 @@ import { settingDescription, settingName, settingValue } from "./settingLabels";
 import ResultValidationSettings from "./ResultValidationSettings";
 import { matchesSearch } from "../../../common/searchText";
 import FacilityLocationSection from "../facilityLocation/FacilityLocationSection";
+import QcLayoutsSection from "../qcLayouts/QcLayoutsSection";
+
+const WORKPLAN_CONFIGURATION_MENU = "WorkplanConfigurationMenu";
 
 interface ConfigMenuDisplayProps {
   id: string;
@@ -310,6 +313,12 @@ function ConfigMenuDisplayContent(props: ConfigMenuDisplayProps) {
                 {props.menuType === "SiteInformationMenu" && (
                   <Section>
                     <FacilityLocationSection />
+                    <br />
+                  </Section>
+                )}
+                {props.menuType === WORKPLAN_CONFIGURATION_MENU && (
+                  <Section>
+                    <QcLayoutsSection />
                     <br />
                   </Section>
                 )}
