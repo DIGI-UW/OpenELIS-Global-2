@@ -192,6 +192,8 @@ public class MicroIsolateServiceImpl implements MicroIsolateService {
         snapshot.setMismatchAcknowledgedAt(isolate.getMismatchAcknowledgedAt());
         snapshot.setSignificance(isolate.getSignificance());
         snapshot.setIdentificationStatus(isolate.getIdentificationStatus());
+        snapshot.setIdentificationLabId(isolate.getIdentificationLabId());
+        snapshot.setIdentificationLabNumber(isolate.getIdentificationLabNumber());
         return snapshot;
     }
 

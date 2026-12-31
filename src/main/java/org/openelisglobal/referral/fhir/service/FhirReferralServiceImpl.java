@@ -66,6 +66,7 @@ import org.openelisglobal.dataexchange.orderresult.OrderResponseWorker.Event;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.dictionaryterminology.service.DictionaryTerminologyMappingService;
+import org.openelisglobal.microbiology.service.MicroShippedIsolateFhirService;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
 import org.openelisglobal.note.valueholder.Note;
@@ -152,6 +153,8 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     private FhirConfig fhirConfig;
     @Autowired
     private AlertService alertService;
+    @Autowired
+    private MicroShippedIsolateFhirService shippedIsolates;
     @Autowired
     @Lazy
     private FhirFacilityOrganizationService facilityOrganizationService;
@@ -360,6 +363,9 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         if (sampleItem != null) {
             Specimen specimen = fhirTransformService.transformToSpecimen(sampleItem);
             updateResources.put(specimen.getIdElement().getIdPart(), specimen);
+            for (Observation observation : shippedIsolates.observations(sampleItem)) {
+                updateResources.put(observation.getIdElement().getIdPart(), observation);
+            }
         }
 
         return Optional.of(fhirPersistanceService.updateFhirResourcesInFhirStore(updateResources));

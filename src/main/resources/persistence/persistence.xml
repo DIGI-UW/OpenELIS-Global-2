@@ -90,6 +90,7 @@
         <class>org.openelisglobal.microbiology.valueholder.MicroBreakpointRule</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroBreakpointActivationEvent</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroCase</class>
+        <class>org.openelisglobal.microbiology.valueholder.MicroCulturePurposeEntry</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroCaseSample</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroCaseRequest</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroCaseSplit</class>
@@ -105,6 +106,7 @@
         <class>org.openelisglobal.microbiology.valueholder.MicroCultureProposal</class>
 
         <class>org.openelisglobal.microbiology.valueholder.MicroIsolate</class>
+        <class>org.openelisglobal.microbiology.valueholder.MicroReferringAstResult</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationEvent</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroAstRun</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic</class>
@@ -119,6 +121,7 @@
         <class>org.openelisglobal.microbiology.valueholder.MicroAstQcResult</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroAstQcLot</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroReportingRuleHistory</class>
+        <class>org.openelisglobal.microbiology.valueholder.MicroInterpretationRuleHistory</class>
         <class>org.openelisglobal.microbiology.valueholder.MicroDstResolution</class>
 
         <class>org.openelisglobal.microbiology.valueholder.MicroCriticalCommunication</class>
@@ -296,6 +299,21 @@
         <!-- CityStateZip entity (migrated from HBM to JPA annotations) -->
         <class>org.openelisglobal.citystatezip.valueholder.CityStateZip</class>
 
+        <!-- PatientIdentity entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.patientidentity.valueholder.PatientIdentity</class>
+
+        <!-- PatientIdentityType entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.patientidentitytype.valueholder.PatientIdentityType</class>
+
+        <!-- PatientPatientType entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.patienttype.valueholder.PatientPatientType</class>
+
+        <!-- Person entity (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.person.valueholder.Person</class>
+
+        <!-- Patient entities (migrated from HBM to JPA annotations) -->
+        <class>org.openelisglobal.patient.valueholder.Patient</class>
+        <class>org.openelisglobal.patient.valueholder.PatientContact</class>
 
         <!-- Label entity (migrated from HBM to JPA annotations) -->
         <class>org.openelisglobal.label.valueholder.Label</class>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd"
+    logicalFilePath="20261230T1020-OGC-1658-text-macro-package">
+
+  <changeSet id="20261230T1020-OGC-1658-text-macro-package" author="OGC">
+    <comment>OGC-1658: a phrase loaded from a reviewed package has a row here with the package's name and version; a phrase without one was written in this laboratory. There is no foreign key to text_macro because a new database runs this file before it creates that table.</comment>
+    <createTable schemaName="clinlims" tableName="text_macro_package">
+      <column name="macro_id" type="bigint">
+        <constraints primaryKey="true" nullable="false" primaryKeyName="pk_text_macro_package"/>
+      </column>
+      <column name="package_name" type="varchar(100)"/>
+      <column name="package_version" type="varchar(40)"/>
+    </createTable>
+  </changeSet>
+</databaseChangeLog>

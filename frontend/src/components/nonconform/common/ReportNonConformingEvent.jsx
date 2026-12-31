@@ -156,6 +156,14 @@ export const ReportNonConformingEvent = () => {
     });
   }, []);
 
+  useEffect(() => {
+    const key = new URLSearchParams(location.search).get("category");
+    const category = key && categories.find((cat) => cat.displayKey === key);
+    if (category) {
+      setnceForm((prev) => ({ ...prev, categoryId: category.id }));
+    }
+  }, [categories, location.search]);
+
   // Update types when category changes
   useEffect(() => {
     if (nceForm.categoryId) {
@@ -238,6 +246,10 @@ export const ReportNonConformingEvent = () => {
     const description = params.get("description");
     if (description) {
       setnceForm((prev) => ({ ...prev, description }));
+    }
+    const title = params.get("title");
+    if (title) {
+      setnceForm((prev) => ({ ...prev, title }));
     }
     if (labNumber) {
       searchFor("labNumber", labNumber);

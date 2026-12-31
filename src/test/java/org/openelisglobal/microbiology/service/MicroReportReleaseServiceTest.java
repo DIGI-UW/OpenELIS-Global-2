@@ -58,6 +58,8 @@ public class MicroReportReleaseServiceTest {
                 reportProjectionService, reportVersionService, amendmentService);
         var authorization = org.mockito.Mockito.mock(MicroCaseAuthorizationService.class);
         org.springframework.test.util.ReflectionTestUtils.setField(service, "authorization", authorization);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "electronicSignatures",
+                org.mockito.Mockito.mock(org.openelisglobal.esig.service.ElectronicSignatureService.class));
         org.mockito.Mockito.lenient().when(authorization.requireWrite(anyString(), anyString(), anyString()))
                 .thenReturn(new MicroCase());
     }

@@ -327,10 +327,7 @@ describe("AdminSideNav — Test Catalog Management entry", () => {
         expect(s.getAttribute("aria-disabled")).toBe("true");
         expect(s.getAttribute("aria-describedby")).toBe("panelSectionsHelp");
       });
-      expect(
-        container.querySelector('[data-cy^="section-"]'),
-        "the test sections must not be borrowed here",
-      ).toBeNull();
+      expect(container.querySelector('[data-cy^="section-"]')).toBeNull();
     });
 
     it("greys the sample type sections and names sample types, on their list", () => {
@@ -444,6 +441,16 @@ describe("AdminSideNav — Test Catalog Management entry", () => {
     const link = container.querySelector('[data-testid="text-macro-library"]');
     expect(link).toHaveAttribute("href", "/admin/MacroLibrary");
     expect(link).toHaveTextContent("Phrase library");
+  });
+
+  it("opens Report Management as a top-level entry (OGC-1111)", () => {
+    mockLocation = { pathname: "/MasterListsPage", search: "" };
+    const { container } = renderNav();
+
+    const link = container.querySelector('[data-cy="reportManagement"]');
+    expect(link).toHaveAttribute("href", "/MasterListsPage/reportManagement");
+    expect(link).toHaveTextContent("Report Management");
+    expect(link.closest(".cds--side-nav__menu")).toBeNull();
   });
 
   it("keeps the stuck analyzer events inside the admin route family", () => {

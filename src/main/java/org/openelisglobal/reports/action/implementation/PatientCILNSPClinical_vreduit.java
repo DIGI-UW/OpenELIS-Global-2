@@ -34,6 +34,7 @@ import org.openelisglobal.accreditation.service.AccreditationReportService;
 import org.openelisglobal.analysis.service.AnalysisServiceImpl;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.valueholder.History;
+import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.common.services.IReportTrackingService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.ReportTrackingService.ReportType;
@@ -49,6 +50,9 @@ import org.openelisglobal.image.valueholder.Image;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.localization.service.LocalizationService;
+import org.openelisglobal.microbiology.form.MicroPatientReportForm;
+import org.openelisglobal.microbiology.service.MicrobiologyCaseAccessService;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersionType;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl.NoteType;
 import org.openelisglobal.note.valueholder.Note;
@@ -99,6 +103,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
      */
     private static final class OrderWork {
         private final List<Analysis> analyses = new ArrayList<>();
+        private final Map<String, MicroPatientReportForm> microReports = new HashMap<>();
         private final Set<String> claimableTestIds = new HashSet<>();
         private LocalDate releaseDay;
         private boolean pending;
@@ -170,6 +175,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                     work.analyses.add(analysis);
                     var microReport = microbiologyReports().issuedForAnalysis(analysis.getId());
                     if (microReport != null) {
+                        work.microReports.put(analysis.getId(), microReport);
                         if (reportedMicroCases.add(microReport.caseId)) {
                             var data = buildMicrobiologyPatientData(microReport, hasParentResult);
                             describeAnalysis(data, analysis, work);
@@ -294,6 +300,10 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         describeSamples(order, work);
         describeRelease(order, work);
         describeCorrection(order, work);
+        numberByCultureReleases(order, work);
+        if (issueContext != null && order.getVersion() != null) {
+            issueContext.printedVersion = order.getVersion();
+        }
         return order;
     }
 
@@ -366,12 +376,30 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                     .matches(analysisService.getStatusId(analysis), AnalysisStatus.Finalized)) {
                 continue;
             }
+            MicroPatientReportForm.Version cultureRelease = cultureRelease(work.microReports.get(analysis.getId()), 0);
+            if (cultureRelease != null && MicroReportVersionType.PRELIMINARY.name().equals(cultureRelease.type())) {
+                cultureRelease = null;
+            }
+            if (cultureRelease != null) {
+                released = cultureRelease.at();
+            }
             if (lastRelease == null || released.after(lastRelease)) {
                 lastRelease = released;
             }
-            String validator = validatorName(analysis);
+            String validator = cultureRelease != null ? userName(cultureRelease.by()) : validatorName(analysis);
             if (validator != null) {
                 latestByValidator.merge(validator, released, (a, b) -> a.after(b) ? a : b);
+            }
+        }
+        for (MicroPatientReportForm report : work.microReports.values()) {
+            MicroPatientReportForm.Version release = cultureRelease(report, 0);
+            if (release != null && MicroReportVersionType.PRELIMINARY.name().equals(release.type())
+                    && SpringContext.getBean(MicrobiologyCaseAccessService.class).hasLabUnitRole(release.by(),
+                            report.labUnitId, Constants.ROLE_VALIDATION)) {
+                String releaser = userName(release.by());
+                if (releaser != null) {
+                    latestByValidator.merge(releaser, release.at(), (a, b) -> a.after(b) ? a : b);
+                }
             }
         }
         List<Map.Entry<String, Timestamp>> validators = new ArrayList<>(latestByValidator.entrySet());
@@ -382,6 +410,29 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         }
         order.setValidators(lines);
         order.setCompletedTime(work.pending ? null : reportTime(lastRelease));
+    }
+
+    // Corrections outside the case add no micro release: mixed orders count prints.
+    private void numberByCultureReleases(PatientReportOrder order, OrderWork work) {
+        if (work.microReports.size() != work.analyses.size()
+                || work.microReports.values().stream().map(report -> report.caseId).distinct().count() != 1) {
+            return;
+        }
+        MicroPatientReportForm report = work.microReports.values().iterator().next();
+        order.setVersion(
+                order.getVersion() == null ? report.reportVersion : Math.max(order.getVersion(), report.reportVersion));
+        MicroPatientReportForm.Version replaced = cultureRelease(report, 1);
+        if (order.isCorrected() && replaced != null) {
+            order.setReplacedIssueTime(reportTime(replaced.at()));
+        }
+    }
+
+    private MicroPatientReportForm.Version cultureRelease(MicroPatientReportForm report, int releasesBack) {
+        if (report == null) {
+            return null;
+        }
+        return microbiologyReports().versions(report.caseId).stream()
+                .filter(version -> version.number() == report.reportVersion - releasesBack).findFirst().orElse(null);
     }
 
     private String validatorName(Analysis analysis) {
@@ -418,6 +469,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
         private final String changeSummary;
         private final String replacedIssueTime;
         private final String issueTime;
+        private Integer printedVersion;
 
         public IssueContext(int version, boolean amended, String changeSummary, String replacedIssueTime) {
             this(version, amended, changeSummary, replacedIssueTime, null);
@@ -435,6 +487,10 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             this.changeSummary = changeSummary;
             this.replacedIssueTime = replacedIssueTime;
             this.issueTime = issueTime;
+        }
+
+        public int printedVersion() {
+            return printedVersion == null ? version : printedVersion;
         }
     }
 

@@ -48,6 +48,9 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @org.springframework.context.annotation.Lazy
     @Autowired
     private org.openelisglobal.resultrun.service.RunQcService runQcService;
+    @org.springframework.context.annotation.Lazy
+    @Autowired
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
     @Autowired
     private org.openelisglobal.qc.dao.SampleItemQcProfileDAO sampleItemQcProfileDAO;
     @Autowired
@@ -83,6 +86,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
         ResultSaveService.removeDeletedResultsInTransaction(deletableList, sysUserId);
 
+        for (Result resultUpdate : resultUpdateList) {
+            if (resultUpdate.getId() != null) {
+                resultService.update(resultUpdate);
+            } else {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "validating a result that doesn't exist yet. Creating result.");
+                String id = resultService.insert(resultUpdate);
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "Result with id: " + id + " created while validating");
+            }
+        }
+        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
+
         // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
         // batch (same sample) has failed QC samples without an acknowledgment row.
         enforceQcAcknowledgment(analysisUpdateList);
@@ -101,18 +117,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 analysisService.updateAgainst(analysis, storedQcState);
             } else {
                 analysisService.update(analysis);
-            }
-        }
-
-        for (Result resultUpdate : resultUpdateList) {
-            if (resultUpdate.getId() != null) {
-                resultService.update(resultUpdate);
-            } else {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "validating a result that doesn't exist yet. Creating result.");
-                String id = resultService.insert(resultUpdate);
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "Result with id: " + id + " created while validating");
             }
         }
 

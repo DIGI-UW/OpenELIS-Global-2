@@ -1,4 +1,4 @@
-import React, { useState, useContext } from "react";
+import React, { useState, useContext, useRef } from "react";
 import { Button, InlineNotification } from "@carbon/react";
 import { useIntl } from "react-intl";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
@@ -72,6 +72,11 @@ const ESignatureButton = ({
   const [isEsigEnabledState, setIsEsigEnabledState] = useState(null);
   const [isCheckingEsig, setIsCheckingEsig] = useState(false);
   const [esigCheckFailed, setEsigCheckFailed] = useState(false);
+  const buttonRef = useRef(null);
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setTimeout(() => buttonRef.current?.focus());
+  };
 
   // Default label based on meaning
   const getDefaultLabel = () => {
@@ -151,14 +156,14 @@ const ESignatureButton = ({
   };
 
   const handleModalClose = () => {
-    setIsModalOpen(false);
+    closeModal();
     if (onCancel) {
       onCancel();
     }
   };
 
   const handleSignatureSuccess = (signature) => {
-    setIsModalOpen(false);
+    closeModal();
     if (onSign) {
       onSign(signature);
     }
@@ -171,6 +176,7 @@ const ESignatureButton = ({
   return (
     <>
       <Button
+        ref={buttonRef}
         kind={kind}
         size={size}
         disabled={isButtonDisabled}

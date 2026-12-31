@@ -1141,7 +1141,8 @@ public class MicroAstServiceTest {
         when(runAntibioticDAO.getByRunId("run-1")).thenReturn(List.of(orderedAntibiotic("run-1", "abx-1", 1)));
 
         assertReviewConflict("AST_QC_FAILURE_UNRESOLVED");
-        MicroAstRun repeat = service.invalidateAndRepeat("run-1", "On-board control out of range", "card-43", "7");
+        MicroAstRun repeat = service.invalidateAndRepeat("run-1", "On-board control out of range", "card-43", null,
+                null, "7");
 
         assertEquals(MicroAstRunStatus.INVALIDATED.name(), run.getStatus());
         assertEquals("run-1", repeat.getSourceRunId());

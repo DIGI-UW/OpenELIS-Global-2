@@ -281,4 +281,14 @@ public class MicroIsolateIdentificationEvent extends BaseObject<String> {
     public void setPreviousMismatchAcknowledgedAt(java.sql.Timestamp value) {
         previousMismatchAcknowledgedAt = value;
     }
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "previous_identification_lab_id")
+    private String previousIdentificationLabId;
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "previous_identification_lab_number")
+    private String previousIdentificationLabNumber;
 }

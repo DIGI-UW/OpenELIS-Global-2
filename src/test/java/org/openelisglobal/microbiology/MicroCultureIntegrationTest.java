@@ -40,6 +40,8 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroCultureService service;
     @Autowired
+    private MicroPatientReportService reports;
+    @Autowired
     private MicroCaseActivityDAO activities;
     @Autowired
     private MicroCaseTimelineService timeline;
@@ -840,6 +842,90 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void thePatientReportPrintsEachCulturesLatestColonyCount() {
+        ensureVocabulary("Culture quantity", "Heavy");
+        var counted = create();
+        service.inoculate(microCase.getId(), request(), actor);
+        var uncounted = reload().get(1);
+        for (var quantity : new String[] { "Scant", "Heavy", null }) {
+            var read = new MicroCultureRequestForm();
+            read.readingId = code("Culture reading", 0);
+            read.quantityId = quantity == null ? null
+                    : dictionaries.getDictionaryEntryByNameAndCategoryName(quantity, "Culture quantity").getId();
+            read.note = String.valueOf(quantity);
+            service.act(microCase.getId(), counted.id, "reading", read, actor);
+        }
+        var hour = 0;
+        for (var note : List.of("Scant", "Heavy", "null"))
+            em.createQuery("update MicroCultureReading set recordedAt = :at where note = :note")
+                    .setParameter("at", Timestamp.from(received.toInstant().plusSeconds(3600L * ++hour)))
+                    .setParameter("note", note).executeUpdate();
+        var growth = new MicroCultureRequestForm();
+        growth.outcome = "GROWTH";
+        service.act(microCase.getId(), counted.id, "outcome", growth, actor);
+        var none = new MicroCultureRequestForm();
+        none.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), uncounted.id, "outcome", none, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+
+        assertTrue(lines.toString(), lines.stream().anyMatch(
+                line -> line.startsWith(counted.containerIdentifier + ":") && line.endsWith("; Colony count: Heavy")));
+        assertTrue(lines.toString(), lines.stream().anyMatch(
+                line -> line.startsWith(uncounted.containerIdentifier + ":") && !line.contains("Colony count")));
+    }
+
+    @Test
+    public void aColonyCountWhoseVocabularyEntryIsGoneDoesNotBreakThePatientReport() {
+        ensureVocabulary("Culture quantity", "Heavy");
+        var culture = create();
+        var read = new MicroCultureRequestForm();
+        read.readingId = code("Culture reading", 0);
+        read.quantityId = dictionaries.getDictionaryEntryByNameAndCategoryName("Heavy", "Culture quantity").getId();
+        read.note = "gone";
+        service.act(microCase.getId(), culture.id, "reading", read, actor);
+        em.createQuery("update MicroCultureReading set quantityId = '999999999' where note = 'gone'").executeUpdate();
+        var growth = new MicroCultureRequestForm();
+        growth.outcome = "GROWTH";
+        service.act(microCase.getId(), culture.id, "outcome", growth, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .filter(line -> line.startsWith(culture.containerIdentifier + ":")).toList();
+
+        assertEquals(1, lines.size());
+        assertFalse(lines.get(0), lines.get(0).contains("Colony count"));
+    }
+
+    @Test
+    public void aCultureReadScantThenSetToNoGrowthPrintsNoColonyCount() {
+        ensureVocabulary("Culture quantity", "Scant");
+        var culture = create();
+        var read = new MicroCultureRequestForm();
+        read.readingId = code("Culture reading", 0);
+        read.quantityId = dictionaries.getDictionaryEntryByNameAndCategoryName("Scant", "Culture quantity").getId();
+        service.act(microCase.getId(), culture.id, "reading", read, actor);
+        var none = new MicroCultureRequestForm();
+        none.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), culture.id, "outcome", none, actor);
+        em.flush();
+        em.clear();
+
+        var lines = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .filter(line -> line.startsWith(culture.containerIdentifier + ":")).toList();
+
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0), lines.get(0).contains("No growth"));
+        assertFalse(lines.get(0), lines.get(0).contains("Colony count"));
+    }
+
+    @Test
     public void extensionsAddTimeWithoutRestartingIncubulation() {
         var row = create();
         var r = new MicroCultureRequestForm();
@@ -1191,5 +1277,121 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         var options = service.getOptions(microCase.getId());
         assertEquals(catalog.getId(), options.gramStainTest.getId());
         assertEquals(List.of(specimen.getTypeOfSample().getId()), options.gramStainSampleTypeIds);
+    }
+
+    @Test
+    public void aCultureDoneAtAReferenceLaboratoryPrintsThatLaboratoryAndNoIncubationTime() {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var outcome = new MicroCultureRequestForm();
+        outcome.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), row.id, "outcome", outcome, actor);
+        em.flush();
+
+        assertEquals(lab.getId(), reload().get(0).performingLabId);
+        assertEquals("QM-2041", reload().get(0).referenceLabNumber);
+        assertEquals(lab.getOrganizationName(), reload().get(0).performingLabName);
+        var text = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+        assertTrue(text.contains("Performed at " + lab.getOrganizationName() + ", lab number QM-2041"));
+        assertTrue(text.stream().noneMatch(line -> line.contains("Incubation")));
+    }
+
+    @Test
+    public void aCultureDoneHerePrintsItsIncubationTimeAndNoLaboratory() {
+        var row = create();
+        var outcome = new MicroCultureRequestForm();
+        outcome.outcome = "NO_GROWTH";
+        service.act(microCase.getId(), row.id, "outcome", outcome, actor);
+        em.flush();
+
+        var text = MicroPatientReportRows.of(reports.preview(microCase.getId())).stream()
+                .map(MicroPatientReportRow::getText).filter(Objects::nonNull).toList();
+        assertTrue(text.stream().anyMatch(line -> line.contains("Incubation")));
+        assertTrue(text.stream().noneMatch(line -> line.startsWith("Performed at")));
+    }
+
+    @Test
+    public void changingWhereACultureWasPerformedRecordsTheLaboratoryBeforeAndAfter() throws Exception {
+        var first = laboratory("QMRL");
+        var second = laboratory("Reference");
+        var r = request();
+        r.performingLabId = first.getId();
+        r.referenceLabNumber = "QM-1";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var change = new MicroCultureRequestForm();
+        change.performingLabId = second.getId();
+        change.referenceLabNumber = "RF-2";
+        service.act(microCase.getId(), row.id, "performing-lab", change, actor);
+        em.flush();
+
+        assertEquals(second.getId(), reload().get(0).performingLabId);
+        assertEquals("RF-2", reload().get(0).referenceLabNumber);
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var recorded = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        for (var activity : activities.getByCaseId(microCase.getId()))
+            if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
+                recorded.add(json.readTree(activity.getStructuredData()));
+        assertEquals(List.of(json.readTree("""
+                {"cultureId":"%s","data":{"label":"%s",
+                "before":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"QM-1"},
+                "after":{"performingLabId":"%s","performingLabName":"%s","referenceLabNumber":"RF-2"}}}
+                """.formatted(row.id, row.containerIdentifier, first.getId(), first.getOrganizationName(),
+                second.getId(), second.getOrganizationName()))), recorded);
+    }
+
+    @Test
+    public void aCultureDoneAtAReferenceLaboratoryRecordsThatLaboratoryOnTheTimeline() throws Exception {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        service.inoculate(microCase.getId(), r, actor);
+        em.flush();
+
+        var inoculated = activities.getByCaseId(microCase.getId()).stream()
+                .filter(a -> "CULTURE_INOCULATED".equals(a.getActivityType())).findFirst().orElseThrow();
+        var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(inoculated.getStructuredData())
+                .path("data");
+        assertEquals(lab.getOrganizationName(), data.path("performingLabName").asText());
+        assertEquals("QM-2041", data.path("referenceLabNumber").asText());
+    }
+
+    @Test
+    public void savingTheSameLaboratoryAgainRecordsNoChange() {
+        var lab = laboratory("QMRL");
+        var r = request();
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-1";
+        var row = service.inoculate(microCase.getId(), r, actor).get(0);
+        var same = new MicroCultureRequestForm();
+        same.performingLabId = lab.getId();
+        same.referenceLabNumber = "QM-1";
+        service.act(microCase.getId(), row.id, "performing-lab", same, actor);
+        em.flush();
+
+        assertTrue(activities.getByCaseId(microCase.getId()).stream()
+                .noneMatch(a -> "PERFORMING_LAB_CHANGED".equals(a.getActivityType())));
+    }
+
+    @Test
+    public void aCaseCannotStoreAPurposeMissingFromTheConfiguredList() {
+        em.find(MicroCase.class, microCase.getId()).setCulturePurpose("NOT_CONFIGURED");
+        assertThrows(jakarta.persistence.PersistenceException.class, em::flush);
+    }
+
+    @Test
+    public void aReferenceLabNumberNeedsTheLaboratoryThatIssuedIt() {
+        var r = request();
+        r.referenceLabNumber = "QM-2041";
+
+        assertThrows(IllegalArgumentException.class, () -> service.inoculate(microCase.getId(), r, actor));
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
+        return fixtures.createReferralLab(name);
     }
 }

@@ -69,6 +69,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private MicroAstService ast;
     @Autowired
+    private MicroShippedIsolateFhirService shippedResults;
+    @Autowired
     private MicrobiologyReferenceAdminService referenceAdmin;
     @Autowired
     private MicroAstPanelAssignmentService panelAssignments;
@@ -76,6 +78,12 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     private MicroAstPanelAssignmentDAO assignmentRows;
     @Autowired
     private MicroAstReportChoiceService reportChoices;
+    @Autowired
+    private MicroPatientReportService patientReports;
+    @Autowired
+    private MicroAstWorkspaceService astWorkspace;
+    @Autowired
+    private MicroAstRunDAO runs;
     @Autowired
     private MicroOrganismDAO organisms;
     @Autowired
@@ -93,6 +101,18 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     @Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
     @Autowired
+    private org.openelisglobal.analyzer.service.AnalyzerService analyzers;
+    @Autowired
+    private org.openelisglobal.microbiology.dao.MicroReferringAstResultDAO referringResults;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroReferringResultService referring;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService discrepancies;
+    @Autowired
+    private MicroCaseTimelineService timeline;
+    @Autowired
+    private org.openelisglobal.requester.service.SampleRequesterService sampleRequesters;
+    @Autowired
     private org.openelisglobal.organization.service.OrganizationTypeService organizationTypes;
     @Autowired
     private org.openelisglobal.referral.service.ReferralReasonService reasons;
@@ -108,6 +128,10 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     private org.openelisglobal.systemuser.service.SystemUserService users;
     @Autowired
     private org.openelisglobal.role.service.RoleService roles;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
+    @Autowired
+    private org.openelisglobal.qaevent.service.NceCategoryService nceCategories;
     @PersistenceContext
     private EntityManager em;
     private MicroCase c;
@@ -143,8 +167,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         cases.insert(c);
         membership.addSample(c.getId(), source.getId(), writer);
         method = fixtures.createMethodId();
-        organismA = fixtures.createOrganism("M5 organism A " + UUID.randomUUID(), "M5", null).getId();
-        organismB = fixtures.createOrganism("M5 organism B " + UUID.randomUUID(), "M5", null).getId();
+        organismA = fixtures.createOrganism("M5 alpha " + UUID.randomUUID(), "M5", null).getId();
+        organismB = fixtures.createOrganism("M5 beta " + UUID.randomUUID(), "M5", null).getId();
         em.flush();
     }
 
@@ -224,10 +248,347 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertFalse(ids.contains(disabled.getId()));
     }
 
+    @Test
+    public void theWorkspaceNamesTheOrdersReferringLabAsTheReceivedIsolatesSender() {
+        var referringClinic = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (referringClinic == null) {
+            referringClinic = new org.openelisglobal.organization.valueholder.OrganizationType();
+            referringClinic.setName("referring clinic");
+            referringClinic.setSysUserId(writer);
+            organizationTypes.insert(referringClinic);
+        }
+        var tableIds = org.openelisglobal.common.services.TableIdService.getInstance();
+        String startupReferringClinic = tableIds.REFERRING_ORG_TYPE_ID;
+        tableIds.REFERRING_ORG_TYPE_ID = referringClinic.getId();
+        try {
+            var lab = new org.openelisglobal.organization.valueholder.Organization();
+            lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+            lab.setMlsSentinelLabFlag("N");
+            lab.setIsActive("Y");
+            organizations.insert(lab);
+            organizations.linkOrganizationAndType(lab, referringClinic.getId());
+            var requester = new org.openelisglobal.requester.valueholder.SampleRequester();
+            requester.setSampleId(Long.parseLong(source.getSample().getId()));
+            requester.setRequesterId(lab.getId());
+            requester.setRequesterTypeId(tableIds.ORGANIZATION_REQUESTER_TYPE_ID);
+            requester.setSysUserId(writer);
+            sampleRequesters.insert(requester);
+
+            assertEquals(lab.getId(), reload().referringOrganizationId);
+            assertEquals(lab.getOrganizationName(), caseWorkspace.get(c.getId(), writer).referringSite);
+        } finally {
+            tableIds.REFERRING_ORG_TYPE_ID = startupReferringClinic;
+        }
+    }
+
     private MicroIsolateWorkspaceForm reload() {
         em.flush();
         em.clear();
         return workspace.get(c.getId(), writer);
+    }
+
+    @Test
+    public void anIdentificationAndAstDoneAtAReferenceLaboratoryPrintThatLaboratoryOnTheReport() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var r = identification(id, ref.organism().getId());
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.LEGACY_UNSPECIFIED_MIC, List.of(), null, false, null, null, null, lab.getId(),
+                "QM-2041-D"), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+        reload();
+
+        var text = MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText).toList();
+        String performedAt = "Performed at " + lab.getOrganizationName() + ", lab number ";
+        assertEquals(1, text.stream().filter((performedAt + "QM-2041")::equals).count());
+        assertEquals(1, text.stream().filter((performedAt + "QM-2041-D")::equals).count());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(lab.getId()) && a.getStructuredData().contains("QM-2041-D")
+                        && a.getStructuredData().contains(named(lab))));
+    }
+
+    @Test
+    public void aRepeatAstDoneAtAReferenceLaboratoryPrintsThatLaboratoryOnTheReport() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        reportChoices.clear(id);
+
+        String repeatId = repeat(id, run.getId(), lab.getId(), "QM-2041-R");
+        ast.recordReading(repeatId, ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("8"), writer);
+        ast.reviewRun(repeatId, validator);
+        reload();
+
+        var repeat = runs.get(repeatId).orElseThrow();
+        assertEquals(lab.getId(), repeat.getPerformingLabId());
+        assertEquals("QM-2041-R", repeat.getReferenceLabNumber());
+        assertEquals(1, MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .filter(("Performed at " + lab.getOrganizationName() + ", lab number QM-2041-R")::equals).count());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType()) && a.getStructuredData().contains(repeatId)
+                        && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-R\"")
+                        && a.getStructuredData().contains(named(lab))));
+    }
+
+    @Test
+    public void aRepeatDoneHereAfterAReferredRunRecordsNoLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, lab.getId());
+
+        var repeat = runs.get(repeat(id, run.getId(), null, null)).orElseThrow();
+
+        assertNull(repeat.getPerformingLabId());
+        assertNull(repeat.getReferenceLabNumber());
+    }
+
+    @Test
+    public void aRunInvalidatedAndRepeatedAtAReferenceLaboratoryRecordsThatLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(
+                new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, null, null, null, null, null),
+                writer);
+        em.createQuery("update MicroAstRun set status = 'RESULTS_IN' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.clear();
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = id;
+        request.action = "invalidate";
+        request.runId = run.getId();
+        request.reason = "Purity plate mixed";
+        request.performingLabId = lab.getId();
+        request.referenceLabNumber = "QM-2041-I";
+
+        astWorkspace.act(c.getId(), request, writer, false);
+
+        var replacement = ast.getRunsForIsolate(id).stream().filter(r -> run.getId().equals(r.getSourceRunId()))
+                .findFirst().orElseThrow();
+        assertEquals(lab.getId(), replacement.getPerformingLabId());
+        assertEquals("QM-2041-I", replacement.getReferenceLabNumber());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_INVALIDATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(replacement.getId())
+                        && a.getStructuredData().contains("\"performingLabId\":\"" + lab.getId() + "\"")
+                        && a.getStructuredData().contains("\"referenceLabNumber\":\"QM-2041-I\"")
+                        && a.getStructuredData().contains(named(lab))));
+    }
+
+    @Test
+    public void anAnalyzerRunReplacedAtAReferenceLaboratoryDoesNotWaitForThisLaboratorysAnalyzer() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, analyzer(), "CARD-1", null, null, null),
+                writer);
+        em.createQuery("update MicroAstRun set status = 'RESULTS_IN' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.clear();
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = id;
+        request.action = "invalidate";
+        request.runId = run.getId();
+        request.reason = "Purity plate mixed";
+        request.performingLabId = lab.getId();
+
+        astWorkspace.act(c.getId(), request, writer, false);
+
+        var replacement = ast.getRunsForIsolate(id).stream().filter(r -> run.getId().equals(r.getSourceRunId()))
+                .findFirst().orElseThrow();
+        assertEquals("IN_PROGRESS", replacement.getStatus());
+        assertNull(replacement.getAnalyzerInstrumentId());
+        assertNull(replacement.getAnalyzerCardId());
+    }
+
+    @Test
+    public void aRunAtAReferenceLaboratoryCannotWaitForThisLaboratorysAnalyzer() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String instrument = analyzer();
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, instrument, "CARD-1", null,
+                        lab.getId(), "QM-1"), writer));
+
+        assertEquals("AST_REFERRED_RUN_ANALYZER", refused.getMessage());
+        assertTrue(ast.getRunsForIsolate(id).isEmpty());
+    }
+
+    @Test
+    public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
+        category.setName("Inoculum preparation");
+        category.setActive(true);
+        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
+        request.categoryId = String.valueOf(nceCategories.insert(category));
+        request.reportingUnitId = Integer.valueOf(c.getLabUnitId());
+        request.severity = "MAJOR";
+        request.description = "Inoculum density out of range";
+        request.disposition = "RETEST";
+        request.eventType = "NONCONFORMANCE";
+        request.sourceAstRunId = run.getId();
+        request.astTechnique = MicroAstTechnique.BROTH_MICRODILUTION.name();
+        request.performingLabId = lab.getId();
+        request.referenceLabNumber = "QM-2041-T";
+
+        var retest = runs.get(nonconformances.report(c.getId(), request, writer).createdAstRunId()).orElseThrow();
+
+        assertEquals(lab.getId(), retest.getPerformingLabId());
+        assertEquals("QM-2041-T", retest.getReferenceLabNumber());
+        assertTrue(activities.getByCaseId(c.getId()).stream()
+                .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
+                        && a.getStructuredData().contains(retest.getId())
+                        && a.getStructuredData().contains(named(lab))));
+    }
+
+    private MicroAstRun reviewedRunHere(String isolateId, MicrobiologyTestFixtures.ReferenceData ref, String labId) {
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(new MicroAstRunSetupCommand(isolateId, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, null, null, null, labId,
+                labId == null ? null : "QM-1"), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+        return run;
+    }
+
+    private String repeat(String isolateId, String runId, String labId, String labNumber) {
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = isolateId;
+        request.action = "repeat";
+        request.runId = runId;
+        request.reason = "Subculture grew";
+        request.technique = MicroAstTechnique.BROTH_MICRODILUTION.name();
+        request.performingLabId = labId;
+        request.referenceLabNumber = labNumber;
+        astWorkspace.act(c.getId(), request, writer, false);
+        return ast.getRunsForIsolate(isolateId).stream().filter(r -> runId.equals(r.getSourceRunId())).findFirst()
+                .orElseThrow().getId();
+    }
+
+    @Test
+    public void reidentifyingAtThisLaboratoryRecordsTheLaboratoryBeforeAndAfter() throws Exception {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        reload();
+
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var recorded = new ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+        for (var activity : activities.getByCaseId(c.getId()))
+            if ("PERFORMING_LAB_CHANGED".equals(activity.getActivityType()))
+                recorded.add(json.readTree(activity.getStructuredData()));
+        String lab1 = "{\"performingLabId\":\"" + lab.getId() + "\"," + named(lab)
+                + ",\"referenceLabNumber\":\"QM-2041\"}";
+        String here = "{\"performingLabId\":null,\"performingLabName\":null,\"referenceLabNumber\":null}";
+        String change = "{\"isolateId\":\"" + id + "\",\"label\":\"" + isolates.get(id).orElseThrow().getIsolateLabel()
+                + "\",\"before\":%s,\"after\":%s}";
+        assertEquals(Set.of(json.readTree(change.formatted(here, lab1)), json.readTree(change.formatted(lab1, here))),
+                new HashSet<>(recorded));
+        assertTrue(MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText)
+                .noneMatch(text -> text != null && text.startsWith("Performed at")));
+    }
+
+    @Test
+    public void identificationAndAstDefaultToTheLaboratoryThatPerformedTheCultureAndIdentification() {
+        var lab = laboratory("QMRL");
+        var culture = culture("GROWTH");
+        culture.setPerformingLabId(lab.getId());
+        culture.setReferenceLabNumber("QM-1");
+        em.flush();
+        String id = pick(culture);
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-1"), reload().isolates.getLast().performingLab());
+
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        reload();
+
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"), reload().isolates.getLast().performingLab());
+        assertEquals(lab.getOrganizationName(), reload().isolates.getLast().performingLabName());
+        assertEquals(new MicroPerformingLab(lab.getId(), "QM-2"),
+                astWorkspace.get(c.getId(), writer).isolates.getFirst().performingLab());
+    }
+
+    @Test
+    public void anIdentificationRefusesAnUnknownLaboratory() {
+        String id = pick();
+        var r = identification(id, organismA);
+        r.performingLabId = "999999999";
+        assertEquals("MICROBIOLOGY_PERFORMING_LAB",
+                assertThrows(IllegalArgumentException.class, () -> workspace.act(c.getId(), id, "identify", r, writer))
+                        .getMessage());
+    }
+
+    @Test
+    public void anIdentificationRefusesAnOrganizationThatIsNotAReferenceLaboratory() {
+        String id = pick();
+        var ward = new org.openelisglobal.organization.valueholder.Organization();
+        ward.setOrganizationName("Ward " + UUID.randomUUID());
+        ward.setIsActive("Y");
+        ward.setMlsSentinelLabFlag("N");
+        organizations.insert(ward);
+        var r = identification(id, organismA);
+        r.performingLabId = ward.getId();
+        assertEquals("MICROBIOLOGY_PERFORMING_LAB",
+                assertThrows(IllegalArgumentException.class, () -> workspace.act(c.getId(), id, "identify", r, writer))
+                        .getMessage());
+    }
+
+    private String analyzer() {
+        var analyzer = new org.openelisglobal.analyzer.valueholder.Analyzer();
+        analyzer.setName("AST analyzer " + java.util.UUID.randomUUID().toString().substring(0, 8));
+        analyzer.setActive(true);
+        analyzer.setSysUserId(fixtures.defaultUserId());
+        return analyzers.insert(analyzer);
+    }
+
+    private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
+        return fixtures.createReferralLab(name);
+    }
+
+    private static String named(org.openelisglobal.organization.valueholder.Organization lab) {
+        return "\"performingLabName\":\"" + lab.getOrganizationName() + "\"";
     }
 
     private MicroIsolateWorkspaceRequestForm identification(String id, String organism) {
@@ -291,6 +652,195 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
             assertThrows(IllegalArgumentException.class, () -> workspace.pick(c.getId(), r, writer));
         }
         assertTrue(reload().isolates.isEmpty());
+    }
+
+    @Test
+    public void aShippedIsolateCarriesItsIdentificationAndAstAsObservationsOnItsSpecimen() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String specimen = "Specimen/" + item.getFhirUuidAsString();
+
+        var observations = shippedResults.observations(item);
+
+        assertEquals(2, observations.size());
+        var organism = observations.get(0);
+        assertEquals("11475-1", organism.getCode().getCodingFirstRep().getCode());
+        assertEquals(ref.organism().getWhonetCode(), organism.getValueCodeableConcept().getCodingFirstRep().getCode());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, organism.getStatus());
+        assertEquals(specimen, organism.getSpecimen().getReference());
+        var reading = observations.get(1);
+        assertEquals(ref.antibiotic().getWhonetCode(), reading.getCode().getCodingFirstRep().getCode());
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals("S", reading.getInterpretationFirstRep().getCodingFirstRep().getCode());
+        assertEquals("MIC", reading.getMethod().getText());
+        assertEquals(ref.standard().getAuthority() + " " + ref.standard().getVersion(),
+                reading.getExtensionByUrl(shippedResults.standardExtension()).getValue().primitiveValue());
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.PRELIMINARY, reading.getStatus());
+        assertEquals(specimen, reading.getSpecimen().getReference());
+        assertFalse(organism.hasSubject());
+    }
+
+    @Test
+    public void aShippedIsolateNamesTheReferenceLaboratoriesThatIdentifiedAndTestedIt() {
+        var ref = fixtures.createReferenceData(method);
+        var identifiedAt = laboratory("QMRL");
+        var testedAt = laboratory("QMAST");
+        String id = shippedIsolate(ref, identifiedAt.getId(), testedAt.getId());
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(identifiedAt.getOrganizationName(), observations.get(0).getPerformer().get(0).getDisplay());
+        assertEquals(2, observations.get(0).getPerformer().size());
+        assertEquals(testedAt.getOrganizationName(), observations.get(1).getPerformer().get(0).getDisplay());
+        assertEquals(2, observations.get(1).getPerformer().size());
+    }
+
+    @Test
+    public void aShippedIsolateNamesThePatientAndWhenEachResultWasObtained() {
+        var patient = fixtures.createPatient("M5PAT");
+        var human = new org.openelisglobal.samplehuman.valueholder.SampleHuman();
+        human.setSampleId(source.getSample().getId());
+        human.setPatientId(patient.getId());
+        human.setSysUserId(writer);
+        em.persist(human);
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var isolate = isolates.get(id).orElseThrow();
+        var reading = reportChoices.reportedOrLatest(id).values().iterator().next();
+
+        var observations = shippedResults.observations(sampleItems.get(isolate.getSampleItemId()));
+
+        for (var observation : observations)
+            assertEquals("Patient/" + patient.getFhirUuidAsString(), observation.getSubject().getReference());
+        assertEquals(isolate.getIdentifiedAt().getTime(),
+                observations.get(0).getEffectiveDateTimeType().getValue().getTime());
+        assertEquals(reading.getCreatedAt().getTime(),
+                observations.get(1).getEffectiveDateTimeType().getValue().getTime());
+    }
+
+    @Test
+    public void aShippedIsolateSendsTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
+        ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var reading = shippedResults.observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()))
+                .get(1);
+
+        assertEquals(0, new BigDecimal("4").compareTo(reading.getValueQuantity().getValue()));
+        assertEquals(org.hl7.fhir.r4.model.Observation.ObservationStatus.FINAL, reading.getStatus());
+    }
+
+    @Test
+    public void aShippedIsolateSendsNoAstWhileItsRunsAwaitARepeatAfterReidentification() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    @Test
+    public void aShippedIsolateDoesNotSendAnAgentTheNewestReviewedAttemptDidNotTest() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        reportChoices.clear(id);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
+        ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    @Test
+    public void aCorrectedReadingIsSentUnderTheSameObservationIdSoItReplacesTheFirst() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var item = sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId());
+        String first = shippedResults.observations(item).get(1).getIdElement().getIdPart();
+        ast.recordReading(ast.getRunsForIsolate(id).getFirst().getId(), ref.antibiotic().getId(), MicroAstMethod.MIC,
+                new BigDecimal("64"), writer);
+        em.flush();
+        em.clear();
+
+        var corrected = shippedResults.observations(item).get(1);
+
+        assertEquals(0, new BigDecimal("64").compareTo(corrected.getValueQuantity().getValue()));
+        assertEquals(first, corrected.getIdElement().getIdPart());
+    }
+
+    @Test
+    public void aShippedIsolateLeavesOutAnAgentWhoseReportChoiceNoLongerHolds() {
+        var ref = fixtures.createReferenceData(method);
+        String id = shippedIsolate(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        assertEquals(1, selectedReadingIds(id).size());
+        em.createQuery("update MicroAstRun set status = 'INVALIDATED' where id = :id").setParameter("id", run.getId())
+                .executeUpdate();
+        em.flush();
+        em.clear();
+
+        var observations = shippedResults
+                .observations(sampleItems.get(isolates.get(id).orElseThrow().getSampleItemId()));
+
+        assertEquals(List.of("11475-1"),
+                observations.stream().map(o -> o.getCode().getCodingFirstRep().getCode()).toList());
+    }
+
+    private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref) {
+        return shippedIsolate(ref, null, null);
+    }
+
+    private String shippedIsolate(MicrobiologyTestFixtures.ReferenceData ref, String identificationLabId,
+            String astLabId) {
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String id = pick();
+        var r = new MicroIsolateWorkspaceRequestForm();
+        r.sampleTypeId = isolateType.getId();
+        r.purpose = "LABEL";
+        workspace.act(c.getId(), id, "sample-item", r, writer);
+        var identification = identification(id, ref.organism().getId());
+        identification.performingLabId = identificationLabId;
+        workspace.act(c.getId(), id, "identify", identification, writer);
+        var run = ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                MicroAstTechnique.LEGACY_UNSPECIFIED_MIC, List.of(), null, false, null, null, null, astLabId, null),
+                writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        em.flush();
+        em.clear();
+        return id;
+    }
+
+    @Test
+    public void aShippedSampleThatIsNotAnIsolateCarriesNoResults() {
+        assertTrue(shippedResults.observations(sampleItems.get(source.getId())).isEmpty());
     }
 
     @Test
@@ -482,6 +1032,8 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(organismA, i.reportedOrganismId());
         assertEquals(organismB, i.organismId());
         assertTrue(i.mismatch());
+        assertTrue(i.reportedOrganismName().startsWith("M5 alpha"));
+        assertEquals("SPECIES", i.organismDiscrepancy());
         assertTrue(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         var ack = identification(i.id(), organismB);
         ack.reason = "Sender result reviewed";
@@ -489,9 +1041,60 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertThrows(AccessDeniedException.class, () -> workspace.act(c.getId(), id, "acknowledge", ack, writer));
         workspace.act(c.getId(), id, "acknowledge", ack, validator);
         assertEquals(validator, reload().isolates.getFirst().mismatchAcknowledgedBy());
+        var acknowledger = users.getUserById(validator);
+        assertEquals(acknowledger.getFirstName() + " " + acknowledger.getLastName(),
+                reload().isolates.getFirst().mismatchAcknowledgedByDisplay());
         assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
         workspace.act(c.getId(), id, "reidentify", identification(id, organismB), validator);
         assertNull(reload().isolates.getFirst().mismatchAcknowledgedAt());
+    }
+
+    @Test
+    public void aSenderWhoAbbreviatesTheGenusReportedTheSameOrganism() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
+        String strain = UUID.randomUUID().toString();
+        var origin = senderDetails();
+        origin.reportedOrganismId = null;
+        origin.reportedOrganismText = "E.coli " + strain;
+        workspace.act(c.getId(), picked, "received-origin", origin, writer);
+        reload();
+        workspace.act(c.getId(), picked, "identify", identification(picked, organismB), writer);
+        assertTrue(reload().isolates.getFirst().mismatch());
+
+        String ecoli = fixtures.createOrganism("Escherichia coli " + strain, "Enterobacterales", null).getId();
+        workspace.act(c.getId(), picked, "reidentify", identification(picked, ecoli), validator);
+
+        assertFalse(reload().isolates.getFirst().mismatch());
+    }
+
+    @Test
+    public void aSenderWhoReportedAnotherSerovarIsAMismatchUntilAValidatorAcknowledgesIt() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String picked = pick();
+        String strain = UUID.randomUUID().toString();
+        var origin = senderDetails();
+        origin.reportedOrganismId = null;
+        origin.reportedOrganismText = "Salmonella enterica serovar Paratyphi A " + strain;
+        workspace.act(c.getId(), picked, "received-origin", origin, writer);
+        reload();
+        String typhi = fixtures.createOrganism("Salmonella enterica serovar Typhi " + strain, "Enterobacterales", null)
+                .getId();
+
+        workspace.act(c.getId(), picked, "identify", identification(picked, typhi), writer);
+
+        assertTrue(reload().isolates.getFirst().mismatch());
+        assertTrue(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
+        var ack = identification(picked, typhi);
+        ack.reason = "Sender result reviewed";
+        workspace.act(c.getId(), picked, "acknowledge", ack, validator);
+        assertFalse(readiness.getReadiness(c.getId()).blockers.contains("REPORTED_IDENTIFICATION_MISMATCH"));
     }
 
     @Test
@@ -569,6 +1172,88 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(organismB, isolate.organismId());
     }
 
+    @Test
+    public void theReferringLabsAstIsEnteredOnTheIsolateCarryingTheSenderDetails() {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        var plate = culture("GROWTH");
+        String carrier = pick(plate);
+        String contaminant = pick(plate);
+        var ampicillin = fixtures.createReferenceData(method).antibiotic();
+        var gentamicin = fixtures.createReferenceData(method).antibiotic();
+        var ast = new MicroIsolateWorkspaceRequestForm();
+        ast.referringAst = java.util.List.of(
+                new MicroIsolateWorkspaceRequestForm.ReferringAst(ampicillin.getId(), "DISK", new BigDecimal("14"),
+                        "RESISTANT", "CLSI 2024"),
+                new MicroIsolateWorkspaceRequestForm.ReferringAst(gentamicin.getId(), null, null, "SUSCEPTIBLE", null));
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", ast, writer)).getMessage());
+        var sender = senderDetails();
+        sender.reportedIdentificationMethod = "API 20E";
+        sender.reportedPerformer = "J. Kila, provincial laboratory";
+        workspace.act(c.getId(), carrier, "received-origin", sender, writer);
+        reload();
+        assertEquals("MICROBIOLOGY_ISOLATE_SENDER_REQUIRED", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), contaminant, "referring-ast", ast, writer)).getMessage());
+        var unreadable = new MicroIsolateWorkspaceRequestForm();
+        unreadable.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(
+                ampicillin.getId(), "DISK", new BigDecimal("14"), "NO_BREAKPOINT", null));
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", unreadable, writer)).getMessage());
+        var uninterpreted = new MicroIsolateWorkspaceRequestForm();
+        uninterpreted.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(
+                ampicillin.getId(), "DISK", new BigDecimal("14"), null, null));
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", uninterpreted, writer)).getMessage());
+
+        workspace.act(c.getId(), carrier, "referring-ast", ast, writer);
+        reload();
+        var corrected = new MicroIsolateWorkspaceRequestForm();
+        corrected.referringAst = java.util.List.of(new MicroIsolateWorkspaceRequestForm.ReferringAst(ampicillin.getId(),
+                "DISK", new BigDecimal("16"), "INTERMEDIATE", "CLSI 2024"));
+        workspace.act(c.getId(), carrier, "referring-ast", corrected, writer);
+        var empty = new MicroIsolateWorkspaceRequestForm();
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", empty, writer)).getMessage());
+        empty.referringAst = java.util.List.of();
+        assertEquals("MICROBIOLOGY_ISOLATE_REFERRING_AST", assertThrows(IllegalArgumentException.class,
+                () -> workspace.act(c.getId(), carrier, "referring-ast", empty, writer)).getMessage());
+
+        var referring = reload().referringResults.get(carrier);
+        assertEquals("API 20E", referring.identificationMethod());
+        assertEquals("J. Kila, provincial laboratory", referring.performer());
+        assertEquals(java.util.List
+                .of(new org.openelisglobal.microbiology.form.MicroReferringResultForm.Agent(ampicillin.getId(),
+                        ampicillin.getDisplayName(), "DISK", new BigDecimal("16.0000"), "INTERMEDIATE", "CLSI 2024")),
+                referring.agents());
+        assertNull(reload().referringResults.get(contaminant));
+    }
+
+    @Test
+    public void theReferringLabsAstIsSavedThroughTheIsolateEndpoint() throws Exception {
+        source = sampleItems.get(source.getId());
+        source.setTypeOfSample(isolateType);
+        sampleItems.update(source);
+        receivedService.receive(c.getId(), source, writer);
+        String carrier = pick(culture("GROWTH"));
+        workspace.act(c.getId(), carrier, "received-origin", senderDetails(), writer);
+        var ampicillin = fixtures.createReferenceData(method).antibiotic();
+        var session = new org.openelisglobal.login.valueholder.UserSessionData();
+        session.setSytemUserId(Integer.parseInt(writer));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/rest/microbiology/cases/{caseId}/isolates/{isolateId}/referring-ast", c.getId(), carrier)
+                .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, session)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"referringAst\":[{\"antibioticId\":\"" + ampicillin.getId()
+                        + "\",\"method\":\"DISK\",\"rawValue\":14,\"interpretation\":\"RESISTANT\"}]}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+
+        assertEquals("RESISTANT", reload().referringResults.get(carrier).agents().getFirst().interpretation());
+    }
+
     private MicroIsolateWorkspaceRequestForm senderDetails() {
         var facility = new org.openelisglobal.organization.valueholder.Organization();
         facility.setOrganizationName("M5 sender " + UUID.randomUUID());
@@ -639,6 +1324,30 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         assertEquals(5, i.history().size());
         assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getStage());
         assertEquals(organismB, i.history().get(1).organismId());
+    }
+
+    @Test
+    public void cancellingAnAmendmentRestoresTheLaboratoryThatPerformedTheIdentification() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var r = identification(id, organismA);
+        r.performingLabId = lab.getId();
+        r.referenceLabNumber = "QM-2041";
+        workspace.act(c.getId(), id, "identify", r, writer);
+        reload();
+        release();
+        amendments.openAmendment(c.getId(), "Identified here", validator);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+        reload();
+        assertNull(isolates.get(id).orElseThrow().getIdentificationLabId());
+
+        amendments.cancelAmendment(c.getId(), "Cancelled correction", validator);
+        em.flush();
+        em.clear();
+
+        var restored = isolates.get(id).orElseThrow();
+        assertEquals(lab.getId(), restored.getIdentificationLabId());
+        assertEquals("QM-2041", restored.getIdentificationLabNumber());
     }
 
     @Test
@@ -1337,6 +2046,180 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         choice.setSortOrder(1);
         choice.setSysUserId(writer);
         return dictionaries.insert(choice);
+    }
+
+    @Test
+    public void theReferringLabsIdentificationAndAstAreReadBackApartFromTheLaboratorysOwn() {
+        existingReceivedCulture();
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+        lab.setMlsSentinelLabFlag("N");
+        lab.setIsActive("Y");
+        organizations.insert(lab);
+        var reference = fixtures.createReferenceData(method);
+        var isolate = isolates.getAllMatching("caseId", c.getId()).getFirst();
+        isolate.setReceivedFromOrganizationId(lab.getId());
+        isolate.setOriginalSpecimenTypeId(source.getTypeOfSampleId());
+        isolate.setReportedOrganismId(organismA);
+        isolate.setReportedIdentificationMethod("API 20E");
+        isolate.setReportedPerformer("J. Kila, provincial laboratory");
+        isolates.update(isolate);
+        var zone = new org.openelisglobal.microbiology.valueholder.MicroReferringAstResult();
+        zone.setIsolateId(isolate.getId());
+        zone.setAntibioticId(reference.antibiotic().getId());
+        zone.setMethod("DISK");
+        zone.setRawValue(new BigDecimal("14"));
+        zone.setInterpretation("RESISTANT");
+        zone.setStandard("CLSI 2024");
+        zone.setEnteredBy(writer);
+        zone.setEnteredAt(Timestamp.from(Instant.now()));
+        zone.setSysUserId(writer);
+        referringResults.insert(zone);
+        em.flush();
+        em.clear();
+
+        var read = referring.get(isolate.getId());
+
+        assertEquals(lab.getId(), read.sendingOrganizationId());
+        assertEquals(lab.getOrganizationName(), read.sendingOrganizationName());
+        assertEquals(organismA, read.reportedOrganismId());
+        assertEquals("API 20E", read.identificationMethod());
+        assertEquals("J. Kila, provincial laboratory", read.performer());
+        assertEquals(java.util.List.of(new org.openelisglobal.microbiology.form.MicroReferringResultForm.Agent(
+                reference.antibiotic().getId(), reference.antibiotic().getDisplayName(), "DISK",
+                new BigDecimal("14.0000"), "RESISTANT", "CLSI 2024")), read.agents());
+        assertNull(isolates.get(isolate.getId()).orElseThrow().getOrganismId());
+    }
+
+    @Test
+    public void aReferredIsolateShowsEachAgentBesideTheReferringLabsResultAndGradesTheDisagreement() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        assertNull(reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst().grade());
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
+
+        var isolate = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow();
+
+        assertEquals(
+                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Comparison(
+                        ref.antibiotic().getDisplayName(), "DISK", "RESISTANT", "MIC", "SUSCEPTIBLE", "MAJOR")),
+                isolate.referralAgents());
+    }
+
+    @Test
+    public void theComparisonGradesTheReadingTheReportUsesNotANewerRepeatStillInProgress() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
+        ast.recordReading(repeat.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("64"), writer);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertEquals("SUSCEPTIBLE", agent.cphl());
+        assertEquals("MAJOR", agent.grade());
+    }
+
+    @Test
+    public void anAgentTheNewestReviewedAttemptDidNotTestIsNotGraded() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        var run = ast.getRunsForIsolate(id).getFirst();
+        ast.reviewRun(run.getId(), validator);
+        reportChoices.clear(id);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture grew",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ref.antibiotic().getId()), null, null,
+                writer);
+        ast.markNotTested(repeat.getId(), ref.antibiotic().getId(), "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertNull(agent.cphl());
+        assertNull(agent.grade());
+    }
+
+    @Test
+    public void aRunAwaitingRepeatAfterReidentificationIsNotGraded() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        workspace.act(c.getId(), id, "reidentify", identification(id, organismA), validator);
+
+        var agent = reload().isolates.stream().filter(i -> i.id().equals(id)).findFirst().orElseThrow().referralAgents()
+                .getFirst();
+
+        assertNull(agent.cphl());
+        assertNull(agent.grade());
+    }
+
+    @Test
+    public void aReferralDiscrepancyIsListedInTheCaseHistory() {
+        var ref = fixtures.createReferenceData(method);
+        String id = referredWithMajorDiscrepancy(ref);
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
+
+        var flags = timeline.getTimeline(c.getId()).stream().filter(a -> "REFERRAL_DISCREPANCY".equals(a.activityType))
+                .toList();
+
+        assertEquals(1, flags.size());
+        assertEquals(id, flags.getFirst().targetId);
+        assertTrue(flags.getFirst().structuredData.contains("\"grade\":\"MAJOR\""));
+    }
+
+    @Test
+    public void referralDiscrepanciesAreCountedPerReferringLabOverAPeriod() {
+        var lab = new org.openelisglobal.organization.valueholder.Organization();
+        lab.setOrganizationName("Referring lab " + UUID.randomUUID());
+        lab.setMlsSentinelLabFlag("N");
+        lab.setIsActive("Y");
+        organizations.insert(lab);
+        String id = referredWithMajorDiscrepancy(fixtures.createReferenceData(method));
+        ast.reviewRun(ast.getRunsForIsolate(id).getFirst().getId(), validator);
+        var isolate = isolates.get(id).orElseThrow();
+        isolate.setReceivedFromOrganizationId(lab.getId());
+        isolates.update(isolate);
+        var received = java.time.LocalDate.now().minusDays(10);
+        em.createQuery("update Sample s set s.receivedTimestamp = :received where s.id = :id")
+                .setParameter("received", Timestamp.valueOf(received.atTime(9, 0)))
+                .setParameter("id", source.getSample().getId()).executeUpdate();
+        em.flush();
+        em.clear();
+
+        assertEquals(
+                List.of(new org.openelisglobal.microbiology.service.MicroReferralDiscrepancyService.Count(lab.getId(),
+                        lab.getOrganizationName(), "MAJOR", 1)),
+                discrepancies.counts(received, received).stream().filter(n -> lab.getId().equals(n.referringLabId()))
+                        .toList());
+        assertTrue(discrepancies.counts(received.plusDays(1), java.time.LocalDate.now()).stream()
+                .noneMatch(n -> lab.getId().equals(n.referringLabId())));
+    }
+
+    private String referredWithMajorDiscrepancy(MicrobiologyTestFixtures.ReferenceData ref) {
+        String id = pick();
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = ast.startRun(id, ref.panel().getId(), ref.standard().getId(), writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        var zone = new org.openelisglobal.microbiology.valueholder.MicroReferringAstResult();
+        zone.setIsolateId(id);
+        zone.setAntibioticId(ref.antibiotic().getId());
+        zone.setMethod("DISK");
+        zone.setRawValue(new BigDecimal("14"));
+        zone.setInterpretation("RESISTANT");
+        zone.setEnteredBy(writer);
+        zone.setEnteredAt(Timestamp.from(Instant.now()));
+        zone.setSysUserId(writer);
+        referringResults.insert(zone);
+        em.flush();
+        em.clear();
+        return id;
     }
 
     private MicroCaseInoculation existingReceivedCulture() {

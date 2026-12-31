@@ -126,6 +126,11 @@ vi.mock("../../../utils/Utils", () => ({
     postSpy(url, body);
     if (typeof callback === "function") callback(200);
   }),
+  postToOpenElisServerFullResponse: vi.fn((url, body, callback) => {
+    postSpy(url, body);
+    if (typeof callback === "function") callback({ status: 200 });
+  }),
+  resolveApiErrorMessage: vi.fn(() => ""),
 }));
 
 vi.mock("../../../layout/Layout", () => ({

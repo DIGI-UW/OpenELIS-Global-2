@@ -167,12 +167,53 @@ it("turns Place off and says why when the network drops with the dialog open", a
     expect(place).toBeDisabled();
     expect(
       within(dialog).getByText(
-        "Working offline; refresh when network returns.",
+        "You are offline. Changes can't be saved until the connection returns.",
       ),
     ).toBeVisible();
   } finally {
     onLine.mockRestore();
   }
+});
+it("says the incoming results could not be loaded instead of a placing failure", async () => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIncomingWorkspace
+        detail={{ id: "case", canWrite: true, samples: [] }}
+        service={{
+          getIncoming: vi.fn().mockRejectedValue(new Error("offline")),
+        }}
+      />
+    </IntlProvider>,
+  );
+  expect(
+    await screen.findByText(messages["microbiology.incoming.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.incoming.error"]),
+  ).toBeNull();
+});
+it("says a failed destination search could not be loaded, not that placing failed", async () => {
+  const { service } = show();
+  service.searchCases = vi.fn().mockRejectedValue(new Error("offline"));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.incoming.review"],
+    }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(
+    within(dialog).getByLabelText(
+      messages["microbiology.incoming.findDestination"],
+    ),
+    { target: { value: "MB-1" } },
+  );
+
+  expect(
+    await within(dialog).findByText(messages["microbiology.case.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByText(messages["microbiology.incoming.error"]),
+  ).toBeNull();
 });
 const placeError = messages["microbiology.incoming.error"];
 const review = async () => {
