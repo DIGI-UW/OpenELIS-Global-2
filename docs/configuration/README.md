@@ -122,6 +122,18 @@ test, a sample type that the test does not take, an unknown or inactive
 atmosphere, or an invalid culture default fails the file, and the error names
 the line.
 
+### Phrase library packages
+
+`configuration/text-macro-packages/*.csv` loads a reviewed phrase package into
+the phrase library. Columns: `package`, `version`, `code`, `expansion_text`,
+`category`, `contexts` (context names separated by `|`) and an optional
+`active`. A phrase the laboratory does not have is added as packaged, with the
+package's name and version. A packaged phrase is refreshed to the package's text
+and contexts; its active state stays as the laboratory set it. A local phrase
+with the same code and category is kept, and the row is reported as skipped with
+the reason. Nothing is deleted. Editing a packaged phrase makes it local, so a
+later package does not change it. Core ships no package.
+
 ## How Configuration Loading Works
 
 Configuration files are loaded automatically during application startup:
@@ -183,10 +195,17 @@ and `domain`; a track must be an active entry in the `Reporting track` category.
 A blank track leaves the Program's track, and `showOnMicroCase` takes `true`,
 `false` or blank (left as it is). A code that matches no Program creates one
 when the row gives a `programName`, in its `domain` (`CLINICAL`, `ENVIRONMENTAL`
-or `VECTOR`, default `CLINICAL`); without a name the code is left alone. An
-existing Program keeps its name and domain. Imports follow the normal
-configuration checksum and reload behavior. Program administrators can also
-select the track in Program management.
+or `VECTOR`, default `CLINICAL`); without a name the code is left alone, and a
+`programName` without a `programCode` stops the import. An existing Program
+keeps its name and domain. Imports follow the normal configuration checksum and
+reload behavior. Program administrators can also select the track in Program
+management.
+
+`configuration/microbiology-culture-purposes/*.csv` adds, renames and
+deactivates culture purposes, with the columns
+`code,displayName,displayKey,surveillanceUse,environmental,isActive,sortOrder`
+(`displayKey` optional); `surveillanceUse` is one of `INCLUDE`,
+`INCLUDE_TAGGED`, `SCREENING`, `SURVEY` or `EXCLUDE`.
 
 These catalogs are configuration, not Liquibase seed data. The M8 migration only
 changes storage and converts existing legacy case data.

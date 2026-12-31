@@ -189,6 +189,16 @@ describe("QcTargetsSection", () => {
       duplicateWhenFails: "HOLD",
       blankCeiling: "",
       rpdLimit: "",
+      placement: {
+        blanksAtStart: 0,
+        blankEvery: null,
+        controlsAtStart: [],
+        controlsAtEnd: [],
+        controlEvery: null,
+        controlEveryLevel: null,
+        duplicateEvery: null,
+        duplicatePick: "EVERY_NTH",
+      },
     });
     expect(savedPayload().targets).toHaveLength(1);
   });
@@ -239,6 +249,94 @@ describe("QcTargetsSection", () => {
       blankCeiling: "0.5",
       rpdLimit: "15",
     });
+  });
+
+  it("loads the placement rules and saves them with the policy (OGC-1200 FR-I1)", async () => {
+    load({
+      ...EMPTY,
+      policy: {
+        controlRequired: true,
+        controlWhenMissing: "WARN",
+        placement: {
+          blanksAtStart: 1,
+          blankEvery: null,
+          controlsAtStart: ["LOW", "NORMAL"],
+          controlsAtEnd: ["NORMAL"],
+          controlEvery: null,
+          controlEveryLevel: null,
+          duplicateEvery: 10,
+          duplicatePick: "EVERY_NTH",
+        },
+      },
+    });
+    renderSection();
+    expect(await screen.findByTestId("qc-placement-blanks-start")).toHaveValue(
+      1,
+    );
+    expect(screen.getByTestId("qc-placement-preview")).toHaveTextContent(
+      "48 positions",
+    );
+    fireEvent.change(screen.getByTestId("qc-placement-blank-every"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(screen.getByTestId("qc-targets-save"));
+
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1),
+    );
+    expect(savedPayload().policy.placement).toEqual({
+      blanksAtStart: 1,
+      blankEvery: 20,
+      controlsAtStart: ["LOW", "NORMAL"],
+      controlsAtEnd: ["NORMAL"],
+      controlEvery: null,
+      controlEveryLevel: null,
+      duplicateEvery: 10,
+      duplicatePick: "EVERY_NTH",
+    });
+  });
+
+  it("sends empty placement rules for a test that has none", async () => {
+    renderSection();
+    fireEvent.click(await screen.findByTestId("qc-targets-save"));
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1),
+    );
+    expect(savedPayload().policy.placement).toMatchObject({
+      blanksAtStart: 0,
+      controlsAtStart: [],
+      controlsAtEnd: [],
+      duplicatePick: "EVERY_NTH",
+    });
+  });
+
+  it("refuses to save a repeating control without a level, and says why", async () => {
+    renderSection();
+    fireEvent.change(await screen.findByTestId("qc-placement-control-every"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(screen.getByTestId("qc-targets-save"));
+    expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
+    expect(notifications.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+        message: messages["error.testCatalog.qc.placement.repeatingControl"],
+      }),
+    );
+  });
+
+  it("refuses more than 20 blanks at the start", async () => {
+    renderSection();
+    fireEvent.change(await screen.findByTestId("qc-placement-blanks-start"), {
+      target: { value: "21" },
+    });
+    fireEvent.click(screen.getByTestId("qc-targets-save"));
+    expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
+    expect(notifications.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: messages["error.testCatalog.qc.placement.blanksAtStart"],
+      }),
+    );
   });
 
   it("shows a stored Hold policy as it is", async () => {

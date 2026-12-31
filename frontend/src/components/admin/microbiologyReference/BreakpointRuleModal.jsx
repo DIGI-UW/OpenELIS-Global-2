@@ -12,6 +12,7 @@ import {
 } from "@carbon/react";
 import { useIntl } from "react-intl";
 import OrganismPicker from "../../microbiology/OrganismPicker";
+import { AST_TECHNIQUES } from "../../microbiology/astTechniques";
 
 const EMPTY_RULE = {
   organismId: "",
@@ -165,7 +166,14 @@ const BreakpointRuleForm = ({
               id: "microbiology.admin.field.method",
             })}
             value={draft.method}
-            onChange={(event) => update("method", event.target.value)}
+            onChange={(event) => {
+              const method = event.target.value;
+              setDraft((current) => ({
+                ...current,
+                method,
+                breakpointType: AST_TECHNIQUES[method] ?? method,
+              }));
+            }}
           >
             <SelectItem
               value="MIC"
@@ -177,6 +185,15 @@ const BreakpointRuleForm = ({
                 id: "microbiology.admin.breakpoints.method.zone",
               })}
             />
+            {Object.keys(AST_TECHNIQUES).map((technique) => (
+              <SelectItem
+                key={technique}
+                value={technique}
+                text={intl.formatMessage({
+                  id: `microbiology.m6.technique.${technique}`,
+                })}
+              />
+            ))}
           </Select>
           <Select
             id="microbiology-breakpoint-rule-type"

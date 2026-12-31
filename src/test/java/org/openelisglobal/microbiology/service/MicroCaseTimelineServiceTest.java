@@ -41,6 +41,8 @@ public class MicroCaseTimelineServiceTest {
 
     @Mock
     private MicrobiologyCaseAccessService access;
+    @Mock
+    private org.openelisglobal.microbiology.dao.MicroIsolateDAO isolates;
     private MicroCaseTimelineService service;
 
     @Before
@@ -48,6 +50,7 @@ public class MicroCaseTimelineServiceTest {
         service = new MicroCaseTimelineServiceImpl(caseDAO, activityDAO, noteService, systemUserService,
                 "sample-item-table");
         org.springframework.test.util.ReflectionTestUtils.setField(service, "access", access);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "isolates", isolates);
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");
         microCase.setSampleItemId("sample-item-1");

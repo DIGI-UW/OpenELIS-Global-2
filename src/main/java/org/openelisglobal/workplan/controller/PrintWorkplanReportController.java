@@ -39,17 +39,20 @@ public class PrintWorkplanReportController extends BaseController {
     @RequestMapping(value = "/PrintWorkplanReport", method = RequestMethod.POST)
     public void showPrintWorkplanReport(HttpServletRequest request, HttpServletResponse response,
             @ModelAttribute("form") @Validated(PrintWorkplan.class) WorkplanForm form, BindingResult result) {
-        if (result.hasErrors()) {
+        String workplanType = form == null ? null : form.getType();
+        if (result.hasErrors() || form == null || workplanType == null || workplanType.isBlank()) {
+            if (!result.hasErrors()) {
+                result.reject("error.invalid");
+            }
             writeErrorsToResponse(result, response);
             return;
         }
 
         request.getSession().setAttribute(SAVE_DISABLED, "true");
 
-        String workplanType = form.getType();
         String workplanName;
 
-        if (workplanType.equals("test")) {
+        if ("test".equals(workplanType)) {
             String testID = form.getTestTypeID();
             workplanName = getTestTypeName(testID);
         } else {

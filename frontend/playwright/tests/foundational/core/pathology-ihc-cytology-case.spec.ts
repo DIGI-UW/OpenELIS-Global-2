@@ -6,6 +6,7 @@ import {
 } from "../../../helpers/test-base";
 import { createProgramOrder } from "../../../helpers/program-order";
 import {
+  firstTechnicianId,
   moveCaseToStage,
   readCase,
   saveCaseThroughApi,
@@ -72,7 +73,10 @@ interface CaseProgram {
 interface CaseScreen {
   setStage(page: Page, program: CaseProgram, label: string): Promise<void>;
   expectStage(page: Page, program: CaseProgram, label: string): Promise<void>;
-  /** Bring the case to where a pathologist can be assigned and release it. */
+  /**
+   * Bring the case, with a technician assigned, to where a pathologist can be
+   * assigned and release it.
+   */
   reachPathologist(page: Page, program: CaseProgram): Promise<void>;
   technician(page: Page): Promise<Locator>;
   pathologist(page: Page, program: CaseProgram): Promise<Locator>;
@@ -112,8 +116,16 @@ const nativeSelectScreen: CaseScreen = {
       stageSelect(page, program).locator("option:checked"),
     ).toHaveText(label, { timeout: UI_TIMEOUT });
   },
-  async reachPathologist() {
-    // The pathologist and release are offered at any stage.
+  // The pathologist and release are offered at any stage.
+  async reachPathologist(page) {
+    const technician = await this.technician(page);
+    await expect(technician.locator('option:not([value=""])')).not.toHaveCount(
+      0,
+      { timeout: UI_TIMEOUT },
+    );
+    await technician.selectOption({
+      label: await firstOptionLabel(technician),
+    });
   },
   async technician(page) {
     return page.locator("select#assignedTechnician");
@@ -176,8 +188,8 @@ const caseViewShellScreen: CaseScreen = {
   },
   // Findings, where the release is, open at the stage the findings are
   // written at: Under Pathologist Review where the laboratory uses it, which
-  // the move begins. A release needs both descriptions, so they are written
-  // through the case save before the screen is read again.
+  // the move begins. A release needs a technician and both descriptions, so
+  // they are written through the case save before the screen is read again.
   async reachPathologist(page, program) {
     const caseId = /\/PathologyCaseView\/(\d+)/.exec(page.url())?.[1];
     if (!caseId) {
@@ -187,6 +199,7 @@ const caseViewShellScreen: CaseScreen = {
       (await readCase(page, caseId)).readingStage ?? "READY_PATHOLOGIST";
     await this.setStage(page, program, STAGE_LABELS[readingStage]);
     await saveCaseThroughApi(page, caseId, await readCase(page, caseId), {
+      assignedTechnicianId: await firstTechnicianId(page),
       grossExam: "Skin, punch biopsy, 4 mm.",
       microscopyExam: "Unremarkable epidermis and dermis.",
     });
@@ -375,8 +388,8 @@ async function saveCase(page: Page, program: CaseProgram) {
 }
 
 /**
- * Set the working stage, a technician other than the preassigned signed-in
- * user, and the first pathologist; save. Returns what was chosen.
+ * Set the working stage, a technician other than the one assigned, if any, and
+ * the first pathologist; save. Returns what was chosen.
  */
 async function assignAndSave(page: Page, program: CaseProgram) {
   const { screen } = program;

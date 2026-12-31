@@ -32,6 +32,7 @@ import { AlertDialog } from "../../../common/CustomNotification";
 import RunsChip from "./RunsChip";
 import RunLotPicker from "./RunLotPicker";
 import RunQcBlock, { RunQc } from "./RunQcBlock";
+import RunPositions from "./RunPositions";
 import RunExceptions, {
   RunExceptionKind,
   RunExceptionRecord,
@@ -693,6 +694,16 @@ const RunView: React.FC<RunViewProps> = ({
                 </pre>
               )}
             </Tile>
+          </Column>
+        )}
+        {header?.source === "WORKPLAN" && (
+          <Column lg={16} md={8} sm={4}>
+            <RunPositions
+              runId={header.id}
+              active={header.state === "OPEN" || header.state === "HELD"}
+              reload={reload}
+              onChanged={() => setReload((n) => n + 1)}
+            />
           </Column>
         )}
         {header?.exceptions && header.exceptions.length > 0 && (

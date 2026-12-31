@@ -151,7 +151,7 @@ public class MicroReagentLotTransactionIntegrationTest extends BaseWebContextSen
         Analysis analysis = createAnalysis(sampleItem, test, userId);
         caseAnalysisService.linkAnalysis(microCase, analysis, null);
 
-        InventoryItem item = getOrCreateInventoryItem(userId);
+        InventoryItem item = createInventoryItem(userId);
         TestReagentLink reagentLink = new TestReagentLink();
         reagentLink.setTestId(test.getId());
         reagentLink.setReagentId(item.getId());
@@ -198,12 +198,7 @@ public class MicroReagentLotTransactionIntegrationTest extends BaseWebContextSen
         return analysis;
     }
 
-    private InventoryItem getOrCreateInventoryItem(String userId) {
-        List<InventoryItem> existingItems = inventoryItemService.getAll();
-        if (!existingItems.isEmpty()) {
-            return existingItems.get(0);
-        }
-
+    private InventoryItem createInventoryItem(String userId) {
         InventoryItem item = new InventoryItem();
         item.setFhirUuid(UUID.randomUUID());
         item.setName("M8 reagent " + UUID.randomUUID().toString().substring(0, 12));

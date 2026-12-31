@@ -18,12 +18,16 @@ public final class MicroPatientReportRows {
         tests(rows, report.initial, report.notes);
         heading(rows, "culture");
         for (var row : report.cultures) {
-            text(rows, row.label() + ": " + message("outcome." + row.outcome()) + "; " + message("incubation") + ": "
-                    + row.incubationHours() + " " + message("hours"));
+            text(rows, row.label() + ": " + message("outcome." + row.outcome())
+                    + (row.incubationHours() == null ? ""
+                            : "; " + message("incubation") + ": " + row.incubationHours() + " " + message("hours"))
+                    + (row.colonyCount() == null ? "" : "; " + message("colonyCount") + ": " + row.colonyCount()));
+            performedAt(rows, row.lab());
             notes(rows, report.notes, "CULTURE", row.id());
         }
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
+            performedAt(rows, isolate.identificationLab());
             notes(rows, report.notes, "ISOLATE", isolate.id());
         }
         heading(rows, "ast");
@@ -32,6 +36,8 @@ public final class MicroPatientReportRows {
         boolean manual = false;
         for (var isolate : report.isolates) {
             text(rows, isolate.label() + ": " + isolate.organism());
+            if (isolate.astLabs() != null)
+                isolate.astLabs().forEach(lab -> performedAt(rows, lab));
             notes(rows, report.notes, "AST", isolate.id());
             if (!isolate.susceptibilities().isEmpty())
                 rows.add(new MicroPatientReportRow(null, null, message("agent"), message("raw"),
@@ -39,7 +45,8 @@ public final class MicroPatientReportRows {
             for (var row : isolate.susceptibilities()) {
                 String indication = row.clinicalContext() == null ? ""
                         : message("clinicalContext." + row.clinicalContext());
-                String interpretation = message("interpretation." + row.interpretation());
+                String interpretation = message("interpretation." + row.interpretation())
+                        + (row.breakpointSiteOfInfection() == null ? "" : " (" + row.breakpointSiteOfInfection() + ")");
                 String standard = row.standard() + " " + row.version()
                         + (indication.isEmpty() ? "" : " - " + indication);
                 if (row.manualInterpretation()) {
@@ -81,6 +88,15 @@ public final class MicroPatientReportRows {
 
     private static void heading(List<MicroPatientReportRow> rows, String key) {
         rows.add(new MicroPatientReportRow(message(key), null, null, null, null, null, false));
+    }
+
+    private static void performedAt(List<MicroPatientReportRow> rows, MicroPatientReportForm.Lab lab) {
+        if (lab == null)
+            return;
+        text(rows,
+                lab.number() == null ? MessageUtil.getMessage("microbiology.m6.performedAt", lab.name())
+                        : MessageUtil.getMessage("microbiology.m6.performedAtNumber",
+                                new Object[] { lab.name(), lab.number() }));
     }
 
     private static void text(List<MicroPatientReportRow> rows, String text) {

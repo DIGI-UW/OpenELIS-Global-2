@@ -16,22 +16,18 @@ package org.openelisglobal.common.paging;
 import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.List;
-import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.util.IdValuePair;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 public class PagingUtility<E> {
     private int totalPages = 0;
-    private String sessionCache = IActionConstants.RESULTS_SESSION_CACHE;
-    private String mappingsessionCache = IActionConstants.RESULTS_PAGE_MAPPING_SESSION_CACHE;
+    private final String sessionCache;
+    private final String mappingsessionCache;
 
     public PagingUtility(String sessionCache, String mappingsessionCache) {
         this.sessionCache = sessionCache;
         this.mappingsessionCache = mappingsessionCache;
-    }
-
-    public PagingUtility() {
     }
 
     /**

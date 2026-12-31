@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
+import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 
@@ -51,12 +52,77 @@ describe("System audit trail filters", () => {
     });
   });
 
-  const renderEvents = () =>
+  const renderEvents = (url = "/qa/qms/audit-trail?type=system") =>
     render(
-      <IntlProvider locale="en" messages={messages}>
-        <SystemAuditEvents />
-      </IntlProvider>,
+      <MemoryRouter initialEntries={[url]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SystemAuditEvents />
+        </IntlProvider>
+      </MemoryRouter>,
     );
+
+  const eventQueries = () =>
+    getFromOpenElisServer.mock.calls.filter(([url]) =>
+      url.startsWith("/rest/systemAuditEvents?"),
+    );
+
+  it("waits for Search when opened without a filter", () => {
+    renderEvents();
+
+    expect(eventQueries()).toHaveLength(0);
+  });
+
+  it("names the setting a settings change was made to", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/systemAuditEvents?")) {
+        callback({
+          events: [
+            {
+              timestamp: 1798600000000,
+              user: "Open ELIS",
+              entityType: "site_information",
+              entityId: "109",
+              entityLabel: "labDirectorTitle",
+              action: "Update",
+              changes: { value: { old: "MD", new: "MD, PhD" } },
+            },
+            {
+              timestamp: 1798600000000,
+              user: "Open ELIS",
+              entityType: "TEST",
+              entityId: "42",
+              action: "Update",
+              changes: {},
+            },
+          ],
+          totalItems: 2,
+        });
+      } else {
+        callback([]);
+      }
+    });
+    renderEvents(
+      "/qa/qms/audit-trail?type=system&entityType=site_information",
+    );
+
+    expect(
+      await screen.findByRole("cell", { name: "109 (labDirectorTitle)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "42" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("cell", { name: "value: MD → MD, PhD" }),
+    ).toBeInTheDocument();
+  });
+
+  it("opened from a History link, sets the entity type it names and lists its events", () => {
+    renderEvents(
+      "/qa/qms/audit-trail?type=system&entityType=site_information",
+    );
+
+    expect(eventQueries()).toHaveLength(1);
+    expect(lastEventsQuery().get("entityType")).toBe("site_information");
+    expect(lastEventsQuery().get("page")).toBe("1");
+  });
 
   it("searches the users by typing, ignoring accents, and queries the chosen one", async () => {
     renderEvents();

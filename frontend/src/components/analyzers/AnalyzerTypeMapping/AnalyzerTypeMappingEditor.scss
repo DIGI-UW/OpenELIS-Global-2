@@ -300,6 +300,12 @@
   }
 }
 
+.analyzer-type-mapping__value-target {
+  display: grid;
+  gap: spacing.$spacing-03;
+  min-width: 0;
+}
+
 .analyzer-type-mapping__value .cds--checkbox-wrapper {
   padding-top: spacing.$spacing-03;
   white-space: nowrap;

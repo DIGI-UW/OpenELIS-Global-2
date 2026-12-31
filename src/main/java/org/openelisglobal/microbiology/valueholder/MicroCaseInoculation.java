@@ -235,4 +235,14 @@ public class MicroCaseInoculation extends BaseObject<String> {
     public void setPerformedBy(String performedBy) {
         this.performedBy = performedBy;
     }
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "performing_lab_id")
+    private String performingLabId;
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "reference_lab_number")
+    private String referenceLabNumber;
 }

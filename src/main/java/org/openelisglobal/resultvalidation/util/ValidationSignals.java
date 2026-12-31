@@ -134,6 +134,9 @@ public final class ValidationSignals {
             if (isCritical(limit, numeric)) {
                 return FLAG_CRITICAL;
             }
+            if (Double.isNaN(limit.getLowNormal()) || Double.isNaN(limit.getHighNormal())) {
+                return null;
+            }
             if (numeric < limit.getLowNormal() || numeric > limit.getHighNormal()) {
                 return FLAG_ABNORMAL;
             }
@@ -158,13 +161,22 @@ public final class ValidationSignals {
         if (TypeOfTestResultServiceImpl.ResultType.DICTIONARY.matches(result.getResultType())) {
             return result.getValue().equals(limit.getDictionaryNormalId());
         }
-        String numeric = "N".equals(result.getResultType()) ? StringUtil.getActualNumericValue(result.getValue())
-                : result.getValue(true);
+        if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(result.getResultType())) {
+            // As at entry, a comparator describes a bound, not an exact value that
+            // can be cleared just because the bound falls inside the range.
+            return hasNormalBound(limit)
+                    && FLAG_NORMAL.equals(resultFlag(limit, result.getResultType(), result.getValue()));
+        }
+        String numeric = result.getValue();
         if (!GenericValidator.isDouble(numeric)) {
             return false;
         }
         double value = Double.parseDouble(numeric);
         return limit.getLowNormal() <= value && value <= limit.getHighNormal();
+    }
+
+    private static boolean hasNormalBound(ResultLimit limit) {
+        return Double.isFinite(limit.getLowNormal()) || Double.isFinite(limit.getHighNormal());
     }
 
     /** An authored (finite) bound as itself, an unauthored one as null. */
@@ -220,19 +232,29 @@ public final class ValidationSignals {
      * The user who last wrote the result value, from its audit history (newest
      * first, as {@code HistoryService} returns it): the fallback for "Entered by"
      * when the lab does not record technician names, so no bench signature exists.
-     * Null when the history holds no insert or update.
+     * It is the insert, or an update whose recorded changes include the value; an
+     * update that changed other columns only, such as a field duplicate judged
+     * again when its sample's result was saved, does not count. Null when the
+     * history holds no such row.
      */
-    public static String lastWriterId(List<History> newestFirst) {
+    public static String lastValueWriterId(List<History> newestFirst) {
         if (newestFirst == null) {
             return null;
         }
         for (History entry : newestFirst) {
-            if (entry != null && ("I".equals(entry.getActivity()) || "U".equals(entry.getActivity()))
-                    && !GenericValidator.isBlankOrNull(entry.getSysUserId())) {
+            if (entry == null || GenericValidator.isBlankOrNull(entry.getSysUserId())) {
+                continue;
+            }
+            if ("I".equals(entry.getActivity()) || ("U".equals(entry.getActivity()) && changesTheValue(entry))) {
                 return entry.getSysUserId();
             }
         }
         return null;
+    }
+
+    private static boolean changesTheValue(History entry) {
+        return entry.getChanges() != null
+                && new String(entry.getChanges(), java.nio.charset.StandardCharsets.UTF_8).contains("<value>");
     }
 
     /**
@@ -287,7 +309,7 @@ public final class ValidationSignals {
                 rangeKnown = !GenericValidator.isBlankOrNull(limit.getDictionaryNormalId());
                 inRange = rangeKnown && limit.getDictionaryNormalId().equals(value);
             } else if (TypeOfTestResultServiceImpl.ResultType.NUMERIC.matches(resultType)) {
-                rangeKnown = Double.isFinite(limit.getLowNormal()) || Double.isFinite(limit.getHighNormal());
+                rangeKnown = hasNormalBound(limit);
                 String flag = resultFlag(limit, resultType, value);
                 inRange = FLAG_NORMAL.equals(flag);
                 critical = FLAG_CRITICAL.equals(flag);

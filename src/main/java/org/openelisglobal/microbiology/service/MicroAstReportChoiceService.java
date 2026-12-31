@@ -3,7 +3,9 @@ package org.openelisglobal.microbiology.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
+import java.util.function.Predicate;
 import org.openelisglobal.common.constants.Constants;
+import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.microbiology.dao.*;
 import org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm;
 import org.openelisglobal.microbiology.valueholder.*;
@@ -49,11 +51,14 @@ public class MicroAstReportChoiceService {
         return choices.getByIsolateId(isolateId);
     }
 
-    public Set<String> getValidatedAntibioticIds(String isolateId) {
+    public Set<String> getUnselectedValidatedAntibioticIds(String isolateId) {
         Set<String> ids = new HashSet<>();
         for (var run : runs.getByIsolateId(isolateId))
-            if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
+            if (MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())) {
                 latest(run.getId()).forEach(r -> ids.add(r.getAntibioticId()));
+                runAntibiotics.getNotTestedByRunIds(List.of(run.getId())).forEach(a -> ids.remove(a.getAntibioticId()));
+            }
+        getChoices(isolateId).forEach(c -> ids.remove(c.getAntibioticId()));
         return ids;
     }
 
@@ -86,11 +91,29 @@ public class MicroAstReportChoiceService {
             isolateRuns.stream().dropWhile(run -> !run.getId().equals(chosen.getAstRunId())).skip(1)
                     .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())
                             && Set.of("REPEAT", "RETEST").contains(run.getAttemptType()))
-                    .flatMap(run -> latest(run.getId()).stream())
-                    .filter(r -> r.getAntibioticId().equals(choice.getAntibioticId())).reduce((older, newer) -> newer)
-                    .ifPresent(r -> ids.add(r.getId()));
+                    .flatMap(run -> newerResultId(run.getId(), choice.getAntibioticId()).stream())
+                    .reduce((older, newer) -> newer).ifPresent(ids::add);
         }
         return ids;
+    }
+
+    private Optional<String> newerResultId(String runId, String antibioticId) {
+        return latest(runId).stream().filter(r -> r.getAntibioticId().equals(antibioticId)).map(MicroAstReading::getId)
+                .findFirst().or(() -> runAntibiotics.getByRunIdAndAntibioticId(runId, antibioticId)
+                        .filter(agent -> agent.getNotTestedReason() != null).map(MicroAstRunAntibiotic::getId));
+    }
+
+    @Transactional
+    public List<String> dropNotTested(MicroAstRun run, Predicate<String> antibioticIds) {
+        var notTested = runAntibiotics.getNotTestedByRunIds(List.of(run.getId())).stream()
+                .map(MicroAstRunAntibiotic::getAntibioticId).filter(antibioticIds).toList();
+        var dropped = new ArrayList<String>();
+        for (var choice : choices.getByIsolateId(run.getIsolateId()))
+            if (notTested.contains(choice.getAntibioticId())) {
+                choices.delete(choice);
+                dropped.add(choice.getAntibioticId());
+            }
+        return dropped;
     }
 
     public boolean printed(MicroAstReading reading) {
@@ -112,6 +135,35 @@ public class MicroAstReportChoiceService {
 
     public List<MicroAstReading> getSelectedReadings(String isolateId) {
         return choices.getByIsolateId(isolateId).stream().map(c -> eligible(isolateId, c.getReadingId())).toList();
+    }
+
+    public Map<String, MicroAstReading> reportedOrLatest(String isolateId) {
+        Map<String, MicroAstReading> readings = new java.util.HashMap<>();
+        for (var run : runs.getByIsolateId(isolateId)) {
+            if (List.of("CANCELLED", "INVALIDATED", "RERUN_REQUIRED", "QC_FAILED").contains(run.getStatus()))
+                continue;
+            for (var reading : latest(run.getId()))
+                readings.merge(reading.getAntibioticId(), reading,
+                        (a, b) -> b.getCreatedAt().after(a.getCreatedAt()) ? b : a);
+        }
+        readings.keySet().removeAll(getNotTested(isolateId).keySet());
+        for (var choice : choices.getByIsolateId(isolateId))
+            try {
+                var reading = eligible(isolateId, choice.getReadingId());
+                readings.put(reading.getAntibioticId(), reading);
+            } catch (MicroAstConflictException stale) {
+                readings.remove(choice.getAntibioticId());
+                LogEvent.logWarn(getClass().getSimpleName(), "reportedOrLatest",
+                        "AST report choice " + choice.getId() + " no longer holds; agent left out");
+            }
+        return readings;
+    }
+
+    public Map<String, MicroAstReading> reviewedReadings(String isolateId) {
+        var readings = reportedOrLatest(isolateId);
+        readings.values().removeIf(reading -> runs.get(reading.getAstRunId())
+                .filter(run -> MicroAstRunStatus.REVIEWED.name().equals(run.getStatus())).isEmpty());
+        return readings;
     }
 
     @Transactional

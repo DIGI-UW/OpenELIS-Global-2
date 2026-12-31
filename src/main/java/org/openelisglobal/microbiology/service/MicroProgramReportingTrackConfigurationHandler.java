@@ -59,6 +59,8 @@ public class MicroProgramReportingTrackConfigurationHandler implements DomainCon
                     throw new IllegalArgumentException("domain must be CLINICAL, ENVIRONMENTAL or VECTOR: " + domain);
                 String code = row.get("programCode");
                 String name = optional(row, "programName");
+                if (!name.isEmpty() && code.isEmpty())
+                    throw new IllegalArgumentException("programCode is required when programName is set");
                 if (!name.isEmpty() && existing.stream().noneMatch(p -> code.equalsIgnoreCase(p.getCode()))) {
                     var program = new Program();
                     program.setCode(code);

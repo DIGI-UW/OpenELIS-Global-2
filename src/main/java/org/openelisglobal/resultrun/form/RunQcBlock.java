@@ -32,9 +32,18 @@ public record RunQcBlock(String overall, List<TestLine> tests) {
      * One blank or duplicate on the run (FR-C10, FR-C11): what was observed, for a
      * duplicate the sample it repeats, what it came to and why, who recorded it and
      * when.
+     *
+     * @param id          the run item's id; for a field item, its result's id
+     * @param scope       LAB for an item recorded on the run, FIELD for one made at
+     *                    environmental order entry whose result landed in the run
+     *                    (FR-C13)
+     * @param orderNumber the order a field item came with, null for a lab item
      */
     public record ItemLine(Long id, String kind, String observed, String parentAccession, String evaluation,
-            String detail, String operator, String recordedAt) {
+            String detail, String operator, String recordedAt, String scope, String orderNumber) {
+
+        public static final String LAB = "LAB";
+        public static final String FIELD = "FIELD";
     }
 
     /**

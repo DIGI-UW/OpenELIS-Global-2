@@ -858,6 +858,97 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         assertEquals("A rejected environmental order must not create a sample", Integer.valueOf(0), sampleCount());
     }
 
+    /**
+     * OGC-777: the trap's lure, deployment window and storage temperature are kept
+     * with the vector order and come back when the order is opened again. A
+     * deployment end may be a date alone, and one before the start is kept as
+     * typed; only the form warns.
+     */
+    @Test
+    public void post_vectorOrderWithTrapDetails_keepsThemAndReturnsThemWithTheOrder() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecLure", "  BG-Lure + CO2 ")
+                .put("vecDeploymentStart", "2026-01-15T06:00").put("vecDeploymentEnd", "2026-01-13")
+                .put("vecStorageTemperatureC", "-20.5");
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals("BG-Lure + CO2", trapDetail(sampleId, "vecLure"));
+        assertEquals("2026-01-15T06:00", trapDetail(sampleId, "vecDeploymentStart"));
+        assertEquals("2026-01-13", trapDetail(sampleId, "vecDeploymentEnd"));
+        assertEquals("-20.5", trapDetail(sampleId, "vecStorageTemperatureC"));
+        mockMvc.perform(
+                get("/rest/order/search").param("labNumber", labNo).session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecLure").value("BG-Lure + CO2"))
+                .andExpect(
+                        jsonPath("$.sampleOrderItems.environmentalFields.vecDeploymentStart").value("2026-01-15T06:00"))
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecDeploymentEnd").value("2026-01-13"))
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecStorageTemperatureC").value("-20.5"));
+    }
+
+    /**
+     * OGC-777: the trap is one optional section of the vector order, so a later
+     * save that blanks its trap type, traps or nights clears them, as it clears the
+     * lure, and the effort they gave no longer counts. A save that leaves them out
+     * keeps them.
+     */
+    @Test
+    public void post_aLaterSaveOfAVectorOrder_clearsTheTrapFieldsItBlanks() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecTrapTypeId", "9")
+                .put("vecTrapCount", "4").put("vecTrapNights", "2").put("vecLure", "CO2");
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = vectorOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleId);
+        save(resave, 200);
+        assertEquals("9", trapDetail(sampleId, "vecTrapTypeId"));
+        assertEquals("4", trapDetail(sampleId, "vecTrapCount"));
+        assertEquals("2", trapDetail(sampleId, "vecTrapNights"));
+        assertEquals("CO2", trapDetail(sampleId, "vecLure"));
+
+        ((ObjectNode) resaveItems.get("environmentalFields")).put("vecTrapTypeId", "").put("vecTrapCount", "")
+                .put("vecTrapNights", "").put("vecLure", "");
+        save(resave, 200);
+        assertEquals(0, trapDetailCount(sampleId, "vecLure"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapTypeId"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapCount"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapNights"));
+    }
+
+    /**
+     * OGC-777: a lure longer than 200 characters, a deployment time that is not a
+     * date and time, and a temperature that is not a number are refused before
+     * anything is stored, each with its own message.
+     */
+    @Test
+    public void post_vectorOrderWithTrapDetailsItCannotKeep_isRefusedNamingEach() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecLure", "x".repeat(201))
+                .put("vecDeploymentStart", "15/01/2026 06:00").put("vecStorageTemperatureC", "cold");
+
+        save(order, 400)
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("A lure can be at most 200 characters.")))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("The deployment time 15/01/2026 06:00 is not a date, or a date and time.")))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("The storage temperature cold is not a number.")));
+
+        assertEquals("a refused order must not be stored", Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.sample WHERE accession_number = ?", Integer.class, labNo));
+    }
+
     @Test
     public void post_withoutRememberSiteAndRequester_stillSaves() throws Exception {
         String labNo = nextAccessionNumber();
@@ -1073,6 +1164,27 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         items.putObject("environmentalFields").put("workflowType", "environmental");
 
         return form;
+    }
+
+    /** The environmental order, tagged as a vector collection. */
+    private ObjectNode vectorOrder(String labNo) {
+        ObjectNode form = environmentalOrder(labNo);
+        ((ObjectNode) form.get("sampleOrderItems").get("environmentalFields")).put("workflowType", "vector");
+        return form;
+    }
+
+    /** The value the order keeps for one of its trap details. */
+    private String trapDetail(String sampleId, String typeName) {
+        return jdbc.queryForObject("SELECT oh.value FROM clinlims.observation_history oh"
+                + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", String.class, sampleId, typeName);
+    }
+
+    /** How many values the order keeps for one of its trap details. */
+    private int trapDetailCount(String sampleId, String typeName) {
+        return jdbc.queryForObject("SELECT count(*) FROM clinlims.observation_history oh"
+                + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", Integer.class, sampleId, typeName);
     }
 
     /** The clinical order with its patient left out and the decision declared. */

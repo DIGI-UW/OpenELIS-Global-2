@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import { useIntl } from "react-intl";
+import { culturePurposeLabel } from "./MicrobiologyLabels";
 import {
   Button,
   Grid,
@@ -11,6 +12,7 @@ import {
   Stack,
   Tile,
 } from "@carbon/react";
+import { useOnline } from "./OfflineNotice";
 
 export default function CaseContextEditor({ detail, service, onSaved }) {
   const mounted = useRef(true);
@@ -27,7 +29,9 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
   const [replicates, setReplicates] = useState(detail.replicateCount ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
+  const online = useOnline();
   const environmental = detail.domain === "ENVIRONMENTAL";
+  const purposes = detail.purposes || [];
   const invalid =
     environmental &&
     replicates !== "" &&
@@ -79,11 +83,11 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
               onChange={(e) => setPurpose(e.target.value)}
             >
               <SelectItem value="" text={t("microbiology.culture.choose")} />
-              {(detail.purposeOptions || []).map((value) => (
+              {purposes.map((option) => (
                 <SelectItem
-                  key={value}
-                  value={value}
-                  text={t(`microbiology.case.purpose.${value}`)}
+                  key={option.code}
+                  value={option.code}
+                  text={culturePurposeLabel(intl, option.code, purposes)}
                 />
               ))}
             </Select>
@@ -109,7 +113,10 @@ export default function CaseContextEditor({ detail, service, onSaved }) {
           />
         )}
         {detail.canWrite && (
-          <Button disabled={!purpose || invalid || saving} onClick={save}>
+          <Button
+            disabled={!purpose || invalid || saving || !online}
+            onClick={save}
+          >
             {t("button.save")}
           </Button>
         )}

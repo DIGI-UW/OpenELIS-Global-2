@@ -109,6 +109,9 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
     private RunQcService runQcService;
     @Lazy
     @Autowired
+    private RunPositionService runPositionService;
+    @Lazy
+    @Autowired
     private RunExceptionService runExceptionService;
     @Lazy
     @Autowired
@@ -323,7 +326,8 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
      * The batch's analyses that still wait for a result, as run rows: entered
      * through the Results Entry panel and recorded into the run (FR-D5), held when
      * the run holds their test. A closed run, or an earlier run of a batch released
-     * again, has none: those analyses are no longer in it.
+     * again, has none: those analyses are no longer in it. Rows keep the order of
+     * the run's planned positions, else the batch's order (FR-E1a).
      */
     private List<ResultRunRow> workplanRows(ResultRun run) {
         List<String> ids = baseObjectDAO.getBatchAnalysisIdsAwaiting(run.getId(),
@@ -335,7 +339,13 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
         Map<String, List<String>> missing = runQcService.missingQc(run.getId());
         Map<String, String> names = new HashMap<>();
         List<ResultRunRow> rows = new ArrayList<>();
-        for (Analysis analysis : analysisService.getAnalysesByIdsWithDetails(ids)) {
+        Map<String, Analysis> byId = new HashMap<>();
+        analysisService.getAnalysesByIdsWithDetails(ids).forEach(analysis -> byId.put(analysis.getId(), analysis));
+        for (String id : runPositionService.inPositionOrder(run.getId(), ids)) {
+            Analysis analysis = byId.get(id);
+            if (analysis == null) {
+                continue;
+            }
             String testId = analysis.getTest() == null ? null : analysis.getTest().getId();
             RunHoldCause hold = testId == null ? null : holds.get(testId);
             String accession = analysis.getSampleItem() == null || analysis.getSampleItem().getSample() == null ? null
@@ -406,6 +416,7 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
         run.setRowCount(baseObjectDAO.countResultedAnalyses(run.getId()) + (int) baseObjectDAO
                 .countBatchAnalysesAwaiting(run.getId(), statusService.getStatusID(AnalysisStatus.Canceled)));
         update(run);
+        runPositionService.planWorkplanRun(run, sysUserId);
         runQcService.refreshState(run.getId(), sysUserId);
         return run;
     }

@@ -116,6 +116,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
     private final NceTypeService nceTypeService;
     private final NceSpecimenService nceSpecimenService;
     private final ResultRunService resultRunService;
+    private final WorkplanRowDetails rowDetails;
 
     public BatchWorkplanServiceImpl(BatchWorkplanDAO batchWorkplanDAO, BatchWorkplanItemDAO batchWorkplanItemDAO,
             AnalysisService analysisService, IStatusService statusService, UserService userService,
@@ -124,7 +125,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
             InventoryLotService inventoryLotService, AnalyzerService analyzerService, NCEventService ncEventService,
             SystemUserService systemUserService, QCControlLotService controlLotService,
             NceCategoryService nceCategoryService, NceTypeService nceTypeService, NceSpecimenService nceSpecimenService,
-            @Lazy ResultRunService resultRunService) {
+            @Lazy ResultRunService resultRunService, WorkplanRowDetails rowDetails) {
         this.batchWorkplanDAO = batchWorkplanDAO;
         this.batchWorkplanItemDAO = batchWorkplanItemDAO;
         this.analysisService = analysisService;
@@ -143,6 +144,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         this.nceTypeService = nceTypeService;
         this.nceSpecimenService = nceSpecimenService;
         this.resultRunService = resultRunService;
+        this.rowDetails = rowDetails;
     }
 
     @Override
@@ -155,9 +157,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         // eligible rows out of the result.
         List<Analysis> analyses = analysisService.getPendingAnalysesForWorkplan(workplanPendingStatusIds(),
                 visibleTestIds, assignedAnalysisIds, boundLimit(limit));
-        Map<String, String> patientNames = patientNames(analyses);
-        return analyses.stream().map(analysis -> toPendingResponse(analysis, patientNames))
-                .collect(Collectors.toList());
+        RowContext rows = rowContext(analyses);
+        return analyses.stream().map(analysis -> toPendingResponse(analysis, rows)).collect(Collectors.toList());
     }
 
     @Override
@@ -172,9 +173,9 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         Map<String, Analysis> byId = analysesByIdFromAnalyses(
                 pageIds.isEmpty() ? List.of() : analysisService.getAnalysesByIdsWithDetails(pageIds));
         List<Analysis> analyses = pageIds.stream().map(byId::get).filter(Objects::nonNull).collect(Collectors.toList());
-        Map<String, String> patientNames = patientNames(analyses);
-        List<PendingBatchTestResponse> items = analyses.stream()
-                .map(analysis -> toPendingResponse(analysis, patientNames)).collect(Collectors.toList());
+        RowContext rows = rowContext(analyses);
+        List<PendingBatchTestResponse> items = analyses.stream().map(analysis -> toPendingResponse(analysis, rows))
+                .collect(Collectors.toList());
         return new PendingTestsPageResponse(items, total,
                 filterOptions(statusIds, visibleTestIds, assignedAnalysisIds, "test"),
                 filterOptions(statusIds, visibleTestIds, assignedAnalysisIds, "panel"),
@@ -202,9 +203,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         List<Analysis> analyses = analysisIds.isEmpty() ? List.of()
                 : analysisService.getAnalysesByIdsWithDetails(new ArrayList<>(analysisIds));
         Map<String, Analysis> analysesById = analysesByIdFromAnalyses(analyses);
-        Map<String, String> patientNames = patientNames(analyses);
-        return batches.stream().map(batch -> toBatchResponse(batch, analysesById, patientNames))
-                .collect(Collectors.toList());
+        RowContext rows = rowContext(analyses);
+        return batches.stream().map(batch -> toBatchResponse(batch, analysesById, rows)).collect(Collectors.toList());
     }
 
     @Override
@@ -266,7 +266,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
 
         Long id = batchWorkplanDAO.insert(batch);
         BatchWorkplan saved = batchWorkplanDAO.getWithItems(id).orElse(batch);
-        return toBatchResponse(saved, analysesByIdFromAnalyses(analyses), patientNames(analyses));
+        return toBatchResponse(saved, analysesByIdFromAnalyses(analyses), rowContext(analyses));
     }
 
     @Override
@@ -986,22 +986,32 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         return byId;
     }
 
-    private Map<String, String> patientNames(List<Analysis> analyses) {
+    /**
+     * What the rows of one list show beside each test: the patient's name and the
+     * row details (nonconformity, subject number, next visit date), each read once
+     * for the whole list.
+     */
+    private record RowContext(Map<String, String> names, Map<String, WorkplanRowDetails.Details> details) {
+    }
+
+    private RowContext rowContext(List<Analysis> analyses) {
         Set<String> sampleIds = analyses.stream()
                 .map(analysis -> analysis.getSampleItem() == null || analysis.getSampleItem().getSample() == null ? null
                         : analysis.getSampleItem().getSample().getId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        return sampleIds.isEmpty() ? Collections.emptyMap() : batchWorkplanDAO.getPatientNamesBySampleIds(sampleIds);
+        Map<String, String> names = sampleIds.isEmpty() ? Collections.emptyMap()
+                : batchWorkplanDAO.getPatientNamesBySampleIds(sampleIds);
+        return new RowContext(names, rowDetails.of(analyses));
     }
 
     private BatchWorkplanResponse toBatchResponse(BatchWorkplan batch) {
         List<String> ids = batch.getItems().stream().map(BatchWorkplanItem::getAnalysisId).collect(Collectors.toList());
         List<Analysis> analyses = ids.isEmpty() ? List.of() : analysisService.getAnalysesByIdsWithDetails(ids);
-        return toBatchResponse(batch, analysesByIdFromAnalyses(analyses), patientNames(analyses));
+        return toBatchResponse(batch, analysesByIdFromAnalyses(analyses), rowContext(analyses));
     }
 
     private BatchWorkplanResponse toBatchResponse(BatchWorkplan batch, Map<String, Analysis> analysesById,
-            Map<String, String> patientNames) {
+            RowContext rows) {
         BatchWorkplanResponse response = new BatchWorkplanResponse();
         response.setId(batch.getId());
         response.setName(batch.getName());
@@ -1020,7 +1030,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
                 BatchWorkplanItemResponse itemResponse = new BatchWorkplanItemResponse();
                 Analysis analysis = analysesById.get(item.getAnalysisId());
                 if (analysis != null) {
-                    copyPendingFields(toPendingResponse(analysis, patientNames), itemResponse);
+                    copyPendingFields(toPendingResponse(analysis, rows), itemResponse);
                     Test test = analysis.getTest();
                     if (test != null) {
                         TestSection section = analysis.getTestSection() != null ? analysis.getTestSection()
@@ -1131,13 +1141,17 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         return sysUserId;
     }
 
-    private PendingBatchTestResponse toPendingResponse(Analysis analysis, Map<String, String> patientNames) {
+    private PendingBatchTestResponse toPendingResponse(Analysis analysis, RowContext rows) {
         PendingBatchTestResponse response = new PendingBatchTestResponse();
         response.setAnalysisId(analysis.getId());
         response.setStatusId(analysis.getStatusId());
         response.setStatusName(statusService.getStatusNameFromId(analysis.getStatusId()));
-        response.setNonconforming(
-                statusService.matches(analysis.getStatusId(), AnalysisStatus.NonConforming_depricated));
+        WorkplanRowDetails.Details details = rows.details().get(analysis.getId());
+        if (details != null) {
+            response.setNonconforming(details.nonconforming());
+            response.setSubjectNumber(details.subjectNumber());
+            response.setNextVisitDate(details.nextVisitDate());
+        }
 
         SampleItem sampleItem = analysis.getSampleItem();
         if (sampleItem != null) {
@@ -1151,7 +1165,7 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
                 response.setSampleId(sample.getId());
                 response.setAccessionNumber(sample.getAccessionNumber());
                 response.setReceivedDate(sample.getReceivedDateForDisplay());
-                response.setPatientName(patientNames.get(sample.getId()));
+                response.setPatientName(rows.names().get(sample.getId()));
                 response.setPriority(sample.getPriority() == null ? null : sample.getPriority().name());
                 if (sample.getEnteredDate() != null) {
                     response.setOrderDate(new SimpleDateFormat("yyyy-MM-dd").format(sample.getEnteredDate()));
@@ -1210,6 +1224,8 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         target.setPanelName(source.getPanelName());
         target.setOrderDate(source.getOrderDate());
         target.setOrderDateForDisplay(source.getOrderDateForDisplay());
+        target.setSubjectNumber(source.getSubjectNumber());
+        target.setNextVisitDate(source.getNextVisitDate());
     }
 
     private String buildGroupKey(PendingBatchTestResponse response) {
