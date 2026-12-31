@@ -73,6 +73,12 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     @Autowired
     private org.openelisglobal.test.service.TestService testService;
 
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleManagementService sampleManagementService;
+
     private static final AtomicInteger PATIENT_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate jdbc;
@@ -421,13 +427,7 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         orderedTest.setSysUserId("1");
         testService.update(orderedTest);
         try {
-            ObjectNode resave = clinicalOrder(labNo);
-            resave.put("sampleXML",
-                    sampleManifest("1").replace("sampleItemId=''", "sampleItemId='" + sampleItemId + "'"));
-            resave.set("patientProperties", order.get("patientProperties"));
-            ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
-
-            save(resave, 200);
+            save(laterSaveOfTheTube(order, labNo, sampleId, sampleItemId, "1"), 200);
 
             assertEquals("the microbiology test stays ordered on its sample", Integer.valueOf(1),
                     jdbc.queryForObject(
@@ -441,6 +441,119 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
             restored.setSysUserId("1");
             testService.update(restored);
         }
+    }
+
+    /**
+     * Prepare Samples lists the tube, not the aliquots taken from it. A later save
+     * that keeps the tube's test leaves the aliquot's microbiology test alone, so
+     * it asks for no reason to cancel it (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveThatLeavesAnAliquotsMicrobiologyTestAlone_asksForNoCancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String tubeId = jdbc.queryForObject("SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric",
+                String.class, sampleId);
+        String aliquotAnalysisId = aliquotWithAMicrobiologyTest(tubeId);
+
+        save(laterSaveOfTheTube(order, labNo, sampleId, tubeId, "1"), 200);
+
+        assertFalse("the aliquot's microbiology test is not cancelled",
+                statusService.matches(analysisStatus(aliquotAnalysisId),
+                        org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled));
+    }
+
+    /**
+     * A later save that takes off the order's only microbiology test still asks for
+     * a reason, and with one it cancels that test (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveTakingOffTheOrdersOnlyMicrobiologyTest_asksForACancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String tubeId = jdbc.queryForObject("SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric",
+                String.class, sampleId);
+        String microAnalysisId = jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.analysis WHERE sampitem_id = ?::numeric AND test_id = 1", String.class,
+                tubeId);
+        org.openelisglobal.test.valueholder.Test orderedTest = testService.get("1");
+        boolean opened = orderedTest.isOpensMicrobiologyCase();
+        orderedTest.setOpensMicrobiologyCase(true);
+        orderedTest.setSysUserId("1");
+        testService.update(orderedTest);
+        try {
+            ObjectNode resave = laterSaveOfTheTube(order, labNo, sampleId, tubeId, catalogTest(false).getId());
+
+            save(resave, 400).andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("cancelReason")));
+
+            resave.put("cancelReason", "Ordered in error");
+            save(resave, 200);
+            assertTrue("with a reason the microbiology test is cancelled",
+                    statusService.matches(analysisStatus(microAnalysisId),
+                            org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled));
+        } finally {
+            org.openelisglobal.test.valueholder.Test restored = testService.get("1");
+            restored.setOpensMicrobiologyCase(opened);
+            restored.setSysUserId("1");
+            testService.update(restored);
+        }
+    }
+
+    /**
+     * A later save of the order that lists its tube with the given tests, as
+     * Prepare Samples sends it.
+     */
+    private ObjectNode laterSaveOfTheTube(ObjectNode order, String labNo, String sampleId, String tubeId,
+            String tests) {
+        ObjectNode resave = clinicalOrder(labNo);
+        resave.put("sampleXML", sampleManifest(tests).replace("sampleItemId=''", "sampleItemId='" + tubeId + "'"));
+        resave.set("patientProperties", order.get("patientProperties"));
+        ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
+        return resave;
+    }
+
+    /**
+     * Takes an aliquot from the tube and orders a microbiology test on it; returns
+     * that analysis's id.
+     */
+    private String aliquotWithAMicrobiologyTest(String tubeId) {
+        org.openelisglobal.sampleitem.valueholder.SampleItem tube = sampleItemService.get(tubeId);
+        tube.setQuantity(2.0);
+        tube.setSysUserId("1");
+        sampleItemService.update(tube);
+        org.openelisglobal.sampleitem.valueholder.SampleItem aliquot = sampleManagementService.createQcAliquot(tubeId,
+                new java.math.BigDecimal("0.5"), "1");
+        String microTestId = catalogTest(true).getId();
+        sampleManagementService.addTestsToSamples(
+                new org.openelisglobal.sampleitem.form.AddTestsForm(List.of(aliquot.getId()), List.of(microTestId)),
+                "1");
+        return jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.analysis WHERE sampitem_id = ?::numeric" + " AND test_id = ?::numeric",
+                String.class, aliquot.getId(), microTestId);
+    }
+
+    private org.openelisglobal.test.valueholder.Test catalogTest(boolean opensMicrobiologyCase) {
+        String suffix = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setName("OrderSaveIT " + suffix);
+        test.setDescription("OrderSaveIT " + suffix);
+        test.setIsActive("Y");
+        test.setGuid(java.util.UUID.randomUUID().toString());
+        test.setDomain("CLINICAL");
+        test.setOrderable(true);
+        test.setOpensMicrobiologyCase(opensMicrobiologyCase);
+        test.setSysUserId("1");
+        testService.insert(test);
+        return test;
+    }
+
+    private String analysisStatus(String analysisId) {
+        return jdbc.queryForObject("SELECT status_id::text FROM clinlims.analysis WHERE id = ?::numeric", String.class,
+                analysisId);
     }
 
     /**

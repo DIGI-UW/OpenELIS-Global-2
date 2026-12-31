@@ -622,6 +622,13 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
                 .map(item -> item.getTest().getId()).toList();
     }
 
+    /**
+     * Checks the tests a later save of an order takes off. A reason is asked when a
+     * test with results is taken off, or when the save takes off a microbiology
+     * test and leaves the order none: a test on a sample the save does not list,
+     * such as an aliquot hidden from Prepare Samples, stays and is not counted as
+     * removed (OGC-1200).
+     */
     private void validateTestRemovals(SamplePatientEntryForm form, SamplePatientUpdateData updateData,
             BindingResult result, HttpServletRequest request) {
         if (form.getSampleOrderItems() == null
@@ -674,9 +681,9 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             }
         }
 
-        boolean removedLastMicro = false;
         boolean removedTestWithResults = false;
-        boolean hadMicro = false;
+        boolean microTakenOff = false;
+        boolean microKept = false;
 
         String cancelledId = org.openelisglobal.spring.util.SpringContext
                 .getBean(org.openelisglobal.common.services.IStatusService.class)
@@ -692,10 +699,12 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             if (cancelledId != null && cancelledId.equals(analysis.getStatusId())) {
                 continue;
             }
+            boolean takenOff = OrderTestEdits.isTakenOff(analysis, requestedBySampleItem, cancelledId);
             if (analysis.getTest().isOpensMicrobiologyCase()) {
-                hadMicro = true;
+                microTakenOff |= takenOff;
+                microKept |= !takenOff;
             }
-            if (!OrderTestEdits.isTakenOff(analysis, requestedBySampleItem, cancelledId)) {
+            if (!takenOff) {
                 continue;
             }
             if (!resultService.getResultsByAnalysis(analysis).isEmpty()) {
@@ -722,9 +731,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             return;
         }
 
-        if (hadMicro && !hasRemainingMicro) {
-            removedLastMicro = true;
-        }
+        boolean removedLastMicro = microTakenOff && !microKept && !hasRemainingMicro;
 
         if ((removedTestWithResults || removedLastMicro) && GenericValidator.isBlankOrNull(form.getCancelReason())) {
             result.rejectValue("cancelReason", "order.cancel.reasonRequired",
