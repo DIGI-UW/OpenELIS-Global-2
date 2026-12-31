@@ -7,6 +7,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -53,6 +54,9 @@ public class FhirPatientLinkServiceImplTest {
 
     @Before
     public void setUp() {
+        lenient().when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(true);
+        lenient().when(fhirPersistanceService.storeReachable()).thenReturn(true);
+
         // Setup FHIR Patient resources
         primaryFhirPatient = new Patient();
         primaryFhirPatient.setId("primary-fhir-uuid");
@@ -428,5 +432,43 @@ public class FhirPatientLinkServiceImplTest {
             assertTrue("Error message should indicate merged patient FHIR resource not found",
                     e.getMessage().contains("Merged patient FHIR resource not found"));
         }
+    }
+
+    @Test
+    public void testValidateFhirResourcesExist_StoreNotConfigured_ShouldSkipWithoutQuerying()
+            throws FhirLocalPersistingException {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(false);
+
+        fhirPatientLinkService.validateFhirResourcesExist("primary-fhir-uuid", "merged-fhir-uuid");
+
+        verify(fhirPersistanceService, never()).storeReachable();
+        verify(fhirPersistanceService, never()).getPatientByUuid(anyString());
+    }
+
+    @Test
+    public void testValidateFhirResourcesExist_StoreUnreachable_ShouldThrowException() {
+        when(fhirPersistanceService.storeReachable()).thenReturn(false);
+
+        try {
+            fhirPatientLinkService.validateFhirResourcesExist("primary-fhir-uuid", "merged-fhir-uuid");
+            fail("Expected FhirLocalPersistingException when local FHIR store is unreachable");
+        } catch (FhirLocalPersistingException e) {
+            assertTrue("Error message should mention unreachable FHIR store",
+                    e.getMessage().toLowerCase().contains("unreachable")
+                            && e.getMessage().toLowerCase().contains("fhir"));
+        }
+        verify(fhirPersistanceService, never()).getPatientByUuid(anyString());
+    }
+
+    @Test
+    public void testUpdatePatientLinks_StoreNotConfigured_ShouldNoOp() throws FhirLocalPersistingException {
+        when(fhirPersistanceService.isFhirStoreConfigured()).thenReturn(false);
+
+        fhirPatientLinkService.updatePatientLinks("1", "2", "primary-fhir-uuid", "merged-fhir-uuid");
+
+        verify(fhirPersistanceService, never()).storeReachable();
+        verify(fhirPersistanceService, never()).getPatientByUuid(anyString());
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(anyMap());
+        verify(fhirPersistanceService, never()).updateFhirResourceInFhirStore(any(Patient.class));
     }
 }

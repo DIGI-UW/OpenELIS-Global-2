@@ -6,10 +6,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.patient.dao.PatientDAO;
 import org.openelisglobal.patient.merge.dto.PatientMergeDetailsDTO;
 import org.openelisglobal.patient.merge.dto.PatientMergeExecutionResultDTO;
@@ -19,6 +26,8 @@ import org.openelisglobal.patient.valueholder.Patient;
 import org.openelisglobal.person.service.PersonService;
 import org.openelisglobal.person.valueholder.Person;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 
 /**
  * Integration tests for PatientMergeService. Tests the full service layer flow
@@ -36,6 +45,9 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
 
     @Autowired
     private PersonService personService;
+
+    @Autowired
+    private FhirPersistanceService fhirPersistanceService;
 
     private Patient patient1;
     private Patient patient2;
@@ -295,15 +307,17 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
     }
 
     /**
-     * Test: Patient merge with missing FHIR resources - verify strict pre-merge
-     * validation prevents merge execution and leaves both patients unmodified.
+     * Test: Patient merge with missing FHIR resources in a configured, reachable
+     * local FHIR store - verify strict pre-merge validation prevents merge
+     * execution and leaves both patients unmodified.
      *
      * This test verifies: 1. Merge fails before mutating patients when FHIR
-     * resources do not exist in the FHIR store 2. No merge audit ID is created 3.
-     * Merged patient remains unmerged and both FHIR UUIDs remain unchanged
+     * resources do not exist in the configured FHIR store 2. No merge audit ID is
+     * created 3. Merged patient remains unmerged and both FHIR UUIDs remain
+     * unchanged
      */
     @Test
-    public void testMergeExecution_WithMissingFhirResources_ShouldFailWithoutModifyingPatients() {
+    public void testMergeExecution_WithMissingFhirResources_ShouldFailWithoutModifyingPatients() throws Exception {
         // Arrange - Add FHIR UUIDs to both patients (simulating FHIR-enabled patients)
         UUID patient1FhirUuid = UUID.randomUUID();
         UUID patient2FhirUuid = UUID.randomUUID();
@@ -328,9 +342,22 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
         request.setReason("Testing FHIR-enabled patient merge");
         request.setConfirmed(true);
 
-        // Act - Execute merge (pre-merge FHIR validation should fail without FHIR
-        // resources in the FHIR store)
-        PatientMergeExecutionResultDTO result = patientMergeService.executeMerge(request, "1");
+        HttpServer server = startEmptyFhirStore();
+        FhirContext fhirContext = FhirContext.forR4();
+        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+        Object persistence = AopTestUtils.getUltimateTargetObject(fhirPersistanceService);
+        Object originalClient = ReflectionTestUtils.getField(persistence, "localFhirClient");
+        ReflectionTestUtils.setField(persistence, "localFhirClient",
+                fhirContext.newRestfulGenericClient("http://127.0.0.1:" + server.getAddress().getPort() + "/fhir/"));
+        PatientMergeExecutionResultDTO result;
+        try {
+            // Act - Execute merge (pre-merge FHIR validation should fail when the
+            // configured FHIR store does not contain the resources)
+            result = patientMergeService.executeMerge(request, "1");
+        } finally {
+            ReflectionTestUtils.setField(persistence, "localFhirClient", originalClient);
+            server.stop(0);
+        }
 
         // Assert - Merge should fail without creating audit record
         assertFalse("Merge should fail when FHIR resources are missing", result.isSuccess());
@@ -355,6 +382,76 @@ public class PatientMergeServiceIntegrationTest extends BaseWebContextSensitiveT
         assertNotNull("Merged patient should still have FHIR UUID", mergedPatient.getFhirUuid());
         assertEquals("Primary patient FHIR UUID should be unchanged", patient1FhirUuid, primaryPatient.getFhirUuid());
         assertEquals("Merged patient FHIR UUID should be unchanged", patient2FhirUuid, mergedPatient.getFhirUuid());
+    }
+
+    /**
+     * Test: Light installation (no local FHIR store configured) - patients created
+     * via the service layer still have non-null FHIR UUIDs, so both validateMerge
+     * and executeMerge must skip FHIR checks/updates and succeed from the OpenELIS
+     * database alone.
+     */
+    @Test
+    public void testMergeWithFhirUuids_WhenNoFhirStoreConfigured_ShouldValidateAndExecuteCleanly() {
+        assertFalse("Test context should have no local FHIR store configured",
+                fhirPersistanceService.isFhirStoreConfigured());
+
+        UUID patient1FhirUuid = UUID.randomUUID();
+        UUID patient2FhirUuid = UUID.randomUUID();
+        patient1.setFhirUuid(patient1FhirUuid);
+        patientDAO.update(patient1);
+        patient2.setFhirUuid(patient2FhirUuid);
+        patientDAO.update(patient2);
+
+        PatientMergeRequestDTO request = new PatientMergeRequestDTO();
+        request.setPatient1Id(patient1.getId());
+        request.setPatient2Id(patient2.getId());
+        request.setPrimaryPatientId(patient1.getId());
+        request.setReason("Testing light installation merge with FHIR UUIDs");
+        request.setConfirmed(true);
+
+        PatientMergeValidationResultDTO validationResult = patientMergeService.validateMerge(request);
+        assertTrue("Validation should pass when no local FHIR store is configured", validationResult.isValid());
+        assertTrue("Validation should report no errors", validationResult.getErrors().isEmpty());
+
+        PatientMergeExecutionResultDTO executionResult = patientMergeService.executeMerge(request, "1");
+        assertTrue("Merge execution should succeed when no local FHIR store is configured",
+                executionResult.isSuccess());
+        assertNotNull("Should have merge audit ID", executionResult.getMergeAuditId());
+
+        Patient mergedPatient = patientDAO.getData(patient2.getId());
+        assertTrue("Merged patient should be marked as merged in database",
+                Boolean.TRUE.equals(mergedPatient.getIsMerged()));
+        assertEquals("Merged patient should reference primary patient", patient1.getId(),
+                mergedPatient.getMergedIntoPatientId());
+        assertEquals("Merged patient FHIR UUID should be unchanged", patient2FhirUuid, mergedPatient.getFhirUuid());
+
+        Patient primaryPatient = patientDAO.getData(patient1.getId());
+        assertFalse("Primary patient should NOT be marked as merged",
+                Boolean.TRUE.equals(primaryPatient.getIsMerged()));
+        assertEquals("Primary patient FHIR UUID should be unchanged", patient1FhirUuid, primaryPatient.getFhirUuid());
+    }
+
+    private static HttpServer startEmptyFhirStore() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] capabilities = ("{\"resourceType\":\"CapabilityStatement\",\"status\":\"active\","
+                + "\"date\":\"2026-12-20\",\"kind\":\"instance\",\"fhirVersion\":\"4.0.1\",\"format\":[\"json\"]}")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] emptyBundle = "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"total\":0}"
+                .getBytes(StandardCharsets.UTF_8);
+        server.createContext("/fhir/metadata", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
+            exchange.sendResponseHeaders(200, capabilities.length);
+            exchange.getResponseBody().write(capabilities);
+            exchange.close();
+        });
+        server.createContext("/fhir/Patient", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
+            exchange.sendResponseHeaders(200, emptyBundle.length);
+            exchange.getResponseBody().write(emptyBundle);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 
     /**

@@ -29,6 +29,9 @@ public interface FhirPatientLinkService {
      * </ul>
      *
      * <p>
+     * Skips the update as a no-op when no local FHIR store is configured.
+     *
+     * <p>
      * Requirements:
      * <ul>
      * <li>FR-016: Primary patient MUST have link with type "replaces"</li>
@@ -52,10 +55,15 @@ public interface FhirPatientLinkService {
      * Validates that both patients' FHIR Patient resources exist in the FHIR store
      * before a merge executes.
      *
+     * <p>
+     * Skips all checks when no local FHIR store is configured.
+     *
      * @param primaryFhirUuid FHIR UUID of the primary (surviving) patient resource
      * @param mergedFhirUuid  FHIR UUID of the merged (deactivated) patient resource
-     * @throws FhirLocalPersistingException If either patient's FHIR resource is not
-     *                                      found in the FHIR store
+     * @throws FhirLocalPersistingException If a local FHIR store is configured and
+     *                                      either it is unreachable or either
+     *                                      patient's FHIR resource is not found in
+     *                                      the FHIR store
      */
     void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid) throws FhirLocalPersistingException;
 

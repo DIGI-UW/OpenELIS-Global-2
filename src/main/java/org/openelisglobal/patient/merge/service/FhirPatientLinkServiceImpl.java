@@ -34,6 +34,13 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
     public void updatePatientLinks(String primaryPatientId, String mergedPatientId, String primaryFhirUuid,
             String mergedFhirUuid) throws FhirLocalPersistingException {
 
+        if (!fhirPersistenceService.isFhirStoreConfigured()) {
+            LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks",
+                    "No local FHIR store configured; skipping FHIR Patient link update for primary patient: "
+                            + primaryPatientId + ", merged patient: " + mergedPatientId);
+            return;
+        }
+
         LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks", "Updating FHIR links for primary patient: "
                 + primaryPatientId + ", merged patient: " + mergedPatientId);
 
@@ -93,20 +100,10 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
     @Override
     public void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid)
             throws FhirLocalPersistingException {
-        Optional<Patient> primaryFhirPatientOpt = fhirPersistenceService.getPatientByUuid(primaryFhirUuid);
-        if (!primaryFhirPatientOpt.isPresent()) {
-            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
-                    "Primary patient FHIR resource not found for UUID: " + primaryFhirUuid);
-            throw new FhirLocalPersistingException(
-                    "Primary patient FHIR resource not found with UUID: " + primaryFhirUuid);
-        }
-
-        Optional<Patient> mergedFhirPatientOpt = fhirPersistenceService.getPatientByUuid(mergedFhirUuid);
-        if (!mergedFhirPatientOpt.isPresent()) {
-            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
-                    "Merged patient FHIR resource not found for UUID: " + mergedFhirUuid);
-            throw new FhirLocalPersistingException(
-                    "Merged patient FHIR resource not found with UUID: " + mergedFhirUuid);
+        List<String> errors = validateFhirPatientResources(primaryFhirUuid, mergedFhirUuid);
+        if (!errors.isEmpty()) {
+            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist", errors.get(0));
+            throw new FhirLocalPersistingException(errors.get(0));
         }
     }
 

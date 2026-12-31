@@ -8,12 +8,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ca.uhn.fhir.context.FhirContext;
+import ca.uhn.fhir.rest.client.api.ServerValidationModeEnum;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.patient.dao.PatientDAO;
 import org.openelisglobal.patient.merge.dto.PatientMergeRequestDTO;
@@ -24,6 +31,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
@@ -42,6 +51,9 @@ public class PatientMergeRestControllerTest extends BaseWebContextSensitiveTest 
 
     @Autowired
     private PersonService personService;
+
+    @Autowired
+    private FhirPersistanceService fhirPersistanceService;
 
     private ObjectMapper objectMapper;
     private Patient patient1;
@@ -245,10 +257,9 @@ public class PatientMergeRestControllerTest extends BaseWebContextSensitiveTest 
     }
 
     /**
-     * Test: POST execute whose FHIR Patient resources cannot be found returns 409
-     * with the server's reason, not the 404 the screen reads as "patient not
-     * found". The patients exist; the test context has no FHIR store to find their
-     * resources in.
+     * Test: POST execute whose FHIR Patient resources cannot be found in a
+     * configured, reachable local FHIR store returns 409 with the server's reason,
+     * not the 404 the screen reads as "patient not found".
      */
     @Test
     public void executeMerge_FhirResourcesMissing_Returns409() throws Exception {
@@ -263,10 +274,45 @@ public class PatientMergeRestControllerTest extends BaseWebContextSensitiveTest 
         request.setReason("FHIR resources missing");
         request.setConfirmed(true);
 
-        mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession).contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(request))).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.success").value(false))
-                .andExpect(jsonPath("$.message").value(containsString("FHIR")));
+        HttpServer server = startEmptyFhirStore();
+        FhirContext fhirContext = FhirContext.forR4();
+        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+        Object persistence = AopTestUtils.getUltimateTargetObject(fhirPersistanceService);
+        Object originalClient = ReflectionTestUtils.getField(persistence, "localFhirClient");
+        ReflectionTestUtils.setField(persistence, "localFhirClient",
+                fhirContext.newRestfulGenericClient("http://127.0.0.1:" + server.getAddress().getPort() + "/fhir/"));
+        try {
+            mockMvc.perform(post("/rest/patient/merge/execute").session(mockSession)
+                    .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.success").value(false))
+                    .andExpect(jsonPath("$.message").value(containsString("FHIR")));
+        } finally {
+            ReflectionTestUtils.setField(persistence, "localFhirClient", originalClient);
+            server.stop(0);
+        }
+    }
+
+    private static HttpServer startEmptyFhirStore() throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] capabilities = ("{\"resourceType\":\"CapabilityStatement\",\"status\":\"active\","
+                + "\"date\":\"2026-12-20\",\"kind\":\"instance\",\"fhirVersion\":\"4.0.1\",\"format\":[\"json\"]}")
+                .getBytes(StandardCharsets.UTF_8);
+        byte[] emptyBundle = "{\"resourceType\":\"Bundle\",\"type\":\"searchset\",\"total\":0}"
+                .getBytes(StandardCharsets.UTF_8);
+        server.createContext("/fhir/metadata", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
+            exchange.sendResponseHeaders(200, capabilities.length);
+            exchange.getResponseBody().write(capabilities);
+            exchange.close();
+        });
+        server.createContext("/fhir/Patient", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/fhir+json");
+            exchange.sendResponseHeaders(200, emptyBundle.length);
+            exchange.getResponseBody().write(emptyBundle);
+            exchange.close();
+        });
+        server.start();
+        return server;
     }
 
     /**
