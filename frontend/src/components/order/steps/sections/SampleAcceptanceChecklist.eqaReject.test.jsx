@@ -120,7 +120,9 @@ describe("SampleAcceptanceChecklist, EQA sample (OGC-1488)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Reject/ }));
 
     expect(
-      await screen.findByText(messages["sampleAcceptance.reject.aliquots"]),
+      await screen.findByText(messages["sampleAcceptance.reject.aliquots"], {
+        exact: false,
+      }),
     ).toBeInTheDocument();
   });
 

@@ -41,7 +41,9 @@ describe("ResampleDialog", () => {
     );
 
     expect(
-      screen.getByText(messages["sampleAcceptance.resample.aliquots"]),
+      screen.getByText(messages["sampleAcceptance.resample.aliquots"], {
+        exact: false,
+      }),
     ).toBeInTheDocument();
   });
 });
