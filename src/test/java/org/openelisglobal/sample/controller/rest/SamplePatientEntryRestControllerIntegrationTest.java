@@ -519,8 +519,7 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     /**
      * Takes an aliquot from the tube and orders a test on it, which the catalogue
      * then marks as opening a microbiology case; returns that analysis's id. The
-     * flag is set after the order so the test stays out of case routing, which this
-     * check does not need.
+     * flag is set after the order, so adding the test does not open a case.
      */
     private String aliquotWithAMicrobiologyTest(String tubeId) {
         org.openelisglobal.sampleitem.valueholder.SampleItem tube = sampleItemService.get(tubeId);
@@ -551,6 +550,7 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         test.setDomain("CLINICAL");
         test.setOrderable(true);
         test.setOpensMicrobiologyCase(opensMicrobiologyCase);
+        test.setTestSection(testService.get("1").getTestSection());
         test.setSysUserId("1");
         testService.insert(test);
         return test;
