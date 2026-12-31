@@ -41,6 +41,7 @@ export default function CaseReleaseActions({
   service,
   readiness,
   onReleased,
+  onBlocked = onReleased,
   partialReady,
 }) {
   const intl = useIntl();
@@ -209,7 +210,7 @@ export default function CaseReleaseActions({
       : null;
     if (fresh && !fresh.finalReleaseReady && !fresh.releasableWithReason) {
       setError({ response: { blockers: fresh.blockers || [] } });
-      onReleased?.();
+      onBlocked?.();
     } else if (fresh && !needsConfirm(fresh)) {
       setCurrent(fresh);
       setError(null);

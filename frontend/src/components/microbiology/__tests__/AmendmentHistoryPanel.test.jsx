@@ -364,6 +364,42 @@ describe("AmendmentHistoryPanel", () => {
     );
   });
 
+  it("shows the blockers without claiming a release when the case became blocked before signing", async () => {
+    isEsigEnabled.mockResolvedValueOnce({ enabled: true });
+    const service = baseService();
+    service.getReadiness.mockResolvedValue({
+      finalReleaseReady: false,
+      blockers: ["CULTURE_OUTCOME_REQUIRED"],
+    });
+    const onCaseUpdated = vi.fn();
+    renderPanel({
+      finalReleaseState: "AMENDMENT_IN_PROGRESS",
+      service,
+      onCaseUpdated,
+    });
+    fireEvent.change(await screen.findByLabelText("Cancellation reason"), {
+      target: { value: "Wrong organism" },
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Release amended report" }),
+    );
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.blocker.CULTURE_OUTCOME_REQUIRED"],
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
+    expect(
+      screen.queryByText(messages["microbiology.amendment.released"]),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Cancellation reason")).toHaveValue(
+      "Wrong organism",
+    );
+    expect(service.releaseReport).not.toHaveBeenCalled();
+  });
+
   it("asks to confirm incoming results and a newer attempt before the amended release, then sends both", async () => {
     const service = baseService();
     service.getReadiness.mockResolvedValue({
