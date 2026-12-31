@@ -792,7 +792,7 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
     @Override
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getParticipantPerformance(Long schemeId) {
-        if (eqaProgramService.get(schemeId) == null) {
+        if (schemeId == null || eqaProgramService.getMatch("id", schemeId).isEmpty()) {
             throw new IllegalArgumentException("Unknown scheme " + schemeId);
         }
 
@@ -847,12 +847,13 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
     private Map<String, Object> participantRow(EQAProgramEnrollment enrollment, List<EQACycle> scoredCycles,
             Map<Long, Long> openFollowups) {
         Long organizationId = enrollment.getOrganizationId();
-        Organization organization = organizationService.get(String.valueOf(organizationId));
+        Organization organization = organizationId == null ? null
+                : organizationService.getOrganizationById(String.valueOf(organizationId));
 
         List<Map<String, Object>> history = new ArrayList<>();
         int accepted = 0;
         int judged = 0;
-        String mostRecent = null;
+        EQAPerformanceStatus mostRecent = null;
         for (EQACycle cycle : scoredCycles) {
             List<EQAResult> reported = resultsFor(cycle.getId(), organizationId);
             if (reported.isEmpty()) {
@@ -864,6 +865,7 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
             cycleRow.put("cycleName", cycle.getCycleName());
             List<Map<String, Object>> analytes = new ArrayList<>();
             Map<Long, String> sampleCodes = sampleCodes(cycle);
+            EQAPerformanceStatus cycleWorst = null;
             for (EQAResult result : reported) {
                 Map<String, Object> analyte = new LinkedHashMap<>();
                 analyte.put("test", testName(result.getTestId()));
@@ -882,9 +884,12 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
                         accepted++;
                     }
                 }
-                if (mostRecent == null) {
-                    mostRecent = result.getPerformanceStatus().name();
+                if (cycleWorst == null || severity(result.getPerformanceStatus()) > severity(cycleWorst)) {
+                    cycleWorst = result.getPerformanceStatus();
                 }
+            }
+            if (mostRecent == null && cycleWorst != null) {
+                mostRecent = cycleWorst;
             }
             analytes.sort(ANALYTE_THEN_SAMPLE);
             cycleRow.put("analytes", analytes);
@@ -906,10 +911,23 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
         // scored cycle has no rate, and printing zero would read as total failure.
         row.put("passRate", judged == 0 ? null
                 : BigDecimal.valueOf(accepted * 100L).divide(BigDecimal.valueOf(judged), 1, RoundingMode.HALF_UP));
-        row.put("mostRecentPerformance", mostRecent);
+        row.put("mostRecentPerformance", mostRecent == null ? null : mostRecent.name());
         row.put("openFollowups", openFollowups.getOrDefault(organizationId, 0L));
         row.put("cycles", history.subList(0, Math.min(history.size(), ROLLING_WINDOW)));
         return row;
+    }
+
+    private static int severity(EQAPerformanceStatus status) {
+        switch (status) {
+        case UNACCEPTABLE:
+            return 3;
+        case QUESTIONABLE:
+            return 2;
+        case ACCEPTABLE:
+            return 1;
+        default:
+            return 0;
+        }
     }
 
     private static String region(Organization organization) {
@@ -964,7 +982,7 @@ public class EQAProviderScoringServiceImpl implements EQAProviderScoringService 
         if (testId == null) {
             return null;
         }
-        Test test = SpringContext.getBean(TestService.class).get(String.valueOf(testId));
+        Test test = SpringContext.getBean(TestService.class).getTestById(String.valueOf(testId));
         return test == null ? String.valueOf(testId) : test.getName();
     }
 
