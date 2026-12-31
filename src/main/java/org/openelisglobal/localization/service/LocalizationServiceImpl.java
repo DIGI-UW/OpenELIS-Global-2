@@ -1,14 +1,17 @@
 package org.openelisglobal.localization.service;
 
+import java.sql.Timestamp;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.localization.ShippedLabels;
 import org.openelisglobal.localization.dao.LocalizationDAO;
 import org.openelisglobal.localization.valueholder.Localization;
+import org.openelisglobal.localization.valueholder.LocalizationValue;
 import org.openelisglobal.localization.valueholder.SupportedLocale;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.DependsOn;
@@ -152,6 +155,12 @@ public class LocalizationServiceImpl extends AuditableBaseObjectServiceImpl<Loca
         Localization updated = super.update(localization);
         baseObjectDAO.syncStoredTestNames(updated.getId());
         return updated;
+    }
+
+    @Override
+    public Long lastChanged(Localization localization) {
+        return localization.getValues().values().stream().map(LocalizationValue::getLastupdated)
+                .filter(Objects::nonNull).map(Timestamp::getTime).max(Long::compare).orElse(null);
     }
 
     @Override

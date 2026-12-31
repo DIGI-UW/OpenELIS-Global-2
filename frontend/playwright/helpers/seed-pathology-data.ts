@@ -813,12 +813,30 @@ export async function moveCaseOnce(
   return status;
 }
 
+/**
+ * The first technician the pathology case view offers, a user id. Opening a
+ * case assigns nobody, and a case without a technician cannot be released.
+ */
+export async function firstTechnicianId(page: Page): Promise<string> {
+  const technicians = await apiGet<{ id?: string }[]>(
+    page,
+    `${API_PREFIX}/rest/users/Results/labUnit/Pathology`,
+  );
+  const id = technicians.find((user) => user.id)?.id;
+  if (!id) {
+    throw new Error("The stack offers no pathology technician to assign");
+  }
+  return id;
+}
+
 /** The changes saveCaseThroughApi applies on top of the stored case. */
 export interface CaseSaveChanges {
   grossExam?: string;
   microscopyExam?: string;
   conclusionText?: string;
   reviewNotes?: string;
+  /** The technician the case is saved with, a user id. */
+  assignedTechnicianId?: string;
   /** The pathologist the case is saved with, a user id. */
   assignedPathologistId?: string;
   /** Sign the case out with this save. */
@@ -869,7 +887,8 @@ export async function saveCaseThroughApi(
     page,
     casePath(caseId),
     {
-      assignedTechnicianId: stored.assignedTechnicianId,
+      assignedTechnicianId:
+        changes.assignedTechnicianId ?? stored.assignedTechnicianId,
       assignedPathologistId:
         changes.assignedPathologistId ?? stored.assignedPathologistId,
       blocks,

@@ -189,6 +189,8 @@ public class ProgramAutocreateService {
                             program.setId(persisted.getId());
                             program.setLastupdated(persisted.getLastupdated());
                             program.setDomain(persisted.getDomain());
+                            program.setReportingTrackId(persisted.getReportingTrackId());
+                            program.setShowOnMicroCase(persisted.isShowOnMicroCase());
                             program.setIsActive(persisted.getIsActive());
                             program.setLabUnits(new HashSet<>(persisted.getLabUnits()));
                             if (program.getQuestionnaireUUID() == null) {

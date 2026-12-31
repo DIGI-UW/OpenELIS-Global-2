@@ -24,6 +24,8 @@ public class PendingBatchTestResponse {
     private String panelName;
     private String orderDate;
     private String orderDateForDisplay;
+    private String subjectNumber;
+    private String nextVisitDate;
 
     public String getAnalysisId() {
         return analysisId;
@@ -199,5 +201,28 @@ public class PendingBatchTestResponse {
 
     public void setOrderDateForDisplay(String orderDateForDisplay) {
         this.orderDateForDisplay = orderDateForDisplay;
+    }
+
+    /**
+     * The patient's subject number, only while the Workplan setting asks for it.
+     */
+    public String getSubjectNumber() {
+        return subjectNumber;
+    }
+
+    public void setSubjectNumber(String subjectNumber) {
+        this.subjectNumber = subjectNumber;
+    }
+
+    /**
+     * The next visit date entered with the order, only while the Workplan setting
+     * asks for it.
+     */
+    public String getNextVisitDate() {
+        return nextVisitDate;
+    }
+
+    public void setNextVisitDate(String nextVisitDate) {
+        this.nextVisitDate = nextVisitDate;
     }
 }

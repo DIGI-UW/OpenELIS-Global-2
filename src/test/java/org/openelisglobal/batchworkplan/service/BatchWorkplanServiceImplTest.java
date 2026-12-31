@@ -132,6 +132,10 @@ public class BatchWorkplanServiceImplTest {
 
     @Mock
     private org.openelisglobal.resultrun.service.ResultRunService resultRunService;
+
+    @Mock
+    private WorkplanRowDetails rowDetails;
+
     @InjectMocks
     private BatchWorkplanServiceImpl service;
 
@@ -142,7 +146,6 @@ public class BatchWorkplanServiceImplTest {
         when(statusService.getStatusID(AnalysisStatus.TechnicalRejected)).thenReturn("3");
         when(statusService.getStatusID(AnalysisStatus.NonConforming_depricated)).thenReturn("4");
         when(statusService.getStatusNameFromId(any())).thenReturn("Not started");
-        when(statusService.matches(any(), eq(AnalysisStatus.NonConforming_depricated))).thenReturn(false);
     }
 
     @Test
