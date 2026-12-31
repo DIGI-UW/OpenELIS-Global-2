@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSDuplicateRecordException;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
@@ -169,6 +170,28 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
         return getBaseObjectDAO().countLinkedTestsByMethod();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Method getByPluginId(String pluginId) {
+        return pluginId == null ? null : getBaseObjectDAO().getByPluginId(pluginId);
+    }
+
+    @Override
+    @Transactional
+    public Method useForModel(String methodId, String pluginId, String sysUserId) {
+        return change(getUserMethod(methodId), sysUserId, method -> method.setPluginId(pluginId));
+    }
+
+    @Override
+    @Transactional
+    public Method setPluginMethodActive(String methodId, boolean active, String sysUserId) {
+        Method method = get(methodId);
+        if (!Method.SOURCE_PLUGIN.equals(method.getSource())) {
+            throw new IllegalArgumentException("Method " + methodId + " was not made for an analyzer model");
+        }
+        return setActive(method, active, sysUserId);
+    }
+
     private Method getUserMethod(String methodId) {
         Method method = get(methodId);
         if (!Method.SOURCE_USER.equals(method.getSource())) {
@@ -180,18 +203,26 @@ public class MethodServiceImpl extends AuditableBaseObjectServiceImpl<Method, St
     @Override
     @Transactional
     public Method setUserMethodActive(String methodId, boolean active, String sysUserId) {
-        Method method = getUserMethod(methodId);
+        return setActive(getUserMethod(methodId), active, sysUserId);
+    }
+
+    private Method setActive(Method method, boolean active, String sysUserId) {
         String isActive = active ? IActionConstants.YES : IActionConstants.NO;
         if (isActive.equals(method.getIsActive())) {
             return method;
         }
+        return change(method, sysUserId, changed -> changed.setIsActive(isActive));
+    }
+
+    /** Saves a change and audits it against the method as it was before. */
+    private Method change(Method method, String sysUserId, Consumer<Method> change) {
         Method stored;
         try {
             stored = (Method) method.clone();
         } catch (CloneNotSupportedException e) {
             throw new IllegalStateException(e);
         }
-        method.setIsActive(isActive);
+        change.accept(method);
         method.setSysUserId(sysUserId);
         return updateAgainst(method, stored);
     }

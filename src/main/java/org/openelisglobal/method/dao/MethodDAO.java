@@ -39,6 +39,8 @@ public interface MethodDAO extends BaseDAO<Method, String> {
 
     Method getManualMethod();
 
+    Method getByPluginId(String pluginId);
+
     int countUsage(String methodId);
 
     Map<String, Integer> countLinkedTestsByMethod();

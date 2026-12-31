@@ -137,6 +137,14 @@ public class MethodDAOImpl extends BaseDAOImpl<Method, String> implements Method
         return query.uniqueResult();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Method getByPluginId(String pluginId) {
+        return entityManager.unwrap(Session.class)
+                .createQuery("from Method m where m.pluginId = :pluginId", Method.class)
+                .setParameter("pluginId", pluginId).uniqueResult();
+    }
+
     /**
      * What can refer to a method, except links already removed. instrument_analyte,
      * method_analyte and method_result refer to it too but have no entity; their

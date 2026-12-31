@@ -30,6 +30,13 @@ public interface MethodCatalogService {
     Method createUserMethod(String nameEnglish, String nameFrench, String code, boolean active, String sysUserId);
 
     /**
+     * The method for results of an analyzer model: the one already used for it,
+     * else the lab's own method with the model's name, else a new PLUGIN method.
+     * Its name and code are made from the model, with a number when they are taken.
+     */
+    Method findOrCreateForModel(String model, String sysUserId);
+
+    /**
      * Changes a USER method's names or status; a null leaves that one as it is. The
      * code never changes. Throws MethodReadOnlyException for the MANUAL method.
      */
