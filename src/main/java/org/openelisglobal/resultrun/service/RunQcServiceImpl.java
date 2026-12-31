@@ -86,6 +86,9 @@ public class RunQcServiceImpl implements RunQcService {
     private QCControlLotService qcControlLotService;
     @Lazy
     @Autowired
+    private RunPositionService runPositionService;
+    @Lazy
+    @Autowired
     private InventoryLotService inventoryLotService;
     @Lazy
     @Autowired
@@ -845,6 +848,7 @@ public class RunQcServiceImpl implements RunQcService {
         item.setSysUserId(sysUserId);
         evaluate(item);
         qcItemDAO.insert(item);
+        runPositionService.fillItem(item);
         log(runId, ResultRunEvent.QC_ITEM_RECORDED, item.getTestId(),
                 item.getKind().name() + " " + item.getEvaluation().name(), sysUserId);
         refreshState(runId, sysUserId);
@@ -1069,6 +1073,9 @@ public class RunQcServiceImpl implements RunQcService {
         }
         QCResult control = qcResultService.createBenchQCResult(capture, sysUserId);
         attachRecordedControl(control, runId, String.valueOf(sysUserId));
+        QCControlLot lot = control.getControlLotId() == null ? null
+                : qcControlLotService.get(control.getControlLotId());
+        runPositionService.fillControl(runId, control, lot == null ? control.getControlLabel() : lot.getControlLevel());
         return control;
     }
 

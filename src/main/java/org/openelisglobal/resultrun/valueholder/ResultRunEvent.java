@@ -39,6 +39,12 @@ public class ResultRunEvent extends BaseObject<Long> {
     public static final String EXCEPTION_HELD = "exceptionHeld";
     /** FR-E4: an exception's values taken off the run, with the reason. */
     public static final String EXCEPTION_IGNORED = "exceptionIgnored";
+    /** FR-I2: a planned position moved, from where to where. */
+    public static final String POSITION_MOVED = "positionMoved";
+    /** FR-I2: a blank, control or duplicate position added by hand. */
+    public static final String POSITION_ADDED = "positionAdded";
+    /** FR-I2: a planned blank, control or duplicate position removed. */
+    public static final String POSITION_REMOVED = "positionRemoved";
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "result_run_event_generator")

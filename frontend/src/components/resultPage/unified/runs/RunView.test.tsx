@@ -13,6 +13,7 @@ const { utilsMock } = vi.hoisted(() => ({
   utilsMock: {
     getFromOpenElisServer: vi.fn(),
     postToOpenElisServerJsonResponse: vi.fn(),
+    putToOpenElisServerJsonResponse: vi.fn(),
   },
 }));
 
@@ -476,6 +477,65 @@ describe("OGC-1200 slice 2: chips, paging and selection", () => {
     expect(screen.getByTestId("run-selection")).toHaveTextContent(
       "Selected values: 1 (0 critical, 0 abnormal, 1 normal).",
     );
+  });
+
+  it("OGC-1200 FR-I4: a moved place reorders the run's rows at once", () => {
+    let moved = false;
+    const sample = (position: number, id: string, accession: string) => ({
+      id: 200 + position,
+      position,
+      kind: "SAMPLE",
+      testId: "61",
+      testName: "HIVVL",
+      analysisId: id,
+      accession,
+      filled: false,
+      required: false,
+    });
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (endPoint: string, callback: (response: unknown) => void) => {
+        if (endPoint === "/rest/result-runs/7")
+          return callback({ ...HEADER, source: "WORKPLAN" });
+        if (endPoint === "/rest/result-runs/7/positions")
+          return callback(
+            moved
+              ? [
+                  sample(1, "42", "QC-L1"),
+                  sample(2, "41", "DEV0126000000000400"),
+                ]
+              : [
+                  sample(1, "41", "DEV0126000000000400"),
+                  sample(2, "42", "QC-L1"),
+                ],
+          );
+        if (endPoint.startsWith("/rest/result-runs/7/rows"))
+          return callback(
+            moved ? { ...ROWS, rows: [ROWS.rows[1], ROWS.rows[0]] } : ROWS,
+          );
+        if (endPoint.startsWith("/rest/result-runs"))
+          return callback({ open: 1, held: 0, runs: [] });
+        return callback(undefined);
+      },
+    );
+    utilsMock.putToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: (r: unknown) => void) => {
+        moved = true;
+        callback([
+          sample(1, "42", "QC-L1"),
+          sample(2, "41", "DEV0126000000000400"),
+        ]);
+      },
+    );
+    const rowOrder = () =>
+      screen
+        .getAllByTestId(/^run-row-\d+$/)
+        .map((row) => row.getAttribute("data-testid"));
+    renderRun();
+    expect(rowOrder()).toEqual(["run-row-41", "run-row-42"]);
+
+    fireEvent.click(screen.getByTestId("run-position-down-1"));
+
+    expect(rowOrder()).toEqual(["run-row-42", "run-row-41"]);
   });
 
   describe("slice 3: a row expands into its Results Entry row", () => {

@@ -51,11 +51,19 @@ test.describe("Microbiology initial testing", () => {
     await external.focus();
     await external.press("Space");
     await expect(external).toBeChecked();
+    await table
+      .getByRole("combobox", { name: "Performer type", exact: true })
+      .selectOption("user");
     const performer = table.getByRole("combobox", {
       name: "Performed by",
       exact: true,
     });
     await performer.click();
+    await expect(
+      page.getByRole("listbox").getByRole("option").first(),
+    ).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
     await performer.press("ArrowDown");
     await performer.press("Enter");
     await table
