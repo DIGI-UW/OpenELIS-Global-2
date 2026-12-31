@@ -21,12 +21,14 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCResult;
+import org.openelisglobal.resultrun.dao.QcLayoutDAO;
 import org.openelisglobal.resultrun.dao.ResultRunDAO;
 import org.openelisglobal.resultrun.dao.ResultRunEventDAO;
 import org.openelisglobal.resultrun.dao.ResultRunPositionDAO;
 import org.openelisglobal.resultrun.dao.ResultRunQcItemDAO;
 import org.openelisglobal.resultrun.form.RunPositionForm;
 import org.openelisglobal.resultrun.form.RunPositionLine;
+import org.openelisglobal.resultrun.valueholder.QcLayout;
 import org.openelisglobal.resultrun.valueholder.ResultRun;
 import org.openelisglobal.resultrun.valueholder.ResultRunEvent;
 import org.openelisglobal.resultrun.valueholder.ResultRunPosition;
@@ -57,6 +59,8 @@ public class RunPositionServiceImpl implements RunPositionService {
     private ResultRunEventDAO resultRunEventDAO;
     @Autowired
     private ResultRunQcItemDAO qcItemDAO;
+    @Autowired
+    private QcLayoutDAO qcLayoutDAO;
     @Lazy
     @Autowired
     private QCResultService qcResultService;
@@ -84,11 +88,48 @@ public class RunPositionServiceImpl implements RunPositionService {
             return;
         }
         positionDAO.deletePositions(run.getId());
-        List<ResultRunPosition> planned = lay(run.getId(), samples);
+        Long layoutId = qcLayoutDAO.getLayoutIdOfRun(run.getId());
+        Optional<QcLayout> layout = layoutId == null ? Optional.empty() : qcLayoutDAO.getWithDetails(layoutId);
+        List<ResultRunPosition> planned = layout.isPresent() ? layByLayout(run.getId(), samples, layout.get())
+                : lay(run.getId(), samples);
         for (ResultRunPosition position : planned) {
             position.setSysUserId(sysUserId);
             positionDAO.insert(position);
         }
+        if (layout.isPresent() && existing.isEmpty() && !planned.isEmpty()) {
+            log(run.getId(), ResultRunEvent.LAYOUT_APPLIED, planned.get(0).getTestId(),
+                    layout.get().getName() + ": " + planned.size() + " positions", sysUserId);
+        }
+    }
+
+    /**
+     * FR-I6: the batch laid out by its QC layout instead of the placement rules. A
+     * planned blank or control is of the batch's test; a duplicate is of its
+     * sample's test.
+     */
+    private List<ResultRunPosition> layByLayout(Long runId, List<String[]> samples, QcLayout layout) {
+        if (samples.isEmpty()) {
+            return List.of();
+        }
+        Map<String, String> testOf = new HashMap<>();
+        samples.forEach(sample -> testOf.put(sample[0], sample[1]));
+        String batchTest = samples.get(0)[1];
+        List<QcLayoutPlanner.Slot> slots = layout.getSlots().stream()
+                .map(slot -> new QcLayoutPlanner.Slot(slot.getSlot(), slot.getKind(), slot.getControlLevel(),
+                        slot.getDuplicateOfSlot()))
+                .toList();
+        List<QcPlacementPlanner.Planned> plan = QcLayoutPlanner.plan(layout.getCapacity(), slots,
+                samples.stream().map(sample -> sample[0]).toList());
+        List<ResultRunPosition> positions = new ArrayList<>();
+        for (QcPlacementPlanner.Planned planned : plan) {
+            String testId = switch (planned.kind()) {
+            case SAMPLE -> testOf.get(planned.analysisId());
+            case DUPLICATE -> testOf.getOrDefault(planned.parentAnalysisId(), batchTest);
+            default -> batchTest;
+            };
+            positions.add(positionOf(runId, testId, planned, positions.size() + 1));
+        }
+        return positions;
     }
 
     private boolean isWorked(Long runId, List<ResultRunPosition> positions) {

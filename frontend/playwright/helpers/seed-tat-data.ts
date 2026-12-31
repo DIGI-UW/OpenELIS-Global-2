@@ -273,6 +273,10 @@ export interface SampleConfig {
   patient?: { gender?: string; birthDateForDisplay?: string };
   /** Tubes of the sample type to collect, each with the same tests; 1 by default. */
   tubes?: number;
+  /** Marks the order as an EQA sample of this priority, as Add Order's EQA switch does. */
+  eqaPriority?: "STANDARD" | "URGENT" | "CRITICAL";
+  /** The EQA scheme enrollment an EQA order belongs to; the server refuses one without it. */
+  eqaProgramId?: string;
 }
 
 /**
@@ -458,13 +462,13 @@ export async function createSampleOrder(
       priority: priority ? priority.toUpperCase() : "ROUTINE",
       programId: "2",
       additionalQuestions: null,
-      isEQASample: false,
-      eqaProgramId: "",
+      isEQASample: Boolean(config.eqaPriority),
+      eqaProgramId: config.eqaProgramId || "",
       eqaProviderOrganizationId: "",
       eqaProviderSampleId: "",
       eqaParticipantId: "",
       eqaDeadline: "",
-      eqaPriority: "STANDARD",
+      eqaPriority: config.eqaPriority || "STANDARD",
     },
     initialSampleConditionList: [],
     sampleNatureList: null,

@@ -20,11 +20,13 @@ import { Add, Printer } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { useHistory } from "react-router-dom";
 import CustomDatePicker from "../../common/CustomDatePicker";
+import QcLayoutSelect from "./QcLayoutSelect";
 import { ConfigurationContext } from "../../layout/Layout";
 import {
   convertAlphaNumLabNumForDisplay,
   getFromOpenElisServer,
 } from "../../utils/Utils";
+import EQABadge from "../../eqa/EQABadge";
 import {
   BATCH_ENDPOINT,
   MAX_BATCH_NAME_LENGTH,
@@ -167,6 +169,8 @@ export default function PendingTestsPanel({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [batchName, setBatchName] = useState("");
+  const [qcLayoutId, setQcLayoutId] = useState("");
+  const rowsSeen = useRef(new Map());
   const [targetBatchId, setTargetBatchId] = useState("");
   const [pageData, setPageData] = useState(EMPTY_PAGE);
   const [fetching, setFetching] = useState(false);
@@ -272,6 +276,7 @@ export default function PendingTestsPanel({
   );
 
   const paged = pageData.items;
+  paged.forEach((test) => rowsSeen.current.set(test.analysisId, test));
 
   // A list that shrinks under the current page (a filter, a created batch)
   // would otherwise leave the viewer on a page past the end.
@@ -303,13 +308,31 @@ export default function PendingTestsPanel({
   };
 
   const nameTooLong = batchName.trim().length > MAX_BATCH_NAME_LENGTH;
+  const selectedRows = selectedIds
+    .map((analysisId) => rowsSeen.current.get(analysisId))
+    .filter(Boolean);
+  const oneTest =
+    selectedRows.length === selectedIds.length &&
+    selectedRows.length > 0 &&
+    selectedRows.every(
+      (row) =>
+        row.testId === selectedRows[0].testId &&
+        row.testSectionId === selectedRows[0].testSectionId,
+    )
+      ? selectedRows[0]
+      : null;
 
   const create = () => {
     if (selectedIds.length === 0 || nameTooLong) return;
-    onCreateBatch(batchName.trim(), selectedIds, () => {
-      setSelectedIds([]);
-      setBatchName("");
-    });
+    onCreateBatch(
+      batchName.trim(),
+      selectedIds,
+      () => {
+        setSelectedIds([]);
+        setBatchName("");
+      },
+      oneTest && qcLayoutId ? Number(qcLayoutId) : null,
+    );
   };
 
   const addToBatch = () => {
@@ -470,6 +493,14 @@ export default function PendingTestsPanel({
             )}
             onChange={(event) => setBatchName(event.target.value)}
           />
+          <QcLayoutSelect
+            id="batch-qc-layout"
+            size="sm"
+            testId={oneTest ? oneTest.testId : null}
+            testSectionId={oneTest ? oneTest.testSectionId : null}
+            value={qcLayoutId}
+            onChange={setQcLayoutId}
+          />
           <Button
             size="sm"
             renderIcon={Add}
@@ -583,7 +614,10 @@ export default function PendingTestsPanel({
                 />
               </TableCell>
               <TableCell>
-                {convertAlphaNumLabNumForDisplay(test.accessionNumber)}
+                <span>
+                  {convertAlphaNumLabNumForDisplay(test.accessionNumber)}
+                </span>
+                {test.eqaSample && <EQABadge priority={test.eqaPriority} />}
               </TableCell>
               <TableCell>{test.patientName}</TableCell>
               <TableCell>{test.testName}</TableCell>

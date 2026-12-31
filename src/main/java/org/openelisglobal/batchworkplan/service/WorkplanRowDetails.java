@@ -39,7 +39,8 @@ import org.springframework.stereotype.Component;
  * (it is stored as an ISO date). Worked out for a whole page of rows at once:
  * the nonconformity rule runs only on rows whose sample has a QA event or whose
  * specimen is on a nonconformity event, and the subject number and next visit
- * date are read once per sample, only while their setting is on.
+ * date are read once per sample, only while their setting is on. A row of an
+ * EQA order carries the EQA badge and priority, read in one query per page.
  */
 @Component
 public class WorkplanRowDetails {
@@ -64,9 +65,12 @@ public class WorkplanRowDetails {
 
     /**
      * One row's details. Blank text stands for a value not asked for or not set.
+     * {@code eqaSample} marks a row of an EQA order, with its EQA priority, for the
+     * badge the legacy Workplan pages showed.
      */
-    public record Details(boolean nonconforming, String subjectNumber, String nextVisitDate) {
-        static final Details NONE = new Details(false, null, null);
+    public record Details(boolean nonconforming, String subjectNumber, String nextVisitDate, boolean eqaSample,
+            String eqaPriority) {
+        static final Details NONE = new Details(false, null, null, false, null);
     }
 
     /** The details of each analysis, keyed by analysis id. */
@@ -82,6 +86,7 @@ public class WorkplanRowDetails {
                 .filter(Objects::nonNull).map(SampleItem::getId).collect(Collectors.toSet()));
         boolean bySection = FormFields.getInstance().useField(Field.QaEventsBySection);
         Map<String, List<SampleQaEvent>> sectionEvents = new HashMap<>();
+        Map<String, String> eqaPriorities = batchWorkplanDAO.getEqaPrioritiesBySampleIds(samples.keySet());
         Map<String, String> subjectNumbers = settingOn(Property.SUBJECT_ON_WORKPLAN)
                 ? perSample(samples, this::subjectNumber)
                 : Map.of();
@@ -106,8 +111,10 @@ public class WorkplanRowDetails {
                 nonconforming = qaEventForSection(analysis, sectionEvents.computeIfAbsent(sample.getId(),
                         id -> sampleQaEventService.getSampleQaEventsBySample(sample)));
             }
+            boolean eqa = eqaPriorities.containsKey(sample.getId());
             details.put(analysis.getId(),
-                    new Details(nonconforming, subjectNumbers.get(sample.getId()), nextVisits.get(sample.getId())));
+                    new Details(nonconforming, subjectNumbers.get(sample.getId()), nextVisits.get(sample.getId()), eqa,
+                            eqa ? StringUtils.trimToNull(eqaPriorities.get(sample.getId())) : null));
         }
         return details;
     }

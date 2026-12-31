@@ -110,6 +110,30 @@ public class BatchWorkplanDAOImpl extends BaseDAOImpl<BatchWorkplan, Long> imple
 
     @Override
     @Transactional(readOnly = true)
+    public Map<String, String> getEqaPrioritiesBySampleIds(Collection<String> sampleIds) {
+        Set<Long> ids = sampleIds == null ? Set.of()
+                : sampleIds.stream().filter(id -> id != null && id.matches("\\d+")).map(Long::valueOf)
+                        .collect(Collectors.toSet());
+        Map<String, String> priorities = new HashMap<>();
+        if (ids.isEmpty()) {
+            return priorities;
+        }
+        try {
+            Query<Object[]> query = entityManager.unwrap(Session.class)
+                    .createQuery("SELECT s.sampleId, s.eqaPriority FROM SampleEQA s WHERE s.isEqaSample = true"
+                            + " AND s.sampleId IN (:sampleIds)", Object[].class);
+            query.setParameterList("sampleIds", ids);
+            for (Object[] row : query.list()) {
+                priorities.put(String.valueOf(row[0]), row[1] == null ? "" : ((Enum<?>) row[1]).name());
+            }
+            return priorities;
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting the EQA orders among batch workplan samples", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Set<String> getSampleItemIdsWithNce(Collection<String> sampleItemIds) {
         Set<Integer> ids = sampleItemIds == null ? Set.of()
                 : sampleItemIds.stream().filter(id -> id != null && id.matches("\\d+")).map(Integer::valueOf)
@@ -217,7 +241,8 @@ public class BatchWorkplanDAOImpl extends BaseDAOImpl<BatchWorkplan, Long> imple
         StringBuilder hql = new StringBuilder("FROM Analysis a JOIN a.sampleItem si JOIN si.sample s JOIN a.test t"
                 + " LEFT JOIN a.testSection ts LEFT JOIN a.panel p LEFT JOIN si.typeOfSample tos"
                 + " LEFT JOIN SampleHuman sh ON sh.sampleId = s.id LEFT JOIN Patient pat ON pat.id = sh.patientId"
-                + " LEFT JOIN pat.person per WHERE a.statusId IN (:statusIds) AND t.id IN (:testIds)");
+                + " LEFT JOIN pat.person per WHERE a.statusId IN (:statusIds) AND t.id IN (:testIds)"
+                + " AND (a.referredOut IS NULL OR a.referredOut = false)");
         if (excludedAnalysisIds != null && !excludedAnalysisIds.isEmpty()) {
             hql.append(" AND a.id NOT IN (:excludedAnalysisIds)");
         }

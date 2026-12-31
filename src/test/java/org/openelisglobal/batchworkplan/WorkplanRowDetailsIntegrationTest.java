@@ -93,6 +93,7 @@ public class WorkplanRowDetailsIntegrationTest extends BaseWebContextSensitiveTe
             jdbc.update("DELETE FROM clinlims.batch_workplan WHERE id = ?", batch);
         }
         for (Long sample : samples) {
+            jdbc.update("DELETE FROM clinlims.sample_eqa WHERE sample_id = ?", sample);
             jdbc.update("DELETE FROM clinlims.sample_qaevent WHERE sample_id = ?", sample);
             jdbc.update("DELETE FROM clinlims.nce_specimen WHERE sample_item_id IN"
                     + " (SELECT id FROM clinlims.sample_item WHERE samp_id = ?)", sample);
@@ -223,6 +224,50 @@ public class WorkplanRowDetailsIntegrationTest extends BaseWebContextSensitiveTe
 
         assertTrue("the batch row is nonconforming", row.isNonconforming());
         assertEquals("SUBJ-1807G", row.getSubjectNumber());
+    }
+
+    /**
+     * The EQA badge the legacy Workplan pages showed: a row of an EQA order carries
+     * the flag and its priority; an order whose EQA row says it is not an EQA
+     * sample, and a plain order, carry neither.
+     */
+    @Test
+    public void anEqaOrdersRowCarriesTheBadgeAndItsPriority() {
+        long eqaSample = order("WPRD1807H");
+        long eqa = analysisOn(tube(eqaSample, 1));
+        long withdrawnSample = order("WPRD1807I");
+        long withdrawn = analysisOn(tube(withdrawnSample, 1));
+        long plain = analysisOn(tube(order("WPRD1807J"), 1));
+        eqaRow(eqaSample, true, "URGENT");
+        eqaRow(withdrawnSample, false, "STANDARD");
+
+        Map<String, WorkplanRowDetails.Details> details = detailsOf(eqa, withdrawn, plain);
+
+        assertTrue(details.get(String.valueOf(eqa)).eqaSample());
+        assertEquals("URGENT", details.get(String.valueOf(eqa)).eqaPriority());
+        assertFalse("the EQA row says it is not an EQA sample", details.get(String.valueOf(withdrawn)).eqaSample());
+        assertNull(details.get(String.valueOf(withdrawn)).eqaPriority());
+        assertFalse("an order with no EQA row", details.get(String.valueOf(plain)).eqaSample());
+        assertNull(details.get(String.valueOf(plain)).eqaPriority());
+    }
+
+    @Test
+    public void aBatchsRowsCarryTheEqaBadge() {
+        long sample = order("WPRD1807K");
+        long analysis = analysisOn(tube(sample, 1));
+        eqaRow(sample, true, "STANDARD");
+
+        BatchWorkplanItemResponse row = batchWorkplanService.getBatch(batchOf(analysis), ACTOR).getItems().get(0);
+
+        assertTrue("the batch row is an EQA row", row.isEqaSample());
+        assertEquals("STANDARD", row.getEqaPriority());
+    }
+
+    private void eqaRow(long sample, boolean isEqa, String priority) {
+        jdbc.update(
+                "INSERT INTO clinlims.sample_eqa (id, sample_id, is_eqa_sample, eqa_priority, sys_user_id,"
+                        + " last_updated) VALUES (nextval('clinlims.sample_eqa_seq'), ?, ?, ?, 1, NOW())",
+                sample, isEqa, priority);
     }
 
     private Map<String, WorkplanRowDetails.Details> detailsOf(long... analysisIds) {
