@@ -119,7 +119,9 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                     i.getOriginalSpecimenTypeId(), i.getReportedOrganismId(), i.getReportedOrganismText(),
                     reportedName(i), mismatch(i), discrepancies.organism(i), discrepancies.compare(i.getId()),
                     i.getMismatchAcknowledgedBy(), i.getMismatchAcknowledgedAt(), writer && !identified(i),
-                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i));
+                    validator && identified(i), validator && mismatch(i), version(i), history, performingLab(i),
+                    organizationName(performingLab(i).performingLabId()),
+                    MicrobiologyUserDisplayResolver.resolve(displayUsers, i.getMismatchAcknowledgedBy(), names));
         }).toList();
         var linked = referrals.getWorkspaceReferrals(sources.stream().map(SampleItem::getId).distinct().toList());
         form.referred = linked.stream().anyMatch(r -> r.getStatus() == null || !r.getStatus().isTerminal());
@@ -268,7 +270,8 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
                 updated.setIdentificationLabNumber(lab.referenceLabNumber());
                 isolates.update(updated);
                 audit(caseId, "PERFORMING_LAB_CHANGED", null,
-                        JSON.valueToTree(Map.of("isolateId", isolateId, "before", before, "after", lab)).toString(),
+                        JSON.valueToTree(Map.of("isolateId", isolateId, "label", i.getIsolateLabel(), "before",
+                                before.named(organizations), "after", lab.named(organizations))).toString(),
                         actor);
             }
         }
@@ -540,8 +543,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
             return false;
         if (i.getReportedOrganismId() != null)
             return !i.getReportedOrganismId().equals(i.getOrganismId());
-        return trim(i.getReportedOrganismText()) != null && !i.getReportedOrganismText().trim()
-                .equalsIgnoreCase(organismName(i.getOrganismId(), i.getPreliminaryOrganismText()));
+        return trim(i.getReportedOrganismText()) != null && discrepancies.differs(i);
     }
 
     private String reportedName(MicroIsolate i) {
@@ -553,7 +555,7 @@ public class MicroIsolateWorkspaceServiceImpl implements MicroIsolateWorkspaceSe
     }
 
     private String organizationName(String id) {
-        var org = id == null ? null : organizations.get(id);
+        var org = id == null ? null : organizations.getOrganizationById(id);
         return org == null ? null : org.getOrganizationName();
     }
 

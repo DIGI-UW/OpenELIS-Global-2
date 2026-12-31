@@ -200,6 +200,8 @@ public class MicroAstServiceImpl implements MicroAstService {
             MicroCaseServiceImpl.requireText(command.analyzerCardId(), "analyzerCardId");
         }
         var lab = MicroPerformingLab.of(organizations, command.performingLabId(), command.referenceLabNumber());
+        if (command.awaitAnalyzerResults() && lab.performingLabId() != null)
+            throw new IllegalArgumentException("AST_REFERRED_RUN_ANALYZER");
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         if (!MicroIsolateIdentificationStatus.CONFIRMED.name().equals(isolate.getIdentificationStatus())
@@ -260,7 +262,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         snapshotOrderedAntibiotics(run, orderedSelection.antibiotics);
         var created = JSON.createObjectNode().put("astRunId", run.getId());
         if (lab.performingLabId() != null)
-            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy, "AST run created",
                 created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
@@ -391,7 +393,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         snapshotRepeatOrder(source, run, scopedOrder);
         var created = JSON.createObjectNode().put("astRunId", run.getId()).put("sourceRunId", source.getId());
         if (lab.performingLabId() != null)
-            created.put("performingLabId", lab.performingLabId()).put("referenceLabNumber", lab.referenceLabNumber());
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy,
                 attemptType.name() + " AST run created", created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
@@ -710,8 +712,10 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     @Override
     @Transactional
-    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performedBy) {
+    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performingLabId,
+            String referenceLabNumber, String performedBy) {
         requireAttemptReason(reason);
+        var lab = MicroPerformingLab.of(organizations, performingLabId, referenceLabNumber);
         MicroAstRun source = requireRun(runId);
         MicroIsolate isolate = isolateDAO.get(source.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
@@ -727,17 +731,23 @@ public class MicroAstServiceImpl implements MicroAstService {
         runDAO.update(source);
 
         MicroAstRun repeat = copyRunForAttempt(source, MicroAstAttemptType.REPEAT, reason, performedBy);
-        if (source.getAnalyzerInstrumentId() != null) {
+        if (lab.performingLabId() != null)
+            repeat.setAnalyzerInstrumentId(null);
+        if (repeat.getAnalyzerInstrumentId() != null) {
             MicroCaseServiceImpl.requireText(analyzerCardId, "analyzerCardId");
             repeat.setAnalyzerCardId(analyzerCardId.trim());
         }
-        repeat.setStatus(source.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
+        repeat.setStatus(repeat.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
                 : MicroAstRunStatus.AWAITING_RESULTS.name());
+        repeat.setPerformingLabId(lab.performingLabId());
+        repeat.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(repeat);
         copyOrderedAntibiotics(source, repeat);
+        var invalidated = JSON.createObjectNode().put("astRunId", runId).put("repeatRunId", repeat.getId());
+        if (lab.performingLabId() != null)
+            invalidated.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_INVALIDATED, performedBy,
-                "AST run invalidated and repeated",
-                "{\"astRunId\":\"" + runId + "\",\"repeatRunId\":\"" + repeat.getId() + "\"}");
+                "AST run invalidated and repeated", invalidated.toString());
         return repeat;
     }
 
@@ -877,23 +887,45 @@ public class MicroAstServiceImpl implements MicroAstService {
     @Override
     @Transactional
     public MicroAstRun selectReportableRun(String runId, String performedBy) {
-        MicroCaseServiceImpl.requireText(runId, "runId");
-        MicroAstRun selected = runDAO.get(runId).orElseThrow(() -> new IllegalArgumentException("AST run not found"));
-        if (!MicroAstRunStatus.REVIEWED.name().equals(selected.getStatus())) {
+        MicroAstRun selected = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(selected, performedBy);
+        for (MicroAstReading reading : reportChoices.latest(runId))
+            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
+                    "Select validated attempt", performedBy);
+        List<String> notTested = reportChoices.dropNotTested(selected, antibioticId -> true);
+        synchronizeReportableRuns(selected.getIsolateId());
+        String note = notTested.isEmpty() ? "Reportable AST attempt selected"
+                : "Reportable AST attempt selected; not tested: "
+                        + notTested.stream().map(this::agentName).collect(Collectors.joining(", "));
+        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy, note,
+                "{\"astRunId\":\"" + selected.getId() + "\",\"notTestedAntibioticIds\":["
+                        + notTested.stream().map(id -> "\"" + id + "\"").collect(Collectors.joining(",")) + "]}");
+        return selected;
+    }
+
+    @Override
+    @Transactional
+    public void selectNotTested(String runId, String antibioticId, String reason, String performedBy) {
+        MicroAstRun run = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(run, performedBy);
+        MicroCaseServiceImpl.requireText(reason, "reason");
+        if (reportChoices.dropNotTested(run, antibioticId::equals).isEmpty())
+            throw new MicroAstConflictException("AST_REPORT_NOTHING_TO_DROP");
+        synchronizeReportableRuns(isolate.getId());
+        recordAgentActivity(isolate, run, antibioticId, MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
+                "Reportable AST attempt selected; not tested: " + agentName(antibioticId) + "; reason: "
+                        + reason.trim());
+    }
+
+    private MicroIsolate requireSelectable(MicroAstRun run, String performedBy) {
+        if (!MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
             throw new MicroAstConflictException("REPORTABLE_AST_RUN_MUST_BE_REVIEWED");
-        }
-        MicroIsolate isolate = isolateDAO.get(selected.getIsolateId())
+        MicroIsolate isolate = isolateDAO.get(run.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         authorization.requireWrite(isolate.getCaseId(), performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         requireMutableCase(isolate.getCaseId());
-        for (MicroAstReading reading : reportChoices.latest(runId))
-            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
-                    "Select validated attempt", performedBy);
-        synchronizeReportableRuns(selected.getIsolateId());
-        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
-                "Reportable AST attempt selected", "{\"astRunId\":\"" + selected.getId() + "\"}");
-        return selected;
+        return isolate;
     }
 
     @Override

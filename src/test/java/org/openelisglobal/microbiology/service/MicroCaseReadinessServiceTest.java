@@ -73,6 +73,8 @@ public class MicroCaseReadinessServiceTest {
                 org.mockito.Mockito.mock(org.openelisglobal.referral.dao.ReferralDAO.class));
         org.springframework.test.util.ReflectionTestUtils.setField(service, "statuses",
                 org.mockito.Mockito.mock(org.openelisglobal.common.services.IStatusService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "reportVersions",
+                org.mockito.Mockito.mock(org.openelisglobal.microbiology.dao.MicroReportVersionDAO.class));
     }
 
     @Test
@@ -239,6 +241,7 @@ public class MicroCaseReadinessServiceTest {
         when(isolateDAO.getWorkspace("case-1")).thenReturn(List.of(isolate));
         when(communicationDAO.getByCaseId("case-1")).thenReturn(List.of());
         when(astRunDAO.getByIsolateId("iso-1")).thenReturn(List.of(original, repeat));
+        when(choices.getUnselectedValidatedAntibioticIds("iso-1")).thenReturn(java.util.Set.of("drug-a"));
 
         MicroCaseReadinessForm blocked = service.getReadiness("case-1");
 

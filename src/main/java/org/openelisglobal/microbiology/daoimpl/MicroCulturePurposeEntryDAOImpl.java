@@ -36,4 +36,11 @@ public class MicroCulturePurposeEntryDAOImpl extends BaseDAOImpl<MicroCulturePur
                 .createQuery("from MicroCulturePurposeEntry p where p.code = :code", MicroCulturePurposeEntry.class)
                 .setParameter("code", code).uniqueResultOptional();
     }
+
+    @Override
+    public long countCases(String code) {
+        return entityManager.unwrap(Session.class)
+                .createQuery("select count(c) from MicroCase c where c.culturePurpose = :code", Long.class)
+                .setParameter("code", code).uniqueResult();
+    }
 }

@@ -55,6 +55,7 @@ import {
   MICROBIOLOGY_WORKLIST_PATH,
   routedScope,
 } from "./MicrobiologyRoutes";
+import { CASE_CURRENT_STEP } from "./returnFocus";
 
 export default function CaseViewShell({
   service = serviceDefault,
@@ -502,7 +503,9 @@ export default function CaseViewShell({
                         statusTags={detail.statusTags}
                       />
                     </div>
-                    <p>{t(getMicrobiologyCurrentStep(detail).labelId)}</p>
+                    <p id={CASE_CURRENT_STEP} tabIndex={-1}>
+                      {t(getMicrobiologyCurrentStep(detail).labelId)}
+                    </p>
                     {!detail.canWrite && (
                       <p>
                         {t(

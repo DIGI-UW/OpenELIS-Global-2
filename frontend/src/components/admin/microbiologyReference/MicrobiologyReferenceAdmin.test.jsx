@@ -447,6 +447,144 @@ describe("microbiology reference administration", () => {
     await waitFor(() => expect(add).toHaveFocus());
   });
 
+  it("adds a culture purpose and keeps an existing purpose's code fixed", async () => {
+    saveReference.mockResolvedValue({ id: "purpose-1" });
+    getReferencePage.mockResolvedValue({ rows: [], total: 0 });
+    const view = renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "new" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(dialog.querySelector("#microbiology-code"), {
+      target: { value: "OUTREACH_CLINIC" },
+    });
+    fireEvent.change(dialog.querySelector("#microbiology-displayName"), {
+      target: { value: "Outreach clinic" },
+    });
+    fireEvent.change(dialog.querySelector("#microbiology-surveillanceUse"), {
+      target: { value: "INCLUDE" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: messages["button.save"] }),
+    );
+    await waitFor(() =>
+      expect(saveReference).toHaveBeenCalledWith(
+        "culture-purposes",
+        expect.objectContaining({
+          code: "OUTREACH_CLINIC",
+          displayName: "Outreach clinic",
+          surveillanceUse: "INCLUDE",
+        }),
+      ),
+    );
+    view.unmount();
+
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "OUTREACH_CLINIC",
+          displayName: "Outreach clinic",
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "purpose-1" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    expect(
+      (await screen.findByRole("dialog")).querySelector("#microbiology-code"),
+    ).toBeDisabled();
+  });
+
+  it("names whether each culture purpose is for patient or environmental samples", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          environmental: false,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+        {
+          id: "purpose-2",
+          code: "ROUTINE_MONITORING",
+          displayName: "Routine monitoring",
+          environmental: true,
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 2,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={query}
+        setQuery={vi.fn()}
+      />,
+    );
+
+    const diagnostic = (await screen.findByText("Diagnostic")).closest("tr");
+    expect(
+      within(diagnostic).getByText(
+        messages["microbiology.admin.culturePurposes.kind.clinical"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByText("Routine monitoring").closest("tr")).getByText(
+        messages["microbiology.admin.culturePurposes.kind.environmental"],
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says why a reference entry could not be made unavailable", async () => {
+    getReferencePage.mockResolvedValue({
+      rows: [
+        {
+          id: "purpose-1",
+          code: "DIAGNOSTIC",
+          displayName: "Diagnostic",
+          surveillanceUse: "INCLUDE",
+          active: true,
+        },
+      ],
+      total: 1,
+    });
+    setReferenceActive.mockRejectedValue(
+      new Error("New cases default to this purpose"),
+    );
+    getReferenceItem.mockResolvedValue({
+      id: "purpose-1",
+      code: "DIAGNOSTIC",
+      displayName: "Diagnostic",
+      active: true,
+    });
+    renderPage(
+      <ReferenceDataPage
+        definition={REFERENCE_DEFINITIONS["culture-purposes"]}
+        query={{ ...query, edit: "deactivate:purpose-1" }}
+        setQuery={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Deactivate$/ }));
+
+    expect(
+      await screen.findByText("New cases default to this purpose"),
+    ).toBeInTheDocument();
+  });
+
   it("renders Patient Origins as a read-only Carbon reference list", async () => {
     const setQuery = vi.fn();
     getReferencePage.mockResolvedValue({

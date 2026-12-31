@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.openelisglobal.organization.service.OrganizationService;
 
 public record MicroPerformingLab(String performingLabId, String referenceLabNumber) {
@@ -15,5 +17,12 @@ public record MicroPerformingLab(String performingLabId, String referenceLabNumb
                 .noneMatch(o -> o.getId().equals(lab) && "Y".equals(o.getIsActive())))
             throw new IllegalArgumentException("MICROBIOLOGY_PERFORMING_LAB");
         return new MicroPerformingLab(lab, labNumber);
+    }
+
+    public ObjectNode named(OrganizationService organizations) {
+        var lab = performingLabId == null ? null : organizations.getOrganizationById(performingLabId);
+        return JsonNodeFactory.instance.objectNode().put("performingLabId", performingLabId)
+                .put("performingLabName", lab == null ? performingLabId : lab.getOrganizationName())
+                .put("referenceLabNumber", referenceLabNumber);
     }
 }

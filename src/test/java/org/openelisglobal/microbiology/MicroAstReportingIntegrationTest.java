@@ -223,6 +223,50 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertTrue(new PrintedReportHarness().render(source.getSample(), outsider).isEmpty());
     }
 
+    @Test
+    public void aPreliminaryReportNamesTheValidatorWhoReleasedItAndWhen() {
+        var released = releasePreliminary(validator);
+        assertEquals(List.of(users.getUserById(validator).getNameForDisplay() + ", "
+                + org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit
+                        .reportTime(released.getReleasedAt())),
+                printedValidators());
+    }
+
+    @Test
+    public void aPreliminaryReportReleasedByAResultsOnlyUserNamesNoOne() {
+        releasePreliminary(writer);
+        assertEquals(List.of(), printedValidators());
+    }
+
+    private MicroReportVersion releasePreliminary(String releaser) {
+        var source = em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId());
+        var link = new MicroCaseAnalysis();
+        link.setCaseId(c.getId());
+        link.setAnalysisId(fixtures.createAnalysis(source, fixtures.createCatalogTest()).getId());
+        link.setPlacement("INITIAL");
+        link.setCaseRole(MicroCaseRole.CULTURE);
+        em.persist(link);
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var released = versions.recordPreliminary(c.getId(), projection.releasePreliminary(c.getId(), releaser),
+                releaser);
+        em.flush();
+        return released;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> printedValidators() {
+        var harness = new PrintedReportHarness();
+        harness.render(
+                em.find(org.openelisglobal.sampleitem.valueholder.SampleItem.class, c.getSampleItemId()).getSample(),
+                actor(c.getLabUnitId(), Constants.ROLE_REPORTS));
+        var orders = (Map<String, org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder>) org.springframework.test.util.ReflectionTestUtils
+                .getField(harness, "reportOrders");
+        assertEquals(1, orders.size());
+        return orders.values().iterator().next().getValidators();
+    }
+
     private static class PrintedReportHarness
             extends org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit {
         List<org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData> render(
@@ -481,6 +525,64 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.createQuery("delete from MicroAstReportChoice where isolateId = :isolate").setParameter("isolate", isolate)
                 .executeUpdate();
         assertHardAstBlock(significantReadiness(isolate));
+    }
+
+    @Test
+    public void anIsolateTestedWithNoReportableResultIsReleasedWithoutSayingTheLaboratoryDidNotTest() {
+        markEveryAgentNotTestedOnARepeat();
+        significantReadiness(isolate);
+
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(),
+                reason(isolate, "NO_REPORTABLE_RESULT", null, null));
+
+        assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+        assertEquals(List.of("Susceptibility testing was performed but gave no reportable result."),
+                reports.preview(c.getId()).notes.stream()
+                        .filter(n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId())).map(n -> n.text())
+                        .toList());
+    }
+
+    @Test
+    public void anIsolateNeverTestedCannotBeReleasedAsTestedWithNoReportableResult() {
+        significantReadiness(isolate);
+
+        assertEquals("MICROBIOLOGY_AST_NOT_PERFORMED_INVALID",
+                assertThrows(IllegalArgumentException.class, () -> releases.releaseFinal(c.getId(), validator,
+                        List.of(), List.of(), reason(isolate, "NO_REPORTABLE_RESULT", null, null))).getMessage());
+        assertNotEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+    }
+
+    private void markEveryAgentNotTestedOnARepeat() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var agents = List.of(reference.antibiotic().getId(), drugB);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture contaminated",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), agents, writer);
+        for (String agent : agents)
+            ast.markNotTested(repeat.getId(), agent, "CONTAMINATED", null, writer);
+        ast.reviewRun(repeat.getId(), validator);
+        for (String agent : agents)
+            ast.selectNotTested(repeat.getId(), agent, "Repeat is reliable", validator);
+    }
+
+    @Test
+    public void aSignificantIsolateWhoseRepeatMarksEveryAgentNotTestedIsReleasedWithAnAstNotPerformedReason() {
+        markEveryAgentNotTestedOnARepeat();
+
+        var state = significantReadiness(isolate);
+        assertEquals(List.of("AST_RESULTS_MISSING"), state.blockers);
+        assertEquals(List.of(isolate), state.astMissingIsolates.stream().map(i -> i.id()).toList());
+        assertTrue(state.releasableWithReason);
+
+        releases.releaseFinal(c.getId(), validator, List.of(), List.of(), reason(isolate, "NOT_INDICATED", null, null));
+        assertEquals("FINAL_RELEASED", cases.get(c.getId()).orElseThrow().getFinalReleaseState());
+        String statement = "Susceptibility testing not performed in this laboratory: not indicated for this organism.";
+        var preview = reports.preview(c.getId());
+        assertTrue(preview.notes.stream().anyMatch(
+                n -> "AST".equals(n.targetType()) && isolate.equals(n.targetId()) && statement.equals(n.text())));
+        assertEquals(0,
+                preview.isolates.stream().filter(i -> isolate.equals(i.id())).findFirst().orElseThrow().tested());
     }
 
     private org.openelisglobal.organization.valueholder.Organization referenceLab() {
@@ -822,6 +924,83 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(Set.of("MOLECULAR:RESISTANT", "PHENOTYPIC:SUSCEPTIBLE"), sources(rif));
     }
 
+    @Test
+    public void aMolecularResultKeptInTheLabStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        var report = reports.preview(tb.caseId());
+        assertEquals("INCOMPLETE", report.classification);
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .noneMatch(row -> "Rifampicin resistant".equals(row.getText())));
+    }
+
+    @Test
+    public void anAgentLeftOffTheReportStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        var run = start(tb.isolateId());
+        enter(run, "64");
+        ast.reviewRun(run.getId(), validator);
+        em.flush();
+        em.clear();
+        assertEquals("RR", reports.preview(tb.caseId()).classification);
+
+        ast.setReported(run.getId(), reference.antibiotic().getId(), false, validator);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        assertEquals("INCOMPLETE", reports.preview(tb.caseId()).classification);
+    }
+
+    @Test
+    public void aDiscordanceResolvedAgainstTheVisibleResultPrintsTheResolution() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        keepInTheLab(tb);
+        var run = start(tb.isolateId());
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        var request = new MicroDstForm.ResolutionRequest();
+        request.antibioticId = reference.antibiotic().getId();
+        request.evidenceFingerprint = rifampicin(tb.caseId()).evidenceFingerprint();
+        request.interpretation = "RESISTANT";
+        request.reason = "Molecular result confirmed by the reference laboratory";
+
+        dst.resolve(tb.caseId(), request, validator);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", reports.preview(tb.caseId()).classification);
+    }
+
+    @Test
+    public void aMolecularComponentHiddenFromTheReportStaysOutOfThePrintedClassification() {
+        var tb = tbCaseWithXpert("RIF_DETECTED");
+        em.createQuery("from TestResultComponent where testId = :test",
+                org.openelisglobal.testresultcomponent.valueholder.TestResultComponent.class)
+                .setParameter("test",
+                        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId())
+                                .getTest().getId())
+                .getSingleResult().setShowOnReport(false);
+        em.flush();
+        em.clear();
+
+        assertEquals("RR", dst.evaluate(tb.caseId()).classification);
+        var report = reports.preview(tb.caseId());
+        assertEquals("INCOMPLETE", report.classification);
+        assertTrue(MicroPatientReportRows.of(report).stream()
+                .noneMatch(row -> "Rifampicin resistant".equals(row.getText())));
+    }
+
+    private void keepInTheLab(TbCase tb) {
+        em.find(org.openelisglobal.analysis.valueholder.Analysis.class, tb.xpert().getAnalysisId()).getTest()
+                .setInLabOnly(true);
+        em.flush();
+    }
+
     private record TbCase(String caseId, String isolateId, MicroCaseAnalysis xpert) {
     }
 
@@ -942,6 +1121,39 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
                 .filter(r -> r.antibioticId().equals(drug.getId())).findFirst().orElseThrow().interpretation());
         assertEquals("RESISTANT", history.get(1).report().isolates.get(0).susceptibilities().stream()
                 .filter(r -> r.antibioticId().equals(drug.getId())).findFirst().orElseThrow().interpretation());
+    }
+
+    @Test
+    public void readinessSaysThePartialReportIsUnchangedUntilTheReportChanges() {
+        var first = start(isolate);
+        enter(first, "4");
+        ast.reviewRun(first.getId(), validator);
+        assertFalse(readiness.getReadiness(c.getId()).partialReportUnchanged);
+
+        releases.releasePreliminary(c.getId(), writer);
+        assertTrue(readiness.getReadiness(c.getId()).partialReportUnchanged);
+
+        var repeat = ast.startRepeatRun(first.getId(), MicroAstAttemptType.REPEAT, "Confirm resistance",
+                MicroAstTechnique.BROTH_MICRODILUTION, writer);
+        var repeated = enter(repeat, "64");
+        ast.reviewRun(repeat.getId(), validator);
+        choices.select(isolate, reference.antibiotic().getId(), repeated.get(0).getId(), "Confirmed", validator);
+        assertFalse(readiness.getReadiness(c.getId()).partialReportUnchanged);
+    }
+
+    @Test
+    public void aSecondPartialReleaseWithNothingChangedIsRefusedAndAddsNoVersion() {
+        var run = start(isolate);
+        enter(run, "4");
+        ast.reviewRun(run.getId(), validator);
+        releases.releasePreliminary(c.getId(), writer);
+
+        var refusal = assertThrows(MicroAstConflictException.class,
+                () -> releases.releasePreliminary(c.getId(), writer));
+
+        assertEquals("PARTIAL_REPORT_UNCHANGED", refusal.getMessage());
+        assertEquals(List.of(1),
+                versions.getVersions(c.getId()).stream().map(MicroReportVersion::getVersionNumber).toList());
     }
 
     @Test
@@ -1245,7 +1457,9 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         em.flush();
         em.clear();
 
-        assertEquals(List.of(repeated.get(0).getId()), readiness.getReadiness(c.getId()).astNewerAttemptReadingIds);
+        var form = readiness.getReadiness(c.getId());
+        assertEquals(List.of(repeated.get(0).getId()), form.astNewerAttemptReadingIds);
+        assertEquals(List.of("ISO-1 " + reference.antibiotic().getDisplayName()), form.astNewerAttemptAgents);
     }
 
     private MicroAstRunAntibiotic agent(MicroAstRun run, String antibioticId) {

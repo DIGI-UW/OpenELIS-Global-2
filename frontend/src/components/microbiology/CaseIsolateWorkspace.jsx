@@ -556,6 +556,12 @@ export default function CaseIsolateWorkspace({
   const [data, setData] = useState(null);
   const [options, setOptions] = useState(null);
   const [cultures, setCultures] = useState([]);
+  const pickable = cultures.some(
+    (row) =>
+      !row.receivedIsolate &&
+      row.outcome === "GROWTH" &&
+      row.sourceSampleItemId,
+  );
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [action, setAction] = useState(
@@ -661,17 +667,10 @@ export default function CaseIsolateWorkspace({
             <Stack gap={3}>
               <Button
                 style={{ maxInlineSize: "100%" }}
-                disabled={
-                  !cultures.some(
-                    (row) =>
-                      !row.receivedIsolate &&
-                      row.outcome === "GROWTH" &&
-                      row.sourceSampleItemId,
-                  )
-                }
+                disabled={!pickable}
                 onClick={() => open("pick")}
               >
-                {t("pick")}
+                {t(pickable ? "pick" : "pickNoGrowth")}
               </Button>
               <Button
                 style={{ maxInlineSize: "100%" }}
@@ -730,11 +729,7 @@ export default function CaseIsolateWorkspace({
                         </dt>
                         <dd>
                           {[
-                            options.referralOrganizations.find(
-                              (lab) =>
-                                lab.id ===
-                                isolate.performingLab.performingLabId,
-                            )?.value || isolate.performingLab.performingLabId,
+                            isolate.performingLabName,
                             isolate.performingLab.referenceLabNumber,
                           ]
                             .filter(Boolean)
@@ -847,7 +842,7 @@ export default function CaseIsolateWorkspace({
                     subtitle={
                       isolate.mismatchAcknowledgedAt
                         ? t("acknowledged", {
-                            by: isolate.mismatchAcknowledgedBy,
+                            by: isolate.mismatchAcknowledgedByDisplay,
                             at: date(isolate.mismatchAcknowledgedAt),
                           })
                         : t("acknowledgmentRequired")
@@ -871,6 +866,7 @@ export default function CaseIsolateWorkspace({
                           level: isolate.organismDiscrepancy,
                         }),
                       })}
+                      aria-label={t("nce.link", { label: isolate.label })}
                     >
                       {t("reportNce")}
                     </Link>
@@ -918,6 +914,10 @@ export default function CaseIsolateWorkspace({
                                         cphl: interpretation(row.cphl),
                                         grade: row.grade,
                                       }),
+                                    })}
+                                    aria-label={t("nce.agentLink", {
+                                      label: isolate.label,
+                                      agent: row.agent,
                                     })}
                                   >
                                     {t("reportNce")}

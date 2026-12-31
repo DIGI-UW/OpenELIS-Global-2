@@ -21,6 +21,23 @@ export default function CaseHistory({ activities, purposes, open = false }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
+  const performedAt = (lab) => {
+    const name = lab?.performingLabName ?? lab?.performingLabId;
+    if (!name) return null;
+    return lab.referenceLabNumber
+      ? t("microbiology.m6.performedAtNumber", {
+          lab: name,
+          number: lab.referenceLabNumber,
+        })
+      : t("microbiology.m6.performedAt", { lab: name });
+  };
+  const structured = (activity) => {
+    try {
+      return JSON.parse(activity.structuredData) ?? {};
+    } catch {
+      return {};
+    }
+  };
   const note = (activity) => {
     if (activity.activityType === "REFERRAL_DISCREPANCY") {
       const { isolateLabel, organism, agents } = JSON.parse(
@@ -62,7 +79,20 @@ export default function CaseHistory({ activities, purposes, open = false }) {
         return activity.note;
       }
     }
-    return activity.note;
+    const data = structured(activity);
+    if (activity.activityType === "PERFORMING_LAB_CHANGED") {
+      const { label, before, after } = data.data ?? data;
+      const here = t("label.locations.thisLab.title");
+      const change = t("microbiology.case.history.change", {
+        before: performedAt(before) ?? here,
+        after: performedAt(after) ?? here,
+      });
+      return label ? `${label}: ${change}` : change;
+    }
+    const lab = performedAt(data.data ?? data);
+    return lab
+      ? [activity.note, lab].filter(Boolean).join(" · ")
+      : activity.note;
   };
   // i18n-keys: microbiology.case.purpose.*
   return (

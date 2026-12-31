@@ -93,8 +93,16 @@ public class MicroReferralDiscrepancyService {
     }
 
     public String organism(MicroIsolate isolate) {
+        return organism(isolate, 2);
+    }
+
+    public boolean differs(MicroIsolate isolate) {
+        return organism(isolate, Integer.MAX_VALUE) != null;
+    }
+
+    private String organism(MicroIsolate isolate, int length) {
         return organism(organismName(isolate.getReportedOrganismId(), isolate.getReportedOrganismText()),
-                organismName(isolate.getOrganismId(), isolate.getPreliminaryOrganismText()));
+                organismName(isolate.getOrganismId(), isolate.getPreliminaryOrganismText()), length);
     }
 
     private List<Comparison> compare(String isolateId, Map<String, MicroAstReading> cphl) {
@@ -121,10 +129,14 @@ public class MicroReferralDiscrepancyService {
     }
 
     public String organism(String site, String cphl) {
+        return organism(site, cphl, 2);
+    }
+
+    private String organism(String site, String cphl, int length) {
         if (site == null || cphl == null)
             return null;
-        var s = words(site);
-        var c = words(cphl);
+        var s = words(site, length);
+        var c = words(cphl, length);
         if (s.length == 0 || c.length == 0)
             return null;
         if (abbreviates(s[0], c[0]))
@@ -179,9 +191,9 @@ public class MicroReferralDiscrepancyService {
         };
     }
 
-    private static String[] words(String organism) {
+    private static String[] words(String organism, int length) {
         var words = organism.trim().toLowerCase(Locale.ROOT).split("[\\s,]+|(?<=\\.)(?=[^\\s,])");
-        return Arrays.copyOf(words, Math.min(2, words.length));
+        return Arrays.copyOf(words, Math.min(length, words.length));
     }
 
     private static boolean abbreviates(String abbreviation, String genus) {

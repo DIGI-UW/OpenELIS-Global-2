@@ -91,6 +91,8 @@ export function MicrobiologyReportBlock({ report }) {
                 {row.label}: {t(`outcome.${row.outcome}`)}
                 {row.incubationHours != null &&
                   ` · ${t("incubation")}: ${intl.formatNumber(row.incubationHours)} ${t("hours")}`}
+                {row.colonyCount &&
+                  ` · ${t("colonyCount")}: ${row.colonyCount}`}
               </p>
               {performedAt(row.lab)}
               {notesFor("CULTURE", row.id)}
@@ -124,23 +126,31 @@ export function MicrobiologyReportBlock({ report }) {
                 tested: isolate.tested,
               },
             );
-          return (
-            <React.Fragment key={isolate.id}>
-              {!isolate.susceptibilities.length && (
-                <p>
-                  {`${isolate.label}: ${isolate.organism}`}
-                  {reportedOfTested && ` · ${reportedOfTested}`}
-                </p>
-              )}
+          const labsAndNotes = (
+            <>
               {isolate.astLabs?.map((lab, index) => (
                 <React.Fragment key={index}>{performedAt(lab)}</React.Fragment>
               ))}
               {notesFor("AST", isolate.id)}
+            </>
+          );
+          return (
+            <React.Fragment key={isolate.id}>
+              {!isolate.susceptibilities.length && (
+                <>
+                  <p>
+                    {`${isolate.label}: ${isolate.organism}`}
+                    {reportedOfTested && ` · ${reportedOfTested}`}
+                  </p>
+                  {labsAndNotes}
+                </>
+              )}
               {isolate.susceptibilities.length > 0 && (
                 <TableContainer
                   title={`${isolate.label}: ${isolate.organism}`}
                   description={reportedOfTested}
                 >
+                  {labsAndNotes}
                   <Table
                     tabIndex={0}
                     aria-label={`${isolate.label} ${t("ast")}`}

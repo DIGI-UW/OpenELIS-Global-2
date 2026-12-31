@@ -25,12 +25,13 @@ import CaseReleaseActions from "../CaseReleaseActions";
 import { executeSignature, isEsigEnabled } from "../../esignature/api";
 
 const newerAttempt =
-  "1 agent has a newer validated attempt than the result on the report. Release anyway.";
+  "ISO-1 Ampicillin has a newer validated attempt than the result on the report. Release anyway.";
 
-const readyWithNewer = (ids) => ({
+const readyWithNewer = (ids, agents = ["ISO-1 Ampicillin"]) => ({
   finalReleaseReady: true,
   blockers: [],
   astNewerAttemptReadingIds: ids,
+  astNewerAttemptAgents: agents,
 });
 
 const openFinalRelease = async (service) => {
@@ -56,6 +57,155 @@ const openFinalRelease = async (service) => {
     }),
   };
 };
+
+it("does not offer a new partial version when nothing changed since the last one", async () => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([{}]),
+    getReadiness: vi.fn().mockResolvedValue({
+      finalReleaseReady: false,
+      blockers: [],
+      partialReportUnchanged: true,
+    }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canWrite: true }}
+        service={service}
+        readiness={{ finalReleaseReady: false, blockers: [] }}
+        partialReady
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.partialRelease"],
+    }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(
+      "Nothing has changed since the last partial report, so there is nothing new to release.",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(dialog).queryByText(/will be released as report version/),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).getByRole("button", { name: "Release partial" }),
+  ).toBeDisabled();
+});
+
+it("says nothing changed when a partial release would repeat the last one", async () => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([{}]),
+    getReadiness: vi
+      .fn()
+      .mockResolvedValue({ finalReleaseReady: false, blockers: [] }),
+    releaseReport: vi.fn().mockRejectedValue(
+      Object.assign(new Error("request failed"), {
+        response: { status: 409, message: "PARTIAL_REPORT_UNCHANGED" },
+      }),
+    ),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReleaseActions
+        detail={{ id: "c1", canWrite: true }}
+        service={service}
+        readiness={{ finalReleaseReady: false, blockers: [] }}
+        partialReady
+      />
+    </IntlProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.partialRelease"],
+    }),
+  );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
+  );
+  expect(
+    await screen.findByText(
+      "Nothing has changed since the last partial report, so no new version was released.",
+    ),
+  ).toBeInTheDocument();
+});
+
+const renderWithCurrentStep = (detail, readiness, extra = {}) => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi.fn().mockResolvedValue(readiness),
+    releaseReport: vi.fn().mockResolvedValue({}),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <p id="microbiology-case-current-step" tabIndex={-1}>
+        Final report released
+      </p>
+      <CaseReleaseActions
+        detail={detail}
+        service={service}
+        readiness={readiness}
+        onReleased={vi.fn().mockResolvedValue()}
+        {...extra}
+      />
+    </IntlProvider>,
+  );
+  return service;
+};
+
+it("after a final release moves focus to the case's current step", async () => {
+  const service = renderWithCurrentStep(
+    { id: "c1", canValidate: true },
+    { finalReleaseReady: true, blockers: [] },
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages["microbiology.m6.finalRelease"],
+    }),
+  );
+  const confirm = await within(await screen.findByRole("dialog")).findByRole(
+    "button",
+    { name: messages["microbiology.release.final.confirm"] },
+  );
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+
+  await waitFor(() => expect(service.releaseReport).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(
+      document.getElementById("microbiology-case-current-step"),
+    ).toHaveFocus(),
+  );
+});
+
+it("a partial release returns focus to its button", async () => {
+  renderWithCurrentStep(
+    { id: "c1", canWrite: true },
+    { finalReleaseReady: false, blockers: [] },
+    { partialReady: true },
+  );
+  const partial = screen.getByRole("button", {
+    name: messages["microbiology.m6.partialRelease"],
+  });
+  partial.focus();
+  fireEvent.click(partial);
+  const confirm = await within(await screen.findByRole("dialog")).findByRole(
+    "button",
+    { name: "Release partial" },
+  );
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+
+  await waitFor(() => expect(partial).toHaveFocus());
+});
 
 it("asks to confirm release when validated AST results are not selected for report", async () => {
   const service = {
@@ -140,11 +290,7 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
   });
   await within(dialog).findByText(/report version 2/);
   expect(confirm).toBeDisabled();
-  fireEvent.click(
-    within(dialog).getByLabelText(
-      "1 agent has a newer validated attempt than the result on the report. Release anyway.",
-    ),
-  );
+  fireEvent.click(within(dialog).getByLabelText(newerAttempt));
   expect(confirm).toBeEnabled();
   fireEvent.click(confirm);
   await waitFor(() =>
@@ -157,6 +303,26 @@ it("asks to confirm an amended release when a newer validated attempt is not on 
       null,
     ),
   );
+});
+
+it("names every agent that has a newer validated attempt", async () => {
+  const service = {
+    getReport: vi.fn().mockResolvedValue({ validatedResults: 2 }),
+    getReportVersions: vi.fn().mockResolvedValue([]),
+    getReadiness: vi
+      .fn()
+      .mockResolvedValue(
+        readyWithNewer(["r2", "r3"], ["ISO-1 Ampicillin", "ISO-2 Cefazolin"]),
+      ),
+    releaseReport: vi.fn().mockResolvedValue({}),
+  };
+  const { dialog } = await openFinalRelease(service);
+
+  expect(
+    await within(dialog).findByLabelText(
+      "ISO-1 Ampicillin and ISO-2 Cefazolin have a newer validated attempt than the result on the report. Release anyway.",
+    ),
+  ).not.toBeChecked();
 });
 
 it("warns about a newer attempt another session validated after the page loaded", async () => {
@@ -269,6 +435,27 @@ it("offers susceptibility testing not indicated as a reason", async () => {
       name: "Susceptibility testing not indicated for this organism",
     }),
   ).toHaveValue("NOT_INDICATED");
+});
+
+it("offers tested with no reportable result as a reason", async () => {
+  reasonDialog(vi.fn(), { id: "i1", label: "ISO-1", tested: true });
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("option", {
+      name: "Tested, no reportable result",
+    }),
+  ).toHaveValue("NO_REPORTABLE_RESULT");
+});
+
+it("does not offer tested with no reportable result for an isolate never tested", async () => {
+  reasonDialog(vi.fn());
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByLabelText(/no susceptibility result for ISO-1/);
+  expect(
+    within(dialog).queryByRole("option", {
+      name: "Tested, no reportable result",
+    }),
+  ).not.toBeInTheDocument();
 });
 
 it("offers the reason recorded at the last release", async () => {
@@ -387,6 +574,7 @@ it("needs both the newer-attempt confirmation and a reason before releasing, and
     blockers: ["AST_RESULTS_MISSING"],
     astMissingIsolates: [{ id: "i2", label: "ISO-2" }],
     astNewerAttemptReadingIds: ["r2"],
+    astNewerAttemptAgents: ["ISO-1 Ampicillin"],
   };
   const service = {
     getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),

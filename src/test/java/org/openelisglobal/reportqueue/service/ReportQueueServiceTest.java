@@ -593,6 +593,101 @@ public class ReportQueueServiceTest extends BaseWebContextSensitiveTest {
         assertEquals(Integer.valueOf(2), storedVersion());
     }
 
+    @Test
+    public void aBatchPrintOfACultureOnlyOrderNumbersItsPartialReportByTheCultureRelease() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        assertFalse(batchPrint(), batchPrint().contains("Version"));
+
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Escherichia coli") && partial.contains("Version 1 · Issued"));
+    }
+
+    @Test
+    public void aPartialReportOfACultureOrderWithAFinalizedCaseTestIsIssuedAsAVersion() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id = 9301",
+                statusService.getStatusID(AnalysisStatus.Finalized));
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Results: partial report") && partial.contains("Version 1 · Issued"));
+        assertEquals(Integer.valueOf(1), storedVersion());
+    }
+
+    @Test
+    public void theFinalAfterOnePartialReportIsVersionTwo() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+        batchPrint();
+
+        releaseCultureFinal(culture);
+
+        String finalReport = batchPrint();
+        assertTrue(finalReport, finalReport.contains("Version 2 · Issued"));
+        assertEquals(Integer.valueOf(2), storedVersion());
+    }
+
+    @Test
+    public void aSecondPartialReportIsVersionTwoAndTheFinalAfterItVersionThree() throws Exception {
+        MicroCase culture = cultureOnlyAwaitingRelease();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+        batchPrint();
+        MicroReportProjectionResult second = new MicroReportProjectionResult("ISO-1: Escherichia coli, Ceftriaxone",
+                true, List.of());
+        second.structuredContent = microReport("Ampicillin", "Ceftriaxone").structuredContent;
+        microVersions.recordPreliminary(culture.getId(), second, ADMIN);
+
+        String secondPartial = batchPrint();
+        assertTrue(secondPartial, secondPartial.contains("Version 2 · Issued"));
+
+        releaseCultureFinal(culture);
+        String finalReport = batchPrint();
+        assertTrue(finalReport, finalReport.contains("Version 3 · Issued"));
+        assertEquals(Integer.valueOf(3), storedVersion());
+    }
+
+    @Test
+    public void aBatchPrintOfAMixedOrderWithAPartialCultureShowsNoVersion() throws Exception {
+        signIn();
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id IN (9301, 9305)",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        MicroCase culture = openCase();
+        microVersions.recordPreliminary(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "PRELIMINARY_RELEASED");
+
+        String partial = batchPrint();
+        assertTrue(partial, partial.contains("Escherichia coli") && partial.contains("Urea (Urine)"));
+        assertFalse(partial, partial.contains("Version"));
+    }
+
+    private void releaseCultureFinal(MicroCase culture) {
+        microVersions.recordInitialFinal(culture.getId(), microReport("Ampicillin"), ADMIN);
+        setReleaseState(culture, "FINAL_RELEASED");
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id = 9301",
+                statusService.getStatusID(AnalysisStatus.Finalized));
+    }
+
+    private MicroCase cultureOnlyAwaitingRelease() {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = CAST(? AS numeric) WHERE id IN (9301, 9305)",
+                statusService.getStatusID(AnalysisStatus.TechnicalAcceptance));
+        MicroCase culture = openCase();
+        for (String analysisId : List.of("9302", "9303", "9305")) {
+            link(culture, analysisId, MicroCaseRole.DIRECT);
+        }
+        return culture;
+    }
+
+    private String batchPrint() throws Exception {
+        return PdfText.of(reportQueueService.printPatientReports(List.of(String.valueOf(SAMPLE)), ADMIN))
+                .replaceAll("\\s+", " ");
+    }
+
     private Integer storedVersion() {
         return jdbcTemplate.queryForObject("SELECT max(version) FROM clinlims.report_version WHERE sample_id = ?",
                 Integer.class, Long.valueOf(SAMPLE));

@@ -10,13 +10,31 @@ import {
 } from "@carbon/react";
 import ESignatureModal from "../esignature/ESignatureModal";
 import { isEsigEnabled } from "../esignature/api";
-import { returnFocus } from "./returnFocus";
+import { CASE_CURRENT_STEP, ReturnFocus, returnFocus } from "./returnFocus";
 import { useOnline } from "./OfflineNotice";
 import { serverUnreachable } from "../utils/requestOutcome";
 import ReleaseWithoutAstFields, {
   astReasonComplete,
   astReasonPayload,
 } from "./ReleaseWithoutAstFields";
+
+const confirmKeys = {
+  preliminary: {
+    title: "microbiology.release.partial.confirmTitle",
+    confirm: "microbiology.release.partial.confirm",
+    body: "microbiology.release.partial.confirmBody",
+  },
+  final: {
+    title: "microbiology.release.final.confirmTitle",
+    confirm: "microbiology.release.final.confirm",
+    body: "microbiology.release.final.confirmBody",
+  },
+  amended: {
+    title: "microbiology.release.amended.confirmTitle",
+    confirm: "microbiology.m6.amendedRelease",
+    body: "microbiology.release.final.confirmBody",
+  },
+};
 
 export default function CaseReleaseActions({
   detail,
@@ -27,7 +45,10 @@ export default function CaseReleaseActions({
 }) {
   const intl = useIntl();
   const online = useOnline();
-  const [open, setOpen] = useState(false);
+  const [releaseType, setReleaseType] = useState(null);
+  const dialog = useRef(null);
+  const open = releaseType !== null;
+  const preliminary = releaseType === "preliminary";
   const [summary, setSummary] = useState(null);
   const [current, setCurrent] = useState(null);
   const [confirmIncoming, setConfirmIncoming] = useState(false);
@@ -41,7 +62,9 @@ export default function CaseReleaseActions({
   const [esigOn, setEsigOn] = useState(false);
   const [signing, setSigning] = useState(false);
   const releaseButton = useRef(null);
-  const shown = current || readiness;
+  const finalType = detail.amendmentOpen ? "amended" : "final";
+  const shown = preliminary ? {} : current || readiness;
+  const unchanged = preliminary && current?.partialReportUnchanged;
   const pendingIncomingIds = shown?.pendingIncomingIds || [];
   const unselected = shown?.astResultsNotSelected || 0;
   const newerIds = shown?.astNewerAttemptReadingIds || [];
@@ -85,7 +108,9 @@ export default function CaseReleaseActions({
           : error?.response?.message ===
               "MICROBIOLOGY_RELEASE_SIGNATURE_INVALID"
             ? "microbiology.release.signatureInvalid"
-            : "microbiology.release.failed",
+            : error?.response?.message === "PARTIAL_REPORT_UNCHANGED"
+              ? "microbiology.release.partial.unchanged"
+              : "microbiology.release.failed",
   });
 
   const load = () =>
@@ -103,14 +128,15 @@ export default function CaseReleaseActions({
       })
       .catch((loadError) => setError(loadError));
 
-  const openDialog = () => {
-    setOpen(true);
+  const openDialog = (type) => {
+    setReleaseType(type);
     setSummary(null);
     setCurrent(null);
     setConfirmIncoming(false);
     setConfirmUnselected(false);
     setConfirmNewer(false);
-    const missing = readiness?.astMissingIsolates || [];
+    const missing =
+      type === "preliminary" ? [] : readiness?.astMissingIsolates || [];
     setAstReasons(
       Object.fromEntries(
         missing
@@ -129,7 +155,6 @@ export default function CaseReleaseActions({
   };
 
   const release = async (type, signatureId) => {
-    const trigger = document.activeElement;
     setBusy(true);
     setError(null);
     try {
@@ -146,7 +171,9 @@ export default function CaseReleaseActions({
         );
       }
       await onReleased?.();
-      return true;
+      setReleaseType(null);
+      if (type !== "preliminary")
+        setTimeout(() => document.getElementById(CASE_CURRENT_STEP)?.focus());
     } catch (releaseError) {
       setError(releaseError);
       if (
@@ -157,16 +184,12 @@ export default function CaseReleaseActions({
         setConfirmNewer(false);
         load();
       }
-      return false;
+      setTimeout(() =>
+        dialog.current?.querySelector(".cds--btn--secondary")?.focus(),
+      );
     } finally {
       setBusy(false);
-      returnFocus(trigger);
     }
-  };
-
-  const confirmRelease = async (signatureId) => {
-    if (await release(detail.amendmentOpen ? "amended" : "final", signatureId))
-      setOpen(false);
   };
 
   const needsConfirm = (fresh) =>
@@ -191,7 +214,7 @@ export default function CaseReleaseActions({
       setCurrent(fresh);
       setError(null);
       setSigning(true);
-    } else openDialog();
+    } else openDialog(finalType);
   };
 
   const blockerList = (error?.response?.blockers || []).length > 0 && (
@@ -215,9 +238,14 @@ export default function CaseReleaseActions({
             kind="tertiary"
             size="sm"
             disabled={busy || !online || !readiness || !partialReady}
-            onClick={() => release("preliminary")}
+            onClick={() => openDialog("preliminary")}
           >
-            {intl.formatMessage({ id: "microbiology.m6.partialRelease" })}
+            {intl.formatMessage({
+              id:
+                readiness && !partialReady
+                  ? "microbiology.release.partial.notReady"
+                  : "microbiology.m6.partialRelease",
+            })}
           </Button>
         )}
         {detail.canValidate && (
@@ -241,19 +269,18 @@ export default function CaseReleaseActions({
           {blockerList}
         </>
       )}
+      {open && <ReturnFocus />}
       {open &&
         ReactDOM.createPortal(
           <Modal
+            ref={dialog}
             open
+            selectorPrimaryFocus=".cds--btn--secondary"
             modalHeading={intl.formatMessage({
-              id: detail.amendmentOpen
-                ? "microbiology.release.amended.confirmTitle"
-                : "microbiology.release.final.confirmTitle",
+              id: confirmKeys[releaseType].title,
             })}
             primaryButtonText={intl.formatMessage({
-              id: detail.amendmentOpen
-                ? "microbiology.m6.amendedRelease"
-                : "microbiology.release.final.confirm",
+              id: confirmKeys[releaseType].confirm,
             })}
             secondaryButtonText={intl.formatMessage({
               id: "common.cancel",
@@ -262,26 +289,30 @@ export default function CaseReleaseActions({
               busy ||
               !online ||
               !summary ||
+              unchanged ||
               (pendingIncomingIds.length > 0 && !confirmIncoming) ||
               (unselected > 0 && !confirmUnselected) ||
               (newerIds.length > 0 && !confirmNewer) ||
               !astMissing.every((i) => astReasonComplete(astReasons[i.id]))
             }
-            selectorPrimaryFocus=".cds--modal-close"
-            onRequestClose={() => setOpen(false)}
-            onSecondarySubmit={() => setOpen(false)}
+            onRequestClose={() => setReleaseType(null)}
+            onSecondarySubmit={() => setReleaseType(null)}
             onRequestSubmit={() => {
-              if (!esigOn) return confirmRelease();
-              setOpen(false);
+              if (!esigOn || preliminary) return release(releaseType);
+              setReleaseType(null);
               setSigning(true);
             }}
           >
             {summary ? (
               <p>
-                {intl.formatMessage(
-                  { id: "microbiology.release.final.confirmBody" },
-                  { count: summary.count, version: summary.version },
-                )}
+                {unchanged
+                  ? intl.formatMessage({
+                      id: "microbiology.release.partial.noChange",
+                    })
+                  : intl.formatMessage(
+                      { id: confirmKeys[releaseType].body },
+                      { count: summary.count, version: summary.version },
+                    )}
               </p>
             ) : (
               <InlineLoading
@@ -334,7 +365,10 @@ export default function CaseReleaseActions({
                 id="confirm-newer-ast-release"
                 labelText={intl.formatMessage(
                   { id: "microbiology.release.astNewerAttempt" },
-                  { count: newerIds.length },
+                  {
+                    count: newerIds.length,
+                    agents: intl.formatList(shown.astNewerAttemptAgents || []),
+                  },
                 )}
                 checked={confirmNewer}
                 onChange={(_, { checked }) => setConfirmNewer(checked)}
@@ -355,9 +389,10 @@ export default function CaseReleaseActions({
         <ESignatureModal
           open={signing}
           onClose={closeSigning}
-          onSuccess={(signature) => {
-            closeSigning();
-            confirmRelease(signature?.signatureId);
+          onSuccess={async (signature) => {
+            setSigning(false);
+            await release(finalType, signature?.signatureId);
+            returnFocus(releaseButton.current);
           }}
           meaning="VALIDATED_AND_RELEASED"
           recordType="REPORT"

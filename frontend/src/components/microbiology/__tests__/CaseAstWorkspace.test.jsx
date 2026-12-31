@@ -716,6 +716,116 @@ it("lets Results users save a manual reading without requesting the analyzer lis
   ).toBeInTheDocument();
 });
 
+it("an instrument run replaced at another laboratory asks for no replacement card", async () => {
+  const data = workspace("QC_FAILED");
+  data.isolates[0].runs[0].analyzerInstrumentId = "instrument";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.invalidate") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Failed QC" } },
+  );
+  await within(modal).findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    within(modal).getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    { target: { value: "7" } },
+  );
+  expect(within(modal).queryByLabelText(t("replacementCard"))).toBeNull();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({ action: "invalidate", performingLabId: "7" }),
+      false,
+    ),
+  );
+});
+
+it("a run started at another laboratory offers no analyzer entry", async () => {
+  const data = workspace("IN_PROGRESS");
+  data.isolates[0].defaultPanelId = "panel";
+  data.isolates[0].panels = [{ id: "panel", label: "Routine panel" }];
+  data.isolates[0].assignments = [
+    { panelId: "panel", provenance: "ORGANISM_DEFAULT" },
+  ];
+  const service = {
+    getAstWorkspace: vi.fn().mockResolvedValue(data),
+    astAction: vi.fn().mockResolvedValue(data),
+    getAnalyzers: vi
+      .fn()
+      .mockResolvedValue([{ id: "instrument", name: "Instrument" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "7", value: "QMRL" }],
+    }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { roles: ["Analyser Import"] } }}
+      >
+        <CaseAstWorkspace
+          detail={{ id: "c1", canWrite: true }}
+          service={service}
+        />
+      </UserSessionDetailsContext.Provider>
+    </IntlProvider>,
+  );
+  await waitFor(() => expect(service.getAnalyzers).toHaveBeenCalled());
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.start"), exact: true }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("technique"), { exact: false }),
+    { target: { value: "BROTH_MICRODILUTION" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(t("clinicalContext"), { exact: false }),
+    { target: { value: "MENINGITIS" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(messages["microbiology.ast.entryMode"]),
+    { target: { value: "ANALYZER" } },
+  );
+  fireEvent.change(
+    within(modal).getByLabelText(messages["microbiology.ast.analyzer"]),
+    { target: { value: "instrument" } },
+  );
+  await within(modal).findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    within(modal).getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    { target: { value: "7" } },
+  );
+  expect(
+    within(modal).queryByLabelText(messages["microbiology.ast.cardId"]),
+  ).toBeNull();
+  expect(
+    within(modal).queryByRole("option", {
+      name: messages["microbiology.ast.entryMode.analyzer"],
+    }),
+  ).toBeNull();
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "start",
+        performingLabId: "7",
+        awaitAnalyzerResults: false,
+        analyzerInstrumentId: "",
+      }),
+      false,
+    ),
+  );
+});
+
 it("loads analyzer choices when the session has analyzer import rights", async () => {
   const service = {
     getAstWorkspace: vi.fn().mockResolvedValue(workspace()),
@@ -1761,6 +1871,28 @@ it("names the attempt that is reported on a validated repeat's row", async () =>
   ).toHaveTextContent("Attempt 1");
 });
 
+const runHeading = (id) =>
+  within(screen.getByTestId(`ast-run-${id}`)).getAllByRole("button")[0];
+
+it("keeps a single run's header free of an attempt number", async () => {
+  show(workspace());
+  await screen.findByTestId("ast-run-run");
+  expect(runHeading("run")).not.toHaveTextContent("Attempt");
+});
+
+it("names the attempt in each run's header when the isolate has a repeat", async () => {
+  const data = workspace();
+  data.isolates[0].runs.push({
+    ...data.isolates[0].runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+  });
+  show(data);
+  await screen.findByTestId("ast-run-repeat");
+  expect(runHeading("run")).toHaveTextContent(/^Attempt 1 · /);
+  expect(runHeading("repeat")).toHaveTextContent(/^Attempt 2 · /);
+});
+
 const withCycloserine = (agent = {}) => {
   const data = workspace("IN_PROGRESS");
   const run = data.isolates[0].runs[0];
@@ -1939,7 +2071,6 @@ it("a run on an isolate identified at a reference laboratory starts at that labo
     ),
   );
 });
-
 it("a repeat starts at the laboratory its source run was done at and can be moved to this laboratory", async () => {
   const data = workspace();
   data.isolates[0].runs[0].performingLabId = "7";
@@ -1970,4 +2101,120 @@ it("a repeat starts at the laboratory its source run was done at and can be move
       false,
     ),
   );
+});
+it("an invalidated run's replacement starts at the laboratory the run was done at", async () => {
+  const data = workspace("RESULTS_IN");
+  data.isolates[0].runs[0].performingLabId = "7";
+  data.isolates[0].runs[0].referenceLabNumber = "QM-1";
+  const service = show(data);
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.invalidate") }),
+  );
+  const modal = within(screen.getByRole("dialog"));
+  const lab = modal.getByLabelText(messages["order.tests.testedElsewhere.lab"]);
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  fireEvent.change(
+    modal.getByLabelText(messages["microbiology.performingLab.number"]),
+    { target: { value: "QM-2" } },
+  );
+  fireEvent.change(modal.getByLabelText(t("reason"), { exact: false }), {
+    target: { value: "Purity plate mixed" },
+  });
+  fireEvent.click(modal.getByRole("button", { name: t("save"), exact: true }));
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "invalidate",
+        performingLabId: "7",
+        referenceLabNumber: "QM-2",
+      }),
+      false,
+    ),
+  );
+});
+
+const withNotTestedRepeat = (choices) => {
+  const data = workspace();
+  const isolate = data.isolates[0];
+  isolate.runs[0].orderedAntibiotics.push({
+    antibioticId: "c",
+    antibioticName: "Cycloserine",
+  });
+  isolate.runs[0].readings.push(reading("r-c", "c", 4));
+  isolate.choices = choices;
+  isolate.runs.push({
+    ...isolate.runs[0],
+    id: "repeat",
+    attemptType: "REPEAT",
+    orderedAntibiotics: [
+      ...isolate.runs[0].orderedAntibiotics.slice(0, 2),
+      {
+        antibioticId: "c",
+        antibioticName: "Cycloserine",
+        notTestedReason: "CONTAMINATED",
+        reported: true,
+      },
+    ],
+    readings: [reading("r-a2", "a", 4), reading("r-b2", "b", 2)],
+  });
+  return data;
+};
+const repeatRow = async (name) =>
+  within(await screen.findByTestId("ast-run-repeat"))
+    .getByText(name)
+    .closest("tr");
+it("uses a validated repeat's not-tested agent for the report in place of the earlier attempt's result", async () => {
+  const service = show(
+    withNotTestedRepeat([
+      { antibioticId: "a", readingId: "r-a2" },
+      { antibioticId: "b", readingId: "r-b2" },
+      { antibioticId: "c", readingId: "r-c" },
+    ]),
+  );
+  const cycloserine = await repeatRow("Cycloserine");
+  expect(within(cycloserine).queryByRole("checkbox")).toBeNull();
+  fireEvent.click(
+    within(cycloserine).getByRole("button", { name: t("action.select") }),
+  );
+  const modal = screen.getByRole("dialog");
+  fireEvent.change(
+    within(modal).getByLabelText(t("reason"), { exact: false }),
+    { target: { value: "Repeat is reliable" } },
+  );
+  fireEvent.click(
+    within(modal).getByRole("button", { name: t("save"), exact: true }),
+  );
+
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "select",
+        runId: "repeat",
+        antibioticId: "c",
+        readingId: undefined,
+        reason: "Repeat is reliable",
+      }),
+      true,
+    ),
+  );
+});
+it("leaves a not-tested agent unticked and offers nothing once no result of it is on the report", async () => {
+  show(
+    withNotTestedRepeat([
+      { antibioticId: "a", readingId: "r-a2" },
+      { antibioticId: "b", readingId: "r-b2" },
+    ]),
+  );
+  const cycloserine = await repeatRow("Cycloserine");
+  const earlier = within(screen.getByTestId("ast-run-run"))
+    .getByText("Cycloserine")
+    .closest("tr");
+
+  expect(within(cycloserine).queryByRole("checkbox")).toBeNull();
+  expect(
+    within(cycloserine).queryByRole("button", { name: t("action.select") }),
+  ).toBeNull();
+  expect(within(earlier).queryByRole("checkbox")).toBeNull();
 });

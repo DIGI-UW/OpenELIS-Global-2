@@ -86,7 +86,8 @@ public interface MicroAstService {
 
     MicroAstRun overrideQcFailure(String runId, String reason, String performedBy);
 
-    MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performedBy);
+    MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performingLabId,
+            String referenceLabNumber, String performedBy);
 
     MicroAstRun cancelRun(String runId, String reason, String performedBy);
 
@@ -98,6 +99,8 @@ public interface MicroAstService {
     List<MicroAstReading> getReadingHistoryForRun(String runId);
 
     MicroAstRun selectReportableRun(String runId, String performedBy);
+
+    void selectNotTested(String runId, String antibioticId, String reason, String performedBy);
 
     List<MicroAstRun> getRunsForIsolate(String isolateId);
 

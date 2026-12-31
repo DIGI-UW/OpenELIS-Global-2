@@ -109,8 +109,12 @@ public class MicroAstWorkspaceService {
             case "override" -> ast.overrideReading(request.readingId,
                     MicroAstInterpretation.valueOf(request.interpretation), request.reason, actor);
             case "revert" -> ast.revertOverride(request.readingId, request.reason, actor);
-            case "select" ->
-                choices.select(isolate.getId(), request.antibioticId, request.readingId, request.reason, actor);
+            case "select" -> {
+                if (request.readingId == null)
+                    ast.selectNotTested(request.runId, request.antibioticId, request.reason, actor);
+                else
+                    choices.select(isolate.getId(), request.antibioticId, request.readingId, request.reason, actor);
+            }
             case "acknowledge" -> ast.acknowledgeAnalyzerFlags(request.runId, request.reason, actor);
             case "qc-override" -> ast.overrideQcFailure(request.runId, request.reason, actor);
             case "report" -> ast.setReported(request.runId, request.antibioticId, request.reported, actor);
@@ -138,7 +142,8 @@ public class MicroAstWorkspaceService {
                                     .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
                                     .toList(),
                     request.orderedAntibioticIds, request.performingLabId, request.referenceLabNumber, actor);
-            case "invalidate" -> ast.invalidateAndRepeat(request.runId, request.reason, request.analyzerCardId, actor);
+            case "invalidate" -> ast.invalidateAndRepeat(request.runId, request.reason, request.analyzerCardId,
+                    request.performingLabId, request.referenceLabNumber, actor);
             case "cancel" -> ast.cancelRun(request.runId, request.reason, actor);
             case "entered-in-error" -> ast.markEnteredInError(request.readingId, request.reason, actor);
             case "not-tested" ->

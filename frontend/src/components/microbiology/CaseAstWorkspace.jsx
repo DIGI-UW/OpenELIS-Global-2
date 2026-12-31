@@ -189,7 +189,7 @@ export default function CaseAstWorkspace({
       isolate?.defaultPanelId || isolate?.assignments?.[0]?.panelId || "";
     setError(false);
     setSelectedLots({});
-    if (["start", "repeat", "retest"].includes(action) && !labs)
+    if (["start", "repeat", "retest", "invalidate"].includes(action) && !labs)
       service
         .getIsolateOptions(detail.id)
         .then((config) => setLabs(config.referralOrganizations || []))
@@ -227,7 +227,7 @@ export default function CaseAstWorkspace({
       note: "",
       ...(action === "start"
         ? performingLab(isolate?.performingLab)
-        : ["repeat", "retest"].includes(action)
+        : ["repeat", "retest", "invalidate"].includes(action)
           ? performingLab(run)
           : {}),
     });
@@ -375,6 +375,7 @@ export default function CaseAstWorkspace({
           (draft.reason === "OTHER" && !draft.note.trim()))) ||
       (draft.action === "invalidate" &&
         draft.analyzerInstrumentId &&
+        !draft.performingLabId &&
         !draft.analyzerCardId.trim()));
   const errorKey =
     // i18n-keys: microbiology.m6.error.*
@@ -428,11 +429,11 @@ export default function CaseAstWorkspace({
               </div>
             )}
             <Accordion>
-              {isolate.runs.map((run) => (
+              {isolate.runs.map((run, index) => (
                 <AccordionItem
                   key={run.id}
                   data-testid={`ast-run-${run.id}`}
-                  title={`${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
+                  title={`${isolate.runs.length > 1 ? `${intl.formatMessage({ id: "microbiology.ast.attemptNumber" }, { number: index + 1 })} · ` : ""}${t(`run.${run.status}`)} · ${t(`technique.${run.technique}`)} · ${labTimestamp(run.startedAt)}`}
                   open
                 >
                   <Stack gap={4}>
@@ -559,7 +560,20 @@ export default function CaseAstWorkspace({
                                   (r) => r.id === choice.readingId,
                                 ),
                               ) + 1;
-                            const showTick = selected || !choice;
+                            const newestAttempt = isolate.runs
+                              .filter((other) => other.status === "REVIEWED")
+                              .map((other) =>
+                                other.orderedAntibiotics.find(
+                                  (a) => a.antibioticId === agent.antibioticId,
+                                ),
+                              )
+                              .filter(Boolean)
+                              .pop();
+                            const showTick =
+                              selected ||
+                              (!choice &&
+                                !agent.notTestedReason &&
+                                !newestAttempt?.notTestedReason);
                             const editable = runEditable(run);
                             return (
                               <TableRow key={agent.antibioticId}>
@@ -754,6 +768,17 @@ export default function CaseAstWorkspace({
                                     run.status === "REVIEWED" &&
                                     !selected &&
                                     button("select", isolate, run, reading)}
+                                  {canValidate &&
+                                    agent.notTestedReason &&
+                                    run.status === "REVIEWED" &&
+                                    choice &&
+                                    button(
+                                      "select",
+                                      isolate,
+                                      run,
+                                      null,
+                                      agent.antibioticId,
+                                    )}
                                 </TableCell>
                               </TableRow>
                             );
@@ -996,7 +1021,7 @@ export default function CaseAstWorkspace({
                       id: "microbiology.ast.entryMode.manual",
                     })}
                   />
-                  {canListAnalyzers && (
+                  {canListAnalyzers && !draft.performingLabId && (
                     <SelectItem
                       value="ANALYZER"
                       text={intl.formatMessage({
@@ -1074,7 +1099,15 @@ export default function CaseAstWorkspace({
                   id="case-ast"
                   labs={labs || []}
                   value={draft}
-                  onChange={(lab) => setDraft({ ...draft, ...lab })}
+                  onChange={(lab) =>
+                    setDraft({
+                      ...draft,
+                      ...lab,
+                      awaitAnalyzerResults: false,
+                      analyzerInstrumentId: "",
+                      analyzerCardId: "",
+                    })
+                  }
                 />
                 {lotsFailed ? (
                   <InlineNotification
@@ -1305,14 +1338,24 @@ export default function CaseAstWorkspace({
                 ))}
               </Select>
             )}
-            {draft.action === "invalidate" && draft.analyzerInstrumentId && (
-              <TextInput
-                id="ast-replacement-card"
-                labelText={t("replacementCard")}
-                value={draft.analyzerCardId}
-                onChange={(e) =>
-                  setDraft({ ...draft, analyzerCardId: e.target.value })
-                }
+            {draft.action === "invalidate" &&
+              draft.analyzerInstrumentId &&
+              !draft.performingLabId && (
+                <TextInput
+                  id="ast-replacement-card"
+                  labelText={t("replacementCard")}
+                  value={draft.analyzerCardId}
+                  onChange={(e) =>
+                    setDraft({ ...draft, analyzerCardId: e.target.value })
+                  }
+                />
+              )}
+            {draft.action === "invalidate" && (
+              <PerformingLabFields
+                id="case-invalidate"
+                labs={labs || []}
+                value={draft}
+                onChange={(lab) => setDraft({ ...draft, ...lab })}
               />
             )}
             {draft.action === "reading" && (

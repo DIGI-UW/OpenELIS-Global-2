@@ -16,6 +16,7 @@ import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import { useOnline } from "./OfflineNotice";
 import SearchableSelect from "../common/SearchableSelect";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
+import PerformingLabFields, { performingLab } from "./PerformingLabFields";
 
 const EMPTY_ISOLATES = [];
 // Matched by key, not by label: labels follow the user's language (OGC-1507).
@@ -34,6 +35,7 @@ const initialForm = {
   sourceAstRunId: "",
   retestScope: "WHOLE_PANEL",
   retestAntibioticId: "",
+  ...performingLab(),
 };
 
 const CaseNonconformancePanel = ({
@@ -60,6 +62,7 @@ const CaseNonconformancePanel = ({
   const [retestLoadFailed, setRetestLoadFailed] = useState(false);
   const [astRuns, setAstRuns] = useState([]);
   const [antibiotics, setAntibiotics] = useState([]);
+  const [labs, setLabs] = useState([]);
   const [loadingRetest, setLoadingRetest] = useState(false);
   const titleRef = useRef(null);
 
@@ -148,8 +151,9 @@ const CaseNonconformancePanel = ({
         ),
       ),
       service.getAntibiotics(),
+      service.getIsolateOptions?.(caseId).catch(() => null),
     ])
-      .then(([runsByIsolate, antibioticRows]) => {
+      .then(([runsByIsolate, antibioticRows, options]) => {
         if (!active) {
           return;
         }
@@ -157,6 +161,7 @@ const CaseNonconformancePanel = ({
           runsByIsolate.flat().filter((run) => run.status === "REVIEWED"),
         );
         setAntibiotics(Array.isArray(antibioticRows) ? antibioticRows : []);
+        setLabs(options?.referralOrganizations || []);
       })
       .catch(() => {
         if (active) {
@@ -171,7 +176,7 @@ const CaseNonconformancePanel = ({
     return () => {
       active = false;
     };
-  }, [form.disposition, intl, isolates, lostMode, service]);
+  }, [caseId, form.disposition, intl, isolates, lostMode, service]);
 
   const selectedCategory = useMemo(
     () =>
@@ -223,6 +228,8 @@ const CaseNonconformancePanel = ({
                 form.retestScope === "SINGLE_ANTIBIOTIC"
                   ? [form.retestAntibioticId]
                   : [],
+              performingLabId: form.performingLabId,
+              referenceLabNumber: form.referenceLabNumber,
             }
           : {}),
       })
@@ -463,6 +470,12 @@ const CaseNonconformancePanel = ({
               onChange={(event) => {
                 update("sourceAstRunId", event.target.value);
                 update("retestAntibioticId", "");
+                setForm((current) => ({
+                  ...current,
+                  ...performingLab(
+                    astRuns.find((run) => run.id === event.target.value),
+                  ),
+                }));
               }}
             >
               <SelectItem value="" text="" />
@@ -477,6 +490,12 @@ const CaseNonconformancePanel = ({
                 />
               ))}
             </Select>
+            <PerformingLabFields
+              id="microbiology-nce-retest"
+              labs={labs}
+              value={form}
+              onChange={(lab) => setForm((current) => ({ ...current, ...lab }))}
+            />
             <RadioButtonGroup
               legendText={intl.formatMessage({
                 id: "microbiology.ast.attemptScope",
