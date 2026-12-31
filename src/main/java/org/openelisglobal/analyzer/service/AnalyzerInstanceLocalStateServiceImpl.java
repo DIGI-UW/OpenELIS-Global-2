@@ -24,17 +24,20 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
     private final AnalyzerResultsService analyzerResultsService;
     private final AnalyzerNormalizedResultImportService importService;
     private final InstrumentRegisterService instrumentRegisterService;
+    private final AnalyzerMethodLinkService methodLinkService;
 
     @Autowired
     public AnalyzerInstanceLocalStateServiceImpl(AnalyzerService analyzerService, AnalyzerMappingService mappingService,
             AnalyzerMappingEditorService mappingEditorService, AnalyzerResultsService analyzerResultsService,
-            AnalyzerNormalizedResultImportService importService, InstrumentRegisterService instrumentRegisterService) {
+            AnalyzerNormalizedResultImportService importService, InstrumentRegisterService instrumentRegisterService,
+            AnalyzerMethodLinkService methodLinkService) {
         this.analyzerService = analyzerService;
         this.mappingService = mappingService;
         this.mappingEditorService = mappingEditorService;
         this.analyzerResultsService = analyzerResultsService;
         this.importService = importService;
         this.instrumentRegisterService = instrumentRegisterService;
+        this.methodLinkService = methodLinkService;
     }
 
     @Override
@@ -173,7 +176,9 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new AnalyzerRequestException("analyzer.mapping.error.confirmBeforeApply",
                     "Confirm the analyzer's current mapping before applying it");
         }
+        mappingService.readMissingModel(current.mapping().getId());
         if (analyzer.getMapping() != null && Objects.equals(analyzer.getMapping().getId(), current.mapping().getId())) {
+            methodLinkService.sync(analyzer.getId(), requireText(actor, "actor"));
             importService.recoverHeldMappingResults(analyzer.getId(), actor);
             return state(analyzer);
         }
@@ -181,6 +186,7 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
         analyzer.setMapping(current.mapping());
         analyzer.setSysUserId(requireText(actor, "actor"));
         analyzerService.update(analyzer);
+        methodLinkService.sync(analyzer.getId(), actor);
         importService.recoverHeldMappingResults(analyzer.getId(), actor);
         return state(analyzer);
     }

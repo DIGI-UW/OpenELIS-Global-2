@@ -625,7 +625,8 @@ public class AnalyzerMappingPersistenceIntegrationTest extends BaseWebContextSen
         AnalyzerMappingEditorService editor = new AnalyzerMappingEditorServiceImpl(analyzerService, catalog,
                 mappingService, mock(AnalyzerMappingCatalogService.class), confirmationService,
                 mock(AnalyzerResultsService.class),
-                new AnalyzerMappingDefaults(mock(AnalyzerMappingCatalogService.class), mock(TestResultService.class)));
+                new AnalyzerMappingDefaults(mock(AnalyzerMappingCatalogService.class), mock(TestResultService.class)),
+                mock(AnalyzerMethodLinkService.class));
         AnalyzerMappingUpdate exclude = new AnalyzerMappingUpdate(loadedFingerprint,
                 List.of(new AnalyzerMappingTestDraft("RAW-A", AnalyzerMappingState.EXCLUDED, null)),
                 List.of(new AnalyzerMappingResultDraft("RAW-A", "POS", AnalyzerMappingState.EXCLUDED, null)));

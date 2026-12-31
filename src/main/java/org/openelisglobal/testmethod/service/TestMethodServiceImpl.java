@@ -2,13 +2,16 @@ package org.openelisglobal.testmethod.service;
 
 import java.util.List;
 import java.util.stream.Collectors;
+import org.openelisglobal.analyzer.service.AnalyzerMethodCoverageService;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
+import org.openelisglobal.common.util.DateUtil;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.method.service.MethodCatalogService;
 import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.method.valueholder.Method;
 import org.openelisglobal.testmethod.dao.TestMethodDAO;
+import org.openelisglobal.testmethod.service.TestMethodLinkRefusedException.Reason;
 import org.openelisglobal.testmethod.service.TestMethodService.InlineCreateData;
 import org.openelisglobal.testmethod.service.TestMethodService.TestMethodDto;
 import org.openelisglobal.testmethod.valueholder.TestMethod;
@@ -31,6 +34,9 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
 
     @Autowired
     private TestMethodRangeService testMethodRangeService;
+
+    @Autowired
+    private AnalyzerMethodCoverageService coverageService;
 
     TestMethodServiceImpl() {
         super(TestMethod.class);
@@ -64,6 +70,13 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Transactional
     public TestMethod linkMethod(TestMethod testMethod) {
         fillSysUserIdIfMissing(testMethod);
+        Method method = methodService.findById(testMethod.getMethodId());
+        if (isPlugin(method)) {
+            testMethod.setSource(TestMethod.SOURCE_ANALYZER_AUTO);
+            testMethod.setAnalyzerId(coverageService.findAnalyzerFor(testMethod.getTestId(), method.getPluginId(), null)
+                    .orElseThrow(() -> new TestMethodLinkRefusedException(Reason.ANALYZER_NOT_MAPPED,
+                            "No analyzer of this method's model is mapped to the test")));
+        }
         if (testMethod.getIsDefaultMethod()) {
             auditClearedDefaults(testMethod);
             baseObjectDAO.clearDefaultsForTest(testMethod.getTestId(), testMethod.getSysUserId());
@@ -71,6 +84,42 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         insert(testMethod);
         activateMethod(testMethod.getMethodId(), testMethod.getSysUserId());
         return testMethod;
+    }
+
+    private static boolean isPlugin(Method method) {
+        return method != null && Method.SOURCE_PLUGIN.equals(method.getSource());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestMethod> getAnalyzerLinks(String analyzerId) {
+        return baseObjectDAO.getActiveLinksOfAnalyzer(analyzerId);
+    }
+
+    @Override
+    @Transactional
+    public void addAnalyzerLink(String testId, String methodId, String analyzerId, String sysUserId) {
+        TestMethod link = new TestMethod();
+        link.setTestId(testId);
+        link.setMethodId(methodId);
+        link.setSource(TestMethod.SOURCE_ANALYZER_AUTO);
+        link.setAnalyzerId(analyzerId);
+        link.setEffectiveDate(DateUtil.getNowAsSqlDate());
+        link.setSysUserId(sysUserId);
+        insert(link);
+        if (isPlugin(methodService.get(methodId))) {
+            methodService.setPluginMethodActive(methodId, true, sysUserId);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void moveAnalyzerLink(String testMethodId, String analyzerId, String sysUserId) {
+        TestMethod stored = get(testMethodId);
+        TestMethod changed = copyOf(stored);
+        changed.setAnalyzerId(analyzerId);
+        saveHistoryAgainst(changed, stored, sysUserId);
+        baseObjectDAO.updateAnalyzer(testMethodId, analyzerId);
     }
 
     /**
@@ -95,6 +144,8 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
             changed.setIsDefaultMethod(testMethod.getIsDefaultMethod());
             changed.setEffectiveDate(testMethod.getEffectiveDate());
             saveHistoryAgainst(changed, stored, testMethod.getSysUserId());
+            testMethod.setSource(stored.getSource());
+            testMethod.setAnalyzerId(stored.getAnalyzerId());
         });
         if (testMethod.getIsDefaultMethod()) {
             auditClearedDefaults(testMethod);
@@ -112,13 +163,33 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         if (stored == null) {
             return;
         }
+        if (TestMethod.SOURCE_ANALYZER_AUTO.equals(stored.getSource()) && coverageService
+                .needsMethod(stored.getTestId(), methodService.get(stored.getMethodId()).getPluginId())) {
+            throw new TestMethodLinkRefusedException(Reason.ANALYZER_MAPPING_REQUIRED,
+                    "An analyzer in use covers this test with this method");
+        }
+        deactivate(stored, sysUserId);
+    }
+
+    @Override
+    @Transactional
+    public void removeAnalyzerLink(String testMethodId, String sysUserId) {
+        deactivate(get(testMethodId), sysUserId);
+    }
+
+    private void deactivate(TestMethod stored, String sysUserId) {
         TestMethod changed = copyOf(stored);
         changed.setIsActive(IActionConstants.NO);
         saveHistoryAgainst(changed, stored, sysUserId);
-        baseObjectDAO.deactivateLink(testMethodId);
+        baseObjectDAO.deactivateLink(stored.getId());
         Method manual = methodService.getManualMethod();
         if (manual == null || !manual.getId().equals(stored.getMethodId())) {
             testMethodRangeService.clear(stored.getTestId(), stored.getMethodId(), sysUserId);
+        }
+        // Results point at a PLUGIN method, so it is kept without links, but off.
+        if (isPlugin(methodService.findById(stored.getMethodId()))
+                && !baseObjectDAO.hasActiveLinks(stored.getMethodId())) {
+            methodService.setPluginMethodActive(stored.getMethodId(), false, sysUserId);
         }
     }
 
@@ -135,6 +206,7 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         copy.setEffectiveDate(stored.getEffectiveDate());
         copy.setIsActive(stored.getIsActive());
         copy.setSource(stored.getSource());
+        copy.setAnalyzerId(stored.getAnalyzerId());
         copy.setLastupdated(stored.getLastupdated());
         return copy;
     }
@@ -161,16 +233,13 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     @Override
     @Transactional(readOnly = true)
     public List<IdValuePair> getMethodDisplayListForTest(String testId) {
-        List<TestMethod> links = baseObjectDAO.getActiveTestMethodsByTestId(testId);
-        if (links.isEmpty()) {
+        List<TestMethod> links = baseObjectDAO.getActiveTestMethodsByTestId(testId).stream()
+                .filter(link -> isActive(methodService.findById(link.getMethodId()))).toList();
+        if (links.stream().allMatch(link -> TestMethod.SOURCE_ANALYZER_AUTO.equals(link.getSource()))) {
             return null;
         }
-        List<IdValuePair> active = links.stream().map(tm -> methodService.findById(tm.getMethodId()))
-                .filter(TestMethodServiceImpl::isActive).map(m -> new IdValuePair(m.getId(), m.getLocalizedValue()))
-                .collect(Collectors.toList());
-        if (active.isEmpty()) {
-            return null;
-        }
+        List<IdValuePair> active = links.stream().map(link -> methodService.findById(link.getMethodId()))
+                .map(m -> new IdValuePair(m.getId(), m.getLocalizedValue())).collect(Collectors.toList());
         Method manual = methodService.getManualMethod();
         if (isActive(manual) && active.stream().noneMatch(pair -> pair.getId().equals(manual.getId()))) {
             active.add(new IdValuePair(manual.getId(), manual.getLocalizedValue()));
@@ -186,8 +255,10 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         if (linked != null && !linked.isEmpty()) {
             return linked;
         }
-        return methodService.getAllActiveMethods().stream().map(m -> new IdValuePair(m.getId(), m.getLocalizedValue()))
-                .sorted(BY_NAME).collect(Collectors.toList());
+        return methodService.getAllActiveMethods().stream()
+                .filter(m -> !isPlugin(m) || baseObjectDAO.testMethodLinkExists(testId, m.getId()))
+                .map(m -> new IdValuePair(m.getId(), m.getLocalizedValue())).sorted(BY_NAME)
+                .collect(Collectors.toList());
     }
 
     private static final java.util.Comparator<IdValuePair> BY_NAME = java.util.Comparator
@@ -244,6 +315,9 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         if (m != null) {
             dto.methodName = m.getLocalizedValue();
             dto.methodCode = m.getCode();
+            if (m.getPluginId() != null) {
+                dto.analyzers = coverageService.analyzersFor(tm.getTestId(), m.getPluginId());
+            }
         }
         return dto;
     }
@@ -253,7 +327,8 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
     public void copyMethodsFromTest(String sourceTestId, String targetTestId, String sysUserId) {
         List<TestMethod> sourceLinks = baseObjectDAO.getActiveTestMethodsByTestId(sourceTestId);
         for (TestMethod source : sourceLinks) {
-            if (!baseObjectDAO.testMethodLinkExists(targetTestId, source.getMethodId())) {
+            if (!baseObjectDAO.testMethodLinkExists(targetTestId, source.getMethodId())
+                    && !isPlugin(methodService.findById(source.getMethodId()))) {
                 TestMethod copy = new TestMethod();
                 copy.setTestId(targetTestId);
                 copy.setMethodId(source.getMethodId());

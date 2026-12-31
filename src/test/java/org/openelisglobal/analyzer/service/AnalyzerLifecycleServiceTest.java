@@ -52,13 +52,16 @@ public class AnalyzerLifecycleServiceTest {
     @Mock
     private InstrumentServiceStatusService serviceStatusService;
 
+    @Mock
+    private AnalyzerMethodLinkService methodLinkService;
+
     private AnalyzerLifecycleService service;
 
     @Before
     public void setUp() {
         service = new AnalyzerLifecycleServiceImpl(analyzerService, mappingDAO, analyzerResultsService,
                 activationRecordService, auditTrailService, bridgeClient, profileCatalogService,
-                instrumentRegisterService, serviceStatusService);
+                instrumentRegisterService, serviceStatusService, methodLinkService);
     }
 
     @Test

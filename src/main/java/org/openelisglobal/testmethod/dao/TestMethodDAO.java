@@ -15,4 +15,11 @@ public interface TestMethodDAO extends BaseDAO<TestMethod, String> {
     void updateIsDefaultAndEffectiveDate(String id, boolean isDefault, java.sql.Date effectiveDate);
 
     void deactivateLink(String id);
+
+    /** The active ANALYZER_AUTO links that name the analyzer, by test. */
+    List<TestMethod> getActiveLinksOfAnalyzer(String analyzerId);
+
+    boolean hasActiveLinks(String methodId);
+
+    void updateAnalyzer(String id, String analyzerId);
 }
