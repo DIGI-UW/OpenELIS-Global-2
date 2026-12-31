@@ -99,6 +99,9 @@ describe("CaseNonconformancePanel", () => {
       "Container arrived cracked",
     );
     await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    expect(
+      screen.queryByText(messages["microbiology.nce.rejectTests.aliquots"]),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Report NCE" }));
 
     await waitFor(() =>
@@ -186,6 +189,9 @@ describe("CaseNonconformancePanel", () => {
     expect(
       screen.getByRole("radio", { name: "Reject affected tests" }),
     ).toBeChecked();
+    expect(
+      screen.getByText(messages["microbiology.nce.rejectTests.aliquots"]),
+    ).toBeInTheDocument();
     await chooseReportingUnit(user, "Microbiology");
     await user.click(screen.getByRole("radio", { name: "Major" }));
     await user.type(

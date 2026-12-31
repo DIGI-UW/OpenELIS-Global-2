@@ -129,6 +129,7 @@ const RejectDialog = ({
             : "sampleAcceptance.reject.info",
         })}
       />
+      <p>{intl.formatMessage({ id: "sampleAcceptance.reject.aliquots" })}</p>
       {eqa && (
         <Select
           id="reject-reason-code"

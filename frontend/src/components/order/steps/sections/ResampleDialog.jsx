@@ -94,6 +94,7 @@ const ResampleDialog = ({
             "Reject this sample and create a new collection order for re-collection. The requester will be notified.",
         })}
       />
+      <p>{intl.formatMessage({ id: "sampleAcceptance.resample.aliquots" })}</p>
       <TextArea
         id="resample-reason"
         labelText={intl.formatMessage({

@@ -24,6 +24,7 @@ import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
 import org.openelisglobal.sampleitem.form.AddTestsForm;
@@ -76,6 +77,9 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     @Autowired
     private MicrobiologyTestFixtures fixtures;
+
+    @Autowired
+    private SampleItemRejectionService sampleItemRejectionService;
 
     @Before
     public void setup() throws Exception {
@@ -230,27 +234,36 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     /**
      * OGC-1200: rejecting a tube rejects the aliquots taken from it and cancels
-     * their tests. The order's acceptance leaves an aliquot to its tube's, so the
-     * aliquot of a rejected tube must not stay live for Results.
+     * their open tests. The order's acceptance leaves an aliquot to its tube's, so
+     * the aliquot of a rejected tube must not stay live for Results; a validated
+     * result stays on record.
      */
     @Test
-    public void rejectingATubeRejectsItsAliquotsAndCancelsTheirTests() {
-        SampleItem tube = sampleItemService.get(CLINICAL_ITEM);
-        tube.setQuantity(2.0);
-        tube.setTypeOfSample(fixtures.createTypeOfSample());
-        tube.setSysUserId("1");
-        sampleItemService.update(tube);
-        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, new BigDecimal("0.5"), "1");
-        sampleManagementService
-                .addTestsToSamples(new AddTestsForm(List.of(aliquot.getId()), List.of(orderableTest().getId())), "1");
+    public void rejectingATubeRejectsItsAliquotsAndCancelsTheirOpenTests() {
+        AliquotTests aliquot = aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest();
 
         resampleService.reject(CLINICAL_ITEM, "container cracked", 1);
 
-        SampleItem rejectedAliquot = sampleItemService.get(aliquot.getId());
-        Analysis aliquotTest = analysisService.getAnalysesBySampleItem(rejectedAliquot).get(0);
-        assertTrue("the aliquot is rejected with its tube", rejectedAliquot.isRejected());
-        assertTrue("the aliquot's test is cancelled",
-                statusService.matches(aliquotTest.getStatusId(), AnalysisStatus.Canceled));
+        assertTrue("the aliquot is rejected with its tube", sampleItemService.get(aliquot.id).isRejected());
+        assertStatus("the aliquot's open test is cancelled", AnalysisStatus.Canceled, aliquot.openTestId);
+        assertStatus("the aliquot's validated test stays on record", AnalysisStatus.Finalized, aliquot.validatedTestId);
+        assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
+    }
+
+    /**
+     * OGC-1200: a microbiology case's "Reject affected tests" rejects the tube
+     * through {@link SampleItemRejectionService}; its aliquots go with it, by that
+     * service's rule: open tests become sample-rejected, finalized ones stay.
+     */
+    @Test
+    public void aCaseRejectOfATubeRejectsItsAliquotsAndTheirOpenTests() {
+        AliquotTests aliquot = aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest();
+
+        sampleItemRejectionService.reject(CLINICAL_ITEM, "container cracked", "1");
+
+        assertTrue("the aliquot is rejected with its tube", sampleItemService.get(aliquot.id).isRejected());
+        assertStatus("the aliquot's open test is rejected", AnalysisStatus.SampleRejected, aliquot.openTestId);
+        assertStatus("the aliquot's validated test stays on record", AnalysisStatus.Finalized, aliquot.validatedTestId);
         assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
     }
 
@@ -413,6 +426,46 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     // ---- helpers
     // --------------------------------------------------------------------
+
+    /** An aliquot of the clinical tube and the analysis ids of its two tests. */
+    private record AliquotTests(String id, String openTestId, String validatedTestId) {
+    }
+
+    /**
+     * Gives the clinical tube a type and volume, takes an aliquot of it and orders
+     * two tests on the aliquot, the second of them validated.
+     */
+    private AliquotTests aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest() {
+        SampleItem tube = sampleItemService.get(CLINICAL_ITEM);
+        tube.setQuantity(2.0);
+        tube.setTypeOfSample(fixtures.createTypeOfSample());
+        tube.setSysUserId("1");
+        sampleItemService.update(tube);
+        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, new BigDecimal("0.5"), "1");
+        String open = orderableTest().getId();
+        String validated = orderableTest().getId();
+        sampleManagementService.addTestsToSamples(new AddTestsForm(List.of(aliquot.getId()), List.of(open, validated)),
+                "1");
+        String openTestId = null;
+        String validatedTestId = null;
+        for (Analysis analysis : analysisService.getAnalysesBySampleItem(aliquot)) {
+            if (validated.equals(analysis.getTest().getId())) {
+                analysis.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+                analysis.setSysUserId("1");
+                analysisService.update(analysis);
+                validatedTestId = analysis.getId();
+            } else {
+                openTestId = analysis.getId();
+            }
+        }
+        assertNotNull("fixture sanity: the open test was ordered", openTestId);
+        assertNotNull("fixture sanity: the validated test was ordered", validatedTestId);
+        return new AliquotTests(aliquot.getId(), openTestId, validatedTestId);
+    }
+
+    private void assertStatus(String message, AnalysisStatus expected, String analysisId) {
+        assertTrue(message, statusService.matches(analysisService.get(analysisId).getStatusId(), expected));
+    }
 
     private org.openelisglobal.test.valueholder.Test orderableTest() {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
