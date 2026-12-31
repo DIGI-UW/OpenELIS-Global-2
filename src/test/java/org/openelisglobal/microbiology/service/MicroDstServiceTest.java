@@ -35,6 +35,8 @@ public class MicroDstServiceTest {
     private IStatusService statuses;
     @Mock
     private MicroCaseAuthorizationService authorization;
+    @Mock
+    private org.openelisglobal.testresultcomponent.service.TestResultComponentService components;
     @InjectMocks
     private MicroDstService service;
     private MicroOrganism organism;

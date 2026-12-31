@@ -7,16 +7,21 @@ import org.junit.Test;
 
 public class MicroSurveillancePopulationTest {
     @Test
+    public void aTaggedPurposeIsInTheWhonetDatasetUnlessTheExportLeavesTaggedPurposesOut() {
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("INCLUDE_TAGGED", false, false, false, false, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("INCLUDE_TAGGED", false, false, false, false, false));
+    }
+
+    @Test
     public void whonetRequiresExplicitEnvironmentalScreeningAndSurveyChoices() {
-        assertTrue(MicroSurveillancePopulation.whonetPurpose("DIAGNOSTIC", false, false, false, false));
-        assertTrue(MicroSurveillancePopulation.whonetPurpose("TREATMENT_FOLLOW_UP", false, false, false, false));
-        assertFalse(MicroSurveillancePopulation.whonetPurpose("SCREENING", false, false, false, false));
-        assertTrue(MicroSurveillancePopulation.whonetPurpose("SCREENING", false, false, true, false));
-        assertFalse(MicroSurveillancePopulation.whonetPurpose("SURVEY_OR_STUDY", false, false, true, false));
-        assertTrue(MicroSurveillancePopulation.whonetPurpose("SURVEY_OR_STUDY", false, false, false, true));
-        assertFalse(MicroSurveillancePopulation.whonetPurpose("EQA_PROFICIENCY", false, true, true, true));
-        assertFalse(MicroSurveillancePopulation.whonetPurpose("OUTBREAK_INVESTIGATION", true, false, false, false));
-        assertTrue(MicroSurveillancePopulation.whonetPurpose("OUTBREAK_INVESTIGATION", true, true, false, false));
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("INCLUDE", false, false, false, false, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("SCREENING", false, false, false, false, true));
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("SCREENING", false, false, true, false, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("SURVEY", false, false, true, false, true));
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("SURVEY", false, false, false, true, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("EXCLUDE", false, true, true, true, true));
+        assertFalse(MicroSurveillancePopulation.whonetIncluded("INCLUDE", true, false, false, false, true));
+        assertTrue(MicroSurveillancePopulation.whonetIncluded("INCLUDE", true, true, false, false, true));
     }
 
     @Test

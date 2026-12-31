@@ -35,8 +35,12 @@ import org.openelisglobal.spring.util.SpringContext;
  */
 public class PatientDashBoardPaging {
 
-    private final PagingUtility<List<OrderDisplayBean>> paging = new PagingUtility<>(); // Adjust type based on your
-                                                                                        // data
+    static final String PATIENT_DASHBOARD_SESSION_CACHE = "PatientDashboardSessionCache";
+    static final String PATIENT_DASHBOARD_MAPPING_SESSION_CACHE = "PatientDashboardPageMappingSessionCache";
+
+    private final PagingUtility<List<OrderDisplayBean>> paging = new PagingUtility<>(PATIENT_DASHBOARD_SESSION_CACHE,
+            PATIENT_DASHBOARD_MAPPING_SESSION_CACHE); // Adjust type based on your
+                                                      // data
     private static final PatientDashboardPageHelper pagingHelper = new PatientDashboardPageHelper(); // Implement helper
                                                                                                      // class
 

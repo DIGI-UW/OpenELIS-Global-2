@@ -58,6 +58,7 @@ import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroReportingRule;
+import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.systemuser.service.SystemUserService;
@@ -79,6 +80,8 @@ public class MicroAstServiceImpl implements MicroAstService {
     private MicroAstPanelAssignmentService panelAssignments;
     @org.springframework.beans.factory.annotation.Autowired
     private MicroAstQcService astQc;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizations;
     private final String defaultBreakpointAuthority;
     private final String defaultBreakpointVersion;
 
@@ -102,7 +105,11 @@ public class MicroAstServiceImpl implements MicroAstService {
     @org.springframework.beans.factory.annotation.Autowired
     private MicroReportingRuleDAO reportingRuleDAO;
     @org.springframework.beans.factory.annotation.Autowired
+    private MicroCaseContextService caseContext;
+    @org.springframework.beans.factory.annotation.Autowired
     private MicroInterpretationRuleDAO interpretationRuleDAO;
+    @org.springframework.beans.factory.annotation.Autowired
+    private OrganizationService organizationService;
 
     public MicroAstServiceImpl(MicroAstRunDAO runDAO, MicroAstReadingDAO readingDAO, MicroIsolateDAO isolateDAO,
             MicroCaseDAO caseDAO, MicroCaseActivityDAO activityDAO, MicroBreakpointService breakpointService,
@@ -192,6 +199,9 @@ public class MicroAstServiceImpl implements MicroAstService {
             MicroCaseServiceImpl.requireText(command.analyzerInstrumentId(), "analyzerInstrumentId");
             MicroCaseServiceImpl.requireText(command.analyzerCardId(), "analyzerCardId");
         }
+        var lab = MicroPerformingLab.of(organizations, command.performingLabId(), command.referenceLabNumber());
+        if (command.awaitAnalyzerResults() && lab.performingLabId() != null)
+            throw new IllegalArgumentException("AST_REFERRED_RUN_ANALYZER");
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         if (!MicroIsolateIdentificationStatus.CONFIRMED.name().equals(isolate.getIdentificationStatus())
@@ -246,10 +256,15 @@ public class MicroAstServiceImpl implements MicroAstService {
                 : MicroAstRunStatus.IN_PROGRESS.name());
         run.setStartedAt(MicroCaseServiceImpl.now());
         run.setStartedBy(performedBy);
+        run.setPerformingLabId(lab.performingLabId());
+        run.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(run);
         snapshotOrderedAntibiotics(run, orderedSelection.antibiotics);
+        var created = JSON.createObjectNode().put("astRunId", run.getId());
+        if (lab.performingLabId() != null)
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy, "AST run created",
-                "{\"astRunId\":\"" + run.getId() + "\"}");
+                created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
                 command.lotSelections(), performedBy);
         return run;
@@ -317,6 +332,15 @@ public class MicroAstServiceImpl implements MicroAstService {
     public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
             MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
             String performedBy) {
+        return startRepeatRun(sourceRunId, attemptType, reason, technique, lotSelections, orderedAntibioticIds, null,
+                null, performedBy);
+    }
+
+    @Override
+    @Transactional
+    public MicroAstRun startRepeatRun(String sourceRunId, MicroAstAttemptType attemptType, String reason,
+            MicroAstTechnique technique, List<MicroLotSelection> lotSelections, List<String> orderedAntibioticIds,
+            String performingLabId, String referenceLabNumber, String performedBy) {
         MicroCaseServiceImpl.requireText(sourceRunId, "sourceRunId");
         if (attemptType == null || MicroAstAttemptType.ORIGINAL.equals(attemptType)) {
             throw new IllegalArgumentException("AST_REPEAT_OR_RETEST_REQUIRED");
@@ -325,6 +349,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         if (technique == null) {
             throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
         }
+        var lab = MicroPerformingLab.of(organizations, performingLabId, referenceLabNumber);
         MicroAstRun source = runDAO.get(sourceRunId)
                 .orElseThrow(() -> new IllegalArgumentException("AST source run not found"));
         if (!MicroAstRunStatus.REVIEWED.name().equals(source.getStatus())) {
@@ -362,11 +387,15 @@ public class MicroAstServiceImpl implements MicroAstService {
         run.setStatus(MicroAstRunStatus.IN_PROGRESS.name());
         run.setStartedAt(MicroCaseServiceImpl.now());
         run.setStartedBy(performedBy);
+        run.setPerformingLabId(lab.performingLabId());
+        run.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(run);
         snapshotRepeatOrder(source, run, scopedOrder);
+        var created = JSON.createObjectNode().put("astRunId", run.getId()).put("sourceRunId", source.getId());
+        if (lab.performingLabId() != null)
+            created.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_CREATED, performedBy,
-                attemptType.name() + " AST run created",
-                "{\"astRunId\":\"" + run.getId() + "\",\"sourceRunId\":\"" + source.getId() + "\"}");
+                attemptType.name() + " AST run created", created.toString());
         reagentLotService.recordSelections(isolate.getCaseId(), MicroInventoryUsageContext.AST_SETUP, run.getId(),
                 lotSelections, performedBy);
         return run;
@@ -458,6 +487,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setOverrideInterpretation(overrideInterpretation.name());
         reading.setOverrideReason(overrideReason.trim());
         reading.setOverrideRuleId(null);
+        reading.setOverrideRuleVersion(null);
         recordOverrideEvent(readingId, MicroAstOverrideAction.OVERRIDE, fromInterpretation,
                 overrideInterpretation.name(), overrideReason, performedBy, null);
         MicroAstReading updated = readingDAO.update(reading);
@@ -491,6 +521,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         reading.setOverrideInterpretation(null);
         reading.setOverrideReason(null);
         reading.setOverrideRuleId(null);
+        reading.setOverrideRuleVersion(null);
         MicroAstReading updated = readingDAO.update(reading);
         applyReportDefault(run, reading.getAntibioticId(), reading.getInterpretation());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy,
@@ -516,6 +547,7 @@ public class MicroAstServiceImpl implements MicroAstService {
             form.performedByDisplay = MicrobiologyUserDisplayResolver.resolve(systemUserService, event.getPerformedBy(),
                     userDisplayById);
             form.ruleId = event.getRuleId();
+            form.ruleVersion = event.getRuleVersion();
             return form;
         }).toList();
     }
@@ -680,8 +712,10 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     @Override
     @Transactional
-    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performedBy) {
+    public MicroAstRun invalidateAndRepeat(String runId, String reason, String analyzerCardId, String performingLabId,
+            String referenceLabNumber, String performedBy) {
         requireAttemptReason(reason);
+        var lab = MicroPerformingLab.of(organizations, performingLabId, referenceLabNumber);
         MicroAstRun source = requireRun(runId);
         MicroIsolate isolate = isolateDAO.get(source.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
@@ -697,17 +731,23 @@ public class MicroAstServiceImpl implements MicroAstService {
         runDAO.update(source);
 
         MicroAstRun repeat = copyRunForAttempt(source, MicroAstAttemptType.REPEAT, reason, performedBy);
-        if (source.getAnalyzerInstrumentId() != null) {
+        if (lab.performingLabId() != null)
+            repeat.setAnalyzerInstrumentId(null);
+        if (repeat.getAnalyzerInstrumentId() != null) {
             MicroCaseServiceImpl.requireText(analyzerCardId, "analyzerCardId");
             repeat.setAnalyzerCardId(analyzerCardId.trim());
         }
-        repeat.setStatus(source.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
+        repeat.setStatus(repeat.getAnalyzerInstrumentId() == null ? MicroAstRunStatus.IN_PROGRESS.name()
                 : MicroAstRunStatus.AWAITING_RESULTS.name());
+        repeat.setPerformingLabId(lab.performingLabId());
+        repeat.setReferenceLabNumber(lab.referenceLabNumber());
         runDAO.insert(repeat);
         copyOrderedAntibiotics(source, repeat);
+        var invalidated = JSON.createObjectNode().put("astRunId", runId).put("repeatRunId", repeat.getId());
+        if (lab.performingLabId() != null)
+            invalidated.setAll(lab.named(organizations));
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_RUN_INVALIDATED, performedBy,
-                "AST run invalidated and repeated",
-                "{\"astRunId\":\"" + runId + "\",\"repeatRunId\":\"" + repeat.getId() + "\"}");
+                "AST run invalidated and repeated", invalidated.toString());
         return repeat;
     }
 
@@ -847,23 +887,45 @@ public class MicroAstServiceImpl implements MicroAstService {
     @Override
     @Transactional
     public MicroAstRun selectReportableRun(String runId, String performedBy) {
-        MicroCaseServiceImpl.requireText(runId, "runId");
-        MicroAstRun selected = runDAO.get(runId).orElseThrow(() -> new IllegalArgumentException("AST run not found"));
-        if (!MicroAstRunStatus.REVIEWED.name().equals(selected.getStatus())) {
+        MicroAstRun selected = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(selected, performedBy);
+        for (MicroAstReading reading : reportChoices.latest(runId))
+            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
+                    "Select validated attempt", performedBy);
+        List<String> notTested = reportChoices.dropNotTested(selected, antibioticId -> true);
+        synchronizeReportableRuns(selected.getIsolateId());
+        String note = notTested.isEmpty() ? "Reportable AST attempt selected"
+                : "Reportable AST attempt selected; not tested: "
+                        + notTested.stream().map(this::agentName).collect(Collectors.joining(", "));
+        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy, note,
+                "{\"astRunId\":\"" + selected.getId() + "\",\"notTestedAntibioticIds\":["
+                        + notTested.stream().map(id -> "\"" + id + "\"").collect(Collectors.joining(",")) + "]}");
+        return selected;
+    }
+
+    @Override
+    @Transactional
+    public void selectNotTested(String runId, String antibioticId, String reason, String performedBy) {
+        MicroAstRun run = requireRun(runId);
+        MicroIsolate isolate = requireSelectable(run, performedBy);
+        MicroCaseServiceImpl.requireText(reason, "reason");
+        if (reportChoices.dropNotTested(run, antibioticId::equals).isEmpty())
+            throw new MicroAstConflictException("AST_REPORT_NOTHING_TO_DROP");
+        synchronizeReportableRuns(isolate.getId());
+        recordAgentActivity(isolate, run, antibioticId, MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
+                "Reportable AST attempt selected; not tested: " + agentName(antibioticId) + "; reason: "
+                        + reason.trim());
+    }
+
+    private MicroIsolate requireSelectable(MicroAstRun run, String performedBy) {
+        if (!MicroAstRunStatus.REVIEWED.name().equals(run.getStatus()))
             throw new MicroAstConflictException("REPORTABLE_AST_RUN_MUST_BE_REVIEWED");
-        }
-        MicroIsolate isolate = isolateDAO.get(selected.getIsolateId())
+        MicroIsolate isolate = isolateDAO.get(run.getIsolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         authorization.requireWrite(isolate.getCaseId(), performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
         requireMutableCase(isolate.getCaseId());
-        for (MicroAstReading reading : reportChoices.latest(runId))
-            reportChoices.select(selected.getIsolateId(), reading.getAntibioticId(), reading.getId(),
-                    "Select validated attempt", performedBy);
-        synchronizeReportableRuns(selected.getIsolateId());
-        recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_REPORTABLE_SELECTED, performedBy,
-                "Reportable AST attempt selected", "{\"astRunId\":\"" + selected.getId() + "\"}");
-        return selected;
+        return isolate;
     }
 
     @Override
@@ -957,10 +1019,11 @@ public class MicroAstServiceImpl implements MicroAstService {
                     String reason = "Expert rule no longer applies after re-identification";
                     recordOverrideEvent(reading.getId(), MicroAstOverrideAction.REVERT,
                             reading.getOverrideInterpretation(), reading.getInterpretation(), reason, performedBy,
-                            reading.getOverrideRuleId());
+                            reading.getOverrideRuleId(), reading.getOverrideRuleVersion());
                     reading.setOverrideInterpretation(null);
                     reading.setOverrideReason(null);
                     reading.setOverrideRuleId(null);
+                    reading.setOverrideRuleVersion(null);
                     readingDAO.update(reading);
                     recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy,
                             reason, "{\"readingId\":\"" + reading.getId() + "\"}");
@@ -1424,7 +1487,8 @@ public class MicroAstServiceImpl implements MicroAstService {
             sampleTypeId = sampleItem == null ? null : sampleItemService.getTypeOfSampleId(sampleItem);
         }
         return reportingRuleDAO.findBest(antibioticId, isolate.getOrganismId(), labGroups(organism), sampleTypeId,
-                run.getClinicalContext());
+                run.getClinicalContext(), microCase == null || microCase.getSampleId() == null ? List.of()
+                        : caseContext.requestingLocationIds(microCase.getSampleId()));
     }
 
     @Override
@@ -1436,6 +1500,11 @@ public class MicroAstServiceImpl implements MicroAstService {
         Set<String> organismGroups = labGroups(organism);
         String clinicalContext = MicroBreakpointClinicalContext.validate(request.clinicalContext);
         String sampleTypeId = trimToNull(request.sampleTypeId);
+        List<String> locationIds = java.util.Optional.ofNullable(trimToNull(request.locationId))
+                .map(organizationService::getOrganizationById)
+                .map(location -> location.getOrganization() == null ? List.of(location.getId())
+                        : List.of(location.getId(), location.getOrganization().getId()))
+                .orElse(List.of());
         String defaultPanelId = MicroAstPanelAssignmentService.defaultPanelId(organism);
         MicroReportingRulePreviewResultForm result = new MicroReportingRulePreviewResultForm();
         result.defaultPanelName = defaultPanelId == null ? null
@@ -1457,10 +1526,11 @@ public class MicroAstServiceImpl implements MicroAstService {
                             && !rule.getInterpretation().equals(reading.interpretation))
                     .ifPresent(rule -> {
                         row.interpretation = rule.getInterpretation();
-                        row.expertRule = expertRuleReason(organism, antibioticId, row.antibioticName);
+                        row.expertRule = expertRuleReason(organism, antibioticId, row.antibioticName,
+                                rule.getVersion());
                     });
             var reportingRule = reportingRuleDAO.findBest(antibioticId, organismId, organismGroups, sampleTypeId,
-                    clinicalContext);
+                    clinicalContext, locationIds);
             row.reportBehavior = reportBehavior(reportingRule);
             if (reportingRule.isPresent()) {
                 MicroReportingRule rule = reportingRule.get();
@@ -1489,10 +1559,12 @@ public class MicroAstServiceImpl implements MicroAstService {
             return;
         }
         String reason = expertRuleReason(organism, reading.getAntibioticId(),
-                antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName).orElse(null));
+                antibioticDAO.get(reading.getAntibioticId()).map(MicroAntibiotic::getDisplayName).orElse(null),
+                rule.getVersion());
         reading.setOverrideInterpretation(rule.getInterpretation());
         reading.setOverrideReason(reason);
         reading.setOverrideRuleId(rule.getId());
+        reading.setOverrideRuleVersion(rule.getVersion());
         if (reading.contradictsExpertRule()) {
             run.setAnalyzerFlagsAcknowledgedAt(null);
             run.setAnalyzerFlagsAcknowledgedBy(null);
@@ -1501,15 +1573,16 @@ public class MicroAstServiceImpl implements MicroAstService {
         }
         readingDAO.update(reading);
         recordOverrideEvent(reading.getId(), MicroAstOverrideAction.OVERRIDE, reading.getInterpretation(),
-                rule.getInterpretation(), reason, performedBy, rule.getId());
+                rule.getInterpretation(), reason, performedBy, rule.getId(), rule.getVersion());
         recordActivity(isolate.getCaseId(), MicroCaseActivityType.AST_READING_OVERRIDDEN, performedBy, reason,
                 "{\"readingId\":\"" + reading.getId() + "\",\"ruleId\":\"" + rule.getId() + "\"}");
     }
 
-    static String expertRuleReason(MicroOrganism organism, String antibioticId, String antibioticDisplayName) {
+    static String expertRuleReason(MicroOrganism organism, String antibioticId, String antibioticDisplayName,
+            int ruleVersion) {
         String organismLabel = firstNonBlank(organism.getDisplayName(), organism.getOrganismGroup());
         String antibioticLabel = firstNonBlank(antibioticDisplayName, antibioticId);
-        return "Expert rule: " + organismLabel + ", " + antibioticLabel + " always R";
+        return "Expert rule: " + organismLabel + ", " + antibioticLabel + " always R (v" + ruleVersion + ")";
     }
 
     private String effectiveInterpretation(MicroAstReading reading) {
@@ -1520,6 +1593,11 @@ public class MicroAstServiceImpl implements MicroAstService {
 
     private void recordOverrideEvent(String readingId, MicroAstOverrideAction action, String fromInterpretation,
             String toInterpretation, String reason, String performedBy, String ruleId) {
+        recordOverrideEvent(readingId, action, fromInterpretation, toInterpretation, reason, performedBy, ruleId, null);
+    }
+
+    private void recordOverrideEvent(String readingId, MicroAstOverrideAction action, String fromInterpretation,
+            String toInterpretation, String reason, String performedBy, String ruleId, Integer ruleVersion) {
         MicroCaseServiceImpl.requireText(performedBy, "performedBy");
         MicroAstOverrideEvent event = new MicroAstOverrideEvent();
         event.setReadingId(readingId);
@@ -1530,6 +1608,7 @@ public class MicroAstServiceImpl implements MicroAstService {
         event.setPerformedAt(MicroCaseServiceImpl.now());
         event.setPerformedBy(performedBy);
         event.setRuleId(ruleId);
+        event.setRuleVersion(ruleVersion);
         overrideEventDAO.insert(event);
     }
 

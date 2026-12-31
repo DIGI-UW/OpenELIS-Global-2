@@ -299,6 +299,7 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
 
         formValidator.validate(form, result);
         SamplePatientUpdateData.rejectInvalidSamplingSiteFields(sampleOrder, result);
+        SamplePatientUpdateData.rejectInvalidTrapDetails(sampleOrder, result);
 
         // OGC-356: For environmental workflow, only check for non-patient validation
         // errors

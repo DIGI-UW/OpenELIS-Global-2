@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createIntl, createIntlCache } from "react-intl";
 import {
+  culturePurposeLabel,
   formatMicrobiologyActivityNote,
   formatMicrobiologyEnum,
 } from "../MicrobiologyLabels";
@@ -12,6 +13,21 @@ describe("formatMicrobiologyEnum", () => {
   it("preserves microbiology acronyms in status labels", () => {
     expect(formatMicrobiologyEnum("QC_FAILED", intl)).toBe("QC Failed");
     expect(formatMicrobiologyEnum("AST_REVIEWED", intl)).toBe("AST Reviewed");
+  });
+  it("labels every AST run status", () => {
+    for (const status of [
+      "PENDING_SETUP",
+      "IN_PROGRESS",
+      "AWAITING_RESULTS",
+      "RESULTS_IN",
+      "QC_FAILED",
+      "REVIEWED",
+      "RERUN_REQUIRED",
+      "INVALIDATED",
+      "CANCELLED",
+    ]) {
+      expect(messages).toHaveProperty([`microbiology.enum.${status}`]);
+    }
   });
   it("calls a partial report Partial, never Preliminary or Interim", () => {
     for (const value of [
@@ -58,5 +74,18 @@ describe("formatMicrobiologyActivityNote", () => {
       structuredData: JSON.stringify({ requestId: "41" }),
     };
     expect(formatMicrobiologyActivityNote(activity, french)).toBe("41");
+  });
+});
+
+describe("culturePurposeLabel", () => {
+  it("names a seeded purpose from the message file and a lab-added one by its name", () => {
+    expect(culturePurposeLabel(intl, "CONFIRMATORY_TESTING")).toBe(
+      "Confirmatory testing",
+    );
+    expect(
+      culturePurposeLabel(intl, "OUTREACH_CLINIC", [
+        { code: "OUTREACH_CLINIC", displayName: "Outreach clinic" },
+      ]),
+    ).toBe("Outreach clinic");
   });
 });

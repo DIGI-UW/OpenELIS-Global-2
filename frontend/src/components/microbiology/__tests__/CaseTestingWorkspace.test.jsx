@@ -556,6 +556,9 @@ describe("case testing workspace", () => {
     await openEditor();
     enter("MTB", "12");
     fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    fireEvent.change(screen.getByLabelText("Performer type"), {
+      target: { value: "user" },
+    });
     const picker = screen.getByRole("combobox", { name: "Performed by" });
     fireEvent.click(picker);
     fireEvent.keyDown(picker, { key: "ArrowDown" });
@@ -590,6 +593,42 @@ describe("case testing workspace", () => {
         "20",
         expect.objectContaining({ version: "124" }),
       ),
+    );
+  });
+  test("tested elsewhere starts on Laboratory with no performer after a result entered here", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    fireEvent.click(screen.getByLabelText("Tested elsewhere"));
+    expect(screen.getByLabelText("Performer type")).toHaveValue("lab");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "",
+    );
+  });
+  test("a test saved as tested elsewhere by a person reopens on Person", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      {
+        ...assay,
+        testedElsewhere: true,
+        performingUserId: "8",
+        performedAt: "2026-10-01",
+        performedByDisplay: "Other technician",
+      },
+    ]);
+    show(api);
+    await openEditor();
+    expect(screen.getByLabelText("Performer type")).toHaveValue("user");
+    expect(screen.getByRole("combobox", { name: "Performed by" })).toHaveValue(
+      "Other technician",
     );
   });
 });
@@ -749,6 +788,46 @@ describe("culture test chooser", () => {
         }),
       ),
     );
+  });
+  test("keeps Add selected tests disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      await openCulture(cultureApi());
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: messages["microbiology.culture.testOnCulture"],
+        }),
+      );
+      const chooser = document.getElementById("culture-test-chooser");
+      fireEvent.click(
+        within(chooser).getByRole("button", { name: /Sputum.*0/ }),
+      );
+      fireEvent.click(
+        await within(chooser).findByRole("button", { name: "Follow-up test" }),
+      );
+      expect(
+        screen.getByRole("button", { name: "Add selected tests" }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+  test("keeps the Gram stain shortcut disabled while the browser is offline", async () => {
+    const onLine = vi
+      .spyOn(window.navigator, "onLine", "get")
+      .mockReturnValue(false);
+    try {
+      await openCulture(cultureApi());
+      expect(
+        screen.getByRole("button", {
+          name: messages["microbiology.culture.gramStain"],
+        }),
+      ).toBeDisabled();
+    } finally {
+      onLine.mockRestore();
+    }
   });
 });
 
@@ -1237,6 +1316,90 @@ test("pending AST links focus the requested isolate after loading and navigation
   rerender(view("i1"));
   await waitFor(() =>
     expect(screen.getByTestId("ast-isolate-i1")).toHaveFocus(),
+  );
+});
+test("keeps Save note disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show(service());
+    fireEvent.change(await screen.findByLabelText("New note"), {
+      target: { value: "Follow up" },
+    });
+    expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("keeps the result editor's saves disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show(service());
+    await openEditor();
+    enter("MTB", "12");
+    expect(screen.getByRole("button", { name: "Save results" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Save provenance" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("keeps Validate disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      { ...assay, canValidate: true, status: "TechnicalAcceptance" },
+    ]);
+    render(
+      <UserSessionDetailsContext.Provider
+        value={{ userSessionDetails: { userId: "1" } }}
+      >
+        <IntlProvider locale="en" messages={messages}>
+          <CaseTestingWorkspace detail={detail} service={api} />
+        </IntlProvider>
+      </UserSessionDetailsContext.Provider>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Validate" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+test("says testing data could not be loaded and clears it after a later load", async () => {
+  const api = service();
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  api.getNceCategories = vi.fn().mockResolvedValue([]);
+  api.getNceReportingUnits = vi.fn().mockResolvedValue([]);
+  api.getIsolates = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ isolates: [], referrals: [] });
+  const workspaceAt = (search) => (
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace detail={detail} service={api} scanSearch={search} />
+    </IntlProvider>
+  );
+  const { rerender } = render(workspaceAt("?section=critical-communication"));
+  expect(
+    await screen.findByText(messages["microbiology.case.loadError"]),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText(messages["microbiology.testing.saveError"]),
+  ).toBeNull();
+  rerender(workspaceAt("?section=nonconformance"));
+  await waitFor(() => expect(api.getIsolates).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(
+      screen.queryByText(messages["microbiology.case.loadError"]),
+    ).toBeNull(),
   );
 });
 test("prints the date a test was performed in the site's date format", async () => {

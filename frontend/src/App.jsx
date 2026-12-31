@@ -116,9 +116,10 @@ import PatientManagement from "./components/patient/PatientManagement";
 import PatientHistory from "./components/patient/PatientHistory";
 import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
-import Workplan from "./components/workplan/Workplan";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import WorkplanPrintList from "./components/workplan/batch/WorkplanPrintList";
+import { LegacyWorkplanRedirect } from "./components/workplan/legacyWorkplanRedirects";
 import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
 import ModifyOrder from "./components/modifyOrder/ModifyOrder";
@@ -305,7 +306,7 @@ export default function App() {
     const retrier = createServerRetrier();
     state.retrier = retrier;
     try {
-      for (let failures = 0; ; ) {
+      for (let failures = 0; ;) {
         try {
           const jsonResp = await requestSession(
             config.serverBaseUrl + `/session`,
@@ -1662,33 +1663,40 @@ export default function App() {
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
+                  path="/Workplan/print"
+                  exact
+                  render={() => <WorkplanPrintList />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
                   path="/Workplan/batch/:id/print"
                   exact
                   render={() => <BatchWorkplanPrint />}
                   role={Roles.RESULTS}
                 />
+                {/* #3491: legacy workplan URLs redirect to the unified batch workplan */}
                 <SecureRoute
                   path="/WorkPlanByTestSection"
                   exact
-                  render={() => <Workplan type="unit" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByTest"
                   exact
-                  render={() => <Workplan type="test" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPanel"
                   exact
-                  render={() => <Workplan type="panel" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute
                   path="/WorkplanByPriority"
                   exact
-                  render={() => <Workplan type="priority" />}
+                  render={() => <LegacyWorkplanRedirect />}
                   role={Roles.RESULTS}
                 />
                 {/* OGC-1020 (R1): the one results-entry page; the legacy

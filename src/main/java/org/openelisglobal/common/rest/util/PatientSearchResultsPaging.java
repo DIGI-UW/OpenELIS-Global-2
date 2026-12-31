@@ -13,7 +13,11 @@ import org.openelisglobal.spring.util.SpringContext;
 
 public class PatientSearchResultsPaging {
 
-    private final PagingUtility<List<PatientSearchResults>> paging = new PagingUtility<>();
+    static final String PATIENT_SEARCH_SESSION_CACHE = "PatientSearchSessionCache";
+    static final String PATIENT_SEARCH_MAPPING_SESSION_CACHE = "PatientSearchPageMappingSessionCache";
+
+    private final PagingUtility<List<PatientSearchResults>> paging = new PagingUtility<>(PATIENT_SEARCH_SESSION_CACHE,
+            PATIENT_SEARCH_MAPPING_SESSION_CACHE);
 
     private static final PatientSearchResultsPageHelper pagingHelper = new PatientSearchResultsPageHelper();
 

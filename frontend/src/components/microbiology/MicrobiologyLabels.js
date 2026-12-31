@@ -55,3 +55,14 @@ export const formatCulturePurpose = (intl, value) =>
         ? "microbiology.culturePurpose.screening"
         : "microbiology.culturePurpose.unspecified",
   });
+
+export const culturePurposeLabel = (intl, value, purposes = []) => {
+  const purpose = purposes.find((option) => option.code === value);
+  const key = purpose
+    ? purpose.displayKey
+    : `microbiology.case.purpose.${value}`;
+  if (key && intl.messages[key]) {
+    return intl.formatMessage({ id: key });
+  }
+  return purpose?.displayName || value;
+};

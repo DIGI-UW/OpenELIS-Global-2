@@ -34,6 +34,8 @@ import VectorSection from "./sections/VectorSection";
 import RequesterSection from "./sections/RequesterSection";
 import ProgramSection from "./sections/ProgramSection";
 import SampleTestSection from "./sections/SampleTestSection";
+import TrapConfigurationSection from "./sections/TrapConfigurationSection";
+import { trapDetailsValid } from "./sections/trapDetails";
 import "../order-workflow.scss";
 import { orderSavedMessage } from "../orderSavedMessage";
 
@@ -128,13 +130,19 @@ const VectorOrderEnter = () => {
     envFields.vecCollectionSiteName ||
     envFields.vecOrganismGroupId
   );
-  const saveRequirements = fieldOrderRequirements({
-    labNumber: localLabNumber,
-    hasSite: hasCollectionSite,
-    siteLabelId: "order.save.requirement.collectionSite",
-    sampleOrderItems: orderData?.sampleOrderItems,
-    samples,
-  });
+  const saveRequirements = [
+    ...fieldOrderRequirements({
+      labNumber: localLabNumber,
+      hasSite: hasCollectionSite,
+      siteLabelId: "order.save.requirement.collectionSite",
+      sampleOrderItems: orderData?.sampleOrderItems,
+      samples,
+    }),
+    {
+      met: trapDetailsValid(envFields),
+      labelId: "order.save.requirement.trapDeploymentTimes",
+    },
+  ];
   const canSave = saveRequirements.every((requirement) => requirement.met);
   const canProceed = canSave && externalOrder.awaitingSpecimen.length === 0;
 
@@ -396,6 +404,13 @@ const VectorOrderEnter = () => {
           setOrderData={setOrderData}
           isReadOnly={isReadOnly && !isEditMode}
           workflowType={WORKFLOW_TYPE}
+        />
+
+        <TrapConfigurationSection
+          orderData={orderData}
+          setOrderData={setOrderData}
+          samples={samples}
+          isReadOnly={isReadOnly && !isEditMode}
         />
 
         {showNceForm && labNumber && (

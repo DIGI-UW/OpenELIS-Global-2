@@ -24,12 +24,14 @@ import org.openelisglobal.microbiology.dao.MicroAstPanelAntibioticDAO;
 import org.openelisglobal.microbiology.dao.MicroAstPanelAssignmentDAO;
 import org.openelisglobal.microbiology.dao.MicroAstPanelDAO;
 import org.openelisglobal.microbiology.dao.MicroBreakpointRuleDAO;
+import org.openelisglobal.microbiology.dao.MicroCulturePurposeEntryDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.dao.MicroPatientOriginDAO;
 import org.openelisglobal.microbiology.dao.MicroWhonetOrganismDAO;
 import org.openelisglobal.microbiology.form.MicroAntibioticAdminForm;
 import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
 import org.openelisglobal.microbiology.form.MicroAstPanelAntibioticAdminForm;
+import org.openelisglobal.microbiology.form.MicroCulturePurposeAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
 import org.openelisglobal.microbiology.form.MicroPanelCoverageForm;
 import org.openelisglobal.microbiology.form.MicroPatientOriginAdminForm;
@@ -40,6 +42,8 @@ import org.openelisglobal.microbiology.valueholder.MicroAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanel;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
+import org.openelisglobal.microbiology.valueholder.MicroCulturePurpose;
+import org.openelisglobal.microbiology.valueholder.MicroCulturePurposeEntry;
 import org.openelisglobal.microbiology.valueholder.MicroOrganism;
 import org.openelisglobal.microbiology.valueholder.MicroPatientOrigin;
 import org.openelisglobal.microbiology.valueholder.MicroWhonetOrganism;
@@ -62,18 +66,22 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     private final MicroAstPanelAssignmentDAO assignmentDAO;
     private final MicroBreakpointRuleDAO breakpointRuleDAO;
     private final MicroPatientOriginDAO patientOriginDAO;
+    private final MicroCulturePurposeEntryDAO culturePurposeDAO;
     private final MicroWhonetOrganismDAO whonetOrganismDAO;
     private final MethodService methodService;
     private final TypeOfSampleService typeOfSampleService;
     private final MicroAstPanelAssignmentService panelAssignments;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.organization.service.OrganizationService organizationService;
 
     public MicrobiologyReferenceAdminServiceImpl(MicroOrganismDAO organismDAO, MicroAntibioticDAO antibioticDAO,
             MicroAstPanelDAO panelDAO, MicroAstPanelAntibioticDAO panelAntibioticDAO,
             MicroPatientOriginDAO patientOriginDAO, MethodService methodService,
             TypeOfSampleService typeOfSampleService, MicroAstPanelAssignmentDAO assignmentDAO,
             MicroBreakpointRuleDAO breakpointRuleDAO, MicroWhonetOrganismDAO whonetOrganismDAO,
-            MicroAstPanelAssignmentService panelAssignments) {
+            MicroAstPanelAssignmentService panelAssignments, MicroCulturePurposeEntryDAO culturePurposeDAO) {
         this.organismDAO = organismDAO;
+        this.culturePurposeDAO = culturePurposeDAO;
         this.panelAssignments = panelAssignments;
         this.whonetOrganismDAO = whonetOrganismDAO;
         this.antibioticDAO = antibioticDAO;
@@ -573,6 +581,112 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
 
     @Override
     @Transactional(readOnly = true)
+    public MicroReferenceAdminPageForm<MicroCulturePurposeAdminForm> getCulturePurposes(
+            MicroReferenceAdminQueryForm query) {
+        MicroReferenceAdminQueryForm normalized = normalizeQuery(query);
+        String q = normalized.q.toLowerCase(Locale.ROOT);
+        Comparator<MicroCulturePurposeEntry> byName = Comparator.comparing(MicroCulturePurposeEntry::getDisplayName,
+                String.CASE_INSENSITIVE_ORDER);
+        List<MicroCulturePurposeAdminForm> rows = culturePurposeDAO.getAll().stream()
+                .filter(p -> "ALL".equals(normalized.status)
+                        || "ACTIVE".equals(normalized.status) == "Y".equals(p.getIsActive()))
+                .filter(p -> p.getCode().toLowerCase(Locale.ROOT).contains(q)
+                        || p.getDisplayName().toLowerCase(Locale.ROOT).contains(q))
+                .sorted("name-desc".equals(normalized.sort) ? byName.reversed() : byName)
+                .map(this::toCulturePurposeForm).toList();
+        int offset = (normalized.page - 1) * normalized.pageSize;
+        return page(rows.stream().skip(offset).limit(normalized.pageSize).toList(), rows.size(), normalized);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public MicroCulturePurposeAdminForm getCulturePurpose(String id) {
+        return toCulturePurposeForm(culturePurpose(id));
+    }
+
+    @Override
+    @Transactional
+    public MicroCulturePurposeAdminForm saveCulturePurpose(String id, MicroCulturePurposeAdminForm request,
+            String actorId) {
+        requireActor(actorId);
+        if (request == null) {
+            throw new IllegalArgumentException("Culture purpose is required");
+        }
+        String name = maxLength(requireText(request.displayName, "Name"), 100, "Name");
+        if (!MicroCulturePurposeConfigurationHandler.USES.contains(request.surveillanceUse)) {
+            throw new IllegalArgumentException(
+                    "Surveillance use must be one of " + MicroCulturePurposeConfigurationHandler.USES);
+        }
+        MicroCulturePurposeEntry purpose;
+        if (id == null) {
+            String code = requireText(request.code, "Code");
+            if (!code.matches("[A-Z0-9_]{1,32}")) {
+                throw new IllegalArgumentException("Code must be 1 to 32 capital letters, digits or underscores");
+            }
+            assertAvailable(culturePurposeDAO.getByCode(code), null, "Culture purpose code is already in use");
+            purpose = new MicroCulturePurposeEntry();
+            purpose.setCode(code);
+        } else {
+            purpose = culturePurpose(id);
+            requireDefaultStaysActive(purpose, request.active);
+            if (!name.equals(purpose.getDisplayName())) {
+                purpose.setDisplayKey(null);
+            }
+        }
+        purpose.setDisplayName(name);
+        purpose.setEnvironmental(request.environmental);
+        purpose.setSurveillanceUse(request.surveillanceUse);
+        purpose.setSortOrder(request.sortOrder == null ? purpose.getSortOrder() : request.sortOrder);
+        purpose.setIsActive(request.active ? "Y" : "N");
+        purpose.setSysUserId(actorId);
+        if (id == null) {
+            culturePurposeDAO.insert(purpose);
+        } else {
+            culturePurposeDAO.update(purpose);
+        }
+        return toCulturePurposeForm(purpose);
+    }
+
+    @Override
+    @Transactional
+    public MicroCulturePurposeAdminForm setCulturePurposeActive(String id, boolean active, String actorId) {
+        requireActor(actorId);
+        MicroCulturePurposeEntry purpose = culturePurpose(id);
+        requireDefaultStaysActive(purpose, active);
+        purpose.setIsActive(active ? "Y" : "N");
+        purpose.setSysUserId(actorId);
+        culturePurposeDAO.update(purpose);
+        return toCulturePurposeForm(purpose);
+    }
+
+    private static void requireDefaultStaysActive(MicroCulturePurposeEntry purpose, boolean active) {
+        if (!active && (purpose.getCode().equals(MicroCulturePurpose.defaultFor(false))
+                || purpose.getCode().equals(MicroCulturePurpose.defaultFor(true)))) {
+            throw new IllegalArgumentException(
+                    "New cases are given this purpose when none is chosen, so it cannot be made unavailable");
+        }
+    }
+
+    private MicroCulturePurposeEntry culturePurpose(String id) {
+        return culturePurposeDAO.get(id)
+                .orElseThrow(() -> new IllegalArgumentException("Culture purpose not found: " + id));
+    }
+
+    private MicroCulturePurposeAdminForm toCulturePurposeForm(MicroCulturePurposeEntry purpose) {
+        MicroCulturePurposeAdminForm form = new MicroCulturePurposeAdminForm();
+        form.id = purpose.getId();
+        form.code = purpose.getCode();
+        form.displayName = purpose.getDisplayName();
+        form.environmental = purpose.isEnvironmental();
+        form.surveillanceUse = purpose.getSurveillanceUse();
+        form.sortOrder = purpose.getSortOrder();
+        form.active = "Y".equals(purpose.getIsActive());
+        form.referenceCount = culturePurposeDAO.countCases(purpose.getCode());
+        return form;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<MicroReferenceOptionForm> getOptions(String resource) {
         if ("methods".equals(resource)) {
             return methodService.getAllActiveMethods().stream()
@@ -590,6 +704,12 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         if ("specimen-types".equals(resource)) {
             return typeOfSampleService.getAllTypeOfSamplesSortOrdered().stream().filter(type -> type.getIsActive())
                     .map(type -> option(type.getId(), type.getLocalizedName(), type.getLocalAbbreviation())).toList();
+        }
+        if ("requesting-locations".equals(resource)) {
+            return organizationService
+                    .getOrganizationsByTypeName("organizationName", new String[] { "referring clinic", "dept" })
+                    .stream().filter(org -> "Y".equals(org.getIsActive()))
+                    .map(org -> option(org.getId(), MicroReportingRuleService.locationLabel(org), null)).toList();
         }
         if ("ast-panels".equals(resource)) {
             return panelDAO.search("", "ACTIVE", null, "name", 0, 1000).stream()

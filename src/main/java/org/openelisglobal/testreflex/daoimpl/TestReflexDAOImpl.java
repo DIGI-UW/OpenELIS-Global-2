@@ -287,6 +287,16 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
             if (testReflex.getNonDictionaryValue() != null) {
                 sql = sql + " and t.nonDictionaryValue = :nonDictionaryValue";
             }
+            String componentId = StringUtil.isNullorNill(testReflex.getComponentId()) ? null
+                    : testReflex.getComponentId();
+            String sampleTypeId = StringUtil.isNullorNill(testReflex.getSampleTypeId()) ? null
+                    : testReflex.getSampleTypeId();
+            String addedSampleTypeId = StringUtil.isNullorNill(testReflex.getAddedSampleTypeId()) ? null
+                    : testReflex.getAddedSampleTypeId();
+            sql = sql + (componentId == null ? " and t.componentId is null" : " and t.componentId = :componentId");
+            sql = sql + (sampleTypeId == null ? " and t.sampleTypeId is null" : " and t.sampleTypeId = :sampleTypeId");
+            sql = sql + (addedSampleTypeId == null ? " and t.addedSampleTypeId is null"
+                    : " and t.addedSampleTypeId = :addedSampleTypeId");
 
             Query<TestReflex> query = entityManager.unwrap(Session.class).createQuery(sql, TestReflex.class);
             query.setParameter("localizedTestNameId", testReflex.getTest().getLocalizedTestName().getId());
@@ -308,6 +318,15 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
 
             if (testReflex.getNonDictionaryValue() != null) {
                 query.setParameter("nonDictionaryValue", testReflex.getNonDictionaryValue());
+            }
+            if (componentId != null) {
+                query.setParameter("componentId", componentId);
+            }
+            if (sampleTypeId != null) {
+                query.setParameter("sampleTypeId", sampleTypeId);
+            }
+            if (addedSampleTypeId != null) {
+                query.setParameter("addedSampleTypeId", addedSampleTypeId);
             }
             query.setParameter("testId", testReflexId);
 
@@ -420,5 +439,26 @@ public class TestReflexDAOImpl extends BaseDAOImpl<TestReflex, String> implement
             }
         }
         return new ArrayList<>();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestReflex> getTestReflexesOfRule(Integer analyteId, Integer ruleId) throws LIMSRuntimeException {
+        if (analyteId == null || ruleId == null) {
+            return new ArrayList<>();
+        }
+        try {
+            String sql = "SELECT tr.* FROM clinlims.test_reflex tr"
+                    + " JOIN clinlims.test_analyte ta ON ta.id = tr.test_analyte_id"
+                    + " WHERE ta.analyte_id = :analyteId AND NOT EXISTS (SELECT 1 FROM clinlims.reflex_rule_condition c"
+                    + " WHERE c.test_analyte_id = ta.id AND c.reflex_rule_id <> :ruleId)";
+            Query<TestReflex> query = entityManager.unwrap(Session.class).createNativeQuery(sql, TestReflex.class);
+            query.setParameter("analyteId", analyteId);
+            query.setParameter("ruleId", ruleId);
+            return query.list();
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
+            throw new LIMSRuntimeException("Error in getTestReflexesOfRule(Integer analyteId, Integer ruleId)", e);
+        }
     }
 }

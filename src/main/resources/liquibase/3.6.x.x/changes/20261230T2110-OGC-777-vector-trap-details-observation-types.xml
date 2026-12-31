@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2110-OGC-777-vector-trap-details-observation-types" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="20261230T2110-OGC-777-vector-trap-details-observation-types" author="mozzy11">
+        <comment>OGC-777: the trap's lure, deployment start and end, and storage temperature, kept with the vector order like its trap type, traps deployed and nights deployed (WHO entomological surveillance asks for them to make trap reports comparable).</comment>
+        <sql><![CDATA[
+INSERT INTO clinlims.observation_history_type (id, type_name, description, lastupdated)
+SELECT nextval('clinlims.observation_history_type_seq'), 'vecLure', 'Attractant used in the trap (free text)', now()
+WHERE NOT EXISTS (SELECT 1 FROM clinlims.observation_history_type WHERE type_name = 'vecLure');
+INSERT INTO clinlims.observation_history_type (id, type_name, description, lastupdated)
+SELECT nextval('clinlims.observation_history_type_seq'), 'vecDeploymentStart', 'When the trap was set (yyyy-MM-ddTHH:mm)', now()
+WHERE NOT EXISTS (SELECT 1 FROM clinlims.observation_history_type WHERE type_name = 'vecDeploymentStart');
+INSERT INTO clinlims.observation_history_type (id, type_name, description, lastupdated)
+SELECT nextval('clinlims.observation_history_type_seq'), 'vecDeploymentEnd', 'When the trap was retrieved (yyyy-MM-ddTHH:mm)', now()
+WHERE NOT EXISTS (SELECT 1 FROM clinlims.observation_history_type WHERE type_name = 'vecDeploymentEnd');
+INSERT INTO clinlims.observation_history_type (id, type_name, description, lastupdated)
+SELECT nextval('clinlims.observation_history_type_seq'), 'vecStorageTemperatureC', 'Storage temperature of the catch, in degrees Celsius', now()
+WHERE NOT EXISTS (SELECT 1 FROM clinlims.observation_history_type WHERE type_name = 'vecStorageTemperatureC');
+]]></sql>
+        <rollback>
+            <sql>DELETE FROM clinlims.observation_history_type WHERE type_name IN ('vecLure', 'vecDeploymentStart', 'vecDeploymentEnd', 'vecStorageTemperatureC') AND id NOT IN (SELECT observation_history_type_id FROM clinlims.observation_history WHERE observation_history_type_id IS NOT NULL)</sql>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

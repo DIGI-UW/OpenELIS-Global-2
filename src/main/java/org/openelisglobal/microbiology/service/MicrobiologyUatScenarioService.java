@@ -52,6 +52,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointStandard;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.openelisglobal.microbiology.valueholder.MicroIsolate;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateIdentificationStatus;
 import org.openelisglobal.microbiology.valueholder.MicroIsolateSignificance;
@@ -515,7 +516,10 @@ public class MicrobiologyUatScenarioService {
             entityManager.merge(microCase);
             membership.addSample(microCase.getId(), sampleItemId, performedBy);
         }
-        var caseAnalysis = caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId());
+        var caseAnalysis = environmental || INITIAL_TESTING_SCENARIO.equals(scenario)
+                ? caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId())
+                : caseAnalysisService.linkAnalysis(microCase, analysis, reportableTestAnalyte.getId(),
+                        MicroCaseRole.CULTURE, false);
         if (environmental && !"FINAL_RELEASED".equals(microCase.getFinalReleaseState())
                 && MicroPatientReportService.selected(caseAnalysis))
             patientReports.selectAnalysis(microCase.getId(), analysis.getId(), false, performedBy);
@@ -1104,7 +1108,6 @@ public class MicrobiologyUatScenarioService {
             outcome.outcome = "GROWTH";
             cultures.act(c.getId(), row.id, "outcome", outcome, actor);
         }
-        patientReports.selectAnalysis(c.getId(), analysis.getId(), false, actor);
     }
 
     private AstReferenceData createAstReferenceData(String performedBy) {

@@ -102,9 +102,39 @@ public class ReflexRuleValidationTest {
         ReflexRule missingRelation = validRule(null, "Missing Relation");
         ReflexRuleCondition noRelation = new ReflexRuleCondition();
         noRelation.setTestId("10");
+        noRelation.setSampleId("2");
         missingRelation.setConditions(Set.of(noRelation));
         assertViolation(() -> service.validateRule(missingRelation), TestReflexServiceImpl.CONDITION_INCOMPLETE,
                 Map.of("missing", "relation"));
+    }
+
+    @Test
+    public void validateRule_rejectsConditionWithoutSampleType() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+        ReflexRule rule = validRule(null, "No Condition Sample Type");
+        rule.getConditions().iterator().next().setSampleId("");
+
+        assertViolation(() -> service.validateRule(rule), TestReflexServiceImpl.CONDITION_INCOMPLETE,
+                Map.of("missing", "sample type"));
+    }
+
+    /**
+     * OGC-1821: an action with no test was saved as a reflex row that adds nothing,
+     * and every result entered for the trigger test then failed.
+     */
+    @Test
+    public void validateRule_rejectsActionWithoutTestOrSampleType() {
+        when(reflexRuleDAO.getAll()).thenReturn(List.of());
+
+        ReflexRule noTest = validRule(null, "No Action Test");
+        noTest.getActions().iterator().next().setReflexTestId("");
+        assertViolation(() -> service.validateRule(noTest), TestReflexServiceImpl.ACTION_INCOMPLETE,
+                Map.of("missing", "test"));
+
+        ReflexRule noSampleType = validRule(null, "No Action Sample Type");
+        noSampleType.getActions().iterator().next().setSampleId(null);
+        assertViolation(() -> service.validateRule(noSampleType), TestReflexServiceImpl.ACTION_INCOMPLETE,
+                Map.of("missing", "sample type"));
     }
 
     @Test
@@ -226,11 +256,13 @@ public class ReflexRuleValidationTest {
 
         ReflexRuleCondition condition = new ReflexRuleCondition();
         condition.setTestId("10");
+        condition.setSampleId("2");
         condition.setRelation(NumericRelationOptions.OUTSIDE_NORMAL_RANGE);
         rule.setConditions(Set.of(condition));
 
         ReflexRuleAction action = new ReflexRuleAction();
         action.setReflexTestId("20");
+        action.setSampleId("2");
         rule.setActions(Set.of(action));
         return rule;
     }

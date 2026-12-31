@@ -64,13 +64,26 @@ public interface InventoryLotDAO extends BaseDAO<InventoryLot, Long> {
     /**
      * Get total current quantity for an inventory item across all lots
      */
-    Integer getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException;
+    Double getTotalCurrentQuantity(Long itemId) throws LIMSRuntimeException;
 
     /**
      * Get available stock per item ID, by the rule of
      * {@link InventoryLot#countsAsAvailableStock()}
      */
     Map<Long, Double> getAvailableQuantityByItem() throws LIMSRuntimeException;
+
+    /**
+     * Get lots by item ID ordered FIFO (receiptDate ASC, oldest first), excluding
+     * DISPOSED/CONSUMED/QUARANTINED lots so active and expired lots appear in
+     * picker order.
+     */
+    List<InventoryLot> getLotsByItemFIFO(Long itemId) throws LIMSRuntimeException;
+
+    /**
+     * Search active-item lots matching lotNumber (case-insensitive substring),
+     * ordered FIFO (receiptDate ASC).
+     */
+    List<InventoryLot> searchLotsByLotNumber(String query, int limit) throws LIMSRuntimeException;
 
     /**
      * Get lot by FHIR UUID

@@ -14,6 +14,11 @@ public interface MicroWorklistContextDAO extends BaseDAO<MicroCase, String> {
 
     List<MicroWhonetPatientContext> getWhonetPatientContexts(List<String> sampleItemIds);
 
+    record OrderLocation(String sampleId, String institution, String ward) {
+    }
+
+    List<OrderLocation> getWhonetOrderLocations(List<String> sampleIds);
+
     List<MicroWorklistActivityContext> getLatestActivityContexts(List<String> caseIds);
 
     List<MicroWorklistRecentActivityContext> getRecentActivityContexts(List<String> caseIds, int limit);

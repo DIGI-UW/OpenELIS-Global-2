@@ -22,4 +22,42 @@ public interface MethodService extends BaseObjectService<Method, String> {
      * that must tolerate a dangling reference (e.g. an orphaned test_method link).
      */
     Method findById(String id);
+
+    /** What a new method's code must look like. Older codes may not match it. */
+    String CODE_PATTERN = "^[A-Z0-9-]{2,16}$";
+
+    /** The built-in manual method, or null when the database has none. */
+    Method getManualMethod();
+
+    /**
+     * The code trimmed and in upper case. Throws IllegalArgumentException unless it
+     * then fits CODE_PATTERN.
+     */
+    String normalizeNewCode(String code);
+
+    /**
+     * Whether a method other than methodId (null for a new one) already has or
+     * shows the English name, or shows the French one. Names are compared trimmed
+     * and case-insensitively; a null name is not checked.
+     */
+    boolean isNameTaken(String methodId, String nameEnglish, String nameFrench);
+
+    /** How many tests, ranges, results and cultures refer to a method. */
+    int countUsage(String methodId);
+
+    /** The number of tests each method is linked to, by method id. */
+    Map<String, Integer> countLinkedTestsByMethod();
+
+    /**
+     * Turns a USER method on or off. Throws MethodReadOnlyException for the MANUAL
+     * method.
+     */
+    Method setUserMethodActive(String methodId, boolean active, String sysUserId);
+
+    /**
+     * Deletes a USER method's row. {@link #delete} only turns a method off. Throws
+     * MethodReadOnlyException for the MANUAL method and MethodInUseException when
+     * anything refers to it. The names saved with the method are deleted too.
+     */
+    void deleteUserMethod(String methodId, String sysUserId);
 }

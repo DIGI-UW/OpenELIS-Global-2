@@ -7,10 +7,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Vector;
 import java.util.function.Function;
@@ -44,6 +46,8 @@ import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
+import org.openelisglobal.testterminology.service.TestTerminologyMappingService;
+import org.openelisglobal.testterminology.valueholder.TestTerminologyMapping;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.service.TypeOfSampleTestService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
@@ -652,6 +656,41 @@ public class TestServiceImpl extends AuditableBaseObjectServiceImpl<Test, String
     @Override
     public List<Test> getActiveTestsByLoinc(String[] loincCodes) {
         return getBaseObjectDAO().getActiveTestsByLoinc(loincCodes);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Test> getActiveTestsByAnyLoinc(String loincCode) {
+        Map<String, Test> tests = new LinkedHashMap<>();
+        getBaseObjectDAO().getActiveTestsByLoinc(loincCode).forEach(test -> tests.put(test.getId(), test));
+        for (TestTerminologyMapping mapping : getSampleTypeLoincMappings(loincCode)) {
+            Test test = get(mapping.getTestId());
+            if (test != null && "Y".equals(test.getIsActive())) {
+                tests.putIfAbsent(test.getId(), test);
+            }
+        }
+        return new ArrayList<>(tests.values());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TypeOfSample> getTypeOfSamplesForLoinc(Test test, String loincCode) {
+        if (loincCode.equals(test.getLoinc())) {
+            return getTypeOfSamples(test);
+        }
+        Set<String> sampleTypeIds = getSampleTypeLoincMappings(loincCode).stream()
+                .filter(mapping -> mapping.getTestId().equals(test.getId()))
+                .map(TestTerminologyMapping::getSampleTypeId).collect(Collectors.toSet());
+        return getTypeOfSamples(test).stream().filter(type -> sampleTypeIds.contains(type.getId()))
+                .collect(Collectors.toList());
+    }
+
+    private List<TestTerminologyMapping> getSampleTypeLoincMappings(String loincCode) {
+        // resolved lazily: the mapping service already injects TestService
+        return SpringContext.getBean(TestTerminologyMappingService.class).getAllMatching("code", loincCode).stream()
+                .filter(mapping -> "Y".equals(mapping.getIsActive()) && "LOINC".equals(mapping.getSource())
+                        && mapping.getSampleTypeId() != null)
+                .collect(Collectors.toList());
     }
 
     @Override

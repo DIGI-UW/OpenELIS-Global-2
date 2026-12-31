@@ -34,8 +34,12 @@ import org.openelisglobal.spring.util.SpringContext;
  */
 public class ElectronicOrderPaging {
 
-    private final PagingUtility<List<ElectronicOrderDisplayItem>> paging = new PagingUtility<>(); // Adjust type based
-                                                                                                  // on your
+    static final String ELECTRONIC_ORDER_SESSION_CACHE = "ElectronicOrderSessionCache";
+    static final String ELECTRONIC_ORDER_MAPPING_SESSION_CACHE = "ElectronicOrderPageMappingSessionCache";
+
+    private final PagingUtility<List<ElectronicOrderDisplayItem>> paging = new PagingUtility<>(
+            ELECTRONIC_ORDER_SESSION_CACHE, ELECTRONIC_ORDER_MAPPING_SESSION_CACHE); // Adjust type based
+                                                                                     // on your
     // data
     private static final ElectronicOrderPageHelper pagingHelper = new ElectronicOrderPageHelper(); // Implement helper
                                                                                                    // class

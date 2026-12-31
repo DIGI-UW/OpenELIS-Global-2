@@ -1,8 +1,5 @@
 package org.openelisglobal.microbiology.valueholder;
 
-import java.util.Arrays;
-import java.util.List;
-
 /** Domain-scoped purposes of a microbiology case. */
 public enum MicroCulturePurpose {
     // Existing subculture classifications; case selectors use the domain-scoped
@@ -21,17 +18,6 @@ public enum MicroCulturePurpose {
     MicroCulturePurpose(boolean environmental, boolean subcultureOnly) {
         this.environmental = environmental;
         this.subcultureOnly = subcultureOnly;
-    }
-
-    public static List<String> options(boolean environmental) {
-        return Arrays.stream(values()).filter(p -> !p.subcultureOnly && p.environmental == environmental)
-                .map(Enum::name).toList();
-    }
-
-    public static String validate(String value, boolean environmental) {
-        if (value == null || !options(environmental).contains(value))
-            throw new IllegalArgumentException("MICROBIOLOGY_CASE_PURPOSE_INVALID");
-        return value;
     }
 
     public static String defaultFor(boolean environmental) {

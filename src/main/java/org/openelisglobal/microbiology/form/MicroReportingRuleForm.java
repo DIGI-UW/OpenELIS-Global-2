@@ -7,6 +7,8 @@ public class MicroReportingRuleForm {
             reportBehavior, cascadeCondition, note, noteWhen;
     public List<String> sampleTypeIds = List.of();
     public List<String> sampleTypeNames = List.of();
+    public List<String> locationIds = List.of();
+    public List<String> locationNames = List.of();
     public boolean addAutomatically;
     public Boolean active;
 }

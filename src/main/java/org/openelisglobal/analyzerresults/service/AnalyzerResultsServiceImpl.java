@@ -60,6 +60,9 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
     @Autowired
     @Lazy
     private ResultRunService resultRunService;
+    @Autowired
+    @Lazy
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
 
     AnalyzerResultsServiceImpl() {
         super(AnalyzerResults.class);
@@ -363,8 +366,10 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
                 if (GenericValidator.isBlankOrNull(result.getId())) {
                     result.setAnalysis(analysis);
                     setAnalyte(result);
+                    qcEvaluationService.evaluateQc(result);
                     resultService.insert(result);
                 } else {
+                    qcEvaluationService.evaluateQc(result);
                     Result storedResult = grouping.storedResults.remove(result.getId());
                     if (storedResult == null) {
                         resultService.update(result);
@@ -383,6 +388,9 @@ public class AnalyzerResultsServiceImpl extends AuditableBaseObjectServiceImpl<A
                 }
             }
         }
+
+        qcEvaluationService.reevaluateDuplicatesOf(
+                sampleGroupList.stream().flatMap(grouping -> grouping.resultList.stream()).toList());
 
         TestReflexUtil testReflexUtil = new TestReflexUtil();
         testReflexUtil.addNewTestsToDBForReflexTests(convertGroupListToTestReflexBeans(sampleGroupList), sysUserId);

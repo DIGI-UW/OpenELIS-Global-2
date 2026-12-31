@@ -53,7 +53,8 @@ interface FormEntryConfig {
   /** The description is in the reader's language, not the server's English fallback. */
   descriptionTranslated?: boolean;
   value: string;
-  valueType: "boolean" | "dictionary" | "logoUpload" | "text" | "freeText";
+  valueType:
+    "boolean" | "dictionary" | "logoUpload" | "text" | "freeText" | "int";
   tag?: string;
   dictionaryValues?: string[];
   localization?: ConfigLocalization;
@@ -480,7 +481,8 @@ const GenericConfigEdit = ({
                 </>
               )}
               {(FormEntryConfig.valueType === "text" ||
-                FormEntryConfig.valueType === "freeText") && (
+                FormEntryConfig.valueType === "freeText" ||
+                FormEntryConfig.valueType === "int") && (
                 <>
                   <Grid fullWidth={true}>
                     <Column lg={3}>
@@ -492,6 +494,17 @@ const GenericConfigEdit = ({
                       <Column lg={8} sm={3}>
                         <TextInput
                           id="textInput"
+                          type={
+                            FormEntryConfig.valueType === "int"
+                              ? "number"
+                              : "text"
+                          }
+                          min={
+                            FormEntryConfig.valueType === "int" ? 0 : undefined
+                          }
+                          step={
+                            FormEntryConfig.valueType === "int" ? 1 : undefined
+                          }
                           labelText={intl.formatMessage({
                             id: "admin.page.configuration.formEntryConfigMenu.value",
                           })}
