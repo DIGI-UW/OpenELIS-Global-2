@@ -360,6 +360,52 @@ describe("SampleAcceptanceChecklist", () => {
     ).not.toBeInTheDocument();
   });
 
+  test("a committed resample does not report the rejected specimen back to the host's gate", async () => {
+    const reported = [];
+    const report = (evaluated) => reported.push(evaluated);
+    const Host = () => {
+      const [rejected, setRejected] = React.useState(false);
+      return (
+        <IntlProvider locale="en" messages={messages}>
+          <SampleAcceptanceChecklist
+            sampleItemId="42"
+            labNumber="ENV-2026-00231"
+            rejected={rejected}
+            onEvaluation={rejected ? undefined : report}
+            onRejected={() => setRejected(true)}
+          />
+        </IntlProvider>
+      );
+    };
+    render(<Host />);
+    await screen.findByText("Container intact");
+
+    apiMock.getSampleItemEvaluation = vi.fn(() =>
+      Promise.resolve(
+        evaluation({
+          enforcement: "MANDATORY",
+          overallStatus: "REVIEW",
+          blocked: true,
+          resample: {
+            resampledToSampleId: 99,
+            resampledToAccession: "ENV-2026-00231-R1",
+          },
+        }),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Resample/i }));
+    fireEvent.click(await screen.findByText("commit-mock"));
+
+    expect(
+      await screen.findByText(/Replacement order: ENV-2026-00231-R1/i),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(apiMock.getSampleItemEvaluation).toHaveBeenCalled(),
+    );
+    expect(reported.filter((evaluated) => evaluated.blocked)).toEqual([]);
+  });
+
   test("a rejected specimen is read-only: shows Rejected + the resample banner and hides actions", async () => {
     apiMock.getSampleItemEvaluation = vi.fn(() =>
       Promise.resolve(evaluation({ resample: { resampledToSampleId: 99 } })),

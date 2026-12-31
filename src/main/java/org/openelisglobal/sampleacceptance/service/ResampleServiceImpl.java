@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.provider.validation.IAccessionNumberGenerator;
@@ -467,13 +468,35 @@ public class ResampleServiceImpl implements ResampleService {
      * rejected. Shared by {@link #resample} (which also builds a replacement) and
      * the plain {@link #reject}/{@link #rejectPool} paths (no replacement). The
      * caller supplies the specimen's analyses — resample already holds them; the
-     * plain paths fetch them.
+     * plain paths fetch them. The aliquots taken from the specimen are rejected
+     * with it, tests and all: the order's acceptance leaves an aliquot to its
+     * tube's (OGC-1200), so an aliquot of a tube found unacceptable must not stay
+     * live.
      */
     private void rejectSampleItem(SampleItem item, SampleItem storedState, List<Analysis> analyses, String sysUserId) {
         cancelAnalyses(analyses, sysUserId);
         item.setRejected(true);
         item.setSysUserId(sysUserId);
         sampleItemService.updateAgainst(item, storedState);
+        for (SampleItem aliquot : aliquotsOf(item)) {
+            rejectSampleItem(aliquot, sampleItemService.getStoredCopy(aliquot.getId()),
+                    analysisService.getAnalysesBySampleItem(aliquot), sysUserId);
+        }
+    }
+
+    /**
+     * The live aliquots taken from an item, read from the order rather than the
+     * item's own collection, which can miss one made in the same session.
+     */
+    private List<SampleItem> aliquotsOf(SampleItem item) {
+        if (item.getSample() == null) {
+            return List.of();
+        }
+        return sampleItemService.getSampleItemsBySampleId(item.getSample().getId()).stream()
+                .filter(child -> child.getParentSampleItem() != null
+                        && item.getId().equals(child.getParentSampleItem().getId()) && SpecimenAddress.isAliquot(child)
+                        && !child.isVoided() && !child.isRejected())
+                .toList();
     }
 
     private void cancelAnalyses(List<Analysis> analyses, String sysUserId) {

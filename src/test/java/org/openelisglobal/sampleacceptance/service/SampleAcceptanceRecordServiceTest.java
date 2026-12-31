@@ -7,21 +7,30 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
+import org.openelisglobal.sampleitem.form.AddTestsForm;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.Rollback;
 
@@ -55,6 +64,18 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     @Autowired
     private SampleManagementService sampleManagementService;
+
+    @Autowired
+    private AnalysisService analysisService;
+
+    @Autowired
+    private IStatusService statusService;
+
+    @Autowired
+    private TestService testService;
+
+    @Autowired
+    private MicrobiologyTestFixtures fixtures;
 
     @Before
     public void setup() throws Exception {
@@ -205,6 +226,32 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
         assertTrue("fixture sanity: the aliquot alone has no record", service.evaluate(aliquot.getId()).isBlocked());
         assertEquals(Set.of(CLINICAL_ITEM, "2005"), listed);
         service.enforceAcceptanceGateForOrder("1001");
+    }
+
+    /**
+     * OGC-1200: rejecting a tube rejects the aliquots taken from it and cancels
+     * their tests. The order's acceptance leaves an aliquot to its tube's, so the
+     * aliquot of a rejected tube must not stay live for Results.
+     */
+    @Test
+    public void rejectingATubeRejectsItsAliquotsAndCancelsTheirTests() {
+        SampleItem tube = sampleItemService.get(CLINICAL_ITEM);
+        tube.setQuantity(2.0);
+        tube.setTypeOfSample(fixtures.createTypeOfSample());
+        tube.setSysUserId("1");
+        sampleItemService.update(tube);
+        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, new BigDecimal("0.5"), "1");
+        sampleManagementService
+                .addTestsToSamples(new AddTestsForm(List.of(aliquot.getId()), List.of(orderableTest().getId())), "1");
+
+        resampleService.reject(CLINICAL_ITEM, "container cracked", 1);
+
+        SampleItem rejectedAliquot = sampleItemService.get(aliquot.getId());
+        Analysis aliquotTest = analysisService.getAnalysesBySampleItem(rejectedAliquot).get(0);
+        assertTrue("the aliquot is rejected with its tube", rejectedAliquot.isRejected());
+        assertTrue("the aliquot's test is cancelled",
+                statusService.matches(aliquotTest.getStatusId(), AnalysisStatus.Canceled));
+        assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
     }
 
     // ---- FR-08 enforcement (blocked computation + the server-side gate)
@@ -366,6 +413,20 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     // ---- helpers
     // --------------------------------------------------------------------
+
+    private org.openelisglobal.test.valueholder.Test orderableTest() {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setName("AcceptanceIT " + suffix);
+        test.setDescription("AcceptanceIT " + suffix);
+        test.setIsActive("Y");
+        test.setGuid(UUID.randomUUID().toString());
+        test.setDomain("CLINICAL");
+        test.setOrderable(true);
+        test.setSysUserId("1");
+        testService.insert(test);
+        return test;
+    }
 
     private List<Answer> answers(Answer... a) {
         List<Answer> list = new ArrayList<>();
