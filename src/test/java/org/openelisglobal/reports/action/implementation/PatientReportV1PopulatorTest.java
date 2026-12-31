@@ -34,6 +34,8 @@ import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData;
 import org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackAttempt;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCoverageLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportSampleLine;
 import org.openelisglobal.reports.form.ReportForm;
 import org.openelisglobal.result.valueholder.Result;
@@ -266,6 +268,106 @@ public class PatientReportV1PopulatorTest extends BaseWebContextSensitiveTest {
         assertEquals(List.of("ISO 15189"), order.getAccreditingBodies());
         assertTrue(row(marked, "9301").isInAccreditedScope());
         assertFalse(row(marked, "9305").isInAccreditedScope());
+    }
+
+    @Test
+    public void aCriticalResultCalledMoreThanOnceListsEveryAttemptOldestFirst() throws Exception {
+        callback("CONFIRMED", "Dr Mek", "2026-10-01 10:20:00");
+        callback("UNABLE_TO_REACH", "Ward 4 desk", "2026-10-01 10:18:00");
+        PatientCILNSPClinical_vreduit report = run();
+        PatientReportOrder order = report.getReportOrders().get(ORDER);
+        assertTrue("a non-critical result lists no attempts", order.getCallbackAttempts().isEmpty());
+
+        ClinicalPatientData glucose = row(report, "9301");
+        glucose.setFlagCode("EE");
+        glucose.setUom("mmol/L");
+        report.addCallbacks();
+        report.addCallbacks();
+
+        List<ReportCallbackAttempt> attempts = order.getCallbackAttempts();
+        assertEquals("each attempt once, however often the callbacks are gathered", 2, attempts.size());
+        assertEquals(new ReportCallbackAttempt(glucose.getTestName(), "6.3 mmol/L", "Ward 4 desk",
+                time("2026-10-01 10:18:00"), "Sarah Chen", "UNABLE_TO_REACH"), attempts.get(0));
+        assertEquals(new ReportCallbackAttempt(glucose.getTestName(), "6.3 mmol/L", "Dr Mek",
+                time("2026-10-01 10:20:00"), "Sarah Chen", "CONFIRMED"), attempts.get(1));
+    }
+
+    @Test
+    public void aCriticalResultCalledOnceListsNoAttempts() throws Exception {
+        callback("CONFIRMED", "Dr Mek", "2026-10-01 10:20:00");
+        PatientCILNSPClinical_vreduit report = run();
+        ClinicalPatientData glucose = row(report, "9301");
+        glucose.setFlagCode("EE");
+        report.addCallbacks();
+
+        assertNotNull("the callback still prints under the row", glucose.getCallback());
+        assertTrue(report.getReportOrders().get(ORDER).getCallbackAttempts().isEmpty());
+    }
+
+    @Test
+    public void theCoverageBlockListsEachNamedBodysTestsOutOfTheOrdersTests() throws Exception {
+        assertTrue("no accreditation, no coverage", run().getReportOrders().get(ORDER).getCoverage().isEmpty());
+
+        Long iso = accreditingBody("ISO15189", "ISO 15189", 1, LocalDate.of(2030, 1, 1));
+        testAccreditationService.enroll("9301", iso, null, TEST_SYS_USER_ID);
+        testAccreditationService.enroll("9302", iso, null, TEST_SYS_USER_ID);
+        Long sanas = accreditingBody("SANAS", "SANAS", 2, LocalDate.of(2030, 1, 1));
+        testAccreditationService.enroll("9304", sanas, null, TEST_SYS_USER_ID);
+        Long expired = accreditingBody("OLD", "Expired body", 3, LocalDate.of(2020, 1, 1));
+        testAccreditationService.enroll("9301", expired, null, TEST_SYS_USER_ID);
+        Long unclaimed = accreditingBody("UREA", "Urea only body", 4, LocalDate.of(2030, 1, 1));
+        testAccreditationService.enroll("9302", unclaimed, null, TEST_SYS_USER_ID);
+
+        PatientCILNSPClinical_vreduit report = run();
+
+        assertEquals(List.of("ISO 15189", "SANAS"), report.getReportOrders().get(ORDER).getAccreditingBodies());
+        assertEquals("a test awaiting validation is not covered yet",
+                List.of(new ReportCoverageLine("ISO 15189", List.of(row(report, "9301").getTestName()), 4),
+                        new ReportCoverageLine("SANAS", List.of(row(report, "9305").getTestName()), 4)),
+                report.getReportOrders().get(ORDER).getCoverage());
+
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6, released_date = '2026-10-01 10:30:00'"
+                + " WHERE id = 9302");
+        PatientCILNSPClinical_vreduit finalized = run();
+
+        assertEquals("a finalized in-house test is covered",
+                List.of(row(finalized, "9301").getTestName(), row(finalized, "9302").getTestName()),
+                finalized.getReportOrders().get(ORDER).getCoverage().get(0).tests());
+
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 14 WHERE id = 9302");
+        assertEquals("a cancelled test is not covered", List.of(row(finalized, "9301").getTestName()),
+                run().getReportOrders().get(ORDER).getCoverage().get(0).tests());
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = 6 WHERE id = 9302");
+
+        jdbcTemplate
+                .update("INSERT INTO clinlims.organization (id, name, mls_sentinel_lab_flag, is_active, lastupdated)"
+                        + " VALUES (99301, 'Kokopo Reference Lab', 'N', 'Y', now()) ON CONFLICT (id) DO NOTHING");
+        jdbcTemplate.update("UPDATE clinlims.analysis SET referred_out = true WHERE id = 9302");
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, referral_type_id,"
+                + " canceled, lost_status, lastupdated) VALUES (99301, 9302, 99301,"
+                + " (SELECT MIN(id) FROM clinlims.referral_type), false, false, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.result (id, analysis_id, value, result_type, is_reportable,"
+                + " lastupdated) VALUES (99301, 9302, '', 'N', 'Y', now())");
+        jdbcTemplate.update("INSERT INTO clinlims.referral_result (id, referral_id, test_id, result_id, lastupdated)"
+                + " VALUES (99301, 99301, 9302, 99301, now())");
+
+        PatientCILNSPClinical_vreduit referred = run();
+
+        assertEquals("a test at a reference laboratory is outside the scope",
+                List.of(row(referred, "9301").getTestName()),
+                referred.getReportOrders().get(ORDER).getCoverage().get(0).tests());
+        assertEquals(4, referred.getReportOrders().get(ORDER).getCoverage().get(0).total());
+    }
+
+    private Long accreditingBody(String code, String name, int displayOrder, LocalDate expiresOn) {
+        AccreditingBody input = new AccreditingBody();
+        input.setCode(code);
+        input.setName(name);
+        input.setExpiresOn(expiresOn);
+        input.setLogoVisibilityMode(LogoVisibilityMode.ANY_ACCREDITED_TEST);
+        input.setThresholdPct((short) 80);
+        input.setDisplayOrder((short) displayOrder);
+        return accreditingBodyService.createBody(input, TEST_SYS_USER_ID).getId();
     }
 
     @Test

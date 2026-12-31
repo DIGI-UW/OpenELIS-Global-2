@@ -65,7 +65,9 @@ import org.openelisglobal.referral.valueholder.Referral;
 import org.openelisglobal.referral.valueholder.ReferralResult;
 import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData;
 import org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackAttempt;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackLine;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCoverageLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportSampleLine;
 import org.openelisglobal.reports.valueholder.DocumentTrack;
 import org.openelisglobal.result.valueholder.Result;
@@ -728,9 +730,14 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
     }
 
     /**
-     * The latest callback under each critical row, with the count of earlier ones.
+     * The latest callback under each critical row, with the count of earlier ones,
+     * and on each order every attempt of a critical result called more than once
+     * (FRS FR-A33, FR-A34).
      */
     void addCallbacks() {
+        for (PatientReportOrder order : reportOrders.values()) {
+            order.setCallbackAttempts(new ArrayList<>());
+        }
         Set<String> criticalAnalysisIds = new HashSet<>();
         for (ClinicalPatientData item : reportItems) {
             if (isCritical(item.getFlagCode()) && item.getAnalysisId() != null) {
@@ -754,7 +761,23 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             CriticalCallback latest = callbacks.get(0);
             item.setCallback(new ReportCallbackLine(latest.getRecipientName(), reportTime(latest.getLoggedAt()),
                     userName(latest.getLoggedBy()), latest.getStatus(), callbacks.size() - 1));
+            PatientReportOrder order = reportOrders.get(item.getAccessionNumber());
+            if (callbacks.size() > 1 && order != null) {
+                for (int i = callbacks.size() - 1; i >= 0; i--) {
+                    CriticalCallback attempt = callbacks.get(i);
+                    order.getCallbackAttempts().add(new ReportCallbackAttempt(item.getTestName(),
+                            calledValue(attempt.getResultValue(), item.getUom()), attempt.getRecipientName(),
+                            reportTime(attempt.getLoggedAt()), userName(attempt.getLoggedBy()), attempt.getStatus()));
+                }
+            }
         }
+    }
+
+    private static String calledValue(String value, String unit) {
+        if (GenericValidator.isBlankOrNull(value) || GenericValidator.isBlankOrNull(unit)) {
+            return value;
+        }
+        return value + " " + unit;
     }
 
     static boolean isCritical(String flagCode) {
@@ -774,6 +797,7 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
             AccreditationReportData marks = accreditation.resolve(work.claimableTestIds, work.releaseDay);
             order.setAccreditationLogos(marks.getLogos());
             order.setAccreditingBodies(marks.getBodyNames());
+            order.setCoverage(coverage(entry.getKey(), marks.getBodyNames(), accreditation, work.releaseDay));
             if (marks.getLogos().isEmpty()) {
                 for (ClinicalPatientData item : reportItems) {
                     if (entry.getKey().equals(item.getAccessionNumber())) {
@@ -796,6 +820,43 @@ public class PatientCILNSPClinical_vreduit extends PatientReport implements IRep
                 }
             }
         }
+    }
+
+    /**
+     * Per body the order's notes line names, the order's finalized tests within
+     * that body's scope in report order, under the same in-house rule as the
+     * not-accredited marker, out of every distinct test the order prints (FRS
+     * FR-A35, which follows FR-A13: finalized in-house tests only).
+     */
+    private List<ReportCoverageLine> coverage(String accession, List<String> namedBodies,
+            AccreditationReportService accreditation, LocalDate releaseDay) {
+        List<ReportCoverageLine> lines = new ArrayList<>();
+        if (namedBodies == null || namedBodies.isEmpty()) {
+            return lines;
+        }
+        Map<String, String> testNames = new LinkedHashMap<>();
+        Set<String> inHouse = new HashSet<>();
+        for (ClinicalPatientData item : reportItems) {
+            if (accession.equals(item.getAccessionNumber()) && item.getTestId() != null) {
+                testNames.putIfAbsent(item.getTestId(), item.getTestName());
+                if (item.isReleased() && item.getPerformingLabName() == null && !item.isReferralPending()) {
+                    inHouse.add(item.getTestId());
+                }
+            }
+        }
+        for (Map.Entry<String, Set<String>> body : accreditation.testsInScopeByBody(inHouse, releaseDay).entrySet()) {
+            if (!namedBodies.contains(body.getKey())) {
+                continue;
+            }
+            List<String> tests = new ArrayList<>();
+            for (Map.Entry<String, String> test : testNames.entrySet()) {
+                if (body.getValue().contains(test.getKey())) {
+                    tests.add(test.getValue());
+                }
+            }
+            lines.add(new ReportCoverageLine(body.getKey(), tests, testNames.size()));
+        }
+        return lines;
     }
 
     private void buildReport() {

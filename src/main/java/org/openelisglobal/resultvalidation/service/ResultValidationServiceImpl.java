@@ -1,7 +1,12 @@
 package org.openelisglobal.resultvalidation.service;
 
+import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.dao.AuditTrailService;
@@ -340,6 +345,38 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @Transactional(readOnly = true)
     public List<ValidationQcAcknowledgment> getQcAcknowledgmentsByAnalysisId(Integer analysisId) {
         return qcAcknowledgmentDAO.findByAnalysisId(analysisId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> getAcknowledgedAnalysisIds(Collection<String> analysisIds) {
+        return qcAcknowledgmentDAO.findAcknowledgedAnalysisIds(numericIds(analysisIds)).stream().map(String::valueOf)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional
+    public int acknowledgeQcFailures(Collection<String> analysisIds, Integer acknowledgedBy, String justification) {
+        Set<Integer> pending = new LinkedHashSet<>(numericIds(analysisIds));
+        pending.removeAll(qcAcknowledgmentDAO.findAcknowledgedAnalysisIds(pending));
+        Timestamp now = new Timestamp(System.currentTimeMillis());
+        for (Integer analysisId : pending) {
+            ValidationQcAcknowledgment acknowledgment = new ValidationQcAcknowledgment();
+            acknowledgment.setAnalysisId(analysisId);
+            acknowledgment.setAcknowledgedBy(acknowledgedBy);
+            acknowledgment.setAcknowledgedAt(now);
+            acknowledgment.setJustification(justification);
+            persistQcAcknowledgment(acknowledgment);
+        }
+        return pending.size();
+    }
+
+    private static List<Integer> numericIds(Collection<String> ids) {
+        if (ids == null) {
+            return new ArrayList<>();
+        }
+        return ids.stream().filter(id -> id != null && !id.isEmpty() && id.chars().allMatch(Character::isDigit))
+                .map(Integer::valueOf).distinct().collect(Collectors.toList());
     }
 
     private List<Integer> getSampleFinishedStatuses() {
