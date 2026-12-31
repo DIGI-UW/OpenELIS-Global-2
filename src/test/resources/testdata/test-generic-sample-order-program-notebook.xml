@@ -1,0 +1,15 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <!-- Loaded after test-generic-sample-order.xml. saveProgramSample looks
+        up program id 7 by that fixed id, and saveNotebookSample looks the notebook
+        up by the id on the form. -->
+    <program id="7" code="PROG-SEVEN" name="Test Program Seven"
+        lastupdated="2023-11-01 12:00:00" test_section_id="1"
+        manually_changed="false" />
+
+    <notebook id="7001" title="Order Notebook"
+        protocol="Order protocol" content="Order content"
+        objective="Order objective" status="DRAFT" is_template="false"
+        technician_id="1" creator_id="1" date_created="2025-01-02 10:00:00"
+        last_updated="2025-01-02 10:00:00" />
+</dataset>
