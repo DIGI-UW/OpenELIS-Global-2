@@ -52,7 +52,6 @@ const renderPanel = ({
     <IntlProvider locale="en" messages={messages}>
       <AmendmentHistoryPanel
         caseId="case-1"
-        sampleItemId="55"
         finalReleaseState={finalReleaseState}
         detail={{
           id: "case-1",
@@ -72,8 +71,31 @@ const baseService = () => ({
   getCaseReportVersions: vi.fn().mockResolvedValue([]),
   openCaseAmendment: vi.fn(),
   cancelCaseAmendment: vi.fn(),
-  releaseAmendedReport: vi.fn(),
+  getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
+  getReportVersions: vi.fn().mockResolvedValue([{}]),
+  getReadiness: vi
+    .fn()
+    .mockResolvedValue({ finalReleaseReady: true, blockers: [] }),
+  releaseReport: vi.fn().mockResolvedValue({}),
 });
+
+const refusal = (message) =>
+  Object.assign(new Error("request failed"), {
+    response: { status: 409, message },
+  });
+
+const confirmAmendedRelease = async () => {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Release amended report" }),
+  );
+  const confirm = within(await screen.findByRole("dialog")).getByRole(
+    "button",
+    { name: "Release amended report" },
+  );
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  return confirm;
+};
 
 describe("AmendmentHistoryPanel", () => {
   it("expands an amendment-reason phrase and opens the amendment with that text", async () => {
@@ -270,9 +292,6 @@ describe("AmendmentHistoryPanel", () => {
   it("signs the amended release on the report when e-signatures are on", async () => {
     isEsigEnabled.mockResolvedValueOnce({ enabled: true });
     const service = baseService();
-    service.releaseAmendedReport.mockResolvedValue({
-      finalReleaseState: "FINAL_RELEASED",
-    });
     renderPanel({ finalReleaseState: "AMENDMENT_IN_PROGRESS", service });
 
     fireEvent.click(
@@ -288,24 +307,26 @@ describe("AmendmentHistoryPanel", () => {
       ),
     );
     await waitFor(() =>
-      expect(service.releaseAmendedReport).toHaveBeenCalledWith("case-1", 9),
+      expect(service.releaseReport).toHaveBeenCalledWith(
+        "case-1",
+        "amended",
+        [],
+        [],
+        [],
+        9,
+      ),
     );
   });
 
   it("asks to confirm incoming results and a newer attempt before the amended release, then sends both", async () => {
-    const service = {
-      ...baseService(),
-      getReport: vi.fn().mockResolvedValue({ validatedResults: 1 }),
-      getReportVersions: vi.fn().mockResolvedValue([{}]),
-      getReadiness: vi.fn().mockResolvedValue({
-        finalReleaseReady: true,
-        blockers: [],
-        pendingIncomingIds: ["in-1"],
-        astNewerAttemptReadingIds: ["r-2"],
-        astNewerAttemptAgents: ["ISO-1 Ampicillin"],
-      }),
-      releaseReport: vi.fn().mockResolvedValue({}),
-    };
+    const service = baseService();
+    service.getReadiness.mockResolvedValue({
+      finalReleaseReady: true,
+      blockers: [],
+      pendingIncomingIds: ["in-1"],
+      astNewerAttemptReadingIds: ["r-2"],
+      astNewerAttemptAgents: ["ISO-1 Ampicillin"],
+    });
     const onCaseUpdated = vi.fn();
     renderPanel({
       finalReleaseState: "AMENDMENT_IN_PROGRESS",
@@ -341,21 +362,17 @@ describe("AmendmentHistoryPanel", () => {
         null,
       ),
     );
-    expect(service.releaseAmendedReport).not.toHaveBeenCalled();
     await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
   });
 
   it("says in words why the server refused the release signature", async () => {
     const service = baseService();
-    service.releaseAmendedReport.mockResolvedValue({
-      status: 400,
-      message: "MICROBIOLOGY_RELEASE_SIGNATURE_INVALID",
-    });
+    service.releaseReport.mockRejectedValue(
+      refusal("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID"),
+    );
     renderPanel({ finalReleaseState: "AMENDMENT_IN_PROGRESS", service });
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Release amended report" }),
-    );
+    await confirmAmendedRelease();
 
     expect(
       await screen.findByText(
@@ -368,15 +385,11 @@ describe("AmendmentHistoryPanel", () => {
   });
 
   it("shows lifecycle errors and only relocks after a successful amended release", async () => {
-    const user = userEvent.setup();
     const service = baseService();
     const onCaseUpdated = vi.fn().mockResolvedValue();
-    service.releaseAmendedReport
-      .mockResolvedValueOnce({
-        status: 409,
-        message: "REPORTABLE_AST_RUN_REQUIRED",
-      })
-      .mockResolvedValueOnce({ finalReleaseState: "FINAL_RELEASED" });
+    service.releaseReport
+      .mockRejectedValueOnce(refusal("REPORTABLE_AST_RUN_REQUIRED"))
+      .mockResolvedValueOnce({});
 
     renderPanel({
       finalReleaseState: "AMENDMENT_IN_PROGRESS",
@@ -384,17 +397,15 @@ describe("AmendmentHistoryPanel", () => {
       onCaseUpdated,
     });
 
-    const releaseButton = await screen.findByRole("button", {
-      name: "Release amended report",
-    });
-    await user.click(releaseButton);
+    const confirm = await confirmAmendedRelease();
 
     expect(
-      await screen.findByText("Reportable AST Run Required"),
+      await screen.findByText(messages["microbiology.release.failed"]),
     ).toBeInTheDocument();
     expect(onCaseUpdated).not.toHaveBeenCalled();
 
-    await user.click(releaseButton);
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
     await waitFor(() => expect(onCaseUpdated).toHaveBeenCalled());
     expect(screen.getByRole("heading", { name: "Amendments" })).toHaveFocus();
   });

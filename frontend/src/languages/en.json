@@ -10592,7 +10592,6 @@
   "microbiology.amendment.open": "Open amendment",
   "microbiology.amendment.opened": "Amendment opened; clinical corrections are now enabled",
   "microbiology.amendment.reason": "Amendment reason",
-  "microbiology.amendment.release": "Release amended report",
   "microbiology.amendment.released": "Amended report released; the case is locked again",
   "microbiology.amendment.reportVersions": "Released report versions",
   "microbiology.amendment.status": "Status",

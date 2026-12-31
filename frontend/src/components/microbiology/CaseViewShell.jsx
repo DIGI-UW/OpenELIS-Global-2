@@ -722,6 +722,7 @@ export default function CaseViewShell({
                 scanSearch={location.search}
                 key={id}
                 detail={detail}
+                readiness={readiness}
                 service={service}
                 onCaseChanged={reloadCase}
               />

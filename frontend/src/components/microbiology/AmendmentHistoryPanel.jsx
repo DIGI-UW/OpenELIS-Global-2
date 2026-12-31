@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from "react";
-import ESignatureButton from "../esignature/ESignatureButton";
 import {
   Button,
   InlineNotification,
@@ -16,22 +15,18 @@ import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
 import { MicrobiologyReportBlock } from "./CaseReportWorkspace";
 import { useOnline } from "./OfflineNotice";
+import CaseReleaseActions from "./CaseReleaseActions";
 
 const isErrorResponse = (response) =>
   response?.status === 0 || response?.status >= 400;
 
 const HISTORY_LOAD_FAILED = "AMENDMENT_HISTORY_LOAD_FAILED";
-const signatureRefusals = {
-  MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED:
-    "microbiology.release.signatureRequired",
-  MICROBIOLOGY_RELEASE_SIGNATURE_INVALID:
-    "microbiology.release.signatureInvalid",
-};
 
 const AmendmentHistoryPanel = ({
   caseId,
-  sampleItemId,
   finalReleaseState,
+  detail,
+  readiness,
   service = MicrobiologyService,
   onCaseUpdated,
   active = true,
@@ -167,9 +162,7 @@ const AmendmentHistoryPanel = ({
           subtitle={
             error === HISTORY_LOAD_FAILED
               ? undefined
-              : signatureRefusals[error]
-                ? intl.formatMessage({ id: signatureRefusals[error] })
-                : formatMicrobiologyEnum(error, intl)
+              : formatMicrobiologyEnum(error, intl)
           }
         />
       )}
@@ -207,25 +200,13 @@ const AmendmentHistoryPanel = ({
                     id: "microbiology.amendment.cancel",
                   })}
                 </Button>
-                <ESignatureButton
-                  meaning="VALIDATED_AND_RELEASED"
-                  recordType="REPORT"
-                  recordId={Number(sampleItemId)}
-                  kind="primary"
-                  disabled={saving || !online}
-                  context={intl.formatMessage({
-                    id: "microbiology.amendment.release",
-                  })}
-                  label={intl.formatMessage({
-                    id: "microbiology.amendment.release",
-                  })}
-                  onSign={(signature) =>
+                <CaseReleaseActions
+                  detail={detail}
+                  service={service}
+                  readiness={readiness}
+                  onReleased={() =>
                     runAction(
-                      () =>
-                        service.releaseAmendedReport(
-                          caseId,
-                          signature?.signatureId ?? null,
-                        ),
+                      () => Promise.resolve(),
                       "microbiology.amendment.released",
                     )
                   }
