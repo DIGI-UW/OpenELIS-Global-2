@@ -19,8 +19,9 @@ import org.openelisglobal.resultrun.valueholder.RunPositionKind;
  * or no control of that level: the first such slot then stays, so a short batch
  * keeps every kind of QC its layout has. The slots after the layout's last
  * sample place, its closing QC, always stay. A duplicate whose sample is not
- * there is left out. Samples beyond the layout's sample places follow it, in
- * batch order.
+ * there is left out, unless the run would then have no duplicate: the first
+ * such duplicate then repeats the last sample placed. Samples beyond the
+ * layout's sample places follow it, in batch order.
  */
 final class QcLayoutPlanner {
 
@@ -62,6 +63,9 @@ final class QcLayoutPlanner {
                 covered.add(qcKind(qc));
             }
         }
+        String stand = lastPlaced > 0 && slots.stream()
+                .filter(qc -> qc.kind() == RunPositionKind.DUPLICATE && qc.slot() >= 1 && qc.slot() <= capacity)
+                .allMatch(qc -> duplicated(qc, sampleAt, capacity) == null) ? sampleAt.get(lastPlaced) : null;
         List<Planned> plan = new ArrayList<>();
         for (int slot = 1; slot <= capacity; slot++) {
             Slot qc = listed.get(slot);
@@ -79,8 +83,11 @@ final class QcLayoutPlanner {
             case BLANK -> plan.add(Planned.blank());
             case CONTROL -> plan.add(Planned.control(qc.controlLevel()));
             case DUPLICATE -> {
-                String parent = qc.duplicateOfSlot() == null ? nextSample(sampleAt, slot, capacity)
-                        : sampleAt.get(qc.duplicateOfSlot());
+                String parent = duplicated(qc, sampleAt, capacity);
+                if (parent == null) {
+                    parent = stand;
+                    stand = null;
+                }
                 if (parent != null) {
                     plan.add(Planned.duplicate(parent));
                 }
@@ -98,6 +105,15 @@ final class QcLayoutPlanner {
     /** A blank, or a control of its level: the QC a run should not lose. */
     private static String qcKind(Slot qc) {
         return qc.kind() == RunPositionKind.CONTROL ? "CONTROL:" + qc.controlLevel() : qc.kind().name();
+    }
+
+    /**
+     * The sample a duplicate slot repeats: the sample in the slot it names, or with
+     * no slot named the next sample placed after it; null when that place is empty.
+     */
+    private static String duplicated(Slot qc, Map<Integer, String> sampleAt, int capacity) {
+        return qc.duplicateOfSlot() == null ? nextSample(sampleAt, qc.slot(), capacity)
+                : sampleAt.get(qc.duplicateOfSlot());
     }
 
     private static String nextSample(Map<Integer, String> sampleAt, int after, int capacity) {

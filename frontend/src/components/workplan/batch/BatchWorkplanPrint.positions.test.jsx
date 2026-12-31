@@ -134,6 +134,20 @@ describe("OGC-1200 FR-I2 the batch bench sheet", () => {
     );
   });
 
+  it("prints a duplicate's aliquot number so the bench finds its tube (FR-I3)", () => {
+    renderSheet(
+      PLAN.map((line) =>
+        line.kind === "DUPLICATE"
+          ? { ...line, aliquotNumber: "DEV0126000002-1.1" }
+          : line,
+      ),
+    );
+
+    expect(screen.getByTestId("bench-row-4")).toHaveTextContent(
+      "Duplicate of DEV0126000002, Aliquot DEV0126000002-1.1",
+    );
+  });
+
   it("keeps the planned places in line with every Workplan print setting on", () => {
     const items = BATCH.items.map((item) => ({
       ...item,

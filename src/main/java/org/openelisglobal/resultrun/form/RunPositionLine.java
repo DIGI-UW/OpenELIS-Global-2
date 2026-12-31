@@ -7,9 +7,10 @@ package org.openelisglobal.resultrun.form;
  * position, whether its value is recorded and what it came to. A planned
  * duplicate with no parent waits for the technician's pick. Required says the
  * test's policy requires this kind on every run, so removing the last one
- * leaves it missing.
+ * leaves it missing. A duplicate whose aliquot is made carries the aliquot's
+ * number, {@code {labNo}-{n}.{m}}, and the address its label prints by (FR-I3).
  */
 public record RunPositionLine(Long id, int position, String kind, String testId, String testName, String analysisId,
         String accession, String controlLevel, String parentAnalysisId, String parentAccession, boolean filled,
-        String outcome, boolean required) {
+        String outcome, boolean required, String aliquotNumber, String aliquotLabel) {
 }

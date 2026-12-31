@@ -47,6 +47,8 @@ public class ResultRunEvent extends BaseObject<Long> {
     public static final String POSITION_REMOVED = "positionRemoved";
     /** FR-I6: the run laid out by the QC layout chosen for its batch. */
     public static final String LAYOUT_APPLIED = "layoutApplied";
+    /** FR-I3: a planned duplicate's aliquot made, with its number. */
+    public static final String ALIQUOT_MADE = "aliquotMade";
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "result_run_event_generator")

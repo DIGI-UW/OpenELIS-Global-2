@@ -225,3 +225,153 @@ describe("OGC-1200 FR-I2 a run's positions", () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 });
+
+describe("OGC-1200 FR-I3 a planned duplicate's aliquot and label", () => {
+  let openSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    Object.values(utilsMock).forEach((mock) => mock.mockReset());
+    openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+  });
+
+  afterEach(() => {
+    openSpy.mockRestore();
+  });
+
+  const MADE = PLAN.map((each) =>
+    each.position === 4
+      ? {
+          ...each,
+          aliquotNumber: "DEV0126000001-1.1",
+          aliquotLabel: "DEV0126000001.1.1",
+        }
+      : each,
+  );
+
+  it("offers the aliquot on a planned duplicate only, and never on a closed run", () => {
+    renderPositions();
+    expect(
+      screen.getByTestId("run-position-aliquot-make-4"),
+    ).toBeInTheDocument();
+    [1, 2, 3, 5, 6].forEach((position) =>
+      expect(
+        screen.queryByTestId(`run-position-aliquot-make-${position}`),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("makes the aliquot of the duplicate's sample and prints its own label", () => {
+    const onChanged = vi.fn();
+    renderPositions(PLAN, true, onChanged);
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: (r: unknown) => void) =>
+        callback(MADE),
+    );
+
+    fireEvent.click(screen.getByTestId("run-position-aliquot-make-4"));
+    expect(
+      screen.getByText(
+        "The duplicate at position 4 gets its own aliquot, numbered from the sample it repeats, and its label prints for the tube.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Duplicate of")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Volume to take (optional)"), {
+      target: { value: "0.5" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make and print label" }),
+    );
+
+    const [url, body] =
+      utilsMock.postToOpenElisServerJsonResponse.mock.calls[0];
+    expect(url).toBe("/rest/result-runs/9/positions/104/aliquot");
+    expect(JSON.parse(body)).toEqual({
+      parentAnalysisId: null,
+      quantity: "0.5",
+    });
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(openSpy.mock.calls[0][0]).toMatch(
+      /\/LabelMakerServlet\?labNo=DEV0126000001\.1\.1&type=specimen&quantity=1$/,
+    );
+    expect(screen.getByTestId("run-position-aliquot-4")).toHaveTextContent(
+      "Aliquot DEV0126000001-1.1",
+    );
+    expect(
+      screen.queryByTestId("run-position-aliquot-make-4"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("run-position-remove-4"),
+    ).not.toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId("run-position-aliquot-print-4"));
+    expect(openSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks which sample a duplicate left for the technician repeats", () => {
+    const picks = PLAN.map((each) =>
+      each.position === 4
+        ? { ...each, parentAnalysisId: null, parentAccession: null }
+        : each,
+    );
+    renderPositions(picks);
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: (r: unknown) => void) =>
+        callback(MADE),
+    );
+
+    fireEvent.click(screen.getByTestId("run-position-aliquot-make-4"));
+    const save = screen.getByRole("button", { name: "Make and print label" });
+    expect(save).toBeDisabled();
+    const parent = screen.getByLabelText("Duplicate of") as HTMLSelectElement;
+    expect(Array.from(parent.options).map((o) => o.text)).toEqual([
+      "Choose the sample it repeats",
+      "DEV0126000001",
+      "DEV0126000002",
+    ]);
+    fireEvent.change(parent, { target: { value: "502" } });
+    fireEvent.click(save);
+
+    expect(
+      JSON.parse(utilsMock.postToOpenElisServerJsonResponse.mock.calls[0][1]),
+    ).toEqual({ parentAnalysisId: "502", quantity: null });
+  });
+
+  it("keeps the dialog open with the server's reason when the aliquot is refused", () => {
+    renderPositions();
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: (r: unknown) => void) =>
+        callback({
+          status: 400,
+          message:
+            "This sample has only 0.2 left. Take less, or leave the volume empty.",
+        }),
+    );
+
+    fireEvent.click(screen.getByTestId("run-position-aliquot-make-4"));
+    fireEvent.change(screen.getByLabelText("Volume to take (optional)"), {
+      target: { value: "5" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Make and print label" }),
+    );
+
+    expect(screen.getByTestId("run-position-aliquot-error")).toHaveTextContent(
+      "This sample has only 0.2 left.",
+    );
+    expect(screen.getByTestId("run-position-aliquot-modal")).toHaveClass(
+      "is-visible",
+    );
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it("offers only the label again on a closed run", () => {
+    renderPositions(MADE, false);
+    expect(
+      screen.queryByTestId("run-position-aliquot-make-4"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId("run-position-aliquot-4")).toHaveTextContent(
+      "Aliquot DEV0126000001-1.1",
+    );
+  });
+});

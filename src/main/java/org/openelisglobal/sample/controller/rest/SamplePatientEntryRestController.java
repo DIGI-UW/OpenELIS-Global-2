@@ -622,6 +622,13 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
                 .map(item -> item.getTest().getId()).toList();
     }
 
+    /**
+     * Checks the tests a later save of an order takes off. A reason is asked when a
+     * test with results is taken off, or when the save takes off a microbiology
+     * test and leaves the order none: a test on a sample the save does not list,
+     * such as an aliquot hidden from Prepare Samples, stays and is not counted as
+     * removed (OGC-1200).
+     */
     private void validateTestRemovals(SamplePatientEntryForm form, SamplePatientUpdateData updateData,
             BindingResult result, HttpServletRequest request) {
         if (form.getSampleOrderItems() == null
@@ -642,13 +649,15 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
         java.util.function.Function<String, List<String>> panelTests = panelTestIds();
         java.util.Map<String, java.util.Set<String>> requestedBySampleItem = OrderTestEdits.requestedTestsBySampleItem(
                 updateData.getSampleItemsTests(), form.getRequestedSampleTypes(), panelTests);
+        org.openelisglobal.test.service.TestService testService = org.openelisglobal.spring.util.SpringContext
+                .getBean(org.openelisglobal.test.service.TestService.class);
         boolean hasRemainingMicro = false;
         if (updateData.getSampleItemsTests() != null) {
             for (org.openelisglobal.common.services.SampleAddService.SampleTestCollection stc : updateData
                     .getSampleItemsTests()) {
                 if (stc.tests != null) {
                     for (org.openelisglobal.test.valueholder.Test t : stc.tests) {
-                        if (t.isOpensMicrobiologyCase()) {
+                        if (opensMicrobiologyCase(t, testService)) {
                             hasRemainingMicro = true;
                         }
                     }
@@ -656,8 +665,6 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             }
         }
         if (form.getRequestedSampleTypes() != null) {
-            org.openelisglobal.test.service.TestService testService = org.openelisglobal.spring.util.SpringContext
-                    .getBean(org.openelisglobal.test.service.TestService.class);
             for (org.openelisglobal.sampletyperequest.dto.SampleTypeRequestDTO requested : form
                     .getRequestedSampleTypes()) {
                 if (requested == null || hasRemainingMicro) {
@@ -674,9 +681,9 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             }
         }
 
-        boolean removedLastMicro = false;
         boolean removedTestWithResults = false;
-        boolean hadMicro = false;
+        boolean microTakenOff = false;
+        boolean microKept = false;
 
         String cancelledId = org.openelisglobal.spring.util.SpringContext
                 .getBean(org.openelisglobal.common.services.IStatusService.class)
@@ -692,10 +699,12 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             if (cancelledId != null && cancelledId.equals(analysis.getStatusId())) {
                 continue;
             }
+            boolean takenOff = OrderTestEdits.isTakenOff(analysis, requestedBySampleItem, cancelledId);
             if (analysis.getTest().isOpensMicrobiologyCase()) {
-                hadMicro = true;
+                microTakenOff |= takenOff;
+                microKept |= !takenOff;
             }
-            if (!OrderTestEdits.isTakenOff(analysis, requestedBySampleItem, cancelledId)) {
+            if (!takenOff) {
                 continue;
             }
             if (!resultService.getResultsByAnalysis(analysis).isEmpty()) {
@@ -722,14 +731,29 @@ public class SamplePatientEntryRestController extends BaseSampleEntryController 
             return;
         }
 
-        if (hadMicro && !hasRemainingMicro) {
-            removedLastMicro = true;
-        }
+        boolean removedLastMicro = microTakenOff && !microKept && !hasRemainingMicro;
 
         if ((removedTestWithResults || removedLastMicro) && GenericValidator.isBlankOrNull(form.getCancelReason())) {
             result.rejectValue("cancelReason", "order.cancel.reasonRequired",
                     "A reason is required to cancel this test.");
         }
+    }
+
+    /**
+     * Whether a test of the save opens a microbiology case. The sample manifest's
+     * tests carry only their id, so the flag is read from the catalogue; reading it
+     * off the manifest took a kept microbiology test for a removed one.
+     */
+    private static boolean opensMicrobiologyCase(org.openelisglobal.test.valueholder.Test listed,
+            org.openelisglobal.test.service.TestService testService) {
+        if (listed == null || GenericValidator.isBlankOrNull(listed.getId())) {
+            return false;
+        }
+        if (listed.isOpensMicrobiologyCase()) {
+            return true;
+        }
+        org.openelisglobal.test.valueholder.Test test = testService.getTestById(listed.getId());
+        return test != null && test.isOpensMicrobiologyCase();
     }
 
     private List<String> rangeNotAppliedTests(Sample sample) {

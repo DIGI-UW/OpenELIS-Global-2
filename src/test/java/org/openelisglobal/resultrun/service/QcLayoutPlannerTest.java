@@ -53,12 +53,12 @@ public class QcLayoutPlannerTest {
     }
 
     @Test
-    public void withFewerSamplesThanPlacesTheUnusedMiddleIsDroppedAndTheClosingQcKept() {
+    public void withFewerSamplesThanPlacesTheUnusedMiddleIsDroppedButItsOnlyDuplicateAndTheClosingQcKept() {
         List<Planned> plan = QcLayoutPlanner.plan(10,
                 List.of(blank(1), blank(5), duplicate(6, 4), control(9, "NORMAL"), control(10, "HIGH")),
                 List.of("a", "b"));
 
-        assertEquals("B a b N H", describe(plan));
+        assertEquals("B a b Db N H", describe(plan));
     }
 
     @Test
@@ -81,10 +81,17 @@ public class QcLayoutPlannerTest {
     }
 
     @Test
-    public void aDuplicateOfAnEmptySlotIsLeftOut() {
-        List<Planned> plan = QcLayoutPlanner.plan(5, List.of(duplicate(2, 4)), List.of("a", "b"));
+    public void aRunWhoseOnlyDuplicateNamesAnEmptyPlaceDuplicatesTheLastSamplePlaced() {
+        assertEquals("a Db b", describe(QcLayoutPlanner.plan(5, List.of(duplicate(2, 4)), List.of("a", "b"))));
+        assertEquals("a b Db", describe(QcLayoutPlanner.plan(5, List.of(duplicate(5, 4)), List.of("a", "b"))));
+        assertEquals("a b Db", describe(QcLayoutPlanner.plan(5, List.of(duplicate(5, null)), List.of("a", "b"))));
+    }
 
-        assertEquals("a b", describe(plan));
+    @Test
+    public void aDuplicateOfAnEmptyPlaceIsLeftOutWhenAnotherDuplicateRunsAndAnEmptyBatchHasNone() {
+        assertEquals("a b Da",
+                describe(QcLayoutPlanner.plan(6, List.of(duplicate(3, 1), duplicate(6, 5)), List.of("a", "b"))));
+        assertEquals("", describe(QcLayoutPlanner.plan(5, List.of(duplicate(5, 4)), List.of())));
     }
 
     @Test

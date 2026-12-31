@@ -457,6 +457,13 @@ const CaseNonconformancePanel = ({
             />
           )}
         </RadioButtonGroup>
+        {(lostMode || form.disposition === "REJECT_TEST") && (
+          <p>
+            {intl.formatMessage({
+              id: "microbiology.nce.rejectTests.aliquots",
+            })}
+          </p>
+        )}
 
         {!lostMode && form.disposition === "RETEST" ? (
           <Stack gap={4}>
