@@ -1,0 +1,40 @@
+.qcLayoutsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.qcLayoutsActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.qcLayoutFieldRow {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 1rem;
+}
+
+.qcLayoutDefaults {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.qcLayoutSlotRow {
+  display: grid;
+  grid-template-columns: 9rem 10rem 1fr auto;
+  align-items: end;
+  gap: 1rem;
+}
+
+.qcLayoutTest {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-right: 0.75rem;
+}

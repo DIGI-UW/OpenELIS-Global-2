@@ -45,6 +45,8 @@ public class ResultRunEvent extends BaseObject<Long> {
     public static final String POSITION_ADDED = "positionAdded";
     /** FR-I2: a planned blank, control or duplicate position removed. */
     public static final String POSITION_REMOVED = "positionRemoved";
+    /** FR-I6: the run laid out by the QC layout chosen for its batch. */
+    public static final String LAYOUT_APPLIED = "layoutApplied";
 
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "result_run_event_generator")

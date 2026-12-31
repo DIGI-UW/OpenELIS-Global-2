@@ -335,6 +335,64 @@ describe("BatchWorkplan", () => {
     ).toBeInTheDocument();
   });
 
+  it("lays a batch of one test out by its default QC layout and names the continuation batches", async () => {
+    const pageOf = getFromOpenElisServer.getMockImplementation();
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      url.includes("/qc-layouts")
+        ? callback([
+            {
+              id: 4,
+              name: "Plate 12",
+              capacity: 12,
+              samplePlaces: 9,
+              isDefault: true,
+              missingRequired: [],
+            },
+          ])
+        : pageOf(url, callback),
+    );
+    postToOpenElisServerFullResponse.mockImplementation(
+      (_url, _body, callback) =>
+        callback({
+          ok: true,
+          json: async () => ({
+            id: 9,
+            name: "AM run",
+            continuedIn: [{ id: 10, name: "AM run (2)" }],
+          }),
+        }),
+    );
+    renderWithIntl();
+
+    fireEvent.click(await screen.findByLabelText("Select DEV-001"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("QC layout")).toHaveValue("4"),
+    );
+    expect(
+      getFromOpenElisServer.mock.calls.some(
+        ([url]) =>
+          url === "/rest/batch-workplans/qc-layouts?testId=1&testSectionId=5",
+      ),
+    ).toBe(true);
+    fireEvent.change(screen.getByLabelText("Batch name (optional)"), {
+      target: { value: "AM run" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /create batch \(1\)/i }),
+    );
+
+    expect(postToOpenElisServerFullResponse).toHaveBeenCalledWith(
+      "/rest/batch-workplans/batches",
+      JSON.stringify({ name: "AM run", analysisIds: ["11"], qcLayoutId: 4 }),
+      expect.any(Function),
+    );
+    expect(
+      await screen.findByText(
+        "Batch AM run created. Its QC layout holds fewer samples than you chose, so the rest went to AM run (2).",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("refuses a batch name over 100 characters before sending it", async () => {
     renderWithIntl();
 

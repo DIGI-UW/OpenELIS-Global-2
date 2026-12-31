@@ -2,17 +2,31 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
+import { waitFor } from "@testing-library/dom";
 import messages from "../../../../languages/en.json";
+import { NotificationContext } from "../../../layout/Layout";
 
 const { utilsMock } = vi.hoisted(() => ({
   utilsMock: {
     postToOpenElisServerJsonResponse: vi.fn(),
+    getFromOpenElisServer: vi.fn(),
   },
 }));
 
 vi.mock("../../../utils/Utils", () => utilsMock);
 
 import BatchTheseBar from "./BatchTheseBar";
+
+type Callback = (r: unknown) => void;
+
+const plate = {
+  id: 4,
+  name: "Plate 12",
+  capacity: 12,
+  samplePlaces: 9,
+  isDefault: true,
+  missingRequired: [],
+};
 
 const pick = (testId: string, label: string) => ({ testId, label });
 
@@ -38,6 +52,10 @@ const renderBar = (
 describe("OGC-1200 FR-B4 Batch these", () => {
   beforeEach(() => {
     utilsMock.postToOpenElisServerJsonResponse.mockReset();
+    utilsMock.getFromOpenElisServer.mockReset();
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (_url: string, callback: Callback) => callback([]),
+    );
   });
 
   it("shows nothing until a row is picked", () => {
@@ -140,6 +158,97 @@ describe("OGC-1200 FR-B4 Batch these", () => {
       </IntlProvider>,
     );
     expect(screen.queryByTestId("batch-these-error")).not.toBeInTheDocument();
+  });
+
+  it("lays the batch out by the test's default QC layout", async () => {
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (url: string, callback: Callback) =>
+        callback(url.includes("testId=5") ? [plate] : []),
+    );
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: Callback) =>
+        callback({ id: 30, status: "ACTIVE", runId: 205, name: "Batch A" }),
+    );
+    renderBar({
+      "61": pick("5", "LAB-1 Amylase"),
+      "62": pick("5", "LAB-2 Amylase"),
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("QC layout")).toHaveValue("4"),
+    );
+    expect(utilsMock.getFromOpenElisServer.mock.calls[0][0]).toBe(
+      "/rest/batch-workplans/qc-layouts?testId=5",
+    );
+    fireEvent.click(screen.getByTestId("batch-these"));
+
+    const [, body] = utilsMock.postToOpenElisServerJsonResponse.mock.calls[0];
+    expect(JSON.parse(body)).toEqual({
+      analysisIds: ["61", "62"],
+      qcLayoutId: 4,
+    });
+  });
+
+  it("offers no layout while the picks mix tests", () => {
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (_url: string, callback: Callback) => callback([plate]),
+    );
+    renderBar({
+      "61": pick("5", "LAB-1 Amylase"),
+      "62": pick("9", "LAB-2 GPT/ALAT"),
+    });
+    expect(screen.queryByLabelText("QC layout")).not.toBeInTheDocument();
+    expect(utilsMock.getFromOpenElisServer).not.toHaveBeenCalled();
+  });
+
+  it("says where the samples past the layout's places went", async () => {
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (_url: string, callback: Callback) => callback([plate]),
+    );
+    utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
+      (_url: string, _body: string, callback: Callback) =>
+        callback({
+          id: 30,
+          runId: 205,
+          name: "Batch A",
+          continuedIn: [{ name: "Batch A (2)" }, { name: "Batch A (3)" }],
+        }),
+    );
+    const addNotification = vi.fn();
+    const setNotificationVisible = vi.fn();
+    const onOpenRun = vi.fn();
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{ addNotification, setNotificationVisible }}
+        >
+          <BatchTheseBar
+            picks={{
+              "61": pick("5", "LAB-1 Amylase"),
+              "62": pick("5", "LAB-2 Amylase"),
+            }}
+            onRemove={vi.fn()}
+            onClear={vi.fn()}
+            onOpenRun={onOpenRun}
+          />
+        </NotificationContext.Provider>
+      </IntlProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("QC layout")).toHaveValue("4"),
+    );
+
+    fireEvent.click(screen.getByTestId("batch-these"));
+
+    expect(addNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "info",
+        message:
+          "Batch Batch A created. Its QC layout holds fewer samples than you chose, so the rest went to Batch A (2), Batch A (3).",
+      }),
+    );
+    expect(setNotificationVisible).toHaveBeenCalledWith(true);
+    expect(onOpenRun).toHaveBeenCalledWith(205);
   });
 
   it("says why the rows could not be batched and opens nothing", () => {
