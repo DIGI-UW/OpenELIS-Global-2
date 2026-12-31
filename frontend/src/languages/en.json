@@ -15215,6 +15215,7 @@
   "admin.reports.patient.image.logoHelp": "Square works best, at least 300 × 300 px. Other shapes are scaled to fit the square. PNG or JPEG, up to 500 KB.",
   "admin.reports.patient.image.signatureHelp": "At least 800 × 200 px on a white background. PNG or JPEG, up to 500 KB.",
   "admin.reports.patient.image.none": "No image",
+  "admin.reports.patient.image.loadFailed": "The stored image could not be loaded.",
   "admin.reports.patient.image.alt": "{image} as stored",
   "admin.reports.patient.image.upload": "Upload",
   "admin.reports.patient.image.replace": "Replace",
@@ -15249,6 +15250,10 @@
   "admin.reports.patient.history": "History",
   "admin.reports.patient.discard.title": "Discard changes?",
   "admin.reports.patient.discard.body": "The header lines you changed have not been saved.",
+  "admin.reports.patient.stale": "{setting} was changed by someone else since this page loaded, so it was not saved. Your text is kept, with theirs under it: save again to replace theirs.",
+  "admin.reports.patient.stalePartial": "Saved {saved}. {setting} was changed by someone else since this page loaded, so it was not saved. Your text is kept, with theirs under it: save again to replace theirs.",
+  "admin.reports.patient.line.meanwhile": "Someone else saved: {value}",
+  "admin.reports.patient.line.meanwhileEmpty": "Someone else cleared this line.",
   "admin.reports.patient.discard.confirm": "Discard",
   "admin.reports.patient.discard.keep": "Keep editing"
 }

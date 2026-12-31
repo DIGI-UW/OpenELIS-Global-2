@@ -19,7 +19,8 @@ import {
  * One image of the patient report (RM-7): a thumbnail in the shape it prints,
  * a button to replace it and one to remove it. A replacement or removal saves
  * at once (RM-11); a file the page or the server refuses shows the uploader's
- * invalid state and changes nothing.
+ * invalid state and changes nothing. An image that could not be loaded says
+ * so, rather than claiming there is none.
  */
 export default function ImageSlot({ name, shape, helpId }) {
   const intl = useIntl();
@@ -39,7 +40,7 @@ export default function ImageSlot({ name, shape, helpId }) {
     () =>
       loadImage(name).then(
         (value) => shown.current && setImage(value),
-        () => shown.current && setImage(""),
+        () => shown.current && setImage(null),
       ),
     [name],
   );
@@ -133,6 +134,11 @@ export default function ImageSlot({ name, shape, helpId }) {
             <FormattedMessage id="admin.reports.patient.image.none" />
           </span>
         )}
+        {image === null && (
+          <span className="cds--label" role="alert">
+            <FormattedMessage id="admin.reports.patient.image.loadFailed" />
+          </span>
+        )}
         {image && <img src={image} alt={text("alt", { image: label })} />}
       </div>
       <p className="cds--form__helper-text">
@@ -140,7 +146,7 @@ export default function ImageSlot({ name, shape, helpId }) {
       </p>
       <div className="reportManagement__imageActions">
         <FileUploaderButton
-          labelText={text(image ? "replace" : "upload")}
+          labelText={text(image === "" ? "upload" : "replace")}
           buttonKind="tertiary"
           size="sm"
           accept={[".png", ".jpg", ".jpeg"]}

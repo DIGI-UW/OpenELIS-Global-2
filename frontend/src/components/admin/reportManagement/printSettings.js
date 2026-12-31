@@ -37,6 +37,9 @@ export const SIGNATURE = "labDirectorSignature";
 /** The report's images, each kept in its own setting. */
 export const IMAGES = [LEFT_LOGO, RIGHT_LOGO, SIGNATURE];
 
+/** The longest value a setting holds (site_information.value). */
+export const MAX_VALUE_LENGTH = 200;
+
 /** The largest image the server takes (LogoUploadServiceImpl). */
 export const MAX_IMAGE_BYTES = 500 * 1024;
 
@@ -161,12 +164,30 @@ const FAILURE_MESSAGES = {
   failed: ["resultSettings.saveFailed", "resultSettings.savePartial"],
 };
 
-/** Names the refused setting, why, and the ones saved before it. */
-export const failureText = (intl, failure, saved, labelOf) => {
+/**
+ * The stale messages of a form that keeps the value typed and shows the one
+ * saved meanwhile beside it, rather than replacing it.
+ */
+export const KEEPS_YOURS = [
+  "admin.reports.patient.stale",
+  "admin.reports.patient.stalePartial",
+];
+
+/**
+ * Names the refused setting, why, and the ones saved before it. A form that
+ * keeps the typed value on a conflict passes its own stale messages.
+ */
+export const failureText = (
+  intl,
+  failure,
+  saved,
+  labelOf,
+  staleMessages = FAILURE_MESSAGES.stale,
+) => {
   const [alone, partial] =
-    FAILURE_MESSAGES[
-      failure.status === 409 ? "stale" : failure.reason ? "refused" : "failed"
-    ];
+    failure.status === 409
+      ? staleMessages
+      : FAILURE_MESSAGES[failure.reason ? "refused" : "failed"];
   return intl.formatMessage(
     { id: saved.length > 0 ? partial : alone },
     {
@@ -177,10 +198,19 @@ export const failureText = (intl, failure, saved, labelOf) => {
   );
 };
 
-/** The stored image as a data URL, or "" when there is none. */
+/**
+ * The stored image as a data URL, or "" when there is none. Rejects when the
+ * server does not answer, so a stored image that failed to load is not shown
+ * as no image.
+ */
 export const loadImage = (name) =>
   getJson(`/dbImage/siteInformation/${encodeURIComponent(name)}`).then(
-    (answer) => answer?.value || "",
+    (answer) => {
+      if (!answer) {
+        throw new Error(name);
+      }
+      return answer.value || "";
+    },
   );
 
 const postImage = (formData) =>

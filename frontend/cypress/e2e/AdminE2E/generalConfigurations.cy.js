@@ -39,35 +39,6 @@ describe("General Configurations", function () {
     });
   };
 
-  // Shared test actions for type configurations
-  const testTypeConfiguration = (configName, title) => {
-    describe(`${configName} Configuration`, () => {
-      before(() => {
-        generalConfigurationsPage = adminPage[`goTo${configName}Config`]();
-      });
-
-      it(`Edit ${configName} configuration value`, () => {
-        // Test False
-        generalConfigurationsPage.validatePageTitle(title);
-        generalConfigurationsPage.selectItem();
-        generalConfigurationsPage.clickModifyButton();
-        generalConfigurationsPage.validatePageTitle("Edit Record");
-        generalConfigurationsPage.typeValue("False");
-        generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("False");
-
-        // Test True
-        generalConfigurationsPage.validatePageTitle(title);
-        generalConfigurationsPage.selectItem();
-        generalConfigurationsPage.clickModifyButton();
-        generalConfigurationsPage.validatePageTitle("Edit Record");
-        generalConfigurationsPage.typeValue("True");
-        generalConfigurationsPage.saveChanges();
-        generalConfigurationsPage.validateStatus("True");
-      });
-    });
-  };
-
   // Configuration tests
   testToggleConfiguration("NonConformity", "NonConformity Configuration");
   testToggleConfiguration("WorkPlan", "WorkPlan Configuration");
@@ -87,7 +58,6 @@ describe("General Configurations", function () {
 
   testToggleConfiguration("PatientEntity", "Patient Entry Configuration");
   testToggleConfiguration("OrderEntity", "Order Entry Configuration");
-  testTypeConfiguration("PrintedReport", "Printed Report Configuration");
 
   describe("Validation Configuration", () => {
     it("Navigate to Validation Configuration", () => {

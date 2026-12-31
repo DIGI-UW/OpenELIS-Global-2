@@ -10,12 +10,15 @@ import {
   TextInput,
 } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
-import { useHistory } from "react-router-dom";
+import { Prompt, useHistory } from "react-router-dom";
 import { getFromOpenElisServer } from "../../utils/Utils";
+import useUnsavedChangesGuard from "../../caseView/useUnsavedChangesGuard";
 import ImageSlot from "./ImageSlot";
 import {
   HEADER_LINES,
+  KEEPS_YOURS,
   LEFT_LOGO,
+  MAX_VALUE_LENGTH,
   RIGHT_LOGO,
   SIGNATURE,
   SITE_INFO,
@@ -64,8 +67,10 @@ const loadActiveBodies = () =>
  * The open Patient Status Report row of Report Management (RM-7 to RM-11,
  * RM-19): the report's images, which save at once, its header lines, saved
  * together with Save, the accrediting bodies it names, and a link to the
- * history of these settings. Closing the row or following one of its links
- * with unsaved header lines asks first.
+ * history of these settings. Closing the row, following one of its links,
+ * leaving through the menu or reloading with unsaved header lines asks first.
+ * A line someone else saved meanwhile keeps the text typed here and shows
+ * theirs under it, so a second Save is a deliberate choice (AS-26, AS-43).
  */
 export default function PatientReportSettings({ onClose }) {
   const intl = useIntl();
@@ -77,7 +82,9 @@ export default function PatientReportSettings({ onClose }) {
   const [notice, setNotice] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [bodies, setBodies] = useState(undefined);
+  const [meanwhile, setMeanwhile] = useState({});
   const open = useRef(true);
+  const discarded = useRef(false);
 
   const reload = useCallback(
     () =>
@@ -111,6 +118,8 @@ export default function PatientReportSettings({ onClose }) {
 
   const changed = lines.filter((name) => valueOf(name) !== stored[name].value);
 
+  useUnsavedChangesGuard(changed.length > 0);
+
   const labelOf = (name) =>
     intl.formatMessage({ id: `admin.reports.patient.line.${LINE_IDS[name]}` });
 
@@ -136,21 +145,25 @@ export default function PatientReportSettings({ onClose }) {
       );
       return;
     }
-    setDraft((previous) =>
-      withoutSaved(
-        previous,
-        saved,
-        failure.status === 409 ? failure.name : null,
-      ),
-    );
+    setDraft((previous) => withoutSaved(previous, saved, null));
+    if (failure.status === 409) {
+      setMeanwhile((previous) => ({ ...previous, [failure.name]: true }));
+    }
     await reload();
     if (open.current) {
-      setNotice(failureText(intl, failure, saved, labelOf));
+      setNotice(failureText(intl, failure, saved, labelOf, KEEPS_YOURS));
       setSaving(false);
     }
   };
 
-  const go = (to) => (to ? history.push(to) : onClose(null));
+  const go = (to) => {
+    if (!to) {
+      onClose(null);
+      return;
+    }
+    discarded.current = true;
+    history.push(to);
+  };
 
   const leave = (to) => {
     if (changed.length > 0) {
@@ -160,19 +173,36 @@ export default function PatientReportSettings({ onClose }) {
     go(to);
   };
 
-  const linkTo = (to) => (event) => {
+  const followLink = (event) => {
     event.preventDefault();
-    leave(to);
+    leave(event.currentTarget.getAttribute("href"));
   };
 
   const field = (name) => {
+    const theirs =
+      meanwhile[name] && valueOf(name) !== stored[name].value
+        ? stored[name].value
+        : null;
     const props = {
       id: `report-line-${LINE_IDS[name]}`,
       labelText: labelOf(name),
       helperText: intl.formatMessage({
         id: `admin.reports.patient.line.${LINE_IDS[name]}.help`,
       }),
+      warn: theirs !== null,
+      warnText:
+        theirs === null
+          ? undefined
+          : intl.formatMessage(
+              {
+                id: theirs
+                  ? "admin.reports.patient.line.meanwhile"
+                  : "admin.reports.patient.line.meanwhileEmpty",
+              },
+              { value: theirs },
+            ),
       value: valueOf(name) ?? "",
+      maxLength: MAX_VALUE_LENGTH,
       disabled: saving,
       onChange: (event) => edit(name, event.target.value),
     };
@@ -188,6 +218,13 @@ export default function PatientReportSettings({ onClose }) {
       className="reportManagement__patientRow"
       data-testid="patient-report-settings"
     >
+      <Prompt
+        when={changed.length > 0}
+        message={() =>
+          discarded.current ||
+          intl.formatMessage({ id: "admin.reports.patient.discard.body" })
+        }
+      />
       <Stack gap={7}>
         <section aria-labelledby="patient-report-images">
           <h5 id="patient-report-images">
@@ -262,7 +299,7 @@ export default function PatientReportSettings({ onClose }) {
               <FormattedMessage id="admin.reports.patient.accreditation.unknown" />
             )}
           </div>
-          <Link href={ACCREDITATION_PAGE} onClick={linkTo(ACCREDITATION_PAGE)}>
+          <Link href={ACCREDITATION_PAGE} onClick={followLink}>
             <FormattedMessage id="admin.reports.patient.accreditation.manage" />
           </Link>
         </section>
@@ -309,7 +346,7 @@ export default function PatientReportSettings({ onClose }) {
             <FormattedMessage id="label.button.cancel" />
           </Button>
         </div>
-        <Link href={HISTORY_PAGE} onClick={linkTo(HISTORY_PAGE)}>
+        <Link href={HISTORY_PAGE} onClick={followLink}>
           <FormattedMessage id="admin.reports.patient.history" />
         </Link>
       </Stack>

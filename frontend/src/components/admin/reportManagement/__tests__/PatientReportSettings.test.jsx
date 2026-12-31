@@ -7,7 +7,7 @@ import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { MemoryRouter, Route } from "react-router-dom";
+import { Link, MemoryRouter, Route } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import messages from "../../../../languages/en.json";
 import {
@@ -115,10 +115,14 @@ const answer = (status, body = {}) => ({
   json: () => Promise.resolve(body),
 });
 
-const renderAndOpen = async () => {
+const renderAndOpen = async (getUserConfirmation) => {
   render(
     <IntlProvider locale="en" messages={messages}>
-      <MemoryRouter initialEntries={["/MasterListsPage/reportManagement"]}>
+      <MemoryRouter
+        initialEntries={["/MasterListsPage/reportManagement"]}
+        getUserConfirmation={getUserConfirmation}
+      >
+        <Link to="/MasterListsPage/phraseLibrary">Phrase library</Link>
         <ReportManagement />
         <Route
           path="*"
@@ -362,7 +366,7 @@ describe("Report Management: the Patient Status Report row", () => {
     );
   });
 
-  it("shows the latest value of a line someone else changed meanwhile and saves nothing over it", async () => {
+  it("keeps the typed text of a line someone else changed meanwhile, shows theirs under it, and replaces theirs only on a second Save", async () => {
     postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
       callback(answer(409)),
     );
@@ -376,11 +380,126 @@ describe("Report Management: the Patient Status Report row", () => {
 
     expect(
       within(row()).getByText(
-        "Lab name was changed by someone else since this page loaded. The page now shows the latest values: check them and save again.",
+        "Lab name was changed by someone else since this page loaded, so it was not saved. Your text is kept, with theirs under it: save again to replace theirs.",
       ),
     ).toBeInTheDocument();
-    expect(within(row()).getByLabelText("Lab name")).toHaveValue("Their Lab");
-    expect(rowSave()).toBeDisabled();
+    expect(within(row()).getByLabelText("Lab name")).toHaveValue("My Lab");
+    expect(
+      within(row()).getByText("Someone else saved: Their Lab"),
+    ).toBeInTheDocument();
+    expect(rowSave()).toBeEnabled();
+
+    postToOpenElisServerFullResponse.mockClear();
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback(answer(200)),
+    );
+    await act(async () => {
+      fireEvent.click(rowSave());
+    });
+
+    expect(posted()).toEqual([
+      ["/rest/PrintedReportsConfiguration?ID=33", "My Lab", 11],
+    ]);
+    expect(screen.queryByTestId("patient-report-settings")).toBeNull();
+  });
+
+  it("says when someone else cleared a line meanwhile", async () => {
+    postToOpenElisServerFullResponse.mockImplementation((url, body, callback) =>
+      callback(answer(409)),
+    );
+    await renderAndOpen();
+    typeInto("Lab director title", "MD, PhD");
+    served = settingsList({ labDirectorTitle: "", "labDirectorTitle@": 31 });
+
+    await act(async () => {
+      fireEvent.click(rowSave());
+    });
+
+    expect(within(row()).getByLabelText("Lab director title")).toHaveValue(
+      "MD, PhD",
+    );
+    expect(
+      within(row()).getByText("Someone else cleared this line."),
+    ).toBeInTheDocument();
+  });
+
+  it("lets the side menu take a clean row away without asking or guarding a reload", async () => {
+    const confirm = vi.fn((message, callback) => callback(false));
+    const added = vi.spyOn(window, "addEventListener");
+    await renderAndOpen(confirm);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Phrase library" }));
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/MasterListsPage/phraseLibrary",
+    );
+    expect(
+      added.mock.calls.filter(([type]) => type === "beforeunload"),
+    ).toEqual([]);
+    added.mockRestore();
+  });
+
+  it("keeps the row and its changed lines when the user stays after the side-menu question", async () => {
+    const confirm = vi.fn((message, callback) => callback(false));
+    const added = vi.spyOn(window, "addEventListener");
+    await renderAndOpen(confirm);
+    typeInto("Lab name", "My Lab");
+
+    expect(
+      added.mock.calls.filter(([type]) => type === "beforeunload"),
+    ).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("link", { name: "Phrase library" }));
+    });
+
+    expect(confirm).toHaveBeenCalledWith(
+      "The header lines you changed have not been saved.",
+      expect.any(Function),
+    );
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/MasterListsPage/reportManagement",
+    );
+    expect(within(row()).getByLabelText("Lab name")).toHaveValue("My Lab");
+    added.mockRestore();
+  });
+
+  it("does not ask twice when the row's own Discard dialog already agreed to leave", async () => {
+    const confirm = vi.fn((message, callback) => callback(false));
+    await renderAndOpen(confirm);
+    typeInto("Lab director title", "MD, PhD");
+
+    fireEvent.click(within(row()).getByRole("link", { name: "History" }));
+    await act(async () => {
+      fireEvent.click(
+        within(
+          screen.getByRole("dialog", { name: "Discard changes?" }),
+        ).getByRole("button", { name: /Discard$/ }),
+      );
+    });
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent(
+      "/qa/qms/audit-trail?type=system&entityType=site_information",
+    );
+  });
+
+  it("takes at most the 200 characters a setting holds in each header line", async () => {
+    await renderAndOpen();
+
+    for (const label of [
+      "Lab name",
+      "Lab director name",
+      "Lab director title",
+      "Lab director on other reports",
+      "Additional site information",
+    ]) {
+      expect(within(row()).getByLabelText(label)).toHaveAttribute(
+        "maxlength",
+        "200",
+      );
+    }
   });
 
   it("closes at once on Cancel without changes, and asks before dropping changed lines", async () => {
@@ -533,6 +652,24 @@ describe("Report Management: the Patient Status Report row", () => {
     expect(
       within(signature).queryByRole("button", { name: "Remove" }),
     ).toBeNull();
+  });
+
+  it("says a stored image could not be loaded, rather than that there is none", async () => {
+    const served = getFromOpenElisServer.getMockImplementation();
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      url === "/dbImage/siteInformation/headerLeftImage"
+        ? callback(undefined)
+        : served(url, callback),
+    );
+    await renderAndOpen();
+
+    const left = screen.getByTestId("image-headerLeftImage");
+    expect(
+      await within(left).findByText("The stored image could not be loaded."),
+    ).toBeInTheDocument();
+    expect(within(left).queryByText("No image")).toBeNull();
+    expect(within(left).queryByRole("img")).toBeNull();
+    expect(within(left).getByRole("button", { name: "Replace" })).toBeEnabled();
   });
 
   it("replaces an image at once and shows the stored one", async () => {
