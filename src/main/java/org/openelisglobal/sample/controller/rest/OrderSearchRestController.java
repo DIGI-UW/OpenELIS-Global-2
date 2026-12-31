@@ -34,6 +34,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
@@ -796,6 +797,7 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleItemData.put("id", sampleItem.getId());
                 sampleItemData.put("sampleItemId", sampleItem.getId()); // For frontend to use in updates
                 sampleItemData.put("sortOrder", sampleItem.getSortOrder());
+                sampleItemData.put("labelCode", SpecimenAddress.codeOf(sampleItem, sample.getAccessionNumber()));
                 sampleItemData.put("sampleTypeId", sampleItem.getTypeOfSampleId());
                 // Vector pool fan-out parents (sample_item rows with quantity=N) are
                 // hard-deleted by VectorPoolFanOutServiceImpl and never reach this

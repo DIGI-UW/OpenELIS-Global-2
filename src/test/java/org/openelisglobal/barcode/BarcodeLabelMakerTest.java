@@ -553,6 +553,29 @@ public class BarcodeLabelMakerTest {
     }
 
     /**
+     * OGC-1200 FR-I3: an aliquot's freezer label carries the aliquot's own code,
+     * not its tube's.
+     */
+    @Test
+    public void freezerOrder_anAliquotCarriesItsOwnCode() {
+        SampleItem tube = new SampleItem();
+        tube.setSortOrder("1");
+        tube.setExternalId("ACC-1-1");
+        SampleItem aliquot = new SampleItem();
+        aliquot.setSortOrder("1");
+        aliquot.setExternalId("ACC-1-1.1");
+        aliquot.setParentSampleItem(tube);
+        when(sampleItemService.getSampleItemsBySampleIdAndStatus(anyString(), any()))
+                .thenReturn(List.of(tube, aliquot));
+
+        BarcodeLabelMaker labelMaker = new BarcodeLabelMaker();
+        labelMaker.generateLabels("ACC-1", "freezerOrder", "1", "false");
+
+        assertEquals(List.of("ACC-1.1", "ACC-1.1.1"),
+                getQueuedLabels(labelMaker).stream().map(Label::getCode).toList());
+    }
+
+    /**
      * OGC-1200 FR-I3: an address of no item or aliquot is told apart from an item
      * whose label is at its print limit, which still gets the override.
      */

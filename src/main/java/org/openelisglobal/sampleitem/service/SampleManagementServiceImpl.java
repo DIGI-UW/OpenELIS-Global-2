@@ -224,16 +224,32 @@ public class SampleManagementServiceImpl implements SampleManagementService {
     }
 
     /**
-     * An aliquot of the item numbered {@code {externalId}.{sequence}}, of the
+     * An aliquot of the item numbered {@code {item number}.{sequence}}, of the
      * item's sample, type, unit, collection date, status and sort order, holding
      * the volume given (none when null).
      */
+    /**
+     * The number an item's aliquots are numbered from: its external ID when that is
+     * {@code {accession}-{n}}, as order entry numbers a tube, and otherwise
+     * {@code {accession}-{sortOrder}}, so an item saved without one (a resample, a
+     * vector pool member, a TB or project entry) still gives its aliquots a number
+     * of their own that the label can address.
+     */
+    static String itemNumber(SampleItem item) {
+        String accession = item.getSample() == null ? null : item.getSample().getAccessionNumber();
+        String externalId = item.getExternalId();
+        if (accession == null || (externalId != null && externalId.startsWith(accession + "-"))) {
+            return externalId;
+        }
+        return accession + "-" + item.getSortOrder();
+    }
+
     private static SampleItem aliquotOf(SampleItem parent, int sequence, BigDecimal quantity, String sysUserId) {
         SampleItem aliquot = new SampleItem();
         aliquot.setSample(parent.getSample());
         aliquot.setTypeOfSample(parent.getTypeOfSample());
         aliquot.setUnitOfMeasure(parent.getUnitOfMeasure());
-        aliquot.setExternalId(parent.getExternalId() + "." + sequence);
+        aliquot.setExternalId(itemNumber(parent) + "." + sequence);
         aliquot.setQuantity(quantity == null ? null : quantity.doubleValue());
         aliquot.setRemainingQuantity(quantity);
         aliquot.setParentSampleItem(parent);

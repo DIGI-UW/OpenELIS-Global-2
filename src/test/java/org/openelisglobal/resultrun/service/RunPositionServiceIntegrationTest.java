@@ -412,6 +412,32 @@ public class RunPositionServiceIntegrationTest extends BaseWebContextSensitiveTe
                 line(runId, "DUPLICATE", 0).aliquotNumber());
     }
 
+    /**
+     * Resamples, vector pool members, TB and project entry save their items with no
+     * external ID: the aliquot is then numbered from the order and the tube's sort
+     * order, so it never reads "null.1" or prints the tube's own label.
+     */
+    @Test
+    public void aDuplicateOfATubeWithNoExternalIdIsNumberedFromItsOrderAndSortOrder() {
+        Long runId = open().getId();
+        String accession = tube(ruled2, null);
+        jdbc.update("UPDATE clinlims.sample_item SET external_id = NULL WHERE id = (SELECT sampitem_id FROM"
+                + " clinlims.analysis WHERE id = CAST(? AS numeric))", ruled2);
+        Integer sortOrder = jdbc.queryForObject(
+                "SELECT CAST(si.sort_order AS integer) FROM clinlims.sample_item si"
+                        + " JOIN clinlims.analysis a ON a.sampitem_id = si.id WHERE a.id = CAST(? AS numeric)",
+                Integer.class, ruled2);
+        entityManager.flush();
+        entityManager.clear();
+
+        runPositionService.makeAliquot(runId, line(runId, "DUPLICATE", 0).id(), new RunAliquotForm(null, null), "1");
+        entityManager.flush();
+
+        RunPositionLine made = line(runId, "DUPLICATE", 0);
+        assertEquals(accession + "-" + sortOrder + ".1", made.aliquotNumber());
+        assertEquals(accession + "." + sortOrder + ".1", made.aliquotLabel());
+    }
+
     @Test
     public void aDuplicateLeftForTheTechnicianTakesTheChosenSampleAndAVolumeOnlyWhenGiven() {
         jdbc.update("UPDATE clinlims.test_qc_policy SET place_duplicate_pick = 'TECHNICIAN' WHERE test_id ="

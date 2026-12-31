@@ -321,9 +321,10 @@ const OrderLabel = () => {
   // expanded-pool panel under vector.
   const buildSpecimenRow = (sample, index, displayIndex) => {
     const specimenBarcode =
-      labNumber && sample.sortOrder
+      sample.labelCode ||
+      (labNumber && sample.sortOrder
         ? `${labNumber}.${sample.sortOrder}`
-        : `${labNumber || "---"}-${index + 1}`;
+        : `${labNumber || "---"}-${index + 1}`);
     const typeName =
       sample.sampleTypeName || sample.name || labelFallbackSampleName;
     const contentParts = [typeName];
@@ -435,12 +436,12 @@ const OrderLabel = () => {
       // filter is added on the backend.
       url = `/LabelMakerServlet?labNo=${encodeURIComponent(labNumber)}&type=specimenOrder&quantity=${quantity}`;
     } else if (labelType.startsWith("sample-")) {
-      // Specimen URL uses labNo.<sortOrder> (1-based) so the servlet targets
-      // a single sample item rather than every item on the order.
+      // Specimen URL uses the item's label code (labNo.<sortOrder>, or
+      // labNo.<n>.<m> for an aliquot) so the servlet targets that one item.
       const sampleIndex = parseInt(labelType.replace("sample-", ""), 10);
       const sample = samples[sampleIndex];
       const sortOrder = sample?.sortOrder || sampleIndex + 1;
-      const specimenLabNo = `${labNumber}.${sortOrder}`;
+      const specimenLabNo = sample?.labelCode || `${labNumber}.${sortOrder}`;
 
       url = `/LabelMakerServlet?labNo=${encodeURIComponent(specimenLabNo)}&type=specimen&quantity=${quantity}`;
     } else {

@@ -26,6 +26,9 @@ import org.openelisglobal.sample.form.SamplePatientEntryForm;
 import org.openelisglobal.sample.service.PatientManagementUpdate;
 import org.openelisglobal.sample.service.SamplePatientEntryService;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.sampleitem.service.SampleItemService;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
+import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.dto.TestSelectionDTO;
 import org.openelisglobal.test.service.TestService;
@@ -63,6 +66,12 @@ public class OrderSearchPanelReadbackIntegrationTest extends BaseWebContextSensi
 
     @Autowired
     private OrderSearchRestController orderSearchRestController;
+
+    @Autowired
+    private SampleItemService sampleItemService;
+
+    @Autowired
+    private SampleManagementService sampleManagementService;
 
     private String userId;
     private Patient patient;
@@ -109,6 +118,27 @@ public class OrderSearchPanelReadbackIntegrationTest extends BaseWebContextSensi
         assertEquals(panel.getId(), panels.get(0).get("id"));
         assertEquals(panel.getPanelName(), panels.get(0).get("name"));
         assertEquals(test.getId(), panels.get(0).get("testIds"));
+    }
+
+    /**
+     * OGC-1200 FR-I3: each item reads back with the code its own label prints, so
+     * an aliquot's row on the order's Label step prints the aliquot, not its tube.
+     */
+    @Test
+    public void eachItemReadsBackWithTheCodeItsOwnLabelPrints() {
+        org.openelisglobal.test.valueholder.Test test = catalogTest();
+        Sample sample = newSample();
+        persist(sample, samplesXml(sampleXml(test, "")));
+        SampleItem tube = sampleItemService.getSampleItemsBySampleId(sample.getId()).get(0);
+        sampleManagementService.createQcAliquot(tube.getId(), null, userId);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> samples = (List<Map<String, Object>>) search(sample.getAccessionNumber())
+                .get("samples");
+
+        String tubeCode = sample.getAccessionNumber() + "." + tube.getSortOrder();
+        assertEquals(List.of(tubeCode, tubeCode + ".1"),
+                samples.stream().map(item -> (String) item.get("labelCode")).sorted().toList());
     }
 
     private Map<String, Object> search(String labNumber) {

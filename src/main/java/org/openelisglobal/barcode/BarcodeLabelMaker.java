@@ -429,13 +429,13 @@ public class BarcodeLabelMaker {
                 }
             }
             // all freezer for an order case (one label per sample item, barcode =
-            // labNo.sortOrder)
+            // the item's specimen code)
         } else if ("freezerOrder".equals(type)) {
             Sample sample = sampleService.getSampleByAccessionNumber(labNo);
             List<SampleItem> sampleItemList = sampleItemService.getSampleItemsBySampleIdAndStatus(sample.getId(),
                     getEnteredStatusSampleList());
             for (SampleItem sampleItem : sampleItemList) {
-                String itemCode = labNo + "." + sampleItem.getSortOrder();
+                String itemCode = SpecimenAddress.codeOf(sampleItem, labNo);
                 FreezerLabel label = new FreezerLabel(itemCode,
                         resolvePatientIdentifier(sampleService.getPatient(sample)), "",
                         resolveSpecimenTypeForItem(sampleItem), "", "");
