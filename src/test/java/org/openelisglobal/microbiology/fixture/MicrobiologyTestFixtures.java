@@ -253,7 +253,7 @@ public class MicrobiologyTestFixtures {
     @Transactional
     public TypeOfSample createTypeOfSample() {
         String suffix = uniqueSuffix();
-        String description = "Micro specimen " + suffix.substring(0, 5);
+        String description = "Micro specimen " + suffix;
         String userId = defaultUserId();
 
         Localization localization = new Localization();

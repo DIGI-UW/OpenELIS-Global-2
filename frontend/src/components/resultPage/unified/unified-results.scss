@@ -862,6 +862,14 @@
   gap: 1rem;
 }
 
+.runPositionAdd {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 1rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+
 .runBatchBar,
 .runLotActions {
   display: flex;
