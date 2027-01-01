@@ -367,6 +367,16 @@ const AnalyzersList = () => {
     history.push({ pathname: "/analyzers", search: params.toString() });
   };
 
+  const openMaintenance = (analyzer: Analyzer) => {
+    if (!analyzer.id) {
+      return;
+    }
+    history.push({
+      pathname: "/analyzers/maintenance",
+      search: `?${new URLSearchParams({ analyzerId: analyzer.id }).toString()}`,
+    });
+  };
+
   const openQualityControl = (analyzer: Analyzer) => {
     if (!analyzer.id) {
       return;
@@ -1446,6 +1456,13 @@ const AnalyzersList = () => {
                                         openQualityControl(analyzer)
                                       }
                                       data-testid={`analyzer-action-quality-control-${row.id}`}
+                                    />
+                                    <OverflowMenuItem
+                                      itemText={intl.formatMessage({
+                                        id: "analyzer.action.maintenance",
+                                      })}
+                                      onClick={() => openMaintenance(analyzer)}
+                                      data-testid={`analyzer-action-maintenance-${row.id}`}
                                     />
                                     {(unifiedStatus === "ACTIVE" &&
                                     ["stopped", "attention"].includes(

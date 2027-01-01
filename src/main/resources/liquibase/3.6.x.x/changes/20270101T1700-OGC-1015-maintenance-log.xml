@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270101T1700-OGC-1015-maintenance-log"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-event-table" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="analyzer_maintenance_event"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-B1 to FR-B8: one row per maintenance event of an instrument (service, calibration, repair, a certificate from a vendor). Events are archived, never deleted; a verified event is locked and a correction is a new event that names the one it corrects. The certificate file itself sits in analyzer_maintenance_certificate so listing events never reads file bytes.</comment>
+  <createSequence schemaName="clinlims" sequenceName="analyzer_maintenance_event_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="analyzer_maintenance_event">
+   <column name="id" type="numeric(10)">
+    <constraints primaryKey="true" primaryKeyName="pk_analyzer_maintenance_event" nullable="false"/>
+   </column>
+   <column name="analyzer_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_maintenance_event_analyzer" referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
+   </column>
+   <column name="event_type_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_maintenance_event_type" referencedTableSchemaName="clinlims" referencedTableName="dictionary" referencedColumnNames="id"/>
+   </column>
+   <column name="performed_date" type="date">
+    <constraints nullable="false"/>
+   </column>
+   <column name="performed_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_maintenance_event_performer" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="vendor" type="varchar(255)"/>
+   <column name="outcome" type="varchar(20)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="downtime_hours" type="numeric(8,2)"/>
+   <column name="cost" type="numeric(12,2)"/>
+   <column name="parts_replaced" type="varchar(500)"/>
+   <column name="notes" type="varchar(2000)"/>
+   <column name="next_due_date" type="date"/>
+   <column name="certificate_number" type="varchar(100)"/>
+   <column name="certificate_issuer" type="varchar(255)"/>
+   <column name="certificate_file_name" type="varchar(255)"/>
+   <column name="corrects_event_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_maintenance_event_corrects" referencedTableSchemaName="clinlims" referencedTableName="analyzer_maintenance_event" referencedColumnNames="id"/>
+   </column>
+   <column name="logged_by_user_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_maintenance_event_logger" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="logged_at" type="timestamp with time zone">
+    <constraints nullable="false"/>
+   </column>
+   <column name="verified_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_maintenance_event_verifier" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="verified_at" type="timestamp with time zone"/>
+   <column name="archived" type="boolean" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="archived_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_maintenance_event_archiver" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="archived_at" type="timestamp with time zone"/>
+   <column name="last_updated" type="timestamp" defaultValueComputed="CURRENT_TIMESTAMP"/>
+  </createTable>
+  <sql>
+   ALTER TABLE clinlims.analyzer_maintenance_event ADD CONSTRAINT chk_maintenance_event_outcome
+   CHECK (outcome IN ('COMPLETED', 'IN_PROGRESS', 'FAILED', 'NEEDS_FOLLOW_UP'));
+   ALTER TABLE clinlims.analyzer_maintenance_event ADD CONSTRAINT chk_maintenance_event_amounts
+   CHECK ((downtime_hours IS NULL OR downtime_hours &gt;= 0) AND (cost IS NULL OR cost &gt;= 0));
+  </sql>
+  <createIndex schemaName="clinlims" tableName="analyzer_maintenance_event" indexName="idx_maintenance_event_analyzer">
+   <column name="analyzer_id"/>
+   <column name="event_type_id"/>
+   <column name="performed_date"/>
+  </createIndex>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="analyzer_maintenance_event"/>
+   <dropSequence schemaName="clinlims" sequenceName="analyzer_maintenance_event_seq"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-certificate-table" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="analyzer_maintenance_certificate"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-B4: the certificate PDF of an event, at most one per event. The event row carries the file name, so replacing the file is an audited change of the event.</comment>
+  <createTable schemaName="clinlims" tableName="analyzer_maintenance_certificate">
+   <column name="event_id" type="numeric(10)">
+    <constraints primaryKey="true" primaryKeyName="pk_analyzer_maintenance_certificate" nullable="false" foreignKeyName="fk_maintenance_certificate_event" referencedTableSchemaName="clinlims" referencedTableName="analyzer_maintenance_event" referencedColumnNames="id"/>
+   </column>
+   <column name="content_type" type="varchar(100)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="file_size_bytes" type="bigint">
+    <constraints nullable="false"/>
+   </column>
+   <column name="file_content" type="bytea">
+    <constraints nullable="false"/>
+   </column>
+   <column name="uploaded_by_user_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_maintenance_certificate_uploader" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="uploaded_at" type="timestamp with time zone">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="timestamp" defaultValueComputed="CURRENT_TIMESTAMP"/>
+  </createTable>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="analyzer_maintenance_certificate"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-event-audit" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.reference_tables WHERE lower(name) = 'analyzer_maintenance_event'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015: every change to a maintenance event (logged, edited, certificate attached, verified, archived, unarchived) is kept in the audit trail.</comment>
+  <insert schemaName="clinlims" tableName="reference_tables">
+   <column name="id" valueSequenceNext="reference_tables_seq"/>
+   <column name="name" value="analyzer_maintenance_event"/>
+   <column name="keep_history" value="Y"/>
+   <column name="lastupdated" valueComputed="now()"/>
+  </insert>
+  <rollback>
+   <delete schemaName="clinlims" tableName="reference_tables">
+    <where>lower(name) = 'analyzer_maintenance_event'</where>
+   </delete>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-type-category" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary_category WHERE name = 'EQUIPMENT_MAINTENANCE_TYPE'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015 FR-B3: the kinds of maintenance event, a Dictionary category a lab extends through the Dictionary admin.</comment>
+  <insert schemaName="clinlims" tableName="dictionary_category">
+   <column name="id" valueComputed="nextval('clinlims.dictionary_category_seq')"/>
+   <column name="name" value="EQUIPMENT_MAINTENANCE_TYPE"/>
+   <column name="description" value="Kinds of instrument maintenance event"/>
+   <column name="local_abbrev" value="EQMAINT"/>
+   <column name="lastupdated" valueComputed="now()"/>
+  </insert>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-type-entries" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary d JOIN clinlims.dictionary_category c ON c.id = d.dictionary_category_id WHERE c.name = 'EQUIPMENT_MAINTENANCE_TYPE'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015 FR-B3: the seeded event types. local_abbrev is the stable code and display_key (analyzer.maintenance.type.*) the interface catalogue key Transifex translates.</comment>
+  <sql>
+   INSERT INTO clinlims.dictionary (id, dictionary_category_id, dict_entry, local_abbrev, display_key, is_active, sort_order, lastupdated)
+   SELECT nextval('clinlims.dictionary_seq'), c.id, k.entry, k.code, 'analyzer.maintenance.type.' || lower(k.code), 'Y', k.sort_order, now()
+   FROM clinlims.dictionary_category c
+   CROSS JOIN (VALUES
+    ('Service', 'SERVICE', 10),
+    ('Calibration', 'CALIBRATION', 20),
+    ('Verification', 'VERIFICATION', 30),
+    ('Performance check', 'PERFORMANCE_CHECK', 40),
+    ('Repair', 'REPAIR', 50),
+    ('Inspection', 'INSPECTION', 60),
+    ('Cleaning', 'CLEANING', 70)
+   ) AS k(entry, code, sort_order)
+   WHERE c.name = 'EQUIPMENT_MAINTENANCE_TYPE'
+  </sql>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-menu" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="1">SELECT count(*) FROM clinlims.menu WHERE element_id = 'menu_analyzers'</sqlCheck>
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.menu WHERE element_id = 'menu_analyzers_maintenance'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015 navigation: Instruments, then Maintenance, below the Instruments list.</comment>
+  <insert schemaName="clinlims" tableName="menu">
+   <column name="id" valueSequenceNext="menu_seq"/>
+   <column name="parent_id" valueComputed="(SELECT id FROM clinlims.menu WHERE element_id = 'menu_analyzers')"/>
+   <column name="presentation_order" value="2"/>
+   <column name="element_id" value="menu_analyzers_maintenance"/>
+   <column name="action_url" value="/analyzers/maintenance"/>
+   <column name="display_key" value="analyzer.navigation.maintenance"/>
+   <column name="tool_tip_key" value="analyzer.navigation.maintenance"/>
+   <column name="new_window" valueBoolean="false"/>
+   <column name="is_active" valueBoolean="true"/>
+   <column name="hide_in_old_ui" valueBoolean="true"/>
+  </insert>
+  <rollback>
+   <delete schemaName="clinlims" tableName="menu">
+    <where>element_id = 'menu_analyzers_maintenance'</where>
+   </delete>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>
