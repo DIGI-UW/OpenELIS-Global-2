@@ -49,6 +49,18 @@ function shownText(fp, index) {
   return date ? fp.formatDate(date, fp.config.dateFormat) : "";
 }
 
+/**
+ * Clears the date behind text the picker refuses. Carbon's close handler, when
+ * it finds the field emptied by that clear, writes back the last text typed and
+ * parses it again: after Tab had moved focus into the calendar, 2027-13-04 came
+ * back as 2028-01-04 and reached onChange while the field showed the refused
+ * text. A date selected again during the clear is cleared as well.
+ */
+function clearRefused(fp, emitted) {
+  if (emitted || fp.selectedDates.length > 0) fp.clear();
+  if (fp.selectedDates.length > 0) fp.clear();
+}
+
 function selectedText(fp) {
   return fp.selectedDates
     .map((date) => fp.formatDate(date, fp.config.dateFormat))
@@ -112,7 +124,7 @@ export default function useTypedDateCommit() {
           return false;
         }
         const refuse = (reason) => {
-          if (emitted || fp.selectedDates.length > 0) fp.clear();
+          clearRefused(fp, emitted);
           inputs.forEach((input, index) => {
             input.value = texts[index];
             pending.set(input, texts[index]);

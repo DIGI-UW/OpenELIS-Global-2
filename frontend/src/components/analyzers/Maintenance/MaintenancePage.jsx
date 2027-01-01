@@ -613,6 +613,7 @@ const MaintenancePage = () => {
                               initial={form.initial}
                               mode={form.mode}
                               onCancel={() => setForm(null)}
+                              onStale={refresh}
                               onSaved={(saved, options) => {
                                 if (!options?.keepOpen) {
                                   setForm(null);

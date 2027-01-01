@@ -577,7 +577,11 @@ describe("MaintenancePage", () => {
     expect(createMaintenanceEvent).toHaveBeenCalledTimes(1);
     expect(updateMaintenanceEvent).toHaveBeenCalledWith(
       "9003",
-      expect.objectContaining({ analyzerId: "21", eventTypeId: "702" }),
+      expect.objectContaining({
+        analyzerId: "21",
+        eventTypeId: "702",
+        version: "1767000000000",
+      }),
       expect.any(Function),
     );
     expect(attachMaintenanceCertificate).toHaveBeenCalledTimes(2);
@@ -654,6 +658,83 @@ describe("MaintenancePage", () => {
 
     await waitFor(() =>
       expect(screen.getAllByTestId(/^maintenance-row-edit-80/).length).toBe(20),
+    );
+  });
+
+  test("an edit sends the version it was opened at, and a save refused because the event changed since says so and reloads the log", async () => {
+    const user = userEvent.setup();
+    updateMaintenanceEvent.mockImplementation((_id, _payload, callback) =>
+      callback({
+        status: 400,
+        messageKey: "analyzer.maintenance.error.changedBeforeSave",
+      }),
+    );
+    renderPage({ roles: ["Results"], userId: "7" });
+    await user.click(await screen.findByTestId("maintenance-row-edit-9001"));
+    await user.click(screen.getByTestId("maintenance-edit-fields"));
+    const loads = getMaintenanceLog.mock.calls.length;
+
+    await user.type(screen.getByLabelText("Notes"), "Fan filter replaced");
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(updateMaintenanceEvent).toHaveBeenCalledWith(
+      "9001",
+      expect.objectContaining({
+        notes: "Fan filter replaced",
+        version: "1767000000000",
+      }),
+      expect.any(Function),
+    );
+    expect(
+      await screen.findByTestId("maintenance-form-refusal"),
+    ).toHaveTextContent(
+      "The event changed after you opened it, so your changes were not saved.",
+    );
+    await waitFor(() =>
+      expect(getMaintenanceLog.mock.calls.length).toBeGreaterThan(loads),
+    );
+  });
+
+  test("a due date that is not a day keeps Save blocked instead of saving the event without its due date", async () => {
+    const user = userEvent.setup();
+    renderPage({ roles: ["Results"], userId: "7" });
+    await user.click(await screen.findByTestId("maintenance-row-edit-9001"));
+    await user.click(screen.getByTestId("maintenance-edit-fields"));
+    const due = screen.getByLabelText("Valid until / Next due");
+    expect(due).toHaveValue("2026-12-31");
+
+    await user.clear(due);
+    await user.type(due, "2027-13-04");
+    await user.tab();
+    expect(due).toHaveValue("2027-13-04");
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(updateMaintenanceEvent).not.toHaveBeenCalled();
+    expect(due).toHaveValue("2027-13-04");
+  });
+
+  test("a due date typed over the one shown is kept as typed and saved", async () => {
+    const user = userEvent.setup();
+    updateMaintenanceEvent.mockImplementation((_id, payload, callback) =>
+      callback({ ...calibration, ...payload }),
+    );
+    renderPage({ roles: ["Results"], userId: "7" });
+    await user.click(await screen.findByTestId("maintenance-row-edit-9001"));
+    await user.click(screen.getByTestId("maintenance-edit-fields"));
+    const due = screen.getByLabelText("Valid until / Next due");
+
+    await user.type(due, "2027-05-01", {
+      initialSelectionStart: 0,
+      initialSelectionEnd: "2026-12-31".length,
+    });
+    expect(due).toHaveValue("2027-05-01");
+    await user.tab();
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(updateMaintenanceEvent).toHaveBeenCalledWith(
+      "9001",
+      expect.objectContaining({ nextDueDate: "2027-05-01" }),
+      expect.any(Function),
     );
   });
 });

@@ -82,6 +82,14 @@ public class AnalyzerMaintenanceEvent extends BaseObject<String> {
     @Column(name = "certificate_file_name", length = 255)
     private String certificateFileName;
 
+    /**
+     * When the certificate was last attached. Each upload changes it, so a
+     * certificate replaced by a file of the same name still changes the event's
+     * version and is kept in its audit trail.
+     */
+    @Column(name = "certificate_uploaded_at")
+    private OffsetDateTime certificateUploadedAt;
+
     @Column(name = "corrects_event_id", precision = 10, scale = 0)
     @Type(type = NUMBER_TYPE)
     private String correctsEventId;
@@ -230,6 +238,14 @@ public class AnalyzerMaintenanceEvent extends BaseObject<String> {
 
     public void setCertificateFileName(String certificateFileName) {
         this.certificateFileName = certificateFileName;
+    }
+
+    public OffsetDateTime getCertificateUploadedAt() {
+        return certificateUploadedAt;
+    }
+
+    public void setCertificateUploadedAt(OffsetDateTime certificateUploadedAt) {
+        this.certificateUploadedAt = certificateUploadedAt;
     }
 
     public String getCorrectsEventId() {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -22,7 +22,7 @@ import {
   updateMaintenanceEvent,
 } from "../../../services/analyzerMaintenanceService";
 import {
-  ISO_DATE,
+  isIsoDay,
   MAINTENANCE_OUTCOMES,
   refusalText,
   toIsoDate,
@@ -66,7 +66,10 @@ const amountOrNull = (value) => {
  *
  * Props: instruments, types, initial (event or prefill), mode ("new", "edit"
  * or "correction"), onSaved(event, { keepOpen, updated }) where updated says
- * the save changed an event that already existed, onCancel().
+ * the save changed an event that already existed, onCancel(), and onStale()
+ * when the server refuses a save because someone changed the event after it
+ * was opened. A save sends the version it started from, so it never silently
+ * overwrites another person's change.
  */
 const MaintenanceEventForm = ({
   instruments = [],
@@ -75,6 +78,7 @@ const MaintenanceEventForm = ({
   mode = "new",
   onSaved,
   onCancel,
+  onStale,
 }) => {
   const intl = useIntl();
   const t = (id, values) => intl.formatMessage({ id }, values);
@@ -96,6 +100,11 @@ const MaintenanceEventForm = ({
     certificateNumber: copied ? initial?.certificateNumber || "" : "",
     certificateIssuer: copied ? initial?.certificateIssuer || "" : "",
   }));
+  const [pickedDates, setPickedDates] = useState(() => ({
+    performedDate: copied ? initial?.performedDate || "" : "",
+    nextDueDate: copied ? initial?.nextDueDate || "" : "",
+  }));
+  const typedDates = useRef({});
   const [issuerTouched, setIssuerTouched] = useState(
     copied && !!initial?.certificateIssuer,
   );
@@ -105,6 +114,9 @@ const MaintenanceEventForm = ({
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState(null);
   const [savedId, setSavedId] = useState(null);
+  const [version, setVersion] = useState(
+    editing ? initial?.version || null : null,
+  );
   const [userSearch, setUserSearch] = useState("");
   const [users, setUsers] = useState([]);
 
@@ -174,7 +186,7 @@ const MaintenanceEventForm = ({
     outcome: !values.outcome,
   };
   const today = toIsoDate(labNow());
-  const malformed = (field) => !!values[field] && !ISO_DATE.test(values[field]);
+  const malformed = (field) => !!values[field] && !isIsoDay(values[field]);
   const futureDate =
     !malformed("performedDate") &&
     !!values.performedDate &&
@@ -239,9 +251,11 @@ const MaintenanceEventForm = ({
     certificateNumber: blankToNull(values.certificateNumber),
     certificateIssuer: blankToNull(values.certificateIssuer),
     correctsEventId: initial?.correctsEventId || null,
+    version,
   });
 
   const finish = (event, updated) => {
+    setVersion(event.version || null);
     if (!file || fileError) {
       setSaving(false);
       onSaved?.(event, { updated });
@@ -277,6 +291,12 @@ const MaintenanceEventForm = ({
           title: t("analyzer.maintenance.error.notSaved"),
           text: refusalText(intl, response),
         });
+        if (
+          response?.messageKey ===
+          "analyzer.maintenance.error.changedBeforeSave"
+        ) {
+          onStale?.();
+        }
         return;
       }
       finish(response, Boolean(targetId));
@@ -288,17 +308,37 @@ const MaintenanceEventForm = ({
     }
   };
 
+  /**
+   * A date field. The field's text is the value saved and checked, so text the
+   * picker refuses (2027-13-04) stays and keeps Save blocked. When the picker
+   * holds no date the value is the text last typed: the picker clears its date
+   * for refused text, and a date it parsed from that text on the way (2028-01-04)
+   * is not kept. The picker is given the last date it picked, not the text
+   * being typed: an unfinished date passed to it cleared the field under the
+   * user's typing.
+   */
+  const pick = (field, dates) => {
+    const picked = dates && dates[0] ? toIsoDate(dates[0]) : "";
+    setPickedDates((current) =>
+      current[field] === picked ? current : { ...current, [field]: picked },
+    );
+    set(field, picked || typedDates.current[field] || "");
+  };
+
+  const type = (field, text) => {
+    typedDates.current[field] = text;
+    set(field, text);
+  };
+
   const dateInput = (field, labelId, extra = {}) => (
     <DatePicker
       datePickerType="single"
       dateFormat="Y-m-d"
-      value={ISO_DATE.test(values[field] || "") ? values[field] : undefined}
+      value={pickedDates[field]}
       maxDate={extra.maxDate}
       invalid={extra.invalid}
       warn={extra.warn}
-      onChange={(dates) =>
-        set(field, dates && dates[0] ? toIsoDate(dates[0]) : "")
-      }
+      onChange={(dates) => pick(field, dates)}
     >
       <DatePickerInput
         id={`maintenance-${field}`}
@@ -308,7 +348,7 @@ const MaintenanceEventForm = ({
         size="sm"
         invalidText={extra.invalidText}
         warnText={extra.warnText}
-        onChange={(event) => set(field, event.target.value)}
+        onChange={(event) => type(field, event.target.value)}
       />
     </DatePicker>
   );

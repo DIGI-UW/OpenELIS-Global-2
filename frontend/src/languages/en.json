@@ -15694,6 +15694,7 @@
   "validation.analyzer.maintenance.amountTooLarge": "Downtime is at most 999999.99 hours and cost at most 9999999999.99.",
   "validation.analyzer.maintenance.editorVerify": "You cannot verify an event you edited.",
   "analyzer.maintenance.error.changedSinceOpened": "The event changed after you opened it. Check it again, then verify.",
+  "analyzer.maintenance.error.changedBeforeSave": "The event changed after you opened it, so your changes were not saved. Cancel, open the event again and make them there.",
   "validation.analyzer.maintenance.validUntilBeforePerformed": "Valid until is earlier than the date performed.",
   "analyzer.maintenance.type.service": "Service",
   "analyzer.maintenance.type.calibration": "Calibration",

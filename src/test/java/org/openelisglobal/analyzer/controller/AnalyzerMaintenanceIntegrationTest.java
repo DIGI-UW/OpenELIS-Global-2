@@ -312,6 +312,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
                 + " AND archived = false AND archived_by_user_id IS NULL", id));
 
         cleaning.put("notes", "Cleaned the draft shield");
+        cleaning.put("version", versionOf(id));
         mockMvc.perform(as(put(BASE + "/events/{id}", id), TECH, "RESULTS").content(write(cleaning)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("Cleaned the draft shield"));
     }
@@ -364,6 +365,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         assertEquals("CRITICAL", openAlertSeverity(BALANCE, "CALIBRATION"));
 
         service.put("nextDueDate", today.plusDays(60).toString());
+        service.put("version", versionOf(serviceId));
         mockMvc.perform(as(put(BASE + "/events/{id}", serviceId), TECH, "RESULTS").content(write(service)))
                 .andExpect(status().isOk());
         assertEquals(null, openAlertSeverity(BALANCE, "SERVICE"));
@@ -386,6 +388,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         assertEquals("WARNING", openAlertSeverity(BALANCE, "CALIBRATION"));
 
         service.put("nextDueDate", today.plusDays(60).toString());
+        service.put("version", versionOf(serviceId));
         mockMvc.perform(as(put(BASE + "/events/{id}", serviceId), TECH, "RESULTS").content(write(service)))
                 .andExpect(status().isOk());
         assertEquals("Resolved automatically: no longer due within 7 days", resolutionNote(BALANCE, "SERVICE"));
@@ -447,6 +450,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         String opened = versionOf(id);
 
         service.put("notes", "Replaced the fan filter");
+        service.put("version", opened);
         mockMvc.perform(as(put(BASE + "/events/{id}", id), ADMIN_USER, "RESULTS").content(write(service)))
                 .andExpect(status().isOk());
         assertFalse(opened.equals(versionOf(id)));
@@ -460,6 +464,52 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
 
         mockMvc.perform(as(post(BASE + "/events/{id}/archive", id), VERIFIER, "RESULTS")).andExpect(status().isOk());
         mockMvc.perform(as(post(BASE + "/events/{id}/unarchive", id), VERIFIER, "RESULTS")).andExpect(status().isOk());
+        mockMvc.perform(verify(id, VERIFIER, "VALIDATION")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.verifiedByUserId").value(VERIFIER));
+    }
+
+    @Test
+    public void anEditSavedFromAVersionSomeoneElseHasSinceChangedIsRefusedAndKeepsTheirChange() throws Exception {
+        Map<String, Object> service = event(BALANCE, "SERVICE", LocalDate.now().minusDays(2), "COMPLETED");
+        String id = idOf(mockMvc.perform(logAsTech(service)).andExpect(status().isCreated()).andReturn());
+        String opened = versionOf(id);
+
+        service.put("version", opened);
+        service.put("notes", "First editor");
+        mockMvc.perform(as(put(BASE + "/events/{id}", id), TECH, "RESULTS").content(write(service)))
+                .andExpect(status().isOk());
+        service.put("notes", "Second editor, from the page opened before");
+        expectRefused(as(put(BASE + "/events/{id}", id), VERIFIER, "RESULTS").content(write(service)),
+                "analyzer.maintenance.error.changedBeforeSave");
+        service.remove("version");
+        expectRefused(as(put(BASE + "/events/{id}", id), VERIFIER, "RESULTS").content(write(service)),
+                "analyzer.maintenance.error.changedBeforeSave");
+
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
+                + " AND notes = 'First editor'", id));
+        service.put("version", versionOf(id));
+        mockMvc.perform(as(put(BASE + "/events/{id}", id), VERIFIER, "RESULTS").content(write(service)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").value("Second editor, from the page opened before"));
+    }
+
+    @Test
+    public void aCertificateReplacedByAFileOfTheSameNameChangesTheVersionAndCountsAsAnEdit() throws Exception {
+        Map<String, Object> calibration = event(BALANCE, "CALIBRATION", LocalDate.now().minusDays(1), "COMPLETED");
+        calibration.put("performedByUserId", TECH);
+        String id = idOf(mockMvc.perform(logAsTech(calibration)).andExpect(status().isCreated()).andReturn());
+        mockMvc.perform(upload(id, "cert.pdf", "application/pdf", PDF, TECH)).andExpect(status().isOk());
+        String opened = versionOf(id);
+        int edits = auditRows(id, "U");
+
+        byte[] swapped = "%PDF-1.7\n% a different certificate\n".getBytes(StandardCharsets.US_ASCII);
+        mockMvc.perform(upload(id, "cert.pdf", "application/pdf", swapped, ADMIN_USER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.certificateFileName").value("cert.pdf"));
+
+        assertFalse("A replaced certificate changes the event's version", opened.equals(versionOf(id)));
+        assertEquals(edits + 1, auditRows(id, "U"));
+        expectRefused(verifyAt(id, opened, VERIFIER, "VALIDATION"), "analyzer.maintenance.error.changedSinceOpened");
+        expectRefused(verify(id, ADMIN_USER, "GLOBAL_ADMIN", "ADMIN"), "validation.analyzer.maintenance.editorVerify");
         mockMvc.perform(verify(id, VERIFIER, "VALIDATION")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.verifiedByUserId").value(VERIFIER));
     }
@@ -509,6 +559,33 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
                 .andExpect(status().isOk());
         assertEquals(null, openAlertSeverity(BALANCE, "CALIBRATION"));
         assertEquals(0, scopedLog(BALANCE, false).path("overdue").asInt());
+    }
+
+    @Test
+    public void aCorrectionOfACorrectionKeepsReplacingTheFirstEventWhenTheOneBetweenIsArchived() throws Exception {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> first = event(BALANCE, "CALIBRATION", today.minusDays(40), "COMPLETED");
+        first.put("nextDueDate", today.minusDays(5).toString());
+        String firstId = idOf(mockMvc.perform(logAsTech(first)).andExpect(status().isCreated()).andReturn());
+        assertEquals("CRITICAL", openAlertSeverity(BALANCE, "CALIBRATION"));
+
+        Map<String, Object> between = event(BALANCE, "CALIBRATION", today.minusDays(400), "COMPLETED");
+        between.put("nextDueDate", today.plusYears(1).toString());
+        between.put("correctsEventId", firstId);
+        String betweenId = idOf(mockMvc.perform(logAsTech(between)).andExpect(status().isCreated()).andReturn());
+        Map<String, Object> last = event(BALANCE, "CALIBRATION", today.minusDays(400), "COMPLETED");
+        last.put("nextDueDate", today.plusDays(3).toString());
+        last.put("correctsEventId", betweenId);
+        String lastId = idOf(mockMvc.perform(logAsTech(last)).andExpect(status().isCreated()).andReturn());
+        assertEquals("WARNING", openAlertSeverity(BALANCE, "CALIBRATION"));
+
+        mockMvc.perform(as(post(BASE + "/events/{id}/archive", betweenId), TECH, "RESULTS")).andExpect(status().isOk());
+
+        assertEquals("WARNING", openAlertSeverity(BALANCE, "CALIBRATION"));
+        JsonNode log = scopedLog(BALANCE, false);
+        assertEquals(0, log.path("overdue").asInt());
+        assertEquals("DUE_SOON", row(log, lastId).path("dueState").asText());
+        assertFalse(row(log, firstId).hasNonNull("dueState"));
     }
 
     @Test

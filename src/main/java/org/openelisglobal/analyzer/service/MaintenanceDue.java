@@ -2,6 +2,7 @@ package org.openelisglobal.analyzer.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,7 +38,8 @@ public final class MaintenanceDue {
      * The events carrying the due date that counts, one at most per instrument and
      * type.
      *
-     * @param eventsNewestFirst events that are not archived, newest performed first
+     * @param eventsNewestFirst the events, archived ones included so a chain of
+     *                          corrections is seen whole, newest performed first
      *                          (ties newest id first)
      */
     public static List<AnalyzerMaintenanceEvent> current(List<AnalyzerMaintenanceEvent> eventsNewestFirst) {
@@ -65,13 +67,26 @@ public final class MaintenanceDue {
     /**
      * The ids of events that a correction which is not archived replaces: a
      * corrected event no longer counts, whatever its date, type or outcome, and
-     * counts again once its correction is archived.
+     * counts again once its correction is archived. A live correction replaces the
+     * whole chain before it: when C corrects B and B corrects A, A stays replaced
+     * after B is archived. Pass archived events too, or such a chain is cut at the
+     * archived one.
      */
     public static Set<String> corrected(List<AnalyzerMaintenanceEvent> events) {
+        Map<String, String> correctsById = new HashMap<>();
+        for (AnalyzerMaintenanceEvent event : events) {
+            if (event.getCorrectsEventId() != null) {
+                correctsById.put(event.getId(), event.getCorrectsEventId());
+            }
+        }
         Set<String> corrected = new HashSet<>();
         for (AnalyzerMaintenanceEvent event : events) {
-            if (!event.isArchived() && event.getCorrectsEventId() != null) {
-                corrected.add(event.getCorrectsEventId());
+            if (event.isArchived()) {
+                continue;
+            }
+            String replaced = event.getCorrectsEventId();
+            while (replaced != null && corrected.add(replaced)) {
+                replaced = correctsById.get(replaced);
             }
         }
         return corrected;

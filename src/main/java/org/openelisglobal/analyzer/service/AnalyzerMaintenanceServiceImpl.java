@@ -132,13 +132,15 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         Set<String> scope = analyzerIds == null ? Set.of()
                 : analyzerIds.stream().filter(id -> id != null && !id.isBlank()).map(String::trim)
                         .collect(Collectors.toSet());
-        List<AnalyzerMaintenanceEvent> events = eventDAO.findEvents(scope, includeArchived);
+        List<AnalyzerMaintenanceEvent> withArchived = eventDAO.findEvents(scope, true);
+        List<AnalyzerMaintenanceEvent> events = includeArchived ? withArchived
+                : withArchived.stream().filter(event -> !event.isArchived()).toList();
         Map<String, InstrumentDetails> instruments = instrumentRegisterService.detailsByAnalyzerId();
         Map<String, MaintenanceDue.State> dueStates = new HashMap<>();
         int overdue = 0;
         int dueSoon = 0;
         int dueIn30Days = 0;
-        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(events)) {
+        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(withArchived)) {
             InstrumentDetails instrument = instruments.get(current.getAnalyzerId());
             if (instrument == null || isRetired(instrument.status())) {
                 continue;
@@ -189,6 +191,10 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         if (persisted.isArchived()) {
             throw new AnalyzerRequestException("analyzer.maintenance.error.archived",
                     "An archived event is unarchived before it is changed");
+        }
+        if (request != null && (request.getVersion() == null || !request.getVersion().equals(versionOf(persisted)))) {
+            throw new AnalyzerRequestException("analyzer.maintenance.error.changedBeforeSave",
+                    "The event changed after it was opened; open it again before saving");
         }
         AnalyzerMaintenanceEvent update = copyOf(persisted);
         describe(update, require(request), persisted);
@@ -304,7 +310,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         certificate.setFileSizeBytes(content.length);
         certificate.setFileContent(content);
         certificate.setUploadedByUserId(userId);
-        certificate.setUploadedAt(OffsetDateTime.now());
+        OffsetDateTime uploadedAt = OffsetDateTime.now();
+        certificate.setUploadedAt(uploadedAt);
         certificate.setSysUserId(userId);
         if (replacing) {
             certificateDAO.update(certificate);
@@ -313,6 +320,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         }
         AnalyzerMaintenanceEvent update = copyOf(persisted);
         update.setCertificateFileName(safeFileName(fileName));
+        update.setCertificateUploadedAt(uploadedAt);
         update.setSysUserId(userId);
         update(update);
         return view(find(eventId));
@@ -340,7 +348,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         Map<String, AnalyzerMaintenanceEvent> due = new LinkedHashMap<>();
         Map<String, AlertSeverity> severities = new HashMap<>();
         Map<String, String> endings = new HashMap<>();
-        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(eventDAO.findEvents(Set.of(), false))) {
+        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(eventDAO.findEvents(Set.of(), true))) {
             InstrumentDetails instrument = instruments.get(current.getAnalyzerId());
             String ref = AnalyzerMaintenanceService.alertRef(current.getAnalyzerId(), current.getEventTypeId());
             if (instrument == null || isRetired(instrument.status())) {
@@ -552,7 +560,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         MaintenanceDue.State state = null;
         if (!event.isArchived()) {
             List<AnalyzerMaintenanceEvent> current = MaintenanceDue
-                    .current(eventDAO.findEvents(Set.of(event.getAnalyzerId()), false));
+                    .current(eventDAO.findEvents(Set.of(event.getAnalyzerId()), true));
             if (current.stream().anyMatch(candidate -> candidate.getId().equals(event.getId()))) {
                 state = MaintenanceDue.state(event.getNextDueDate(), today);
             }

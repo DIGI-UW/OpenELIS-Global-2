@@ -17,6 +17,23 @@ export const OUTCOME_TAG_TYPE = {
 /** A complete yyyy-mm-dd date, as typed or picked. */
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/**
+ * Whether text is a yyyy-mm-dd day that exists: 2027-13-04 has the shape but
+ * names no day, and the date picker refuses it.
+ */
+export const isIsoDay = (text) => {
+  if (!ISO_DATE.test(text || "")) {
+    return false;
+  }
+  const [year, month, day] = text.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return (
+    date.getFullYear() === year &&
+    date.getMonth() === month - 1 &&
+    date.getDate() === day
+  );
+};
+
 /** A Date as yyyy-mm-dd in the browser's own calendar day. */
 export const toIsoDate = (date) => {
   if (!(date instanceof Date) || Number.isNaN(date.getTime())) {

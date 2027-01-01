@@ -85,7 +85,7 @@
     <tableExists schemaName="clinlims" tableName="analyzer_maintenance_certificate"/>
    </not>
   </preConditions>
-  <comment>OGC-1015 FR-B4: the certificate PDF of an event, at most one per event. The event row carries the file name, so replacing the file is an audited change of the event.</comment>
+  <comment>OGC-1015 FR-B4: the certificate PDF of an event, at most one per event. The event row carries the file name and the upload time, so attaching or replacing the file is an audited change of the event.</comment>
   <createTable schemaName="clinlims" tableName="analyzer_maintenance_certificate">
    <column name="event_id" type="numeric(10)">
     <constraints primaryKey="true" primaryKeyName="pk_analyzer_maintenance_certificate" nullable="false" foreignKeyName="fk_maintenance_certificate_event" referencedTableSchemaName="clinlims" referencedTableName="analyzer_maintenance_event" referencedColumnNames="id"/>
@@ -109,6 +109,21 @@
   </createTable>
   <rollback>
    <dropTable schemaName="clinlims" tableName="analyzer_maintenance_certificate"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1700-OGC-1015-maintenance-log-certificate-uploaded-at" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <columnExists schemaName="clinlims" tableName="analyzer_maintenance_event" columnName="certificate_uploaded_at"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015: when the event's certificate was last attached. Each upload changes it, so a certificate replaced by a file of the same name still changes the event's version and is kept in its audit trail.</comment>
+  <addColumn schemaName="clinlims" tableName="analyzer_maintenance_event">
+   <column name="certificate_uploaded_at" type="timestamp with time zone"/>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="analyzer_maintenance_event" columnName="certificate_uploaded_at"/>
   </rollback>
  </changeSet>
 

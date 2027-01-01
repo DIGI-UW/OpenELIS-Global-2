@@ -106,6 +106,50 @@ describe("DatePicker (OGC-1635)", () => {
     );
     expect(screen.getByText("A date is required")).toBeInTheDocument();
   });
+
+  it("sends no date for refused text when the click that closes the calendar comes after Tab moved focus into it", () => {
+    const onChange = vi.fn();
+    const dayOf = (date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const Held = () => {
+      const [value, setValue] = React.useState("2026-12-31");
+      return (
+        <IntlProvider locale="en" messages={messages}>
+          <DatePicker
+            datePickerType="single"
+            dateFormat="Y-m-d"
+            value={value}
+            onChange={(dates) => {
+              onChange(dates);
+              setValue(dates[0] ? dayOf(dates[0]) : "");
+            }}
+          >
+            <DatePickerInput
+              id="due"
+              labelText="Due"
+              placeholder="yyyy-mm-dd"
+            />
+          </DatePicker>
+          <button type="button">Elsewhere</button>
+        </IntlProvider>
+      );
+    };
+    render(<Held />);
+    const input = screen.getByLabelText("Due");
+    act(() => input.focus());
+    fireEvent.click(input);
+    fireEvent.input(input, { target: { value: "2027-13-04" } });
+    fireEvent.keyDown(input, { key: "Tab", code: "Tab", keyCode: 9 });
+    fireEvent.change(input, { target: { value: "2027-13-04" } });
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.dispatchEvent(new Event("touchstart", { bubbles: true }));
+    elsewhere.focus();
+
+    expect(input).toHaveValue("2027-13-04");
+    expect(input).toHaveAttribute("data-invalid");
+    const [dates] = onChange.mock.calls.at(-1);
+    expect(dates).toHaveLength(0);
+  });
 });
 
 describe("DatePicker range values (OGC-1496)", () => {

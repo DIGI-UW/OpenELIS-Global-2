@@ -42,6 +42,13 @@ public class MaintenanceEventRequest {
 
     private String correctsEventId;
 
+    /**
+     * The version of the event the editor opened, as the log gives it. A save made
+     * from an older version is refused, so a second editor's save never silently
+     * overwrites the first. Not used when an event is logged.
+     */
+    private String version;
+
     public String getAnalyzerId() {
         return analyzerId;
     }
@@ -152,5 +159,13 @@ public class MaintenanceEventRequest {
 
     public void setCorrectsEventId(String correctsEventId) {
         this.correctsEventId = correctsEventId;
+    }
+
+    public String getVersion() {
+        return version;
+    }
+
+    public void setVersion(String version) {
+        this.version = version;
     }
 }

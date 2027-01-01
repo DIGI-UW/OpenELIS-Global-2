@@ -60,6 +60,28 @@ public class MaintenanceDueTest {
     }
 
     @Test
+    public void aCorrectionOfACorrectionKeepsReplacingTheFirstEventWhenTheOneBetweenIsArchived() {
+        AnalyzerMaintenanceEvent first = event("1", "A", "CAL", MaintenanceOutcome.COMPLETED, "2026-11-30");
+        AnalyzerMaintenanceEvent between = event("2", "A", "CAL", MaintenanceOutcome.COMPLETED, "2027-11-30");
+        between.setCorrectsEventId("1");
+        between.setArchived(true);
+        AnalyzerMaintenanceEvent last = event("3", "A", "CAL", MaintenanceOutcome.COMPLETED, "2027-01-05");
+        last.setCorrectsEventId("2");
+
+        assertEquals(List.of("3"), ids(MaintenanceDue.current(List.of(first, between, last))));
+    }
+
+    @Test(timeout = 5000)
+    public void eventsThatCorrectEachOtherAreBothReplacedWithoutLoopingForever() {
+        AnalyzerMaintenanceEvent one = event("1", "A", "CAL", MaintenanceOutcome.COMPLETED, "2027-01-05");
+        AnalyzerMaintenanceEvent other = event("2", "A", "CAL", MaintenanceOutcome.COMPLETED, "2027-02-05");
+        one.setCorrectsEventId("2");
+        other.setCorrectsEventId("1");
+
+        assertEquals(List.of(), ids(MaintenanceDue.current(List.of(one, other))));
+    }
+
+    @Test
     public void overdueAfterTheDueDateDueSoonFromSevenDaysBeforeThroughIt() {
         assertEquals(MaintenanceDue.State.OVERDUE, MaintenanceDue.state(TODAY.minusDays(1), TODAY));
         assertEquals(MaintenanceDue.State.DUE_SOON, MaintenanceDue.state(TODAY, TODAY));
