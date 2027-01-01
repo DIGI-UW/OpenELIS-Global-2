@@ -10,10 +10,10 @@ import {
   Accordion,
   AccordionItem,
 } from "@carbon/react";
-import { Printer, Warning } from "@carbon/icons-react";
+import { Printer } from "@carbon/icons-react";
 import OrderWorkflowLayout from "../OrderWorkflowLayout";
 import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
-import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import OrderNceAction from "../OrderNceAction";
 import { useOrderContext } from "../OrderContext";
 import { useNewOrderReset } from "../useNewOrderReset";
 import { useExternalOrder } from "../useExternalOrder";
@@ -88,7 +88,6 @@ const EnvironmentalOrderEnter = () => {
   // prior workflow session from pre-filling this field.
   const [localLabNumber, setLocalLabNumber] = useState("");
   const [printLabelsExpanded, setPrintLabelsExpanded] = useState(false);
-  const [showNceForm, setShowNceForm] = useState(false);
   const [planTestIds, setPlanTestIds] = useState(null);
 
   // Seed workflowType + clear patient status on mount.
@@ -294,34 +293,20 @@ const EnvironmentalOrderEnter = () => {
       canSave={canSave}
       onSave={handleSave}
       onSaveAndNext={handleSaveAndNext}
-      extraButtons={
-        <>
-          <Button
-            kind="tertiary"
-            onClick={handleSaveAsDraft}
-            size="md"
-            disabled={!canSave}
-          >
-            <FormattedMessage
-              id="button.save.draft"
-              defaultMessage="Save as Draft"
-            />
-          </Button>
-          {labNumber && (
-            <Button
-              kind="danger--tertiary"
-              size="md"
-              renderIcon={Warning}
-              onClick={() => setShowNceForm((v) => !v)}
-            >
-              <FormattedMessage
-                id="nce.button.reportNce"
-                defaultMessage="Report NCE"
-              />
-            </Button>
-          )}
-        </>
+      secondaryAction={
+        <Button
+          kind="tertiary"
+          onClick={handleSaveAsDraft}
+          size="md"
+          disabled={!canSave}
+        >
+          <FormattedMessage
+            id="button.save.draft"
+            defaultMessage="Save as Draft"
+          />
+        </Button>
       }
+      pageActions={<OrderNceAction labNumber={labNumber} />}
     >
       {notificationVisible && <AlertDialog />}
       <SaveFailureNotice inlineFields={["sampleOrderItems.labNo"]} />
@@ -481,13 +466,6 @@ const EnvironmentalOrderEnter = () => {
         />
         <MicroOrderPreview preview={microPreview} />
 
-        {showNceForm && labNumber && (
-          <InlineNceForm
-            accessionNumber={labNumber}
-            onClose={() => setShowNceForm(false)}
-            onSubmitSuccess={() => setShowNceForm(false)}
-          />
-        )}
         {/* T: order attachments existed on the legacy screen with an
             unchanged REST API; only the new lanes had no way in. */}
         <OrderAttachmentsSection

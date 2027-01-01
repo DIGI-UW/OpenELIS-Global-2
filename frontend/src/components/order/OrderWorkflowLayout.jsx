@@ -136,6 +136,12 @@ const SavedNextAction = ({ steps, activeStep }) => {
   );
 };
 
+/**
+ * The frame of an order step. pageActions are actions on the order itself,
+ * such as Report NCE: they follow the step's content and come before the To
+ * continue checklist and the footer. secondaryAction joins the footer's own
+ * buttons, such as Return to Prepare Samples or Save as Draft.
+ */
 const OrderWorkflowLayout = ({
   children,
   currentStep,
@@ -148,7 +154,7 @@ const OrderWorkflowLayout = ({
   toContinue = [],
   primaryLabelId,
   secondaryAction,
-  extraButtons,
+  pageActions,
   showSaveButtons = true,
 }) => {
   const intl = useIntl();
@@ -349,6 +355,10 @@ const OrderWorkflowLayout = ({
             </div>
           )}
 
+          {pageActions && !awaitingAddressedOrder && (
+            <div className="order-page-actions">{pageActions}</div>
+          )}
+
           {/* To continue checklist (FR-A9) and the footer (FR-A1) */}
           {showSaveButtons && !awaitingAddressedOrder && (
             <div className="order-navigation-section">
@@ -369,9 +379,6 @@ const OrderWorkflowLayout = ({
                 primaryLabelId={primaryLabelId}
                 secondaryAction={secondaryAction}
               />
-              {extraButtons && (
-                <div className="order-extra-buttons">{extraButtons}</div>
-              )}
             </div>
           )}
         </div>

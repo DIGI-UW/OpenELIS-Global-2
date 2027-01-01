@@ -388,6 +388,21 @@
 }
 
 /* ==========================================================================
+   Page actions: Report NCE after the content, above the checklist and footer
+   ========================================================================== */
+.order-page-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+
+  .inline-nce-form {
+    align-self: stretch;
+  }
+}
+
+/* ==========================================================================
    Save Navigation Buttons (NAV-4)
    ========================================================================== */
 .save-navigation-buttons {
@@ -400,6 +415,8 @@
 
   .save-buttons-group {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 1rem;
     margin-left: auto;
   }
@@ -1511,6 +1528,7 @@
 @media print {
   .barcode-scanner-bar,
   .save-navigation-buttons,
+  .order-page-actions,
   .order-stepper-section,
   .workflow-actions-section,
   .save-status-indicator,
