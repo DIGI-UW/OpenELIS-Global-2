@@ -298,9 +298,7 @@ export default function CaseAstWorkspace({
             detail.id,
             {
               ...request,
-              ...(samePanelAgents
-                ? { orderedAntibioticIds: panelAgentIds }
-                : {}),
+              ...(samePanelAgents ? { orderedAntibioticIds: null } : {}),
               clinicalContext:
                 draft.clinicalContext === "NOT_STATED"
                   ? ""
