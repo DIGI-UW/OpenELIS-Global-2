@@ -43,6 +43,7 @@ nav:
     - Troubleshooting: troubleshooting.md
     - Security:
         - Security Documentation: security/index.md
+        - Security Architecture: security/architecture.md
         - Security Policy: https://github.com/DIGI-UW/OpenELIS-Global-2/blob/develop/SECURITY.md
         - Module Authentication Interceptor Fail-Closed Rollout: security/module-auth-interceptor-fail-closed-rollout.md
     - Google Summer of Code :
