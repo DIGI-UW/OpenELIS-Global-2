@@ -45,8 +45,7 @@ public class StorageLocationImportServiceImpl implements StorageLocationImportSe
             TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
         }
         return new StorageLocationImportResult(dryRun, applied, rowsRead, plan.counts(), plan.reused(), errors,
-                plan.monitoringOmitted ? List.of("Freezer and refrigerator monitoring must be configured separately.")
-                        : List.of());
+                plan.warnings());
     }
 
     private int readCsv(Reader csv, StorageLocationImportPlan plan, List<RowError> errors) {
@@ -83,7 +82,7 @@ public class StorageLocationImportServiceImpl implements StorageLocationImportSe
                     continue;
                 }
                 try {
-                    plan.add(record);
+                    plan.add(record, count + 1);
                 } catch (StorageLocationImportPlan.InvalidCell e) {
                     errors.add(new RowError(count + 1, e.column, e.getMessage()));
                 }

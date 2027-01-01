@@ -13,11 +13,12 @@ import org.springframework.stereotype.Service;
 public class CodeGenerationServiceImpl implements CodeGenerationService {
 
     private static final int MAX_CODE_LENGTH = 10;
+    private static final String ALPHANUMERIC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
     @Override
     public String generateUniqueCode(String name, String context, Predicate<String> isTaken) {
         // A name with no alphanumeric characters falls back to the level name
-        String source = name.matches(".*[A-Za-z0-9].*") ? name : context;
+        String source = StringUtils.containsAny(name, ALPHANUMERIC) ? name : context;
         return resolveConflict(generateCodeFromName(source, context), isTaken);
     }
 

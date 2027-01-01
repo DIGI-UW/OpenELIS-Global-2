@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,6 +37,8 @@ final class StorageLocationImportPlan {
     private final Level<StorageRack> racks;
     private final Level<StorageBox> boxes;
     private final Set<Object> reused = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** Code differences by message, with the first row that has each one. */
+    private final Map<String, Integer> codeWarnings = new LinkedHashMap<>();
     boolean monitoringOmitted;
 
     StorageLocationImportPlan(StorageLocationService locations, CodeGenerationService generator,
@@ -44,14 +47,19 @@ final class StorageLocationImportPlan {
         this.generator = generator;
         this.validator = validator;
         this.sysUserId = sysUserId;
-        rooms = new Level<>("room", ignored -> locations.getRooms(), StorageRoom::getName, StorageRoom::getCode);
-        devices = new Level<>("device", locations::getDevicesByRoom, StorageDevice::getName, StorageDevice::getCode);
-        shelves = new Level<>("shelf", locations::getShelvesByDevice, StorageShelf::getLabel, StorageShelf::getCode);
-        racks = new Level<>("rack", locations::getRacksByShelf, StorageRack::getLabel, StorageRack::getCode);
-        boxes = new Level<>("box", locations::getBoxesByRack, StorageBox::getLabel, StorageBox::getCode);
+        rooms = new Level<>("room", ignored -> locations.getRooms(), StorageRoom::getName, StorageRoom::getCode,
+                StorageRoom::getActive);
+        devices = new Level<>("device", locations::getDevicesByRoom, StorageDevice::getName, StorageDevice::getCode,
+                StorageDevice::getActive);
+        shelves = new Level<>("shelf", locations::getShelvesByDevice, StorageShelf::getLabel, StorageShelf::getCode,
+                StorageShelf::getActive);
+        racks = new Level<>("rack", locations::getRacksByShelf, StorageRack::getLabel, StorageRack::getCode,
+                StorageRack::getActive);
+        boxes = new Level<>("box", locations::getBoxesByRack, StorageBox::getLabel, StorageBox::getCode,
+                StorageBox::getActive);
     }
 
-    void add(CSVRecord record) {
+    void add(CSVRecord record, int rowNumber) {
         validatePath(record);
         var row = new Row(record);
         var room = row.resolve(rooms, null, codes -> {
@@ -118,6 +126,7 @@ final class StorageLocationImportPlan {
         // Make only complete, valid paths available to subsequent rows.
         row.additions.forEach(Runnable::run);
         reused.addAll(row.matches);
+        row.codeWarnings.forEach(warning -> codeWarnings.putIfAbsent(warning, rowNumber));
     }
 
     private static void validatePath(CSVRecord record) {
@@ -192,6 +201,15 @@ final class StorageLocationImportPlan {
         return reused.size();
     }
 
+    List<String> warnings() {
+        List<String> warnings = new ArrayList<>();
+        codeWarnings.forEach((warning, row) -> warnings.add("Row " + row + ": " + warning));
+        if (monitoringOmitted) {
+            warnings.add("Freezer and refrigerator monitoring must be configured separately.");
+        }
+        return warnings;
+    }
+
     StorageLocationImportResult.Counts counts() {
         return new StorageLocationImportResult.Counts(rooms.created, devices.created, shelves.created, racks.created,
                 boxes.created);
@@ -215,6 +233,7 @@ final class StorageLocationImportPlan {
         final Integer boxColumns;
         /** Locations already saved that this row names. */
         final List<Object> matches = new ArrayList<>();
+        final List<String> codeWarnings = new ArrayList<>();
 
         Row(CSVRecord record) {
             this.record = record;
@@ -240,6 +259,10 @@ final class StorageLocationImportPlan {
             }
             T existing = siblings.byName.get(key(name));
             if (existing != null) {
+                if (!Boolean.TRUE.equals(level.active.apply(existing))) {
+                    throw new InvalidCell(level.column, "Existing " + level.column + " is inactive: " + name);
+                }
+                warnIfCodeDiffers(level, existing, name);
                 if (existing.getId() != null) {
                     matches.add(existing);
                 }
@@ -258,6 +281,18 @@ final class StorageLocationImportPlan {
             });
             return entity;
         }
+
+        private <T> void warnIfCodeDiffers(Level<T> level, T existing, String name) {
+            String column = level.column + "_code";
+            if (!record.isMapped(column) || record.get(column).isBlank()) {
+                return;
+            }
+            String kept = level.code.apply(existing);
+            if (!record.get(column).equalsIgnoreCase(kept)) {
+                codeWarnings.add(column + " " + record.get(column) + " was ignored, " + level.column + " " + name
+                        + " keeps its code " + kept);
+            }
+        }
     }
 
     private static String key(String name) {
@@ -275,14 +310,17 @@ final class StorageLocationImportPlan {
         final Function<Integer, List<T>> load;
         final Function<T, String> name;
         final Function<T, String> code;
+        final Function<T, Boolean> active;
         final Map<BaseObject<Integer>, Siblings<T>> byParent = new IdentityHashMap<>();
         int created;
 
-        Level(String column, Function<Integer, List<T>> load, Function<T, String> name, Function<T, String> code) {
+        Level(String column, Function<Integer, List<T>> load, Function<T, String> name, Function<T, String> code,
+                Function<T, Boolean> active) {
             this.column = column;
             this.load = load;
             this.name = name;
             this.code = code;
+            this.active = active;
         }
 
         Siblings<T> children(BaseObject<Integer> parent) {

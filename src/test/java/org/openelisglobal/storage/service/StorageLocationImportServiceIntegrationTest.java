@@ -25,7 +25,7 @@ public class StorageLocationImportServiceIntegrationTest extends BaseWebContextS
         jdbcTemplate.update("delete from storage_rack where label = 'IMP-Rack'");
         jdbcTemplate.update("delete from storage_shelf where label in ('IMP-Shelf', 'IMP-Other')");
         jdbcTemplate.update("delete from storage_device where name = 'IMP-Device'");
-        jdbcTemplate.update("delete from storage_room where trim(name) = 'IMP-Room'");
+        jdbcTemplate.update("delete from storage_room where trim(name) in ('IMP-Room', 'IMP-New')");
     }
 
     private StorageLocationImportResult importFile(String csv, boolean dryRun) {
@@ -97,14 +97,54 @@ public class StorageLocationImportServiceIntegrationTest extends BaseWebContextS
     public void reusesExistingTrimmedRoomWithoutChangingIt() {
         jdbcTemplate.update("""
                 insert into storage_room (id, name, code, active, sys_user_id, fhir_uuid)
-                values (nextval('storage_room_seq'), ' IMP-Room ', 'KEEP', false, 1, ?)
+                values (nextval('storage_room_seq'), ' IMP-Room ', 'KEEP', true, 1, ?)
                 """, java.util.UUID.randomUUID());
         var result = importFile(HEADER + "imp-room,IGNORE,,,,,,,,,,\n", false);
+        assertEquals(List.of(), result.errors());
         assertEquals(1, result.reused());
         assertEquals(new Counts(0, 0, 0, 0, 0), result.created());
+        assertEquals(List.of("Row 2: room_code IGNORE was ignored, room imp-room keeps its code KEEP"),
+                result.warnings());
         assertEquals(1, roomCount());
-        assertEquals("KEEP", jdbcTemplate.queryForObject(
-                "select code from storage_room where name = ' IMP-Room ' and not active", String.class));
+        assertEquals("KEEP",
+                jdbcTemplate.queryForObject("select code from storage_room where name = ' IMP-Room '", String.class));
+    }
+
+    @Test
+    public void warnsOncePerCodeDifferenceAndNotForTheSameCode() {
+        importFile(HEADER + FULL, false);
+        String same = "IMP-Room,imp-room,IMP-Device,imp-device,,IMP-Shelf,IMP-Rack,imp-rack,IMP-Box,b1,,\n";
+        String other = "IMP-Room,,IMP-Device,NEW,,IMP-Shelf,IMP-Rack,,IMP-Box,B9,,\n";
+        var result = importFile(HEADER + same + other + other, false);
+        assertEquals(List.of(), result.errors());
+        assertTrue(result.applied());
+        assertEquals(List.of("Row 3: device_code NEW was ignored, device IMP-Device keeps its code IMP-DEVICE",
+                "Row 3: box_code B9 was ignored, box IMP-Box keeps its code B1"), result.warnings());
+        assertEquals("B1",
+                jdbcTemplate.queryForObject("select code from storage_box where label = 'IMP-Box'", String.class));
+    }
+
+    @Test
+    public void rejectsInactiveLocationAtEveryLevelAndSavesNothing() {
+        importFile(HEADER + FULL, false);
+        String file = HEADER + "IMP-New,,,,,,,,,,,\n" + "IMP-Room,,IMP-Device,,,IMP-Shelf,IMP-Rack,,IMP-Box,,,\n";
+        for (String level : List.of("room", "device", "shelf", "rack", "box")) {
+            String nameColumn = level.equals("room") || level.equals("device") ? "name" : "label";
+            String update = "update storage_" + level + " set active = ? where " + nameColumn + " ilike 'IMP-" + level
+                    + "'";
+            assertEquals(1, jdbcTemplate.update(update, false));
+            for (boolean dryRun : new boolean[] { true, false }) {
+                var result = importFile(file, dryRun);
+                assertFalse(result.applied());
+                assertEquals(1, result.errors().size());
+                assertEquals(3, result.errors().get(0).row());
+                assertEquals(level, result.errors().get(0).column());
+                assertTrue(result.errors().get(0).message().startsWith("Existing " + level + " is inactive: IMP-"));
+            }
+            jdbcTemplate.update(update, true);
+        }
+        assertEquals(Integer.valueOf(0),
+                jdbcTemplate.queryForObject("select count(*) from storage_room where name = 'IMP-New'", Integer.class));
     }
 
     @Test
