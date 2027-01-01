@@ -36,7 +36,11 @@ import {
   getAnalyzerTypeCatalog,
   type RemoteBridge,
   getAnalyzerTypeRevision,
+  getInstrumentKinds,
+  getInstrumentTestOptions,
   type AnalyzerFilters,
+  type InstrumentKind,
+  type InstrumentTestOption,
   type AnalyzersResponse,
   type AnalyzerTypeCatalog,
 } from "../../../services/analyzerService";
@@ -47,6 +51,7 @@ import AnalyzerSetup, {
   type AnalyzerSetupStep,
 } from "../AnalyzerSetup/AnalyzerSetup";
 import BridgePairing from "../BridgePairing/BridgePairing";
+import InstrumentDetailsForm from "../InstrumentDetailsForm/InstrumentDetailsForm";
 import {
   analyzerResultsPath,
   importIssuesPath,
@@ -76,6 +81,8 @@ interface AnalyzerTableRow {
   id: string;
   name: string;
   connection: string;
+  serviceStatus: string;
+  location: string;
   labUnits: string;
   type: string;
   status: AnalyzerStatus;
@@ -153,9 +160,14 @@ const isAnalyzerLifecycleAction = (
 
 const lifecycleActionsFor = (
   status: AnalyzerStatus,
+  sendsResults = true,
 ): AnalyzerLifecycleAction[] => {
   if (status === "RETIRED") {
-    return ["restore", "delete"];
+    return sendsResults ? ["restore", "delete"] : ["restore"];
+  }
+  // An instrument that does not send results is retired, never deleted (FR-A5).
+  if (!sendsResults) {
+    return ["retire"];
   }
   if (status === "SETUP") {
     return ["activate", "retire", "delete"];
@@ -235,6 +247,15 @@ const AnalyzersList = () => {
     [],
   );
   const [labUnitNames, setLabUnitNames] = useState<Record<string, string>>({});
+  const [kinds, setKinds] = useState<InstrumentKind[]>([]);
+  const [testOptions, setTestOptions] = useState<InstrumentTestOption[]>([]);
+  const [testOptionsLoaded, setTestOptionsLoaded] = useState(false);
+  // "new", or the id of the instrument whose details are open.
+  const [instrumentForm, setInstrumentForm] = useState<string | null>(null);
+  const [editedInstrument, setEditedInstrument] = useState<Analyzer | null>(
+    null,
+  );
+  const [instrumentNotice, setInstrumentNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [setupNotice, setSetupNotice] = useState<AnalyzerSetupNotice | null>(
     null,
@@ -289,6 +310,8 @@ const AnalyzersList = () => {
   const listTestUnit = queryParams.get("testUnit") || "";
   const listAnalyzerType = queryParams.get("analyzerType") || "";
   const listIncludeRetired = queryParams.get("includeRetired") === "true";
+  const listSendsResults = queryParams.get("sendsResults") || "";
+  const listKind = queryParams.get("kind") || "";
   const listView =
     VIEWS.find((view) => view === queryParams.get("view")) || "all";
   const selectView = (view: AnalyzerView) => {
@@ -413,6 +436,8 @@ const AnalyzersList = () => {
       status: listStatus,
       testUnit: listTestUnit,
       analyzerType: listAnalyzerType,
+      sendsResults: listSendsResults,
+      kind: listKind,
       includeRetired: listIncludeRetired,
       ...(listSearch ? { search: listSearch } : {}),
     });
@@ -449,6 +474,7 @@ const AnalyzersList = () => {
       setLatestRevisions(catalogRevisions(data));
       setProfileNames(names);
     }, controller.signal);
+    getInstrumentKinds(setKinds, controller.signal);
     getAnalyzerLabUnits((units) => {
       setLabUnitNames(
         Object.fromEntries(
@@ -520,6 +546,8 @@ const AnalyzersList = () => {
     loadAnalyzers(
       {
         ...initialFilters,
+        sendsResults: listSendsResults,
+        kind: listKind,
         includeRetired: listIncludeRetired,
         ...(listSearch ? { search: listSearch } : {}),
       },
@@ -530,11 +558,53 @@ const AnalyzersList = () => {
   }, [
     listAnalyzerType,
     listIncludeRetired,
+    listKind,
     listSearch,
+    listSendsResults,
     listStatus,
     listTestUnit,
     loadAnalyzers,
   ]);
+
+  // The catalogue's tests are read once, when an instrument's form first opens.
+  useEffect(() => {
+    if (!instrumentForm || testOptionsLoaded) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    getInstrumentTestOptions((options) => {
+      setTestOptions(options);
+      setTestOptionsLoaded(true);
+    }, controller.signal);
+    return () => controller.abort();
+  }, [instrumentForm, testOptionsLoaded]);
+
+  const setListParam = (name: string, value: string) => {
+    const params = new URLSearchParams(location.search);
+    if (value) {
+      params.set(name, value);
+    } else {
+      params.delete(name);
+    }
+    history.push({ pathname: location.pathname, search: params.toString() });
+  };
+
+  /**
+   * Opens the details form with the instrument it edits kept as it was when the
+   * form opened, so a search or filter that drops its row from the list never
+   * turns an edit into an add.
+   */
+  const openInstrumentForm = (id: string, instrument: Analyzer | null) => {
+    setInstrumentNotice(null);
+    setEditedInstrument(instrument);
+    setInstrumentForm(id);
+  };
+
+  const instrumentSaved = (name: string) => {
+    setInstrumentForm(null);
+    setInstrumentNotice(name);
+    reloadAnalyzers();
+  };
 
   useEffect(() => {
     const storedScrollY = sessionStorage.getItem("analyzers.scrollY");
@@ -609,6 +679,14 @@ const AnalyzersList = () => {
       header: intl.formatMessage({ id: "analyzer.table.header.connection" }),
     },
     {
+      key: "serviceStatus",
+      header: intl.formatMessage({ id: "analyzer.table.header.serviceStatus" }),
+    },
+    {
+      key: "location",
+      header: intl.formatMessage({ id: "analyzer.table.header.location" }),
+    },
+    {
       key: "labUnits",
       header: intl.formatMessage({ id: "analyzer.table.header.testUnits" }),
     },
@@ -629,8 +707,11 @@ const AnalyzersList = () => {
   const rows: AnalyzerTableRow[] = filteredAnalyzers
     .filter((analyzer) => inView(analyzer, listView))
     .map((analyzer) => {
+      const sendsResults = analyzer.sendsResults !== false;
       const connection = intl.formatMessage({
-        id: `analyzer.connection.live.${connectionState(analyzer)}`,
+        id: sendsResults
+          ? `analyzer.connection.live.${connectionState(analyzer)}`
+          : "analyzer.connection.notConnected",
       });
 
       const unifiedStatus = analyzer.status || "SETUP";
@@ -693,23 +774,26 @@ const AnalyzersList = () => {
         id: analyzer.id || "",
         name: analyzer.name || "-",
         connection: owner ? owner.name + " · " + connection : connection,
+        serviceStatus: analyzer.serviceStatus || "",
+        location: analyzer.location || "-",
         labUnits:
           analyzer.testUnitIds && analyzer.testUnitIds.length > 0
             ? analyzer.testUnitIds
                 .map((id) => labUnitNames[String(id)] || String(id))
                 .join(", ")
             : "-",
-        type:
-          profileName ||
-          olderRevisionName ||
-          (analyzer.profileId
-            ? intl.formatMessage({
-                id:
-                  catalog === null || (owner && !catalog) || onOlderRevision
-                    ? "analyzer.table.type.loading"
-                    : "analyzer.table.type.unavailable",
-              })
-            : analyzer.analyzerType || analyzer.type || "-"),
+        type: !sendsResults
+          ? "-"
+          : profileName ||
+            olderRevisionName ||
+            (analyzer.profileId
+              ? intl.formatMessage({
+                  id:
+                    catalog === null || (owner && !catalog) || onOlderRevision
+                      ? "analyzer.table.type.loading"
+                      : "analyzer.table.type.unavailable",
+                })
+              : analyzer.analyzerType || analyzer.type || "-"),
         status: unifiedStatus,
         actions: "",
         _analyzer: analyzer, // Store full analyzer object for actions (prefixed with _ to avoid conflicts)
@@ -743,14 +827,24 @@ const AnalyzersList = () => {
         title={intl.formatMessage({ id: "analyzer.list.title" })}
         subtitle={intl.formatMessage({ id: "analyzer.list.subtitle" })}
         actions={
-          <Button
-            kind="primary"
-            renderIcon={Add}
-            data-testid="add-analyzer-button"
-            onClick={openSetup}
-          >
-            {intl.formatMessage({ id: "analyzer.action.add" })}
-          </Button>
+          <>
+            <Button
+              kind="tertiary"
+              renderIcon={Add}
+              data-testid="add-instrument-button"
+              onClick={() => openInstrumentForm("new", null)}
+            >
+              {intl.formatMessage({ id: "analyzer.add.notConnected" })}
+            </Button>
+            <Button
+              kind="primary"
+              renderIcon={Add}
+              data-testid="add-analyzer-button"
+              onClick={openSetup}
+            >
+              {intl.formatMessage({ id: "analyzer.action.add" })}
+            </Button>
+          </>
         }
       />
 
@@ -772,6 +866,21 @@ const AnalyzersList = () => {
                 : undefined
             }
             onCloseButtonClick={() => setSetupNotice(null)}
+          />
+        </div>
+      )}
+
+      {instrumentNotice && (
+        <div className="analyzers-list__notice">
+          <InlineNotification
+            kind="success"
+            lowContrast
+            data-testid="instrument-saved-notice"
+            title={intl.formatMessage(
+              { id: "analyzer.instrument.saved" },
+              { name: instrumentNotice },
+            )}
+            onCloseButtonClick={() => setInstrumentNotice(null)}
           />
         </div>
       )}
@@ -961,7 +1070,96 @@ const AnalyzersList = () => {
             />
           </Column>
         </Grid>
+        <Grid>
+          <Column lg={4} md={4} sm={4}>
+            <Dropdown
+              id="connection-filter"
+              data-testid="analyzer-connection-filter"
+              titleText={intl.formatMessage({
+                id: "analyzer.filter.connection.label",
+              })}
+              label={intl.formatMessage({
+                id: "analyzer.filter.connection.all",
+              })}
+              items={["", "true", "false"]}
+              itemToString={(item) =>
+                intl.formatMessage({
+                  id:
+                    item === "true"
+                      ? "analyzer.filter.connection.connected"
+                      : item === "false"
+                        ? "analyzer.filter.connection.notConnected"
+                        : "analyzer.filter.connection.all",
+                })
+              }
+              selectedItem={listSendsResults}
+              onChange={({ selectedItem }) =>
+                setListParam("sendsResults", selectedItem || "")
+              }
+              size="lg"
+            />
+          </Column>
+          <Column lg={4} md={4} sm={4}>
+            <Dropdown
+              id="kind-filter"
+              data-testid="analyzer-kind-filter"
+              titleText={intl.formatMessage({ id: "analyzer.field.kind" })}
+              label={intl.formatMessage({ id: "analyzer.filter.kind.all" })}
+              items={["", ...kinds.map((kind) => kind.id)]}
+              itemToString={(item) =>
+                item
+                  ? kinds.find((kind) => kind.id === item)?.label || item
+                  : intl.formatMessage({ id: "analyzer.filter.kind.all" })
+              }
+              selectedItem={listKind}
+              onChange={({ selectedItem }) =>
+                setListParam("kind", selectedItem || "")
+              }
+              size="lg"
+            />
+          </Column>
+          <Column lg={4} md={4} sm={4}>
+            <Dropdown
+              id="lab-unit-filter"
+              data-testid="analyzer-lab-unit-filter"
+              titleText={intl.formatMessage({ id: "analyzer.filter.testUnit" })}
+              label={intl.formatMessage({
+                id: "analyzer.filter.testUnit.all",
+              })}
+              items={["", ...Object.keys(labUnitNames)]}
+              itemToString={(item) =>
+                item
+                  ? labUnitNames[item] || item
+                  : intl.formatMessage({ id: "analyzer.filter.testUnit.all" })
+              }
+              selectedItem={listTestUnit}
+              onChange={({ selectedItem }) =>
+                setListParam("testUnit", selectedItem || "")
+              }
+              size="lg"
+            />
+          </Column>
+        </Grid>
       </div>
+
+      {instrumentForm && testOptionsLoaded && (
+        <Grid>
+          <Column lg={16} md={8} sm={4}>
+            <InstrumentDetailsForm
+              key={instrumentForm}
+              instrument={instrumentForm === "new" ? null : editedInstrument}
+              kinds={kinds}
+              labUnits={Object.entries(labUnitNames).map(([id, name]) => ({
+                id,
+                name,
+              }))}
+              testOptions={testOptions}
+              onSaved={instrumentSaved}
+              onCancel={() => setInstrumentForm(null)}
+            />
+          </Column>
+        </Grid>
+      )}
 
       <Grid>
         <Column lg={16} md={8} sm={4}>
@@ -1007,6 +1205,7 @@ const AnalyzersList = () => {
                           (a) => a.id === row.id,
                         );
                         const unifiedStatus = analyzer?.status || "SETUP";
+                        const sendsResults = analyzer?.sendsResults !== false;
                         const observation = analyzer
                           ? connectionState(analyzer)
                           : "checking";
@@ -1028,16 +1227,58 @@ const AnalyzersList = () => {
 
                               if (headerKey === "name") {
                                 testId = `analyzer-name-${row.id}`;
-                                cellContent = analyzer?.id ? (
-                                  <RouterLink
-                                    className="analyzers-list-name"
-                                    to={analyzerResultsPath(analyzer.id)}
-                                  >
-                                    {cell.value}
-                                  </RouterLink>
-                                ) : (
-                                  cell.value
+                                const description = [
+                                  analyzer?.kindLabel,
+                                  analyzer?.makeModel,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ");
+                                cellContent = (
+                                  <>
+                                    {analyzer?.id && sendsResults ? (
+                                      <RouterLink
+                                        className="analyzers-list-name"
+                                        to={analyzerResultsPath(analyzer.id)}
+                                      >
+                                        {cell.value}
+                                      </RouterLink>
+                                    ) : (
+                                      <span className="analyzers-list-name analyzers-list-name--plain">
+                                        {cell.value}
+                                      </span>
+                                    )}
+                                    {description && (
+                                      <span
+                                        className="analyzers-list-secondary"
+                                        data-testid={`analyzer-kind-${row.id}`}
+                                      >
+                                        {description}
+                                      </span>
+                                    )}
+                                  </>
                                 );
+                              } else if (headerKey === "serviceStatus") {
+                                testId = `analyzer-service-status-${row.id}`;
+                                cellContent =
+                                  cell.value === "IN_SERVICE" ? (
+                                    <Tag
+                                      type="green"
+                                      renderIcon={CheckmarkFilled}
+                                    >
+                                      {intl.formatMessage({
+                                        id: "analyzer.service.inService",
+                                      })}
+                                    </Tag>
+                                  ) : (
+                                    "-"
+                                  );
+                              } else if (headerKey === "location") {
+                                testId = `analyzer-location-${row.id}`;
+                              } else if (
+                                headerKey === "connection" &&
+                                !sendsResults
+                              ) {
+                                testId = `analyzer-connection-${row.id}`;
                               } else if (headerKey === "connection") {
                                 testId = `analyzer-connection-${row.id}`;
                                 cellContent = (
@@ -1066,6 +1307,13 @@ const AnalyzersList = () => {
                                 testId = `analyzer-type-${row.id}`;
                               } else if (headerKey === "labUnits") {
                                 testId = `analyzer-lab-units-${row.id}`;
+                              } else if (
+                                headerKey === "status" &&
+                                !sendsResults &&
+                                unifiedStatus !== "RETIRED"
+                              ) {
+                                testId = `analyzer-status-${row.id}`;
+                                cellContent = "-";
                               } else if (headerKey === "status") {
                                 testId = `analyzer-status-${row.id}`;
                                 const statusColorMap: Record<
@@ -1136,26 +1384,43 @@ const AnalyzersList = () => {
                                     })}
                                     data-testid={`analyzer-row-overflow-${row.id}`}
                                   >
+                                    {sendsResults && (
+                                      <OverflowMenuItem
+                                        itemText={intl.formatMessage({
+                                          id: "analyzer.action.viewResults",
+                                        })}
+                                        onClick={() => openResults(analyzer)}
+                                        data-testid={`analyzer-action-view-results-${row.id}`}
+                                      />
+                                    )}
                                     <OverflowMenuItem
                                       itemText={intl.formatMessage({
-                                        id: "analyzer.action.viewResults",
-                                      })}
-                                      onClick={() => openResults(analyzer)}
-                                      data-testid={`analyzer-action-view-results-${row.id}`}
-                                    />
-                                    <OverflowMenuItem
-                                      itemText={intl.formatMessage({
-                                        id: "analyzer.action.editSetup",
+                                        id: "analyzer.action.editDetails",
                                       })}
                                       onClick={() =>
-                                        openExistingSetup(
+                                        openInstrumentForm(
+                                          analyzer.id || "",
                                           analyzer,
-                                          "instrument",
                                         )
                                       }
-                                      data-testid={`analyzer-action-edit-setup-${row.id}`}
+                                      data-testid={`analyzer-action-edit-details-${row.id}`}
                                     />
-                                    {analyzer.profileId &&
+                                    {sendsResults && (
+                                      <OverflowMenuItem
+                                        itemText={intl.formatMessage({
+                                          id: "analyzer.action.editSetup",
+                                        })}
+                                        onClick={() =>
+                                          openExistingSetup(
+                                            analyzer,
+                                            "instrument",
+                                          )
+                                        }
+                                        data-testid={`analyzer-action-edit-setup-${row.id}`}
+                                      />
+                                    )}
+                                    {sendsResults &&
+                                      analyzer.profileId &&
                                       Number.isInteger(
                                         Number(analyzer.profileRevision),
                                       ) &&
@@ -1190,7 +1455,10 @@ const AnalyzersList = () => {
                                           "reactivate",
                                           ...lifecycleActionsFor(unifiedStatus),
                                         ] as AnalyzerLifecycleAction[])
-                                      : lifecycleActionsFor(unifiedStatus)
+                                      : lifecycleActionsFor(
+                                          unifiedStatus,
+                                          sendsResults,
+                                        )
                                     ).map((action) => (
                                       <OverflowMenuItem
                                         key={action}

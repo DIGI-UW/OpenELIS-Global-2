@@ -1275,4 +1275,10 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
     private static String iso(Timestamp timestamp) {
         return timestamp == null ? null : timestamp.toInstant().toString();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long countActiveRunsOfAnalyzer(String analyzerId) {
+        return baseObjectDAO.countActiveRunsOfAnalyzer(analyzerId);
+    }
 }

@@ -1597,7 +1597,7 @@ describe("AnalyzerTypeMappingEditor", () => {
 
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(
-      within(breadcrumb).getByRole("link", { name: "Analyzers" }),
+      within(breadcrumb).getByRole("link", { name: "Instruments" }),
     ).toHaveAttribute("href", "/analyzers");
     expect(breadcrumb.querySelector('[aria-current="page"]')).toHaveTextContent(
       "Cepheid GeneXpert MTB/RIF mappings",

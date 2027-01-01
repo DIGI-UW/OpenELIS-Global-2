@@ -26,6 +26,11 @@ vi.mock("../../../services/analyzerService", () => ({
   getBridgePairing: vi.fn(),
   getAnalyzerLabUnits: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
+  getInstrumentKinds: vi.fn((callback) => callback([])),
+  getInstrumentOpenRuns: vi.fn((_id, callback) => callback(0)),
+  getInstrumentTestOptions: vi.fn((callback) => callback([])),
+  createInstrument: vi.fn(),
+  updateInstrumentDetails: vi.fn(),
   getAnalyzerTypeMapping: vi.fn(),
   reactivateAnalyzer: vi.fn(),
   updateAnalyzer: vi.fn(),
@@ -58,13 +63,17 @@ import AnalyzersList from "./AnalyzersList";
 import {
   activateAnalyzer,
   changeAnalyzerUse,
+  createInstrument,
   deactivateAnalyzer,
   getAnalyzer,
   getAnalyzers,
   getAnalyzerDeliveryIssues,
   getAnalyzerLabUnits,
   getAnalyzerTypeCatalog,
+  getInstrumentKinds,
+  getInstrumentTestOptions,
   reactivateAnalyzer,
+  updateInstrumentDetails,
 } from "../../../services/analyzerService";
 
 // 9. Messages/translations
@@ -487,7 +496,7 @@ describe("AnalyzersList", () => {
     expect(name1.textContent).toContain("Hematology Analyzer 1");
     expect(name2.textContent).toContain("Chemistry Analyzer 1");
     expect(
-      screen.getByRole("heading", { level: 1, name: "Analyzers" }),
+      screen.getByRole("heading", { level: 1, name: "Instruments" }),
     ).toBeVisible();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute(
@@ -807,7 +816,7 @@ describe("AnalyzersList", () => {
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
     await userEvent.click(screen.getByRole("menuitem", { name: "Retire" }));
     await userEvent.click(
-      screen.getByRole("button", { name: /Retire analyzer$/ }),
+      screen.getByRole("button", { name: /Retire instrument$/ }),
     );
 
     expect(changeAnalyzerUse).toHaveBeenCalledWith(
@@ -818,7 +827,7 @@ describe("AnalyzersList", () => {
     await waitFor(() => expect(getAnalyzers).toHaveBeenCalledTimes(2));
     expect(getAnalyzers.mock.calls[1][0].includeRetired).toBe(false);
 
-    await userEvent.click(screen.getByLabelText("Show retired analyzers"));
+    await userEvent.click(screen.getByLabelText("Show retired instruments"));
 
     await waitFor(() =>
       expect(getAnalyzers.mock.lastCall[0].includeRetired).toBe(true),
@@ -844,7 +853,7 @@ describe("AnalyzersList", () => {
       await screen.findByTestId("analyzer-row-overflow-45"),
     );
     expect(getAnalyzers.mock.calls[0][0].includeRetired).toBe(true);
-    expect(screen.getByLabelText("Show retired analyzers")).toBeChecked();
+    expect(screen.getByLabelText("Show retired instruments")).toBeChecked();
     expect(screen.getByRole("menuitem", { name: "Restore" })).toBeVisible();
     expect(screen.getByRole("menuitem", { name: "Delete" })).toBeVisible();
     expect(
@@ -1261,6 +1270,8 @@ describe("AnalyzersList", () => {
     expect(visibleHeaders).toEqual([
       "Name",
       "Connection",
+      "Service status",
+      "Location",
       "Lab Units",
       "Analyzer type",
       "Status",
@@ -1642,5 +1653,223 @@ describe("AnalyzersList", () => {
 
     expect(catalogSignal).toBeInstanceOf(AbortSignal);
     expect(catalogSignal?.aborted).toBe(false);
+  });
+  describe("instruments that do not send results (OGC-1015)", () => {
+    const balance = createMockAnalyzer({
+      id: "77",
+      name: "Balance B-03",
+      sendsResults: false,
+      status: "INACTIVE",
+      profileId: "",
+      profileRevision: 0,
+      bridgeConnectionId: null,
+      connected: false,
+      kindId: "502",
+      kindCode: "BALANCE",
+      kindLabel: "Analytical balance",
+      makeModel: "Mettler Toledo XPR205",
+      location: "Weighing room",
+      testUnitIds: [],
+      usedForTestIds: ["9"],
+      serviceStatus: "IN_SERVICE",
+    });
+
+    const showActions = async (user, id) => {
+      await user.click(
+        within(await screen.findByTestId(`analyzer-row-${id}`)).getByRole(
+          "button",
+          { name: "Actions" },
+        ),
+      );
+    };
+
+    test("lists the instrument beside the analyzers as not connected, in service", async () => {
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() => callback({ analyzers: [balance] }));
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      expect(await screen.findByTestId("analyzer-name-77")).toHaveTextContent(
+        "Balance B-03",
+      );
+      expect(screen.getByTestId("analyzer-kind-77")).toHaveTextContent(
+        "Analytical balance · Mettler Toledo XPR205",
+      );
+      expect(screen.getByTestId("analyzer-connection-77")).toHaveTextContent(
+        "Not connected",
+      );
+      expect(
+        screen.getByTestId("analyzer-service-status-77"),
+      ).toHaveTextContent("In service");
+      expect(screen.getByTestId("analyzer-location-77")).toHaveTextContent(
+        "Weighing room",
+      );
+      expect(screen.getByTestId("analyzer-status-77")).toHaveTextContent("-");
+      expect(screen.getByTestId("analyzer-type-77")).toHaveTextContent("-");
+      expect(
+        within(screen.getByTestId("analyzer-name-77")).queryByRole("link"),
+      ).not.toBeInTheDocument();
+    });
+
+    test("offers details and retire, never delete, and nothing that needs a connection", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() => callback({ analyzers: [balance] }));
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      await showActions(user, "77");
+
+      expect(
+        screen.getByTestId("analyzer-action-edit-details-77"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("analyzer-action-retire-77"),
+      ).toBeInTheDocument();
+      [
+        "delete",
+        "view-results",
+        "edit-setup",
+        "configure-connection",
+        "activate",
+        "reactivate",
+        "deactivate",
+      ].forEach((action) =>
+        expect(
+          screen.queryByTestId(`analyzer-action-${action}-77`),
+        ).not.toBeInTheDocument(),
+      );
+    });
+
+    test("a retired one is restored, never deleted", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() =>
+          callback({
+            analyzers: [{ ...balance, status: "RETIRED", serviceStatus: null }],
+          }),
+        );
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      await showActions(user, "77");
+
+      expect(
+        screen.getByTestId("analyzer-action-restore-77"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("analyzer-action-delete-77"),
+      ).not.toBeInTheDocument();
+    });
+
+    test("opens the inline form to add one once the catalogue's tests are read", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() => callback({ analyzers: [] }));
+      });
+      getInstrumentKinds.mockImplementation((callback) =>
+        callback([
+          {
+            id: "502",
+            code: "BALANCE",
+            label: "Analytical balance",
+            active: true,
+          },
+        ]),
+      );
+      getInstrumentTestOptions.mockImplementation((callback) =>
+        callback([{ id: "9", value: "Lead(Water)" }]),
+      );
+      renderWithIntl(<AnalyzersList />);
+
+      expect(screen.queryByTestId("instrument-form")).not.toBeInTheDocument();
+      await user.click(await screen.findByTestId("add-instrument-button"));
+
+      const form = await screen.findByTestId("instrument-form");
+      expect(getInstrumentTestOptions).toHaveBeenCalledTimes(1);
+      expect(
+        within(form).getByText("Add a not-connected instrument"),
+      ).toBeInTheDocument();
+      expect(
+        within(form).getByLabelText("Name (required)"),
+      ).toBeInTheDocument();
+    });
+
+    test("an edit stays an edit when a search drops the instrument's row from the list", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((filters, callback) => {
+        act(() => callback({ analyzers: filters.search ? [] : [balance] }));
+      });
+      getInstrumentKinds.mockImplementation((callback) =>
+        callback([
+          {
+            id: "502",
+            code: "BALANCE",
+            label: "Analytical balance",
+            active: true,
+          },
+        ]),
+      );
+      getInstrumentTestOptions.mockImplementation((callback) =>
+        callback([{ id: "9", value: "Lead(Water)" }]),
+      );
+      updateInstrumentDetails.mockImplementation((_id, _payload, callback) =>
+        callback({ id: "77", name: "Balance B-03" }),
+      );
+      renderWithIntl(<AnalyzersList />);
+
+      await showActions(user, "77");
+      await user.click(screen.getByTestId("analyzer-action-edit-details-77"));
+      const form = await screen.findByTestId("instrument-form");
+      expect(within(form).getByText("Edit Balance B-03")).toBeInTheDocument();
+
+      await user.type(screen.getByTestId("analyzer-search-input"), "zzz");
+      await waitFor(() =>
+        expect(getAnalyzers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ search: "zzz" }),
+          expect.any(Function),
+          expect.anything(),
+        ),
+      );
+      expect(screen.queryByTestId("analyzer-row-77")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("instrument-form")).getByText(
+          "Edit Balance B-03",
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("instrument-form-save"));
+
+      expect(updateInstrumentDetails).toHaveBeenCalledWith(
+        "77",
+        expect.objectContaining({ kindId: "502" }),
+        expect.any(Function),
+      );
+      expect(createInstrument).not.toHaveBeenCalled();
+    });
+
+    test("filters by connection through the address and the server", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() => callback({ analyzers: [balance] }));
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      await user.click(
+        within(
+          await screen.findByTestId("analyzer-connection-filter"),
+        ).getByRole("combobox"),
+      );
+      await user.click(screen.getByRole("option", { name: "Not connected" }));
+
+      await waitFor(() =>
+        expect(getAnalyzers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sendsResults: "false" }),
+          expect.any(Function),
+          expect.anything(),
+        ),
+      );
+      expect(window.location.search).toContain("sendsResults=false");
+    });
   });
 });

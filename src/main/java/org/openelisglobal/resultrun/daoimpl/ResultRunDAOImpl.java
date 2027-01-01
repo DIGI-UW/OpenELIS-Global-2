@@ -291,6 +291,22 @@ public class ResultRunDAOImpl extends BaseDAOImpl<ResultRun, Long> implements Re
 
     @Override
     @Transactional(readOnly = true)
+    public long countActiveRunsOfAnalyzer(String analyzerId) {
+        try {
+            Query<Long> query = session().createQuery(
+                    "SELECT COUNT(r) FROM ResultRun r WHERE r.analyzerId = :analyzerId AND r.state IN (:states)",
+                    Long.class);
+            query.setParameter("analyzerId", analyzerId);
+            query.setParameterList("states", ACTIVE);
+            Long count = query.uniqueResult();
+            return count == null ? 0 : count;
+        } catch (RuntimeException e) {
+            throw new LIMSRuntimeException("Error counting the active runs of an analyzer", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<AnalyzerResults> getStagedRows(Collection<Long> runIds) {
         if (runIds == null || runIds.isEmpty()) {
             return List.of();

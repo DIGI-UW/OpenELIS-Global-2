@@ -31,6 +31,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class AnalyzerDAOImpl extends BaseDAOImpl<Analyzer, String> implements AnalyzerDAO {
 
+    /** The advisory lock namespace of the instrument register (OGC-1015). */
+    private static final int REGISTER_LOCK_NAMESPACE = 1015;
+
     public AnalyzerDAOImpl() {
         super(Analyzer.class);
     }
@@ -95,6 +98,12 @@ public class AnalyzerDAOImpl extends BaseDAOImpl<Analyzer, String> implements An
         // Lock only the analyzer row, not its mapping rows.
         return entityManager.createQuery("FROM Analyzer a WHERE a.id = :id", Analyzer.class).setParameter("id", id)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultStream().findFirst();
+    }
+
+    @Override
+    public void lockRegister() {
+        entityManager.createNativeQuery("SELECT CAST(pg_advisory_xact_lock(:namespace, 0) AS text)")
+                .setParameter("namespace", REGISTER_LOCK_NAMESPACE).getSingleResult();
     }
 
     @Override
