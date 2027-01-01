@@ -1,7 +1,33 @@
 import React from "react";
 import { Checkbox } from "@carbon/react";
-import { jpSet } from "../../utils/JsonPath";
 import { useIntl } from "react-intl";
+
+const parseChildIndices = (path) => {
+  if (!path || path === "$") {
+    return [];
+  }
+  const indices = [];
+  const regex = /\.childMenus\[(\d+)\]/g;
+  let match;
+  while ((match = regex.exec(path)) !== null) {
+    indices.push(Number(match[1]));
+  }
+  return indices;
+};
+
+const updateMenuAtIndices = (node, indices, updater) => {
+  if (indices.length === 0) {
+    return updater(node);
+  }
+  const [currentIndex, ...rest] = indices;
+  const childMenus = node.childMenus || [];
+  return {
+    ...node,
+    childMenus: childMenus.map((child, idx) =>
+      idx === currentIndex ? updateMenuAtIndices(child, rest, updater) : child,
+    ),
+  };
+};
 
 export const MenuCheckBox = (props) => {
   const intl = useIntl();
@@ -30,10 +56,11 @@ export const MenuCheckBox = (props) => {
     labelKey,
     recurse,
   ) => {
-    if (!curMenuItem?.menu.elementId) {
+    if (!curMenuItem?.menu?.elementId) {
       return <></>;
     }
-    let depth = path.match(/\./g) ? path.match(/\./g).length : 0;
+    const safePath = path || "$";
+    let depth = safePath.match(/\./g) ? safePath.match(/\./g).length : 0;
     return (
       <>
         <div
@@ -62,11 +89,12 @@ export const MenuCheckBox = (props) => {
                   });
                 }
               } else {
-                let newMenuItem = { ...menuItem };
-                jpSet(
-                  newMenuItem,
-                  path,
-                  setMenuIsActiveToValueIncludeChildren(checked, curMenuItem),
+                const indices = parseChildIndices(safePath);
+                const newMenuItem = updateMenuAtIndices(
+                  menuItem,
+                  indices,
+                  (node) =>
+                    setMenuIsActiveToValueIncludeChildren(checked, node),
                 );
                 setMenuItem(newMenuItem);
               }
@@ -81,7 +109,7 @@ export const MenuCheckBox = (props) => {
                   menuItem,
                   childMenuItem,
                   setMenuItem,
-                  path + ".childMenus[" + index + "]",
+                  safePath + ".childMenus[" + index + "]",
                   childMenuItem.menu.displayKey,
                   true,
                 )}
