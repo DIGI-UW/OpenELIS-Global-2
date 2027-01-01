@@ -1165,7 +1165,7 @@ const adjustToAgents = async (names) => {
   return started;
 };
 
-it("asks no adjustment reason when the agents picked are the panel's own, and keeps the panel's order", async () => {
+it("asks no adjustment reason when the agents picked are the panel's own, and starts the panel unadjusted", async () => {
   const { service, modal, save } = await adjustToAgents([
     "Amikacin",
     "Gentamicin",
@@ -1186,7 +1186,7 @@ it("asks no adjustment reason when the agents picked are the panel's own, and ke
       "c1",
       expect.objectContaining({
         action: "start",
-        orderedAntibioticIds: ["g", "a"],
+        orderedAntibioticIds: null,
       }),
       false,
     ),
