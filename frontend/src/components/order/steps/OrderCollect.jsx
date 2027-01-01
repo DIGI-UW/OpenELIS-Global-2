@@ -1,10 +1,9 @@
 import React, { useContext, useState, useEffect, useRef } from "react";
 import { useHistory } from "react-router-dom";
 import { useWorkflowPrefix } from "../OrderContext";
-import { useIntl, FormattedMessage } from "react-intl";
-import { Stack, InlineNotification, Button } from "@carbon/react";
-import { Warning } from "@carbon/icons-react";
-import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import { useIntl } from "react-intl";
+import { Stack, InlineNotification } from "@carbon/react";
+import OrderNceAction from "../OrderNceAction";
 import OrderWorkflowLayout from "../OrderWorkflowLayout";
 import SaveFailureNotice, { saveFailureMessage } from "../SaveFailureNotice";
 import { useOrderContext } from "../OrderContext";
@@ -88,7 +87,6 @@ const OrderCollect = () => {
     useContext(ConfigurationContext) || {};
 
   // Sample types from API
-  const [showNceForm, setShowNceForm] = useState(false);
   // Intake acceptance is hidden when this order's domain enforcement is OFF,
   // matching QA Review. Default false → fail open.
   const [acceptanceOff, setAcceptanceOff] = useState(false);
@@ -361,21 +359,7 @@ const OrderCollect = () => {
       onSave={handleSave}
       onSaveAndNext={handleSaveAndNext}
       toContinue={toContinue}
-      extraButtons={
-        labNumber && (
-          <Button
-            kind="danger--tertiary"
-            size="md"
-            renderIcon={Warning}
-            onClick={() => setShowNceForm((v) => !v)}
-          >
-            <FormattedMessage
-              id="nce.button.reportNce"
-              defaultMessage="Report NCE"
-            />
-          </Button>
-        )
-      }
+      pageActions={<OrderNceAction labNumber={labNumber} />}
     >
       {notificationVisible && <AlertDialog />}
       <SaveFailureNotice />
@@ -537,14 +521,6 @@ const OrderCollect = () => {
         />
 
         {orderId && <OrderReferOutSection />}
-
-        {showNceForm && labNumber && (
-          <InlineNceForm
-            accessionNumber={labNumber}
-            onClose={() => setShowNceForm(false)}
-            onSubmitSuccess={() => setShowNceForm(false)}
-          />
-        )}
       </Stack>
     </OrderWorkflowLayout>
   );

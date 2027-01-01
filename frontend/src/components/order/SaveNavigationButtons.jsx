@@ -160,6 +160,8 @@ const SaveNavigationButtons = ({
         )}
 
         <div className="save-buttons-group">
+          {secondaryAction}
+
           <Button
             kind="secondary"
             onClick={handleSave}
