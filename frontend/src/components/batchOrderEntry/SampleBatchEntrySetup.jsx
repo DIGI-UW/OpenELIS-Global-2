@@ -716,6 +716,10 @@ const SampleBatchEntrySetup = () => {
                       id="requesterDepartmentId"
                       name="requesterDepartmentId"
                       labelText={<FormattedMessage id="sample.label.dept" />}
+                      value={
+                        orderFormValues.sampleOrderItems
+                          .referringSiteDepartmentId || ""
+                      }
                       onChange={handleRequesterDept}
                     >
                       <SelectItem value="" text="" />

@@ -280,4 +280,13 @@ describe("SampleBatchEntrySetup site", () => {
       },
     });
   });
+
+  test("shows no department while the list for the cleared site loads", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+    getFromOpenElisServer.mockImplementation(() => {});
+    await user.clear(document.getElementById("siteName"));
+
+    expect(document.getElementById("requesterDepartmentId")).toHaveValue("");
+  });
 });
