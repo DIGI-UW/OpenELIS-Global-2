@@ -56,6 +56,10 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
 
     private static final String CHANGED_SINCE_OPENED = "analyzer.maintenance.error.changedSinceOpened";
 
+    private static final String CERTIFICATE_KEY = "pk_analyzer_maintenance_certificate";
+
+    private static final String UNIQUE_VIOLATION = "23505";
+
     private static final String VERIFY_RIGHTS = "hasAnyRole('VALIDATION', 'ADMIN')";
 
     private final AnalyzerMaintenanceService maintenanceService;
@@ -148,7 +152,9 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
     /**
      * Two writes from the same version at the same moment both pass the service's
      * version check, and the database stops the later one. It is refused with the
-     * same words as a write from an older version, not a bare server error.
+     * same words as a write from an older version, not a bare server error. Two
+     * first certificates of one event are stopped by the certificate's primary key
+     * rather than the version, and are refused the same way.
      */
     private static <T> T refusingStale(String messageKey, Supplier<T> write) {
         try {
@@ -165,11 +171,20 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
         for (Throwable cause = error; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
             if (cause instanceof OptimisticLockingFailureException
                     || cause instanceof jakarta.persistence.OptimisticLockException
-                    || cause instanceof org.hibernate.StaleStateException) {
+                    || cause instanceof org.hibernate.StaleStateException || isFirstCertificateClash(cause)) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isFirstCertificateClash(Throwable cause) {
+        if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                && CERTIFICATE_KEY.equalsIgnoreCase(violation.getConstraintName())) {
+            return true;
+        }
+        return cause instanceof java.sql.SQLException sql && UNIQUE_VIOLATION.equals(sql.getSQLState())
+                && String.valueOf(sql.getMessage()).contains(CERTIFICATE_KEY);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

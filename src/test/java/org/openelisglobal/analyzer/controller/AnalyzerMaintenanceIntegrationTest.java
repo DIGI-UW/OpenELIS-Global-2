@@ -504,7 +504,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         service.put("notes", "Saved a moment too late");
         MockHttpServletRequestBuilder edit = as(put(BASE + "/events/{id}", edited), VERIFIER, "RESULTS")
                 .content(write(service));
-        raceAgainstOtherSave(edited, () -> mockMvc.perform(edit).andExpect(status().isBadRequest())
+        raceAgainstOtherSave(edited, SAVED_FIRST, () -> mockMvc.perform(edit).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.messageKey").value("analyzer.maintenance.error.changedBeforeSave")));
         assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
                 + " AND notes = 'Saved first'", edited));
@@ -512,10 +512,27 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         Map<String, Object> repair = event(BALANCE, "REPAIR", LocalDate.now().minusDays(1), "COMPLETED");
         String verified = idOf(mockMvc.perform(logAsTech(repair)).andExpect(status().isCreated()).andReturn());
         MockHttpServletRequestBuilder verifying = verifyAt(verified, versionOf(verified), VERIFIER, "VALIDATION");
-        raceAgainstOtherSave(verified, () -> mockMvc.perform(verifying).andExpect(status().isBadRequest())
+        raceAgainstOtherSave(verified, SAVED_FIRST, () -> mockMvc.perform(verifying).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.messageKey").value("analyzer.maintenance.error.changedSinceOpened")));
         assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
                 + " AND notes = 'Saved first' AND verified_by_user_id IS NULL", verified));
+    }
+
+    @Test
+    public void aFirstCertificateThatLosesARaceWithAnotherUploadIsRefusedAsChangedAndKeepsTheOther() throws Exception {
+        Map<String, Object> calibration = event(BALANCE, "CALIBRATION", LocalDate.now().minusDays(1), "COMPLETED");
+        calibration.put("performedByUserId", TECH);
+        String id = idOf(mockMvc.perform(logAsTech(calibration)).andExpect(status().isCreated()).andReturn());
+
+        raceAgainstOtherSave(id, ATTACHED_FIRST,
+                () -> mockMvc.perform(upload(id, "late.pdf", "application/pdf", PDF, VERIFIER))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.messageKey").value("analyzer.maintenance.error.changedBeforeSave")));
+
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_certificate"
+                + " WHERE event_id = CAST(? AS numeric) AND content_type = 'application/x-first'", id));
+        mockMvc.perform(upload(id, "retried.pdf", "application/pdf", PDF, VERIFIER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.certificateFileName").value("retried.pdf"));
     }
 
     @Test
@@ -664,21 +681,28 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         void perform() throws Exception;
     }
 
+    /** Another save of the event's notes and version. */
+    private static final String SAVED_FIRST = "UPDATE clinlims.analyzer_maintenance_event SET notes = 'Saved first',"
+            + " last_updated = now() + interval '1 second' WHERE id = CAST(? AS numeric)";
+
+    /** Another upload of the event's first certificate. */
+    private static final String ATTACHED_FIRST = "INSERT INTO clinlims.analyzer_maintenance_certificate (event_id,"
+            + " content_type, file_size_bytes, file_content, uploaded_by_user_id, uploaded_at) VALUES"
+            + " (CAST(? AS numeric), 'application/x-first', 4, decode('25504446', 'hex'), " + TECH + ", now())";
+
     /**
-     * Another save changes the event and holds its row while the request runs from
-     * the version read before, then commits first: the request's own update then
-     * finds the version gone.
+     * Another save runs the given statement on the event and holds it while the
+     * request runs from the version read before, then commits first: the request's
+     * own write then finds the version gone, or the row already there.
      */
-    private void raceAgainstOtherSave(String eventId, Request request) throws Exception {
+    private void raceAgainstOtherSave(String eventId, String otherSaveSql, Request request) throws Exception {
         CountDownLatch holding = new CountDownLatch(1);
         ExecutorService other = Executors.newSingleThreadExecutor();
         try {
             Future<?> otherSave = other.submit(() -> {
                 try (Connection connection = dataSource.getConnection()) {
                     connection.setAutoCommit(false);
-                    try (PreparedStatement update = connection
-                            .prepareStatement("UPDATE clinlims.analyzer_maintenance_event SET notes = 'Saved first',"
-                                    + " last_updated = now() + interval '1 second' WHERE id = CAST(? AS numeric)")) {
+                    try (PreparedStatement update = connection.prepareStatement(otherSaveSql)) {
                         update.setString(1, eventId);
                         update.executeUpdate();
                     }

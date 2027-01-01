@@ -69,7 +69,9 @@ const amountOrNull = (value) => {
  * the save changed an event that already existed, onCancel(), and onStale()
  * when the server refuses a save because someone changed the event after it
  * was opened. A save sends the version it started from, so it never silently
- * overwrites another person's change.
+ * overwrites another person's change. A certificate refused because the event
+ * changed while it uploaded (another certificate attached first) sends the
+ * user back to the event rather than to Save, which that change would refuse.
  */
 const MaintenanceEventForm = ({
   instruments = [],
@@ -264,10 +266,15 @@ const MaintenanceEventForm = ({
     attachMaintenanceCertificate(event.id, file, (attached) => {
       setSaving(false);
       if (isRefusal(attached)) {
+        const changed =
+          attached?.messageKey ===
+          "analyzer.maintenance.error.changedBeforeSave";
         setSavedId(event.id);
         setRefusal({
           title: t("analyzer.maintenance.certificate.notAttached"),
-          text: `${refusalText(intl, attached)} ${t("analyzer.maintenance.certificate.retry")}`,
+          text: changed
+            ? t("analyzer.maintenance.certificate.changedWhileAttaching")
+            : `${refusalText(intl, attached)} ${t("analyzer.maintenance.certificate.retry")}`,
         });
         onSaved?.(event, { keepOpen: true, updated });
         return;

@@ -588,6 +588,61 @@ describe("MaintenancePage", () => {
     expect(attachMaintenanceCertificate.mock.calls[1][0]).toBe("9003");
   });
 
+  test("a certificate refused because the event changed while it uploaded sends the user back to the event, not to Save", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByTestId("maintenance-log-new"));
+    await user.click(
+      screen.getByRole("combobox", { name: "Instrument (required)" }),
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Balance B-03 (Analytical balance)",
+      }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Event type (required)"),
+      "702",
+    );
+    await user.type(
+      screen.getByLabelText("Date performed (required)"),
+      "2026-12-01",
+    );
+    await user.upload(
+      screen
+        .getByTestId("maintenance-certificate-file")
+        .querySelector("input[type=file]"),
+      new File(["%PDF-1.4"], "late.pdf", { type: "application/pdf" }),
+    );
+    createMaintenanceEvent.mockImplementation((_payload, callback) =>
+      callback({ ...calibration, id: "9003" }),
+    );
+    attachMaintenanceCertificate.mockImplementationOnce(
+      (_id, _file, callback) =>
+        callback({
+          status: 400,
+          messageKey: "analyzer.maintenance.error.changedBeforeSave",
+        }),
+    );
+    const loads = getMaintenanceLog.mock.calls.length;
+
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    const refusal = await screen.findByTestId("maintenance-form-refusal");
+    expect(refusal).toHaveTextContent(
+      messages["analyzer.maintenance.certificate.notAttached"],
+    );
+    expect(refusal).toHaveTextContent(
+      messages["analyzer.maintenance.certificate.changedWhileAttaching"],
+    );
+    expect(refusal).not.toHaveTextContent(
+      messages["analyzer.maintenance.certificate.retry"],
+    );
+    await waitFor(() =>
+      expect(getMaintenanceLog.mock.calls.length).toBeGreaterThan(loads),
+    );
+  });
+
   test("a downtime or cost too large to store is named before saving", async () => {
     const user = userEvent.setup();
     renderPage();

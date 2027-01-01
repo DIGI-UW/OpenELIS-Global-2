@@ -15649,6 +15649,7 @@
   "analyzer.maintenance.removeFile": "Remove file",
   "analyzer.maintenance.certificate.notAttached": "The event was saved but the certificate was not attached.",
   "analyzer.maintenance.certificate.retry": "Choose a PDF and press Save again: it is attached to the saved event, and no second event is logged.",
+  "analyzer.maintenance.certificate.changedWhileAttaching": "The event changed while the certificate was uploading, for example another certificate was attached first. Cancel, open the event again and attach it there.",
   "label.analyzer.maintenance.form.save": "Save event",
   "label.analyzer.maintenance.form.cancel": "Cancel",
   "analyzer.maintenance.correction.note": "This event corrects the verified event of {date}. The verified event stays as it was.",
