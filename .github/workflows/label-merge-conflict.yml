@@ -1,8 +1,6 @@
 name: Automation / Merge Conflicts
 
-permissions:
-  issues: write
-  pull-requests: write
+permissions: {}
 
 on:
   push:
@@ -24,6 +22,9 @@ jobs:
     name: Run
     if: github.repository == 'DIGI-UW/OpenELIS-Global-2'
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       # Advisory only: this labels and comments on conflicting PRs, it gates
       # nothing. A push to develop makes GitHub recompute mergeability for every
@@ -33,7 +34,7 @@ jobs:
       # red on every merge while saying nothing about the merge itself, so the
       # step is allowed to fail: the next push or PR update labels whatever it
       # could not reach this time.
-      - uses: prince-chrismc/label-merge-conflicts-action@v3
+      - uses: prince-chrismc/label-merge-conflicts-action@21e6705eaa6aab66e4e486279389c8e3e4c465b7 # v3
         continue-on-error: true
         with:
           conflict_label_name: "merge conflict"

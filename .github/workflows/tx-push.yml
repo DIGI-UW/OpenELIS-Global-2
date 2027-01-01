@@ -5,19 +5,23 @@ on:
 
 name: Localization / Transifex / Push
 
+permissions:
+  contents: read
+
 jobs:
   push-translations-to-transifex:
     if: ${{ github.repository == 'DIGI-UW/OpenELIS-Global-2' }}
     name: Run
 
     runs-on: ubuntu-latest
+    environment: localization
     permissions:
-      actions: read
+      contents: read
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Push source file using transifex client
-        uses: transifex/cli-action@v2
+        uses: transifex/cli-action@584fd205cbe598773b5a81ce711fa44842678189 # v2
         with:
           token: ${{ secrets.TRANSIFEX_TOKEN }}
           # Without a TTY the CLI truncates every message to 78 characters,

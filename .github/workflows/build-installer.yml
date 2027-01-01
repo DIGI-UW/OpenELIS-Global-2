@@ -3,14 +3,19 @@ on:
   workflow_call: 
 
     
+permissions:
+  contents: read
+
 jobs:
   build-installer-and-upload-installer:
     name: Build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # upload the release asset
     steps:
 
       - name: Checkout OpenELIS-Global2
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{github.repository}}
           submodules: recursive
@@ -40,7 +45,7 @@ jobs:
           echo "FILE_NAME=$FILE_NAME" >> $GITHUB_ENV
 
       - name: Upload Release Asset
-        uses: actions/upload-release-asset@v1
+        uses: actions/upload-release-asset@e8f9f06c4b078e705bd2ea027f0926603fc9b4d5 # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

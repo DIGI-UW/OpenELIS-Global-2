@@ -12,12 +12,15 @@ on:
       - "src/main/resources/configuration/dictionaries/**"
       - ".github/workflows/i18n-check.yml"
 
+permissions:
+  contents: read
+
 jobs:
   check-duplicate-keys:
     name: Duplicate key check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check for duplicate i18n keys
         run: |
@@ -57,16 +60,18 @@ jobs:
         github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Ensure only en.json is modified (translations belong on Transifex)
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           python3 -c "
-          import subprocess, sys
+          import os, subprocess, sys
 
-          base = 'origin/' + '${{ github.base_ref }}'
+          base = 'origin/' + os.environ['BASE_REF']
           result = subprocess.run(
               ['git', 'diff', '--name-only', base + '...HEAD', '--',
                'frontend/src/languages/'],
@@ -98,20 +103,22 @@ jobs:
     name: Duplicate value check (warn-only)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
 
       - name: Warn when new keys duplicate existing English values
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git show origin/${{ github.base_ref }}:frontend/src/languages/en.json > /tmp/base-en.json
+          git show "origin/$BASE_REF":frontend/src/languages/en.json > /tmp/base-en.json
           node frontend/scripts/i18n-check.cjs --duplicates /tmp/base-en.json
 
   check-missing-keys:
     name: Missing key check (warn-only)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Warn for ids referenced in code but missing from en.json
         run: node frontend/scripts/i18n-check.cjs --missing

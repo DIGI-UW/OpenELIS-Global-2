@@ -83,7 +83,8 @@ release and removes unused images.
 
 Configure access with `TESTING_VM_SSH_KEY`, `DEPLOY_HOST`, `TESTING_VM_USER`,
 `DEPLOY_PORT`, and `TESTING_SITE_PATH`. `DOCKERHUB_USERNAME` controls the image
-namespace.
+namespace. The job runs in the `testing` environment and needs the
+`TESTING_VM_KNOWN_HOSTS` variable; see [CI secrets](../../docs/ci-secrets.md).
 
 The site's `.env` also configures the API account used by the Bridge, seeding,
 and delivery verification. Set `TEST_USER` and `TEST_PASS` to an existing
