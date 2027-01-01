@@ -347,6 +347,29 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         assertTrue(workspace.search(inProgress, viewer).rows.stream().noneMatch(r -> own.getId().equals(r.id)));
     }
 
+    @Test
+    public void aFinalCaseCannotHaveItsSpecimenMarkedLost() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        own.setStage("FINAL_RELEASED");
+        cases.update(own);
+        em.flush();
+
+        var refused = assertThrows(MicroCaseLockedException.class,
+                () -> nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor));
+        assertEquals("FINAL_CASE_LOCKED", refused.getMessage());
+    }
+
+    @Test
+    public void aLostSpecimenCannotBeMarkedLostAgain() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+
+        var refused = assertThrows(MicroCaseLockedException.class,
+                () -> nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor));
+        assertEquals("TERMINAL_CASE_LOCKED", refused.getMessage());
+    }
+
     private org.openelisglobal.sampleitem.valueholder.SampleItem joinNewSpecimen(MicroCase microCase) {
         var item = fixtures.createSampleWithSampleItem("M2-SECOND");
         item.setSample(em.find(org.openelisglobal.sample.valueholder.Sample.class, microCase.getSampleId()));
