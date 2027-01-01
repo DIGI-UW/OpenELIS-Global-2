@@ -42,19 +42,27 @@ export function MicrobiologyReportBlock({ report }) {
               : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
-  const performedAt = (lab) =>
-    lab && (
+  const performedAt = (lab) => {
+    if (!lab) return lab;
+    const line = intl.formatMessage(
+      {
+        id: lab.number
+          ? "microbiology.m6.performedAtNumber"
+          : "microbiology.m6.performedAt",
+      },
+      { lab: lab.name, number: lab.number },
+    );
+    return (
       <p>
-        {intl.formatMessage(
-          {
-            id: lab.number
-              ? "microbiology.m6.performedAtNumber"
-              : "microbiology.m6.performedAt",
-          },
-          { lab: lab.name, number: lab.number },
-        )}
+        {lab.agents
+          ? intl.formatMessage(
+              { id: "microbiology.m6.performedAtAgents" },
+              { agents: lab.agents.join(", "), performedAt: line },
+            )
+          : line}
       </p>
     );
+  };
   const testRows = (tests) =>
     tests.map((test) => (
       <div key={test.analysisId}>

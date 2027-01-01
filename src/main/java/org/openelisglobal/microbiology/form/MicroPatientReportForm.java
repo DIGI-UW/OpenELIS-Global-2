@@ -20,7 +20,7 @@ public class MicroPatientReportForm {
     public record Value(String resultId, String componentId, String component, String value) {
     }
 
-    public record Lab(String name, String number) {
+    public record Lab(String name, String number, List<String> agents) {
     }
 
     public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,
