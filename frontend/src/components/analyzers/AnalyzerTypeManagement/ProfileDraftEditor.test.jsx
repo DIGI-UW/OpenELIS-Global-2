@@ -1015,6 +1015,37 @@ describe("where each part of a result sits", () => {
     ).toEqual({ testCode: "OBX.3.1", unit: "OBX.6", range: "OBX.7" });
   });
 
+  it("lets an ASTM author name the order field that carries the specimen ID", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(part("Specimen ID")).toHaveValue("");
+    expect(
+      parts().getByText(
+        "Left empty, the specimen ID is read from O.3. Name another order field, such as O.4.3, if the instrument puts it there.",
+      ),
+    ).toBeInTheDocument();
+    await move("Specimen ID", "O.4.3");
+    await save();
+
+    expect(
+      stored.profile.configDefaults.extractionOverrides.resultParts,
+    ).toEqual({
+      ...starterProfiles.ASTM.configDefaults.extractionOverrides.resultParts,
+      specimenId: "O.4.3",
+    });
+  });
+
+  it("offers no specimen ID part for an HL7 type, whose message names its specimen elsewhere", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "HL7");
+
+    expect(part("Test code")).toHaveValue("OBX.3.1");
+    expect(
+      parts().queryByRole("textbox", { name: "Specimen ID" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the parts of a type that already has them without asking the Bridge again", () => {
     mount(astmProfile);
 
