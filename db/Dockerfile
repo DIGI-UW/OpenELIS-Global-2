@@ -1,5 +1,5 @@
 # Keep the PostgreSQL major version on a supported operating-system base.
-FROM postgres:14.24-bookworm
+FROM postgres:14.25-bookworm
 
 # Copy initialization scripts and data files into the container
 # PostgreSQL will automatically run any *.sql or *.sh files in this folder
