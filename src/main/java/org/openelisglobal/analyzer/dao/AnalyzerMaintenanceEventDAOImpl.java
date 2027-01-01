@@ -37,4 +37,22 @@ public class AnalyzerMaintenanceEventDAOImpl extends BaseDAOImpl<AnalyzerMainten
         }
         return query.getResultList();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    @SuppressWarnings("unchecked")
+    public List<String> changesBy(String eventId, String userId) {
+        return entityManager
+                .createNativeQuery("SELECT convert_from(h.changes, 'UTF8') FROM clinlims.history h"
+                        + " JOIN clinlims.reference_tables r ON r.id = h.reference_table"
+                        + " WHERE lower(r.name) = 'analyzer_maintenance_event' AND h.activity = 'U'"
+                        + " AND h.changes IS NOT NULL AND h.reference_id = CAST(:eventId AS numeric)"
+                        + " AND h.sys_user_id = CAST(:userId AS numeric) ORDER BY h.id")
+                .setParameter("eventId", eventId).setParameter("userId", userId).getResultList();
+    }
+
+    @Override
+    public void lockAlerts() {
+        entityManager.createNativeQuery("SELECT CAST(pg_advisory_xact_lock(1015, 1) AS text)").getSingleResult();
+    }
 }

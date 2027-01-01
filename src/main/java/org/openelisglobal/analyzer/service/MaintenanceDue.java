@@ -2,20 +2,23 @@ package org.openelisglobal.analyzer.service;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceEvent;
 import org.openelisglobal.analyzer.valueholder.MaintenanceOutcome;
 
 /**
  * The one rule for which next due date counts (OGC-1015 FR-C4 as slice 2 can
  * apply it before required checks exist). Per instrument and event type, walk
- * its events that are not archived, newest performed first: the first one with
- * a next due date carries the due date that counts; a Completed event with no
- * next due date before it means nothing is due. An In progress, Failed or Needs
- * follow-up event without a date does not end the wait for the last due date.
- * The summary strip, the row colours and the due alerts all read this.
+ * its events that are neither archived nor replaced by a live correction,
+ * newest performed first: the first one with a next due date carries the due
+ * date that counts; a Completed event with no next due date before it means
+ * nothing is due. An In progress, Failed or Needs follow-up event without a
+ * date does not end the wait for the last due date. The summary strip, the row
+ * colours and the due alerts all read this.
  */
 public final class MaintenanceDue {
 
@@ -38,10 +41,11 @@ public final class MaintenanceDue {
      *                          (ties newest id first)
      */
     public static List<AnalyzerMaintenanceEvent> current(List<AnalyzerMaintenanceEvent> eventsNewestFirst) {
+        Set<String> corrected = corrected(eventsNewestFirst);
         Map<String, AnalyzerMaintenanceEvent> byGroup = new LinkedHashMap<>();
         Map<String, Boolean> settled = new LinkedHashMap<>();
         for (AnalyzerMaintenanceEvent event : eventsNewestFirst) {
-            if (event.isArchived()) {
+            if (event.isArchived() || corrected.contains(event.getId())) {
                 continue;
             }
             String group = event.getAnalyzerId() + "|" + event.getEventTypeId();
@@ -56,6 +60,21 @@ public final class MaintenanceDue {
             }
         }
         return new ArrayList<>(byGroup.values());
+    }
+
+    /**
+     * The ids of events that a correction which is not archived replaces: a
+     * corrected event no longer counts, whatever its date, type or outcome, and
+     * counts again once its correction is archived.
+     */
+    public static Set<String> corrected(List<AnalyzerMaintenanceEvent> events) {
+        Set<String> corrected = new HashSet<>();
+        for (AnalyzerMaintenanceEvent event : events) {
+            if (!event.isArchived() && event.getCorrectsEventId() != null) {
+                corrected.add(event.getCorrectsEventId());
+            }
+        }
+        return corrected;
     }
 
     /**

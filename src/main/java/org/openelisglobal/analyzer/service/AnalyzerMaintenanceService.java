@@ -66,9 +66,11 @@ public interface AnalyzerMaintenanceService {
 
     /**
      * Records the signed-in user as the second person who checked a completed
-     * event. Refused for the person who performed or logged it.
+     * event. Refused for the person who performed, logged or edited it, and when
+     * the event changed after the verifier opened it: {@code version} is the
+     * {@link MaintenanceEventView#version()} they saw.
      */
-    MaintenanceEventView verify(String eventId, String userId);
+    MaintenanceEventView verify(String eventId, String version, String userId);
 
     MaintenanceEventView archive(String eventId, String userId);
 

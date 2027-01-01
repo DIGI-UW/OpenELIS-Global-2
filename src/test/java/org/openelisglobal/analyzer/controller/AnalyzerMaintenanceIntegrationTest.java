@@ -16,12 +16,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
@@ -178,13 +184,11 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
                 .with(user("v").roles("VALIDATION"))).andExpect(status().isOk()).andReturn();
         assertTrue(saved.getResponse().getHeader("Content-Disposition").startsWith("attachment"));
 
-        mockMvc.perform(as(post(BASE + "/events/{id}/verify", id), TECH, "VALIDATION"))
-                .andExpect(status().isBadRequest())
+        mockMvc.perform(verify(id, TECH, "VALIDATION")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.messageKey").value("validation.analyzer.maintenance.selfVerify"));
-        mockMvc.perform(as(post(BASE + "/events/{id}/verify", id), VERIFIER, "RESULTS"))
-                .andExpect(status().isForbidden());
-        JsonNode verified = json(mockMvc.perform(as(post(BASE + "/events/{id}/verify", id), VERIFIER, "VALIDATION"))
-                .andExpect(status().isOk()).andReturn());
+        mockMvc.perform(verify(id, VERIFIER, "RESULTS")).andExpect(status().isForbidden());
+        JsonNode verified = json(
+                mockMvc.perform(verify(id, VERIFIER, "VALIDATION")).andExpect(status().isOk()).andReturn());
         assertEquals(VERIFIER, verified.path("verifiedByUserId").asText());
         assertEquals("Verifier Kiptoo", verified.path("verifiedByName").asText());
         assertTrue(verified.hasNonNull("verifiedAt"));
@@ -195,8 +199,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
                 "analyzer.maintenance.error.lockedVerified");
         expectRefused(upload(id, "other.pdf", "application/pdf", PDF, TECH),
                 "analyzer.maintenance.error.certificateLocked");
-        expectRefused(as(post(BASE + "/events/{id}/verify", id), ADMIN_USER, "ADMIN"),
-                "analyzer.maintenance.error.alreadyVerified");
+        expectRefused(verify(id, ADMIN_USER, "ADMIN"), "analyzer.maintenance.error.alreadyVerified");
 
         Map<String, Object> correction = event(BALANCE, "CALIBRATION", LocalDate.now().minusDays(1), "COMPLETED");
         correction.put("certificateNumber", "KEBS-MC-27-0001A");
@@ -214,18 +217,15 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         String id = json(mockMvc.perform(as(post(BASE + "/events"), TECH, "RESULTS").content(write(repair)))
                 .andExpect(status().isCreated()).andReturn()).path("id").asText();
 
-        expectRefused(as(post(BASE + "/events/{id}/verify", id), VERIFIER, "VALIDATION"),
-                "validation.analyzer.maintenance.selfVerify");
-        expectRefused(as(post(BASE + "/events/{id}/verify", id), TECH, "VALIDATION"),
-                "validation.analyzer.maintenance.selfVerify");
-        mockMvc.perform(as(post(BASE + "/events/{id}/verify", id), ADMIN_USER, "GLOBAL_ADMIN", "ADMIN"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.verifiedByUserId").value(ADMIN_USER));
+        expectRefused(verify(id, VERIFIER, "VALIDATION"), "validation.analyzer.maintenance.selfVerify");
+        expectRefused(verify(id, TECH, "VALIDATION"), "validation.analyzer.maintenance.selfVerify");
+        mockMvc.perform(verify(id, ADMIN_USER, "GLOBAL_ADMIN", "ADMIN")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.verifiedByUserId").value(ADMIN_USER));
 
         Map<String, Object> inProgress = event(BALANCE, "SERVICE", LocalDate.now(), "IN_PROGRESS");
         String pending = json(mockMvc.perform(as(post(BASE + "/events"), TECH, "RESULTS").content(write(inProgress)))
                 .andExpect(status().isCreated()).andReturn()).path("id").asText();
-        expectRefused(as(post(BASE + "/events/{id}/verify", pending), VERIFIER, "VALIDATION"),
-                "analyzer.maintenance.error.verifyNotCompleted");
+        expectRefused(verify(pending, VERIFIER, "VALIDATION"), "analyzer.maintenance.error.verifyNotCompleted");
         mockMvc.perform(as(post(BASE + "/events"), VERIFIER, "VALIDATION").content(write(inProgress)))
                 .andExpect(status().isForbidden());
     }
@@ -411,8 +411,7 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         assertEquals(originalId, alert.get("event_id"));
         jdbc.update("UPDATE clinlims.alert SET status = 'ACKNOWLEDGED', acknowledged_by = " + TECH
                 + ", acknowledged_at = now() WHERE id = ?", alertId);
-        mockMvc.perform(as(post(BASE + "/events/{id}/verify", originalId), VERIFIER, "VALIDATION"))
-                .andExpect(status().isOk());
+        mockMvc.perform(verify(originalId, VERIFIER, "VALIDATION")).andExpect(status().isOk());
 
         Map<String, Object> correction = new LinkedHashMap<>(calibration);
         correction.put("nextDueDate", today.plusDays(5).toString());
@@ -438,6 +437,130 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         assertEquals("CRITICAL", alert.get("severity"));
         assertEquals(1, count("SELECT count(*) FROM clinlims.alert WHERE alert_entity_type = 'AnalyzerMaintenanceDue'"
                 + " AND alert_entity_ref = ?", alertRef(BALANCE, "CALIBRATION")));
+    }
+
+    @Test
+    public void verifyingSignsOnlyTheVersionTheVerifierOpenedAndNeverBySomeoneWhoEditedIt() throws Exception {
+        Map<String, Object> service = event(BALANCE, "SERVICE", LocalDate.now().minusDays(2), "COMPLETED");
+        service.put("performedByUserId", TECH);
+        String id = idOf(mockMvc.perform(logAsTech(service)).andExpect(status().isCreated()).andReturn());
+        String opened = versionOf(id);
+
+        service.put("notes", "Replaced the fan filter");
+        mockMvc.perform(as(put(BASE + "/events/{id}", id), ADMIN_USER, "RESULTS").content(write(service)))
+                .andExpect(status().isOk());
+        assertFalse(opened.equals(versionOf(id)));
+
+        expectRefused(verifyAt(id, opened, VERIFIER, "VALIDATION"), "analyzer.maintenance.error.changedSinceOpened");
+        expectRefused(as(post(BASE + "/events/{id}/verify", id), VERIFIER, "VALIDATION"),
+                "analyzer.maintenance.error.changedSinceOpened");
+        expectRefused(verify(id, ADMIN_USER, "GLOBAL_ADMIN", "ADMIN"), "validation.analyzer.maintenance.editorVerify");
+        assertEquals(0, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
+                + " AND verified_by_user_id IS NOT NULL", id));
+
+        mockMvc.perform(as(post(BASE + "/events/{id}/archive", id), VERIFIER, "RESULTS")).andExpect(status().isOk());
+        mockMvc.perform(as(post(BASE + "/events/{id}/unarchive", id), VERIFIER, "RESULTS")).andExpect(status().isOk());
+        mockMvc.perform(verify(id, VERIFIER, "VALIDATION")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.verifiedByUserId").value(VERIFIER));
+    }
+
+    @Test
+    public void aCostOrDowntimeTooLargeToStoreIsRefusedByNameAndCentsAreRounded() throws Exception {
+        Map<String, Object> costly = event(BALANCE, "REPAIR", LocalDate.now(), "COMPLETED");
+        costly.put("cost", 99999999999L);
+        expectRefused(logAsTech(costly), "validation.analyzer.maintenance.amountTooLarge");
+        Map<String, Object> longDown = event(BALANCE, "REPAIR", LocalDate.now(), "COMPLETED");
+        longDown.put("downtimeHours", 1234567);
+        expectRefused(logAsTech(longDown), "validation.analyzer.maintenance.amountTooLarge");
+        Map<String, Object> roundsOver = event(BALANCE, "REPAIR", LocalDate.now(), "COMPLETED");
+        roundsOver.put("downtimeHours", new BigDecimal("999999.995"));
+        expectRefused(logAsTech(roundsOver), "validation.analyzer.maintenance.amountTooLarge");
+        assertEquals(0,
+                count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE analyzer_id = " + BALANCE));
+
+        Map<String, Object> atTheLimit = event(BALANCE, "REPAIR", LocalDate.now(), "COMPLETED");
+        atTheLimit.put("cost", new BigDecimal("9999999999.994"));
+        atTheLimit.put("downtimeHours", new BigDecimal("999999.99"));
+        String id = idOf(mockMvc.perform(logAsTech(atTheLimit)).andExpect(status().isCreated()).andReturn());
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
+                + " AND cost = 9999999999.99 AND downtime_hours = 999999.99", id));
+    }
+
+    @Test
+    public void aCorrectionReplacesTheEventItCorrectsWhateverDateEitherCarries() throws Exception {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> mistyped = event(BALANCE, "CALIBRATION", today, "COMPLETED");
+        mistyped.put("nextDueDate", today.plusYears(1).toString());
+        String mistypedId = idOf(mockMvc.perform(logAsTech(mistyped)).andExpect(status().isCreated()).andReturn());
+        assertEquals(null, openAlertSeverity(BALANCE, "CALIBRATION"));
+
+        Map<String, Object> correction = event(BALANCE, "CALIBRATION", today.minusDays(400), "COMPLETED");
+        correction.put("nextDueDate", today.minusDays(35).toString());
+        correction.put("correctsEventId", mistypedId);
+        String correctionId = idOf(mockMvc.perform(logAsTech(correction)).andExpect(status().isCreated()).andReturn());
+
+        assertEquals("CRITICAL", openAlertSeverity(BALANCE, "CALIBRATION"));
+        JsonNode log = scopedLog(BALANCE, false);
+        assertEquals(1, log.path("overdue").asInt());
+        assertEquals("OVERDUE", row(log, correctionId).path("dueState").asText());
+        assertFalse(row(log, mistypedId).hasNonNull("dueState"));
+
+        mockMvc.perform(as(post(BASE + "/events/{id}/archive", correctionId), TECH, "RESULTS"))
+                .andExpect(status().isOk());
+        assertEquals(null, openAlertSeverity(BALANCE, "CALIBRATION"));
+        assertEquals(0, scopedLog(BALANCE, false).path("overdue").asInt());
+    }
+
+    @Test
+    public void eventsSavedAtTheSameMomentOpenOneDueAlert() throws Exception {
+        String content = write(dueSoonCalibration());
+        int requests = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Integer> codes = new ArrayList<>();
+        try {
+            List<Future<Integer>> sent = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                sent.add(pool.submit(() -> {
+                    start.await();
+                    return mockMvc.perform(as(post(BASE + "/events"), TECH, "RESULTS").content(content)).andReturn()
+                            .getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            for (Future<Integer> response : sent) {
+                codes.add(response.get(120, TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertEquals(List.of(201, 201, 201, 201), codes);
+        assertEquals(1, count("SELECT count(*) FROM clinlims.alert WHERE alert_entity_type = 'AnalyzerMaintenanceDue'"
+                + " AND alert_entity_ref = ? AND status = 'OPEN'", alertRef(BALANCE, "CALIBRATION")));
+    }
+
+    private Map<String, Object> dueSoonCalibration() {
+        Map<String, Object> calibration = event(BALANCE, "CALIBRATION", LocalDate.now().minusYears(1), "COMPLETED");
+        calibration.put("nextDueDate", LocalDate.now().plusDays(3).toString());
+        return calibration;
+    }
+
+    private MockHttpServletRequestBuilder verify(String id, String userId, String... roles) throws Exception {
+        return verifyAt(id, versionOf(id), userId, roles);
+    }
+
+    private MockHttpServletRequestBuilder verifyAt(String id, String version, String userId, String... roles)
+            throws Exception {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("version", version);
+        return as(post(BASE + "/events/{id}/verify", id), userId, roles).content(write(body));
+    }
+
+    private String versionOf(String id) throws Exception {
+        String version = row(scopedLog(BALANCE, true), id).path("version").asText();
+        assertFalse("The log gives each event its version", version.isBlank());
+        return version;
     }
 
     private MockHttpServletRequestBuilder logAsTech(Map<String, Object> body) throws Exception {
@@ -573,6 +696,8 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
                 + RETIRED + ")";
         jdbc.update("DELETE FROM clinlims.alert WHERE alert_entity_type = 'AnalyzerMaintenanceDue'"
                 + " AND (alert_entity_ref LIKE '" + BALANCE + "/%' OR alert_entity_ref LIKE '" + RETIRED + "/%')");
+        jdbc.update("DELETE FROM clinlims.history WHERE reference_id IN (" + events + ") AND reference_table IN"
+                + " (SELECT id FROM clinlims.reference_tables WHERE lower(name) = 'analyzer_maintenance_event')");
         jdbc.update("DELETE FROM clinlims.analyzer_maintenance_certificate WHERE event_id IN (" + events + ")");
         jdbc.update("UPDATE clinlims.analyzer_maintenance_event SET corrects_event_id = NULL WHERE analyzer_id IN ("
                 + BALANCE + ", " + RETIRED + ")");

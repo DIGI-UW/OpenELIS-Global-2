@@ -3,6 +3,7 @@ package org.openelisglobal.analyzer.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -15,6 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.openelisglobal.alert.service.AlertService;
 import org.openelisglobal.alert.valueholder.Alert;
@@ -47,6 +50,18 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
     private static final byte[] PDF_SIGNATURE = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private static final String PDF = "application/pdf";
+
+    /**
+     * The largest values numeric(8,2) downtime_hours and numeric(12,2) cost hold.
+     */
+    static final BigDecimal MAX_DOWNTIME_HOURS = new BigDecimal("999999.99");
+
+    static final BigDecimal MAX_COST = new BigDecimal("9999999999.99");
+
+    private static final Pattern AUDITED_FIELD = Pattern.compile("<([A-Za-z][A-Za-z0-9._-]*)>");
+
+    private static final Set<String> STATUS_FIELDS = Set.of("archived", "archivedByUserId", "archivedAt",
+            "verifiedByUserId", "verifiedAt", "lastupdated");
 
     private final AnalyzerMaintenanceEventDAO eventDAO;
     private final AnalyzerMaintenanceCertificateDAO certificateDAO;
@@ -185,7 +200,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
 
     @Override
     @Transactional
-    public MaintenanceEventView verify(String eventId, String userId) {
+    public MaintenanceEventView verify(String eventId, String version, String userId) {
         AnalyzerMaintenanceEvent persisted = find(eventId);
         if (persisted.isArchived()) {
             throw new AnalyzerRequestException("analyzer.maintenance.error.archived",
@@ -202,6 +217,14 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         if (sameUser(userId, persisted.getPerformedByUserId()) || sameUser(userId, persisted.getLoggedByUserId())) {
             throw new AnalyzerRequestException("validation.analyzer.maintenance.selfVerify",
                     "You cannot verify an event you performed or logged");
+        }
+        if (version == null || !version.equals(versionOf(persisted))) {
+            throw new AnalyzerRequestException("analyzer.maintenance.error.changedSinceOpened",
+                    "The event changed after it was opened; open it again and check it before verifying");
+        }
+        if (editedBy(eventId, userId)) {
+            throw new AnalyzerRequestException("validation.analyzer.maintenance.editorVerify",
+                    "You cannot verify an event you edited");
         }
         AnalyzerMaintenanceEvent update = copyOf(persisted);
         update.setVerifiedByUserId(userId);
@@ -311,6 +334,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional
     public void refreshDueAlerts(LocalDate today, String userId) {
+        eventDAO.lockAlerts();
         Map<String, InstrumentDetails> instruments = instrumentRegisterService.detailsByAnalyzerId();
         Map<String, InstrumentKindOption> types = typesById();
         Map<String, AnalyzerMaintenanceEvent> due = new LinkedHashMap<>();
@@ -449,6 +473,13 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
             throw new AnalyzerRequestException("validation.analyzer.maintenance.negativeAmount",
                     "Downtime and cost cannot be negative");
         }
+        BigDecimal downtime = cents(request.getDowntimeHours());
+        BigDecimal cost = cents(request.getCost());
+        if ((downtime != null && downtime.compareTo(MAX_DOWNTIME_HOURS) > 0)
+                || (cost != null && cost.compareTo(MAX_COST) > 0)) {
+            throw new AnalyzerRequestException("validation.analyzer.maintenance.amountTooLarge",
+                    "Downtime is at most 999999.99 hours and cost at most 9999999999.99");
+        }
         String performerId = trimToNull(request.getPerformedByUserId());
         if (performerId != null && !isActiveUser(performerId)) {
             throw new AnalyzerRequestException("analyzer.maintenance.error.userUnknown",
@@ -469,8 +500,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         event.setPerformedByUserId(performerId);
         event.setVendor(trimToNull(request.getVendor()));
         event.setOutcome(parsedOutcome);
-        event.setDowntimeHours(request.getDowntimeHours());
-        event.setCost(request.getCost());
+        event.setDowntimeHours(downtime);
+        event.setCost(cost);
         event.setPartsReplaced(trimToNull(request.getPartsReplaced()));
         event.setNotes(trimToNull(request.getNotes()));
         event.setNextDueDate(request.getNextDueDate() == null || request.getNextDueDate().isBlank() ? null
@@ -543,7 +574,32 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
                 event.getCertificateIssuer(), event.getCertificateFileName(), event.getCorrectsEventId(),
                 event.getLoggedByUserId(), nameOf(event.getLoggedByUserId(), names), toText(event.getLoggedAt()),
                 event.getVerifiedByUserId(), nameOf(event.getVerifiedByUserId(), names), toText(event.getVerifiedAt()),
-                event.isArchived(), nameOf(event.getArchivedByUserId(), names), toText(event.getArchivedAt()));
+                event.isArchived(), nameOf(event.getArchivedByUserId(), names), toText(event.getArchivedAt()),
+                versionOf(event));
+    }
+
+    private static BigDecimal cents(BigDecimal amount) {
+        return amount == null ? null : amount.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static String versionOf(AnalyzerMaintenanceEvent event) {
+        return event.getLastupdated() == null ? null : String.valueOf(event.getLastupdated().getTime());
+    }
+
+    /**
+     * Whether the user changed what the event says (any field but its archive and
+     * verification marks), as the audit trail records each update.
+     */
+    private boolean editedBy(String eventId, String userId) {
+        for (String changes : eventDAO.changesBy(eventId, userId)) {
+            Matcher field = AUDITED_FIELD.matcher(changes == null ? "" : changes);
+            while (field.find()) {
+                if (!STATUS_FIELDS.contains(field.group(1))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private Map<String, InstrumentKindOption> typesById() {

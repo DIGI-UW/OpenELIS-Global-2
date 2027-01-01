@@ -91,8 +91,10 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
 
     @PreAuthorize(VERIFY_RIGHTS)
     @PostMapping("/events/{id}/verify")
-    public ResponseEntity<MaintenanceEventView> verify(@PathVariable String id, HttpServletRequest request) {
-        return ResponseEntity.ok(maintenanceService.verify(id, getSysUserId(request)));
+    public ResponseEntity<MaintenanceEventView> verify(@PathVariable String id,
+            @RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
+        return ResponseEntity
+                .ok(maintenanceService.verify(id, body == null ? null : body.get("version"), getSysUserId(request)));
     }
 
     @PreAuthorize(LOG_RIGHTS)

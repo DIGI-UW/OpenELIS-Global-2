@@ -67,8 +67,16 @@ export const updateMaintenanceEvent = (id, payload, callback) =>
 const postAction = (id, action, callback) =>
   postToOpenElisServerJsonResponse(eventPath(id, action), "{}", callback);
 
-export const verifyMaintenanceEvent = (id, callback) =>
-  postAction(id, "verify", callback);
+/**
+ * Verify signs the event as the verifier saw it: `version` is the event's
+ * version on their page, and the server refuses it once the event has changed.
+ */
+export const verifyMaintenanceEvent = (id, version, callback) =>
+  postToOpenElisServerJsonResponse(
+    eventPath(id, "verify"),
+    JSON.stringify({ version: version ?? null }),
+    callback,
+  );
 
 export const archiveMaintenanceEvent = (id, callback) =>
   postAction(id, "archive", callback);

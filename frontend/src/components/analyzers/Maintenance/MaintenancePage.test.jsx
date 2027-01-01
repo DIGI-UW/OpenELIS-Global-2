@@ -13,6 +13,7 @@ import {
   attachMaintenanceCertificate,
   createMaintenanceEvent,
   getMaintenanceLog,
+  updateMaintenanceEvent,
   verifyMaintenanceEvent,
 } from "../../../services/analyzerMaintenanceService";
 import messages from "../../../languages/en.json";
@@ -80,6 +81,7 @@ const calibration = {
   loggedByName: "Tech Maina",
   loggedAt: "2026-10-14T09:00:00Z",
   archived: false,
+  version: "1767000000000",
 };
 const service = {
   id: "9002",
@@ -362,7 +364,7 @@ describe("MaintenancePage", () => {
 
   test("a second person with Validation rights verifies; the one who logged it is told why they cannot", async () => {
     const user = userEvent.setup();
-    verifyMaintenanceEvent.mockImplementation((_id, callback) =>
+    verifyMaintenanceEvent.mockImplementation((_id, _version, callback) =>
       callback({ ...calibration, verifiedByUserId: "7" }),
     );
     renderPage({ roles: ["Validation"], userId: "7" });
@@ -373,6 +375,7 @@ describe("MaintenancePage", () => {
     await user.click(screen.getByTestId("maintenance-verify"));
     expect(verifyMaintenanceEvent).toHaveBeenCalledWith(
       "9001",
+      "1767000000000",
       expect.any(Function),
     );
     expect(
@@ -488,5 +491,169 @@ describe("MaintenancePage", () => {
     expect(
       await screen.findByTestId("maintenance-notice-error"),
     ).toHaveTextContent("The event is already archived.");
+  });
+
+  test("a verify refused because the event changed says so and reloads the log", async () => {
+    const user = userEvent.setup();
+    verifyMaintenanceEvent.mockImplementation((_id, _version, callback) =>
+      callback({
+        status: 400,
+        messageKey: "analyzer.maintenance.error.changedSinceOpened",
+      }),
+    );
+    renderPage({ roles: ["Validation"], userId: "7" });
+    await user.click(await screen.findByTestId("maintenance-row-edit-9001"));
+    const loads = getMaintenanceLog.mock.calls.length;
+
+    await user.click(screen.getByTestId("maintenance-verify"));
+
+    expect(
+      await screen.findByTestId("maintenance-notice-error"),
+    ).toHaveTextContent(
+      "The event changed after you opened it. Check it again, then verify.",
+    );
+    await waitFor(() =>
+      expect(getMaintenanceLog.mock.calls.length).toBeGreaterThan(loads),
+    );
+  });
+
+  test("a PDF the server refuses keeps the saved event, and the next Save attaches to it instead of logging it again", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByTestId("maintenance-log-new"));
+    await user.click(
+      screen.getByRole("combobox", { name: "Instrument (required)" }),
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Balance B-03 (Analytical balance)",
+      }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Event type (required)"),
+      "702",
+    );
+    await user.type(
+      screen.getByLabelText("Date performed (required)"),
+      "2026-12-01",
+    );
+    await user.upload(
+      screen
+        .getByTestId("maintenance-certificate-file")
+        .querySelector("input[type=file]"),
+      new File(["not a pdf"], "renamed.pdf", { type: "application/pdf" }),
+    );
+    createMaintenanceEvent.mockImplementation((_payload, callback) =>
+      callback({ ...calibration, id: "9003" }),
+    );
+    attachMaintenanceCertificate.mockImplementationOnce(
+      (_id, _file, callback) =>
+        callback({
+          status: 400,
+          messageKey: "analyzer.maintenance.error.certificateNotPdf",
+        }),
+    );
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    const refusal = await screen.findByTestId("maintenance-form-refusal");
+    expect(refusal).toHaveTextContent(
+      "The event was saved but the certificate was not attached.",
+    );
+    expect(refusal).not.toHaveTextContent("The event was not saved");
+    expect(refusal).toHaveTextContent("no second event is logged");
+
+    updateMaintenanceEvent.mockImplementation((_id, _payload, callback) =>
+      callback({ ...calibration, id: "9003" }),
+    );
+    attachMaintenanceCertificate.mockImplementationOnce(
+      (_id, _file, callback) =>
+        callback({ ...calibration, id: "9003", certificateFileName: "ok.pdf" }),
+    );
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(
+      await screen.findByTestId("maintenance-notice-success"),
+    ).toHaveTextContent("Event updated.");
+    expect(createMaintenanceEvent).toHaveBeenCalledTimes(1);
+    expect(updateMaintenanceEvent).toHaveBeenCalledWith(
+      "9003",
+      expect.objectContaining({ analyzerId: "21", eventTypeId: "702" }),
+      expect.any(Function),
+    );
+    expect(attachMaintenanceCertificate).toHaveBeenCalledTimes(2);
+    expect(attachMaintenanceCertificate.mock.calls[1][0]).toBe("9003");
+  });
+
+  test("a downtime or cost too large to store is named before saving", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByTestId("maintenance-log-new"));
+    await user.click(
+      screen.getByRole("combobox", { name: "Instrument (required)" }),
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Balance B-03 (Analytical balance)",
+      }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Event type (required)"),
+      "702",
+    );
+    await user.type(
+      screen.getByLabelText("Date performed (required)"),
+      "2026-12-01",
+    );
+
+    await user.type(screen.getByLabelText("Cost"), "99999999999");
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(
+      screen.getByText(
+        "Downtime is at most 999999.99 hours and cost at most 9999999999.99.",
+      ),
+    ).toBeInTheDocument();
+    expect(createMaintenanceEvent).not.toHaveBeenCalled();
+  });
+
+  test("when the list shrinks below the page shown, the page steps back instead of showing an empty table", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 21 }, (_, index) => ({
+      ...service,
+      id: `80${String(index).padStart(2, "0")}`,
+      performedDate: `2026-11-${String(index + 1).padStart(2, "0")}`,
+    }));
+    getMaintenanceLog.mockImplementation((_query, callback) =>
+      callback({ events: many, overdue: 0, dueSoon: 0, dueIn30Days: 0 }),
+    );
+    archiveMaintenanceEvent.mockImplementation((id, callback) => {
+      getMaintenanceLog.mockImplementation((_query, reload) =>
+        reload({
+          events: many.filter((event) => event.id !== id),
+          overdue: 0,
+          dueSoon: 0,
+          dueIn30Days: 0,
+        }),
+      );
+      callback({ ...many.find((event) => event.id === id), archived: true });
+    });
+    renderPage({ roles: ["Results"], userId: "7" });
+    await screen.findAllByTestId(/^maintenance-row-80/);
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    const lastRow = screen
+      .getAllByTestId(/^maintenance-row-edit-80/)
+      .map((button) => button.getAttribute("data-testid"));
+    expect(lastRow).toHaveLength(1);
+
+    await user.click(screen.getByTestId(lastRow[0]));
+    await user.click(screen.getByTestId("maintenance-archive"));
+    const dialog = screen.getByRole("dialog", { name: "Archive this event?" });
+    await user.click(
+      within(dialog).getByRole("button", { name: /Archive event/ }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^maintenance-row-edit-80/).length).toBe(20),
+    );
   });
 });

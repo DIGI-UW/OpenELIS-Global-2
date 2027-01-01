@@ -45,6 +45,21 @@ public class MaintenanceDueTest {
     }
 
     @Test
+    public void anEventALiveCorrectionReplacesNoLongerCountsEvenWhenTheCorrectionIsOlder() {
+        AnalyzerMaintenanceEvent wrong = event("2", "A", "CAL", MaintenanceOutcome.COMPLETED, "2027-12-30");
+        AnalyzerMaintenanceEvent correction = event("3", "A", "CAL", MaintenanceOutcome.COMPLETED, "2026-12-30");
+        correction.setCorrectsEventId("2");
+        assertEquals(List.of("3"), ids(MaintenanceDue.current(List.of(wrong, correction))));
+
+        AnalyzerMaintenanceEvent retyped = event("4", "A", "SRV", MaintenanceOutcome.COMPLETED, "2027-03-01");
+        retyped.setCorrectsEventId("2");
+        assertEquals(List.of("4"), ids(MaintenanceDue.current(List.of(retyped, wrong))));
+
+        correction.setArchived(true);
+        assertEquals(List.of("2"), ids(MaintenanceDue.current(List.of(wrong, correction))));
+    }
+
+    @Test
     public void overdueAfterTheDueDateDueSoonFromSevenDaysBeforeThroughIt() {
         assertEquals(MaintenanceDue.State.OVERDUE, MaintenanceDue.state(TODAY.minusDays(1), TODAY));
         assertEquals(MaintenanceDue.State.DUE_SOON, MaintenanceDue.state(TODAY, TODAY));

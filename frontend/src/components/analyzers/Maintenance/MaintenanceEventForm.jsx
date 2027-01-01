@@ -30,6 +30,11 @@ import {
 
 const MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024;
 
+/** The largest downtime and cost the server stores: numeric(8,2) and numeric(12,2). */
+const MAX_DOWNTIME_HOURS = 999999.99;
+
+const MAX_COST = 9999999999.99;
+
 const userName = (user) =>
   user
     ? user.displayName?.trim() ||
@@ -60,7 +65,8 @@ const amountOrNull = (value) => {
  * PDF, so only what was wrong needs changing.
  *
  * Props: instruments, types, initial (event or prefill), mode ("new", "edit"
- * or "correction"), onSaved(event), onCancel().
+ * or "correction"), onSaved(event, { keepOpen, updated }) where updated says
+ * the save changed an event that already existed, onCancel().
  */
 const MaintenanceEventForm = ({
   instruments = [],
@@ -97,7 +103,8 @@ const MaintenanceEventForm = ({
   const [fileError, setFileError] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [refusal, setRefusal] = useState("");
+  const [refusal, setRefusal] = useState(null);
+  const [savedId, setSavedId] = useState(null);
   const [userSearch, setUserSearch] = useState("");
   const [users, setUsers] = useState([]);
 
@@ -177,6 +184,11 @@ const MaintenanceEventForm = ({
     Number(values.downtimeHours) < 0;
   const negativeCost =
     blankToNull(values.cost) !== null && Number(values.cost) < 0;
+  const tooMuchDowntime =
+    blankToNull(values.downtimeHours) !== null &&
+    Number(values.downtimeHours) > MAX_DOWNTIME_HOURS;
+  const tooMuchCost =
+    blankToNull(values.cost) !== null && Number(values.cost) > MAX_COST;
   const dueBeforePerformed =
     !!values.nextDueDate &&
     !!values.performedDate &&
@@ -188,6 +200,8 @@ const MaintenanceEventForm = ({
     futureDate ||
     negativeDowntime ||
     negativeCost ||
+    tooMuchDowntime ||
+    tooMuchCost ||
     !!fileError;
 
   const chooseFile = (event) => {
@@ -227,42 +241,48 @@ const MaintenanceEventForm = ({
     correctsEventId: initial?.correctsEventId || null,
   });
 
-  const finish = (event) => {
+  const finish = (event, updated) => {
     if (!file || fileError) {
       setSaving(false);
-      onSaved?.(event);
+      onSaved?.(event, { updated });
       return;
     }
     attachMaintenanceCertificate(event.id, file, (attached) => {
       setSaving(false);
       if (isRefusal(attached)) {
-        setRefusal(
-          `${t("analyzer.maintenance.certificate.notAttached")} ${refusalText(intl, attached)}`,
-        );
-        onSaved?.(event, { keepOpen: true });
+        setSavedId(event.id);
+        setRefusal({
+          title: t("analyzer.maintenance.certificate.notAttached"),
+          text: `${refusalText(intl, attached)} ${t("analyzer.maintenance.certificate.retry")}`,
+        });
+        onSaved?.(event, { keepOpen: true, updated });
         return;
       }
-      onSaved?.(attached);
+      onSaved?.(attached, { updated });
     });
   };
 
   const save = () => {
     setShowErrors(true);
-    setRefusal("");
+    setRefusal(null);
     if (blocked || saving) {
       return;
     }
     setSaving(true);
+    const targetId = savedId || (editing ? initial.id : null);
     const answer = (response) => {
       if (isRefusal(response)) {
         setSaving(false);
-        setRefusal(refusalText(intl, response));
+        setRefusal({
+          title: t("analyzer.maintenance.error.notSaved"),
+          text: refusalText(intl, response),
+        });
         return;
       }
-      finish(response);
+      finish(response, Boolean(targetId));
     };
-    if (editing) {
-      updateMaintenanceEvent(initial.id, payload(), answer);
+    if (targetId) {
+      updateMaintenanceEvent(targetId, payload(), answer);
     } else {
       createMaintenanceEvent(payload(), answer);
     }
@@ -418,8 +438,12 @@ const MaintenanceEventForm = ({
           step={0.5}
           label={t("label.analyzer.maintenance.form.downtime")}
           value={values.downtimeHours}
-          invalid={negativeDowntime}
-          invalidText={t("validation.analyzer.maintenance.negativeAmount")}
+          invalid={negativeDowntime || tooMuchDowntime}
+          invalidText={t(
+            tooMuchDowntime
+              ? "validation.analyzer.maintenance.amountTooLarge"
+              : "validation.analyzer.maintenance.negativeAmount",
+          )}
           onChange={(event, state) =>
             set(
               "downtimeHours",
@@ -438,8 +462,12 @@ const MaintenanceEventForm = ({
           step={0.01}
           label={t("label.analyzer.maintenance.form.cost")}
           value={values.cost}
-          invalid={negativeCost}
-          invalidText={t("validation.analyzer.maintenance.negativeAmount")}
+          invalid={negativeCost || tooMuchCost}
+          invalidText={t(
+            tooMuchCost
+              ? "validation.analyzer.maintenance.amountTooLarge"
+              : "validation.analyzer.maintenance.negativeAmount",
+          )}
           onChange={(event, state) =>
             set(
               "cost",
@@ -531,8 +559,8 @@ const MaintenanceEventForm = ({
           kind="error"
           lowContrast
           hideCloseButton
-          title={t("analyzer.maintenance.error.notSaved")}
-          subtitle={refusal}
+          title={refusal.title}
+          subtitle={refusal.text}
           data-testid="maintenance-form-refusal"
         />
       )}

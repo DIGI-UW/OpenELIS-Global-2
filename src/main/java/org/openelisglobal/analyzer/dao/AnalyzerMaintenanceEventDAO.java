@@ -12,4 +12,17 @@ public interface AnalyzerMaintenanceEventDAO extends BaseDAO<AnalyzerMaintenance
      * performed first; archived ones only when asked.
      */
     List<AnalyzerMaintenanceEvent> findEvents(Collection<String> analyzerIds, boolean includeArchived);
+
+    /**
+     * What each update this user made to the event changed, from the audit trail:
+     * one {@code <field>old value</field>} list per update, oldest first.
+     */
+    List<String> changesBy(String eventId, String userId);
+
+    /**
+     * Holds the maintenance alert lock until the transaction ends, so two refreshes
+     * running at once (saves of the same check, the hourly job) cannot both find no
+     * open alert and open one each.
+     */
+    void lockAlerts();
 }

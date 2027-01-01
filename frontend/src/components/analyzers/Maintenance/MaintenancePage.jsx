@@ -216,6 +216,12 @@ const MaintenancePage = () => {
       dateRange,
     ],
   );
+  const lastPage = Math.max(1, Math.ceil(shown.length / pageSize));
+  useEffect(() => {
+    if (page > lastPage) {
+      setPage(lastPage);
+    }
+  }, [page, lastPage]);
   const byId = useMemo(
     () => Object.fromEntries(events.map((event) => [event.id, event])),
     [events],
@@ -252,6 +258,11 @@ const MaintenancePage = () => {
     setBusy(false);
     if (isRefusal(response)) {
       setNotice({ kind: "error", text: refusalText(intl, response) });
+      if (
+        response?.messageKey === "analyzer.maintenance.error.changedSinceOpened"
+      ) {
+        refresh();
+      }
       return;
     }
     setNotice({ kind: "success", text: t(successKey) });
@@ -610,7 +621,7 @@ const MaintenancePage = () => {
                                 setNotice({
                                   kind: "success",
                                   text: t(
-                                    form.mode === "edit"
+                                    options?.updated
                                       ? "analyzer.maintenance.saved.updated"
                                       : "analyzer.maintenance.saved.logged",
                                   ),
@@ -655,13 +666,17 @@ const MaintenancePage = () => {
                                       event.analyzerId,
                                     )}
                                     busy={busy}
-                                    onVerify={(target) =>
-                                      run(
-                                        verifyMaintenanceEvent,
-                                        target,
-                                        "analyzer.maintenance.saved.verified",
-                                      )
-                                    }
+                                    onVerify={(target) => {
+                                      setBusy(true);
+                                      setNotice(null);
+                                      verifyMaintenanceEvent(
+                                        target.id,
+                                        target.version,
+                                        answer(
+                                          "analyzer.maintenance.saved.verified",
+                                        ),
+                                      );
+                                    }}
                                     onArchive={(target) =>
                                       run(
                                         archiveMaintenanceEvent,
