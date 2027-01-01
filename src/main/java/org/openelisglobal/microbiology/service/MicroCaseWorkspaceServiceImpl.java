@@ -238,7 +238,9 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
         f.stage = c.getStage();
         f.priority = c.getPriority();
         f.createdAt = c.getCreatedAt();
-        f.caseStatus = c.getStatus() == MicroCaseStatus.ACTIVE ? (String) v[13] : c.getStatus().name();
+        f.caseStatus = c.getStatus() != MicroCaseStatus.ACTIVE ? c.getStatus().name()
+                : Set.of("REJECTED", "LOST_SPECIMEN", "LOST_SPECIMEN_POSITIVE").contains(c.getStage()) ? c.getStage()
+                        : (String) v[13];
         f.stat = org.openelisglobal.sample.valueholder.OrderPriority.STAT.equals(v[12]);
         if ("AMENDMENT_IN_PROGRESS".equals(c.getFinalReleaseState()))
             f.statusTags.add("AMENDMENT_OPEN");

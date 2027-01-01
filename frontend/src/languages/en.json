@@ -14066,6 +14066,8 @@
   "microbiology.case.allUnits": "All permitted lab units",
   "microbiology.case.noRelatedCases": "No related cases.",
   "microbiology.case.status.REJECTED": "Rejected",
+  "microbiology.case.status.LOST_SPECIMEN": "Lost Specimen",
+  "microbiology.case.status.LOST_SPECIMEN_POSITIVE": "Lost Specimen - Positive Culture",
   "microbiology.case.status.IN_PROGRESS": "In progress",
   "microbiology.case.status.PARTIAL": "Partial",
   "microbiology.case.status.FINAL": "Final",
