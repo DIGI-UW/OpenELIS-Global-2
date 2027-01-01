@@ -3,6 +3,7 @@ import { test, expect } from "../../../helpers/test-base";
 // OGC-1378: a picked date was formatted with toISOString(), which converts the
 // picker's local midnight to UTC, so east of UTC it became the day before.
 // Papua New Guinea (UTC+10) is where the bug was reported.
+// The page lists the current year's holidays, so the date is in the current year.
 test.use({ timezoneId: "Pacific/Port_Moresby" });
 
 test.describe("Picked dates east of UTC (OGC-1378)", () => {
@@ -10,15 +11,16 @@ test.describe("Picked dates east of UTC (OGC-1378)", () => {
     page,
   }) => {
     const name = `OGC-1378 holiday ${Date.now()}`;
+    const holiday = `${new Date().getFullYear()}-12-24`;
     await page.goto("/MasterListsPage/calendarManagement", {
       waitUntil: "domcontentloaded",
     });
 
     await page.getByTestId("add-holiday-button").click();
     const date = page.locator("#new-holiday-date");
-    await date.fill("2026-12-24");
+    await date.fill(holiday);
     await date.press("Enter");
-    await expect(date).toHaveValue("2026-12-24");
+    await expect(date).toHaveValue(holiday);
     await page.locator("#new-holiday-name").fill(name);
     const saved = page.waitForResponse(
       (response) =>
@@ -29,7 +31,7 @@ test.describe("Picked dates east of UTC (OGC-1378)", () => {
     await saved;
 
     const row = page.locator("tr").filter({ hasText: name });
-    await expect(row).toContainText("2026-12-24");
+    await expect(row).toContainText(holiday);
 
     await row.getByRole("button", { name: /Delete/ }).click();
     const confirm = page.getByRole("dialog", {
