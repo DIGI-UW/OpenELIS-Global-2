@@ -29,6 +29,20 @@ public interface AnalyzerMaintenanceService {
         return analyzerId + "/" + eventTypeId;
     }
 
+    /**
+     * The resolution notes of a due alert, one per cause that ends it: the due date
+     * moved past the due-soon window, nothing schedules the check any more (its
+     * event archived, or no next due date), or the instrument was retired or is
+     * gone.
+     */
+    String DUE_ENDED_LATER = "Resolved automatically: no longer due within " + MaintenanceDue.DUE_SOON_DAYS + " days";
+
+    String DUE_ENDED_UNSCHEDULED = "Resolved automatically: no longer scheduled";
+
+    String DUE_ENDED_RETIRED = "Resolved automatically: the instrument is retired";
+
+    String DUE_ENDED_GONE = "Resolved automatically: the instrument is gone";
+
     long MAX_CERTIFICATE_BYTES = 10L * 1024L * 1024L;
 
     /** The event types, from the EQUIPMENT_MAINTENANCE_TYPE dictionary. */

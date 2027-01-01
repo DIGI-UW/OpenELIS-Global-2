@@ -370,6 +370,37 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
     }
 
     @Test
+    public void aDueAlertIsResolvedWithTheCauseThatEndedIt() throws Exception {
+        LocalDate today = LocalDate.now();
+        Map<String, Object> service = event(BALANCE, "SERVICE", today.minusMonths(6), "COMPLETED");
+        service.put("nextDueDate", today.plusDays(3).toString());
+        String serviceId = idOf(mockMvc.perform(logAsTech(service)).andExpect(status().isCreated()).andReturn());
+        Map<String, Object> cleaning = event(BALANCE, "CLEANING", today.minusMonths(1), "COMPLETED");
+        cleaning.put("nextDueDate", today.plusDays(2).toString());
+        String cleaningId = idOf(mockMvc.perform(logAsTech(cleaning)).andExpect(status().isCreated()).andReturn());
+        Map<String, Object> calibration = event(BALANCE, "CALIBRATION", today.minusYears(1), "COMPLETED");
+        calibration.put("nextDueDate", today.plusDays(4).toString());
+        mockMvc.perform(logAsTech(calibration)).andExpect(status().isCreated());
+        assertEquals("WARNING", openAlertSeverity(BALANCE, "SERVICE"));
+        assertEquals("WARNING", openAlertSeverity(BALANCE, "CLEANING"));
+        assertEquals("WARNING", openAlertSeverity(BALANCE, "CALIBRATION"));
+
+        service.put("nextDueDate", today.plusDays(60).toString());
+        mockMvc.perform(as(put(BASE + "/events/{id}", serviceId), TECH, "RESULTS").content(write(service)))
+                .andExpect(status().isOk());
+        assertEquals("Resolved automatically: no longer due within 7 days", resolutionNote(BALANCE, "SERVICE"));
+
+        mockMvc.perform(as(post(BASE + "/events/{id}/archive", cleaningId), TECH, "RESULTS"))
+                .andExpect(status().isOk());
+        assertEquals("Resolved automatically: no longer scheduled", resolutionNote(BALANCE, "CLEANING"));
+
+        jdbc.update("UPDATE clinlims.analyzer SET status = 'RETIRED', is_active = false WHERE id = " + BALANCE);
+        maintenanceService.refreshDueAlerts(today, TECH);
+        assertEquals(null, openAlertSeverity(BALANCE, "CALIBRATION"));
+        assertEquals("Resolved automatically: the instrument is retired", resolutionNote(BALANCE, "CALIBRATION"));
+    }
+
+    @Test
     public void aCorrectionOrAnArchiveThatLeavesACheckDueKeepsItsOneAlertAndTheAcknowledgement() throws Exception {
         LocalDate today = LocalDate.now();
         Map<String, Object> calibration = event(BALANCE, "CALIBRATION", today.minusYears(1), "COMPLETED");
@@ -465,6 +496,14 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
     private String openAlertSeverity(String analyzerId, String typeCode) {
         Map<String, Object> alert = openAlert(analyzerId, typeCode);
         return alert == null ? null : (String) alert.get("severity");
+    }
+
+    private String resolutionNote(String analyzerId, String typeCode) {
+        List<String> notes = jdbc.queryForList("SELECT resolution_notes FROM clinlims.alert"
+                + " WHERE alert_type = 'EQUIPMENT_MAINTENANCE_DUE' AND alert_entity_type = 'AnalyzerMaintenanceDue'"
+                + " AND alert_entity_ref = ? AND status = 'RESOLVED' ORDER BY id DESC", String.class,
+                alertRef(analyzerId, typeCode));
+        return notes.isEmpty() ? null : notes.get(0);
     }
 
     private Map<String, Object> openAlert(String analyzerId, String typeCode) {

@@ -315,16 +315,19 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         Map<String, InstrumentKindOption> types = typesById();
         Map<String, AnalyzerMaintenanceEvent> due = new LinkedHashMap<>();
         Map<String, AlertSeverity> severities = new HashMap<>();
+        Map<String, String> endings = new HashMap<>();
         for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(eventDAO.findEvents(Set.of(), false))) {
             InstrumentDetails instrument = instruments.get(current.getAnalyzerId());
+            String ref = AnalyzerMaintenanceService.alertRef(current.getAnalyzerId(), current.getEventTypeId());
             if (instrument == null || isRetired(instrument.status())) {
+                endings.put(ref, instrument == null ? DUE_ENDED_GONE : DUE_ENDED_RETIRED);
                 continue;
             }
             LocalDate dueDate = current.getNextDueDate();
             if (dueDate.isAfter(today.plusDays(MaintenanceDue.DUE_SOON_DAYS))) {
+                endings.put(ref, DUE_ENDED_LATER);
                 continue;
             }
-            String ref = AnalyzerMaintenanceService.alertRef(current.getAnalyzerId(), current.getEventTypeId());
             due.put(ref, current);
             severities.put(ref, dueDate.isAfter(today) ? AlertSeverity.WARNING : AlertSeverity.CRITICAL);
         }
@@ -335,7 +338,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
                 outstanding.put(alert.getAlertEntityRef(), alert);
             } else {
                 alertService.resolveAlert(alert.getId(), actor,
-                        "Resolved automatically: no longer due within " + MaintenanceDue.DUE_SOON_DAYS + " days");
+                        endings.getOrDefault(alert.getAlertEntityRef(), DUE_ENDED_UNSCHEDULED));
             }
         }
         for (Map.Entry<String, AnalyzerMaintenanceEvent> entry : due.entrySet()) {
