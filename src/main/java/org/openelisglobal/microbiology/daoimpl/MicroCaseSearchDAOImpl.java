@@ -20,7 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     @PersistenceContext
     private EntityManager entityManager;
-    private static final String CASE_STATUS = "case when (select count(ma.id) from MicroCaseAmendment ma where ma.caseId = c.id and ma.status = 'RELEASED') > 0 then 'AMENDED'"
+    private static final String CASE_STATUS = "case when c.stage in ('REJECTED', 'LOST_SPECIMEN', 'LOST_SPECIMEN_POSITIVE') then c.stage"
+            + " when (select count(ma.id) from MicroCaseAmendment ma where ma.caseId = c.id and ma.status = 'RELEASED') > 0 then 'AMENDED'"
             + " when c.finalReleaseState in ('FINAL_RELEASED', 'AMENDMENT_IN_PROGRESS') then 'FINAL'"
             + " when c.finalReleaseState = 'PRELIMINARY_RELEASED' then 'PARTIAL' else 'IN_PROGRESS' end";
     private static final String SELECT = "select c, s.accessionNumber, u.testSectionName, p.id, person.lastName, person.firstName, p.birthDate, p.gender, t.description, s.domain, site.name, site.code, s.priority, "
