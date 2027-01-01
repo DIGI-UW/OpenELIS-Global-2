@@ -257,11 +257,15 @@ function GenericSampleResults({
     if (isSubmitting) return;
     setIsSubmitting(true);
 
-    let dataToSend = { ...results };
-    dataToSend.testResult.forEach((result) => {
-      result.reportable = result.reportable === "N" ? false : true;
-      delete result.result;
-    });
+    // Convert copies: the rows on screen are sent again when a save is refused.
+    let dataToSend = {
+      ...results,
+      testResult: results.testResult.map((row) => {
+        const item = { ...row, reportable: row.reportable !== "N" };
+        delete item.result;
+        return item;
+      }),
+    };
 
     // Allow transforming save data
     if (transformSaveData) {
