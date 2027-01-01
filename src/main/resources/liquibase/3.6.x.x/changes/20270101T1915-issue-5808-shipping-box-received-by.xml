@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270101T1915-issue-5808-shipping-box-received-by"
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="20270101T1915-issue-5808-shipping-box-received-by" author="Aman-Sharma213">
+        <preConditions onFail="MARK_RAN">
+            <tableExists schemaName="clinlims" tableName="shipping_box"/>
+            <not>
+                <columnExists schemaName="clinlims" tableName="shipping_box" columnName="received_by"/>
+            </not>
+        </preConditions>
+        <addColumn schemaName="clinlims" tableName="shipping_box">
+            <column name="received_by" type="numeric(10)"/>
+        </addColumn>
+        <addForeignKeyConstraint
+            constraintName="fk_shipping_box_received_by"
+            baseTableSchemaName="clinlims"
+            baseTableName="shipping_box"
+            baseColumnNames="received_by"
+            referencedTableSchemaName="clinlims"
+            referencedTableName="system_user"
+            referencedColumnNames="id"
+            onDelete="SET NULL"/>
+        <rollback>
+            <dropForeignKeyConstraint
+                baseTableSchemaName="clinlims"
+                baseTableName="shipping_box"
+                constraintName="fk_shipping_box_received_by"/>
+            <dropColumn schemaName="clinlims" tableName="shipping_box" columnName="received_by"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

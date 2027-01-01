@@ -507,6 +507,7 @@ public class ShippingBoxRestController extends BaseRestController {
 
             // Preserve FHIR UUID
             box.setFhirUuid(existing.getFhirUuid());
+            box.setReceivedBy(existing.getReceivedBy());
 
             // Set sys_user_id for audit trail
             String userIdString = getSysUserId(request);
@@ -541,7 +542,8 @@ public class ShippingBoxRestController extends BaseRestController {
             state = BoxState.valueOf(newState.toUpperCase());
             String userIdString = getSysUserId(request);
             Integer systemUserId = userIdString != null ? Integer.parseInt(userIdString) : null;
-            ShippingBox box = shippingBoxService.changeBoxState(id, state, systemUserId);
+            ShippingBox box = state == BoxState.RECEIVED ? shippingBoxService.receiveBox(id, systemUserId)
+                    : shippingBoxService.changeBoxState(id, state, systemUserId);
             ShippingBoxForm form = convertToForm(box);
 
             return ResponseEntity.ok(form);
@@ -794,6 +796,10 @@ public class ShippingBoxRestController extends BaseRestController {
                 // Non-numeric user ID — skip
             }
             form.setCreatedByName(box.getCreatedBy().getNameForDisplay());
+        }
+
+        if (box.getReceivedBy() != null) {
+            form.setReceivedByName(box.getReceivedBy().getNameForDisplay());
         }
 
         // Get sample items and compute count + contents summary

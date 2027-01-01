@@ -129,8 +129,7 @@ public class EQAPanelReceiptServiceImpl extends BaseObjectServiceImpl<EQAPanelRe
         // DELIVERED without a second act on the Reception screen. A box someone
         // already received there is left alone.
         if (box != null && box.getState() != null && box.getState().canTransitionTo(BoxState.RECEIVED)) {
-            shippingBoxService.changeBoxState(box.getId(), BoxState.RECEIVED,
-                    receivedBy == null ? null : receivedBy.intValue());
+            shippingBoxService.receiveBox(box.getId(), receivedBy == null ? null : receivedBy.intValue());
         }
 
         // Receipt is the participant machine's planned -> panel_received trigger.

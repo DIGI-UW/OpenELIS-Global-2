@@ -52,6 +52,9 @@ public class ShippingBoxForm extends BaseForm {
 
     private Timestamp receivedDate;
 
+    @Size(max = 255)
+    private String receivedByName;
+
     private Timestamp reconciledDate;
 
     private Boolean archived = false;
@@ -257,6 +260,14 @@ public class ShippingBoxForm extends BaseForm {
 
     public void setReceivedDate(Timestamp receivedDate) {
         this.receivedDate = receivedDate;
+    }
+
+    public String getReceivedByName() {
+        return receivedByName;
+    }
+
+    public void setReceivedByName(String receivedByName) {
+        this.receivedByName = receivedByName;
     }
 
     public Timestamp getReconciledDate() {

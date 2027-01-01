@@ -86,6 +86,10 @@ public class ShippingBox extends BaseObject<Integer> {
     @Column(name = "received_date")
     private Timestamp receivedDate;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "received_by")
+    private SystemUser receivedBy;
+
     @Column(name = "reconciled_date")
     private Timestamp reconciledDate;
 
@@ -241,6 +245,14 @@ public class ShippingBox extends BaseObject<Integer> {
 
     public void setReceivedDate(Timestamp receivedDate) {
         this.receivedDate = receivedDate;
+    }
+
+    public SystemUser getReceivedBy() {
+        return receivedBy;
+    }
+
+    public void setReceivedBy(SystemUser receivedBy) {
+        this.receivedBy = receivedBy;
     }
 
     public Timestamp getReconciledDate() {
