@@ -45,13 +45,16 @@ public class AnalyzerLifecycleServiceTest {
     private BridgeAnalyzerConnectionClient bridgeClient;
     @Mock
     private BridgeProfileCatalogService profileCatalogService;
+    @Mock
+    private InstrumentRegisterService instrumentRegisterService;
 
     private AnalyzerLifecycleService service;
 
     @Before
     public void setUp() {
         service = new AnalyzerLifecycleServiceImpl(analyzerService, mappingDAO, analyzerResultsService,
-                activationRecordService, auditTrailService, bridgeClient, profileCatalogService);
+                activationRecordService, auditTrailService, bridgeClient, profileCatalogService,
+                instrumentRegisterService);
     }
 
     @Test
@@ -201,6 +204,22 @@ public class AnalyzerLifecycleServiceTest {
         ArgumentCaptor<Analyzer> saved = ArgumentCaptor.forClass(Analyzer.class);
         verify(analyzerService).update(saved.capture());
         assertEquals(Analyzer.AnalyzerStatus.INACTIVE, saved.getValue().getStatus());
+        InOrder order = inOrder(instrumentRegisterService, analyzerService);
+        order.verify(instrumentRegisterService).requireFreeInRegister(eq("42"), any(), any(), any());
+        order.verify(analyzerService).update(any(Analyzer.class));
+    }
+
+    @Test
+    public void aRetiredAnalyzerWhoseNameIsNowTakenIsNotRestored() {
+        given(analyzer(Analyzer.AnalyzerStatus.RETIRED));
+        doThrow(new AnalyzerRequestException("analyzer.instrument.error.nameTaken", "Name taken"))
+                .when(instrumentRegisterService).requireFreeInRegister(eq("42"), any(), any(), any());
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.restore("42", "17"));
+
+        assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
+        verify(analyzerService, never()).update(any(Analyzer.class));
     }
 
     @Test

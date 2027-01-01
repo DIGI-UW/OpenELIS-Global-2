@@ -19,6 +19,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
@@ -241,6 +246,76 @@ public class InstrumentRegisterIntegrationTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void aRetiredInstrumentIsNotRestoredWhileItsNameOrSerialNumberIsInUse() throws Exception {
+        String id = json(mockMvc
+                .perform(globalAdmin(post("/rest/analyzer/instruments")).content(
+                        body("ir balance b-01", "BALANCE", null, null, null, null, List.of(), List.of(TEST_A))))
+                .andExpect(status().isCreated()).andReturn()).path("id").asText();
+        expectRestoreRefused("analyzer.instrument.error.nameTaken");
+
+        mockMvc.perform(globalAdmin(put("/rest/analyzer/instruments/" + id))
+                .content(body("IR Balance B-05", "BALANCE", null, "ir-ser-1", null, null, List.of(), List.of(TEST_A))))
+                .andExpect(status().isOk());
+        expectRestoreRefused("analyzer.instrument.error.serialTaken");
+
+        mockMvc.perform(globalAdmin(put("/rest/analyzer/instruments/" + id))
+                .content(body("IR Balance B-05", "BALANCE", null, "IR-SER-5", null, null, List.of(), List.of(TEST_A))))
+                .andExpect(status().isOk());
+        mockMvc.perform(globalAdmin(post("/rest/analyzer/analyzers/" + RETIRED + "/restore")))
+                .andExpect(status().isNoContent());
+        assertEquals("INACTIVE",
+                jdbc.queryForObject("SELECT status FROM clinlims.analyzer WHERE id = " + RETIRED, String.class));
+    }
+
+    @Test
+    public void anAnalyzerIsNotRenamedInItsSetupToANameAnotherInstrumentInUseHas() throws Exception {
+        mockMvc.perform(globalAdmin(post("/rest/analyzer/instruments"))
+                .content(body("IR Balance B-03", "BALANCE", null, null, null, null, List.of(), List.of(TEST_A))))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(globalAdmin(put("/rest/analyzer/analyzers/" + CONNECTED)).content(rename("ir balance b-03")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("analyzer.instrument.error.nameTaken"));
+        assertEquals("IR Sysmex XN-550",
+                jdbc.queryForObject("SELECT name FROM clinlims.analyzer WHERE id = " + CONNECTED, String.class));
+
+        mockMvc.perform(globalAdmin(put("/rest/analyzer/analyzers/" + CONNECTED)).content(rename("IR Balance B-01")))
+                .andExpect(status().isOk());
+        assertEquals("IR Balance B-01",
+                jdbc.queryForObject("SELECT name FROM clinlims.analyzer WHERE id = " + CONNECTED, String.class));
+    }
+
+    @Test
+    public void identicalCreatesSentTogetherSaveOneInstrument() throws Exception {
+        String content = body("IR Twin", "BALANCE", null, null, null, null, List.of(), List.of(TEST_A));
+        int requests = 4;
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Integer> codes = new ArrayList<>();
+        try {
+            List<Future<Integer>> sent = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                sent.add(pool.submit(() -> {
+                    start.await();
+                    return mockMvc.perform(globalAdmin(post("/rest/analyzer/instruments")).content(content)).andReturn()
+                            .getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            for (Future<Integer> response : sent) {
+                codes.add(response.get(120, TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        codes.sort(null);
+        assertEquals(List.of(201, 400, 400, 400), codes);
+        assertEquals(Integer.valueOf(1),
+                jdbc.queryForObject("SELECT count(*) FROM clinlims.analyzer WHERE name = 'IR Twin'", Integer.class));
+    }
+
+    @Test
     public void aConnectedAnalyzerGetsItsDescriptionButKeepsTheNameItWasSetUpWith() throws Exception {
         JsonNode updated = json(mockMvc
                 .perform(globalAdmin(put("/rest/analyzer/instruments/" + CONNECTED)).content(body("IR Renamed", "OTHER",
@@ -328,6 +403,17 @@ public class InstrumentRegisterIntegrationTest extends BaseWebContextSensitiveTe
     private void expectRefused(String content, String messageKey) throws Exception {
         mockMvc.perform(globalAdmin(post("/rest/analyzer/instruments")).content(content))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.messageKey").value(messageKey));
+    }
+
+    private void expectRestoreRefused(String messageKey) throws Exception {
+        mockMvc.perform(globalAdmin(post("/rest/analyzer/analyzers/" + RETIRED + "/restore")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.messageKey").value(messageKey));
+        assertEquals("RETIRED",
+                jdbc.queryForObject("SELECT status FROM clinlims.analyzer WHERE id = " + RETIRED, String.class));
+    }
+
+    private static String rename(String name) {
+        return "{\"name\":\"" + name + "\",\"testUnitIds\":[\"" + LAB_UNIT + "\"]}";
     }
 
     private JsonNode list(String query) throws Exception {

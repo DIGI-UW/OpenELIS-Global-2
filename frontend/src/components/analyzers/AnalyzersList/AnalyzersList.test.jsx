@@ -63,6 +63,7 @@ import AnalyzersList from "./AnalyzersList";
 import {
   activateAnalyzer,
   changeAnalyzerUse,
+  createInstrument,
   deactivateAnalyzer,
   getAnalyzer,
   getAnalyzers,
@@ -72,6 +73,7 @@ import {
   getInstrumentKinds,
   getInstrumentTestOptions,
   reactivateAnalyzer,
+  updateInstrumentDetails,
 } from "../../../services/analyzerService";
 
 // 9. Messages/translations
@@ -1791,6 +1793,59 @@ describe("AnalyzersList", () => {
       expect(
         within(form).getByLabelText("Name (required)"),
       ).toBeInTheDocument();
+    });
+
+    test("an edit stays an edit when a search drops the instrument's row from the list", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((filters, callback) => {
+        act(() => callback({ analyzers: filters.search ? [] : [balance] }));
+      });
+      getInstrumentKinds.mockImplementation((callback) =>
+        callback([
+          {
+            id: "502",
+            code: "BALANCE",
+            label: "Analytical balance",
+            active: true,
+          },
+        ]),
+      );
+      getInstrumentTestOptions.mockImplementation((callback) =>
+        callback([{ id: "9", value: "Lead(Water)" }]),
+      );
+      updateInstrumentDetails.mockImplementation((_id, _payload, callback) =>
+        callback({ id: "77", name: "Balance B-03" }),
+      );
+      renderWithIntl(<AnalyzersList />);
+
+      await showActions(user, "77");
+      await user.click(screen.getByTestId("analyzer-action-edit-details-77"));
+      const form = await screen.findByTestId("instrument-form");
+      expect(within(form).getByText("Edit Balance B-03")).toBeInTheDocument();
+
+      await user.type(screen.getByTestId("analyzer-search-input"), "zzz");
+      await waitFor(() =>
+        expect(getAnalyzers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ search: "zzz" }),
+          expect.any(Function),
+          expect.anything(),
+        ),
+      );
+      expect(screen.queryByTestId("analyzer-row-77")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("instrument-form")).getByText(
+          "Edit Balance B-03",
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("instrument-form-save"));
+
+      expect(updateInstrumentDetails).toHaveBeenCalledWith(
+        "77",
+        expect.objectContaining({ kindId: "502" }),
+        expect.any(Function),
+      );
+      expect(createInstrument).not.toHaveBeenCalled();
     });
 
     test("filters by connection through the address and the server", async () => {

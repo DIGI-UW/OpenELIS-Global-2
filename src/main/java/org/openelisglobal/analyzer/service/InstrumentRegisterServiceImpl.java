@@ -82,6 +82,7 @@ public class InstrumentRegisterServiceImpl implements InstrumentRegisterService 
     @Transactional
     public InstrumentDetails createNotConnected(InstrumentDetailsRequest request, String actor) {
         String exactActor = requireActor(actor);
+        analyzerService.lockRegister();
         Map<String, InstrumentKindOption> kinds = kindsById();
         List<Analyzer> register = analyzerService.getAll();
         Analyzer analyzer = new Analyzer();
@@ -105,6 +106,7 @@ public class InstrumentRegisterServiceImpl implements InstrumentRegisterService 
         if (analyzerId == null || analyzerId.isBlank()) {
             throw new IllegalArgumentException("Analyzer ID is required");
         }
+        analyzerService.lockRegister();
         Map<String, InstrumentKindOption> kinds = kindsById();
         List<Analyzer> register = analyzerService.getAll();
         Analyzer persisted = register.stream().filter(candidate -> analyzerId.trim().equals(candidate.getId()))
@@ -118,6 +120,17 @@ public class InstrumentRegisterServiceImpl implements InstrumentRegisterService 
         update.setSysUserId(exactActor);
         analyzerService.update(update);
         return details(update, kinds);
+    }
+
+    @Override
+    @Transactional
+    public void requireFreeInRegister(String analyzerId, String name, String serialNumber, String kindId) {
+        analyzerService.lockRegister();
+        List<Analyzer> register = analyzerService.getAll();
+        if (name != null && !name.isBlank()) {
+            requireUniqueName(name.trim(), analyzerId, register);
+        }
+        requireUniqueSerial(blankToNull(serialNumber), kindId, analyzerId, register, kindsById());
     }
 
     /**

@@ -23,11 +23,12 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     private final AuditTrailService auditTrailService;
     private final BridgeAnalyzerConnectionClient bridgeClient;
     private final BridgeProfileCatalogService profileCatalogService;
+    private final InstrumentRegisterService instrumentRegisterService;
 
     public AnalyzerLifecycleServiceImpl(AnalyzerService analyzerService, AnalyzerMappingDAO mappingDAO,
             AnalyzerResultsService analyzerResultsService, AnalyzerActivationRecordService activationRecordService,
             AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient,
-            BridgeProfileCatalogService profileCatalogService) {
+            BridgeProfileCatalogService profileCatalogService, InstrumentRegisterService instrumentRegisterService) {
         this.analyzerService = analyzerService;
         this.mappingDAO = mappingDAO;
         this.analyzerResultsService = analyzerResultsService;
@@ -35,6 +36,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         this.auditTrailService = auditTrailService;
         this.bridgeClient = bridgeClient;
         this.profileCatalogService = profileCatalogService;
+        this.instrumentRegisterService = instrumentRegisterService;
     }
 
     @Override
@@ -57,6 +59,8 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
             throw new AnalyzerRequestException("analyzer.lifecycle.error.notRetired", "The analyzer is not retired");
         }
+        instrumentRegisterService.requireFreeInRegister(analyzer.getId(), analyzer.getName(),
+                analyzer.getSerialNumber(), analyzer.getKindId());
         save(analyzer, Analyzer.AnalyzerStatus.INACTIVE, actor);
     }
 

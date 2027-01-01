@@ -252,6 +252,9 @@ const AnalyzersList = () => {
   const [testOptionsLoaded, setTestOptionsLoaded] = useState(false);
   // "new", or the id of the instrument whose details are open.
   const [instrumentForm, setInstrumentForm] = useState<string | null>(null);
+  const [editedInstrument, setEditedInstrument] = useState<Analyzer | null>(
+    null,
+  );
   const [instrumentNotice, setInstrumentNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [setupNotice, setSetupNotice] = useState<AnalyzerSetupNotice | null>(
@@ -586,8 +589,14 @@ const AnalyzersList = () => {
     history.push({ pathname: location.pathname, search: params.toString() });
   };
 
-  const openInstrumentForm = (id: string) => {
+  /**
+   * Opens the details form with the instrument it edits kept as it was when the
+   * form opened, so a search or filter that drops its row from the list never
+   * turns an edit into an add.
+   */
+  const openInstrumentForm = (id: string, instrument: Analyzer | null) => {
     setInstrumentNotice(null);
+    setEditedInstrument(instrument);
     setInstrumentForm(id);
   };
 
@@ -823,7 +832,7 @@ const AnalyzersList = () => {
               kind="tertiary"
               renderIcon={Add}
               data-testid="add-instrument-button"
-              onClick={() => openInstrumentForm("new")}
+              onClick={() => openInstrumentForm("new", null)}
             >
               {intl.formatMessage({ id: "analyzer.add.notConnected" })}
             </Button>
@@ -1138,13 +1147,7 @@ const AnalyzersList = () => {
           <Column lg={16} md={8} sm={4}>
             <InstrumentDetailsForm
               key={instrumentForm}
-              instrument={
-                instrumentForm === "new"
-                  ? null
-                  : analyzers.find(
-                      (analyzer) => analyzer.id === instrumentForm,
-                    ) || null
-              }
+              instrument={instrumentForm === "new" ? null : editedInstrument}
               kinds={kinds}
               labUnits={Object.entries(labUnitNames).map(([id, name]) => ({
                 id,
@@ -1395,7 +1398,10 @@ const AnalyzersList = () => {
                                         id: "analyzer.action.editDetails",
                                       })}
                                       onClick={() =>
-                                        openInstrumentForm(analyzer.id || "")
+                                        openInstrumentForm(
+                                          analyzer.id || "",
+                                          analyzer,
+                                        )
                                       }
                                       data-testid={`analyzer-action-edit-details-${row.id}`}
                                     />

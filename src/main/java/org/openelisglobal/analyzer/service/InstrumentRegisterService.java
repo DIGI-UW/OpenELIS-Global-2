@@ -37,4 +37,14 @@ public interface InstrumentRegisterService {
      * setup.
      */
     InstrumentDetails updateDetails(String analyzerId, InstrumentDetailsRequest request, String actor);
+
+    /**
+     * Refuses a name, and a serial number of the same kind, that another instrument
+     * in use already has, under the register's lock. Restoring a retired instrument
+     * and renaming an analyzer in its setup call it, as adding and editing an
+     * instrument do.
+     *
+     * @param serialNumber null when only the name is checked
+     */
+    void requireFreeInRegister(String analyzerId, String name, String serialNumber, String kindId);
 }

@@ -23,16 +23,18 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
     private final AnalyzerMappingEditorService mappingEditorService;
     private final AnalyzerResultsService analyzerResultsService;
     private final AnalyzerNormalizedResultImportService importService;
+    private final InstrumentRegisterService instrumentRegisterService;
 
     @Autowired
     public AnalyzerInstanceLocalStateServiceImpl(AnalyzerService analyzerService, AnalyzerMappingService mappingService,
             AnalyzerMappingEditorService mappingEditorService, AnalyzerResultsService analyzerResultsService,
-            AnalyzerNormalizedResultImportService importService) {
+            AnalyzerNormalizedResultImportService importService, InstrumentRegisterService instrumentRegisterService) {
         this.analyzerService = analyzerService;
         this.mappingService = mappingService;
         this.mappingEditorService = mappingEditorService;
         this.analyzerResultsService = analyzerResultsService;
         this.importService = importService;
+        this.instrumentRegisterService = instrumentRegisterService;
     }
 
     @Override
@@ -102,6 +104,9 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
         AnalyzerProfilePin profile = analyzer.getPinnedProfile();
         String exactActor = requireText(actor, "actor");
         String name = requireText(request.getName(), "Analyzer name");
+        if (!name.equalsIgnoreCase(analyzer.getName() == null ? "" : analyzer.getName().trim())) {
+            instrumentRegisterService.requireFreeInRegister(analyzer.getId(), name, null, analyzer.getKindId());
+        }
         List<String> labUnitIds = normalizeLabUnits(request.getTestUnitIds());
         boolean renamingOnly = profile == null && (request.getProfileId() == null || request.getProfileId().isBlank());
         if (renamingOnly) {
