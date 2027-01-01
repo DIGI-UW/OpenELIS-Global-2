@@ -4,6 +4,7 @@ import { Grid, Column, Section, Stack, Tag } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import AsyncAvatar from "../patient/photoManagement/photoAvatar/AyncAvatar";
 import NoPatientTag from "./NoPatientTag";
+import PatientGender from "./PatientGender";
 import "./patientHeader.scss";
 
 export interface AssignedStaffEntry {
@@ -113,18 +114,7 @@ const PatientHeader: React.FC<PatientHeaderProps> = (props) => {
                       <span className="patient-name">{displayName}</span>
                       <span className="patient-dob">
                         {" "}
-                        {gender === "M" ? (
-                          <>
-                            {" "}
-                            ♂
-                            <FormattedMessage id="patient.male" />
-                          </>
-                        ) : (
-                          <>
-                            {" "}
-                            ♀ <FormattedMessage id="patient.female" />
-                          </>
-                        )}{" "}
+                        <PatientGender gender={gender} />{" "}
                         {age
                           ? age +
                             " " +

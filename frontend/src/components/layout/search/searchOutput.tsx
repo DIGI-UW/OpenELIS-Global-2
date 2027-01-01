@@ -4,6 +4,7 @@ import { FormattedMessage } from "react-intl";
 import AsyncAvatar from "../../patient/photoManagement/photoAvatar/AyncAvatar";
 import { type PatientSearchResult } from "./searchService";
 import useInAppNavigation from "../../common/useInAppNavigation";
+import PatientGender from "../../common/PatientGender";
 
 interface SearchOutputProps {
   patientData: PatientSearchResult[];
@@ -56,15 +57,7 @@ const SearchOutput: React.FC<SearchOutputProps> = ({
                       </span>
                       <span>
                         {" "}
-                        {patient.gender === "M" ? (
-                          <>
-                            ♂ <FormattedMessage id="patient.male" />
-                          </>
-                        ) : (
-                          <>
-                            ♀ <FormattedMessage id="patient.female" />
-                          </>
-                        )}{" "}
+                        <PatientGender gender={patient.gender} />{" "}
                         {patient.age || patient.dob}
                       </span>
                     </div>
