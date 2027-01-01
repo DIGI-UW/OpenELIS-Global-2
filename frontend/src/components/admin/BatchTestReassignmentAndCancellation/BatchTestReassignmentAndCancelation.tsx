@@ -358,7 +358,7 @@ function BatchTestReassignmentAndCancelation() {
     setIsLoading(true);
     postToOpenElisServerJsonResponse(
       `/rest/BatchTestReassignment`,
-      JSON.stringify(batchTestPost),
+      JSON.stringify({ ...batchTestPost, jsonWad: JSON.stringify(jsonWad) }),
       (res: ApiMessagePayload | undefined) => {
         sampleTypeListPostCallback(res);
       },
@@ -873,13 +873,7 @@ function BatchTestReassignmentAndCancelation() {
               <Button
                 data-cy="okButton"
                 disabled={saveButton}
-                onClick={() => {
-                  setChangesToShow(true);
-                  setBatchTestPost((prevBatchTestPost) => ({
-                    ...(prevBatchTestPost ?? {}),
-                    jsonWad: JSON.stringify(jsonWad),
-                  }));
-                }}
+                onClick={() => setChangesToShow(true)}
                 type="button"
               >
                 <FormattedMessage id="label.button.ok" />
@@ -1085,13 +1079,7 @@ function BatchTestReassignmentAndCancelation() {
                   <hr />
                   <Button
                     disabled={saveButton}
-                    onClick={() => {
-                      setBatchTestPost((prevBatchTestPost) => ({
-                        ...(prevBatchTestPost ?? {}),
-                        jsonWad: JSON.stringify(jsonWad),
-                      }));
-                      batchTestReassignmentPostCall();
-                    }}
+                    onClick={batchTestReassignmentPostCall}
                     type="button"
                   >
                     <FormattedMessage id="column.name.accept" />

@@ -417,6 +417,35 @@ describe("BatchTestReassignmentAndCancelation saving", () => {
     expect(sentWad().replace).toEqual([]);
   });
 
+  it("leaves out a lab number that was unticked after Ok", async () => {
+    const offered = api.get.getMockImplementation();
+    api.get.mockImplementation((url, callback) =>
+      url.startsWith("/rest/getPendingAnalysisForTestProvider")
+        ? callback({
+            notStarted: [
+              { id: "901", labNo: "DEV01260000000000002" },
+              { id: "902", labNo: "DEV01260000000000003" },
+            ],
+          })
+        : offered?.(url, callback),
+    );
+    api.post.mockImplementation((url, body, callback) => callback({}));
+    renderPage();
+    await chooseSerum();
+    await choose(currentTestBox(), "amy", "Amylase");
+    await screen.findByLabelText("DEV01260000000000003");
+    fireEvent.click(screen.getByRole("button", { name: "Ok" }));
+
+    fireEvent.click(screen.getByLabelText("DEV01260000000000003"));
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+
+    await waitFor(() => expect(api.post).toHaveBeenCalled());
+    expect(sentWad()).toMatchObject({
+      changeNotStarted: ["901"],
+      noChangeNotStarted: ["902"],
+    });
+  });
+
   it("says the save failed when the server refuses it", async () => {
     api.post.mockImplementation((url, body, callback) =>
       callback({ error: "validation", status: 400, fieldErrors: [] }),
