@@ -94,6 +94,9 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
             requireRetestSource(currentCase, request);
         }
 
+        if (currentCase.getSampleItemId() == null) {
+            throw new IllegalArgumentException("MICROBIOLOGY_SPECIMEN_NOT_COLLECTED");
+        }
         SampleItem item = sampleItemService.get(currentCase.getSampleItemId());
         if (item == null || item.getSample() == null) {
             throw new IllegalArgumentException("Case sample item is unavailable");

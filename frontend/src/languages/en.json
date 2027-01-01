@@ -14668,6 +14668,7 @@
   "microbiology.m6.error.AST_QC_FAILURE_UNRESOLVED": "Resolve the quality control failure before validating this run.",
   "microbiology.m6.error.AST_QC_HOLD": "A failing AST control covers this run. Close its nonconformity before validating.",
   "microbiology.m6.error.AST_ANALYZER_RESULTS_PENDING": "Analyzer results are still pending. Receive the results before validating this run.",
+  "microbiology.m6.error.MICROBIOLOGY_SPECIMEN_NOT_COLLECTED": "The specimen has not been collected yet. Record its collection first.",
   "microbiology.m6.error.MICROBIOLOGY_PERFORMING_LAB": "Choose an active reference laboratory from the list.",
   "microbiology.m6.error.MICROBIOLOGY_PERFORMING_LAB_REQUIRED": "Choose the reference laboratory this lab number belongs to.",
   "microbiology.m6.error.MICROBIOLOGY_REFERENCE_LAB_NUMBER": "Keep the reference laboratory number to 80 characters or fewer.",
