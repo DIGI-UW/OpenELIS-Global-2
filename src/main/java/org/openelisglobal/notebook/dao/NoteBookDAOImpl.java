@@ -1,6 +1,7 @@
 package org.openelisglobal.notebook.dao;
 
 import java.sql.Timestamp;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.List;
 import org.hibernate.Session;
@@ -97,7 +98,7 @@ public class NoteBookDAOImpl extends BaseDAOImpl<NoteBook, Integer> implements N
         }
 
         if (toDate != null) {
-            hql.append("and nb.dateCreated <= :toDate ");
+            hql.append("and nb.dateCreated < :endExclusive ");
         }
 
         if (entryIds != null && !entryIds.isEmpty()) {
@@ -122,7 +123,8 @@ public class NoteBookDAOImpl extends BaseDAOImpl<NoteBook, Integer> implements N
         }
 
         if (toDate != null) {
-            query.setParameter("toDate", toDate);
+            // The dashboard sends the selected day at midnight UTC.
+            query.setParameter("endExclusive", Date.from(toDate.toInstant().plus(1, ChronoUnit.DAYS)));
         }
         if (entryIds != null && !entryIds.isEmpty()) {
             query.setParameterList("ids", entryIds);

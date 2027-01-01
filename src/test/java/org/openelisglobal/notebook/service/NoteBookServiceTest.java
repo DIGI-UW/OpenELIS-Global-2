@@ -7,6 +7,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Date;
 import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
@@ -146,6 +148,22 @@ public class NoteBookServiceTest extends BaseWebContextSensitiveTest {
             assertTrue(
                     notebook.getStatus() == NoteBookStatus.DRAFT || notebook.getStatus() == NoteBookStatus.SUBMITTED);
         }
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    public void filterNoteBookEntries_includesEndDayButExcludesNextMidnight() {
+        Date start = Date.from(Instant.parse("2025-01-02T00:00:00Z"));
+        Date end = Date.from(Instant.parse("2025-01-03T00:00:00Z"));
+        noteBookService.get(2).setDateCreated(start);
+        noteBookService.get(3).setDateCreated(Date.from(Instant.parse("2025-01-03T23:59:59.999Z")));
+        noteBookService.get(4).setDateCreated(Date.from(Instant.parse("2025-01-04T00:00:00Z")));
+
+        List<NoteBook> sameDay = noteBookService.filterNoteBookEntries(null, null, null, end, end, null);
+        assertEquals(List.of(3), sameDay.stream().map(NoteBook::getId).toList());
+
+        List<NoteBook> range = noteBookService.filterNoteBookEntries(null, null, null, start, end, null);
+        assertEquals(List.of(2, 3), range.stream().map(NoteBook::getId).sorted().toList());
     }
 
     @Test
