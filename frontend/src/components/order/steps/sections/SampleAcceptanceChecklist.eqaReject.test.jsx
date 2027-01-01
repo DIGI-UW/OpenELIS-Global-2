@@ -115,6 +115,17 @@ describe("SampleAcceptanceChecklist, EQA sample (OGC-1488)", () => {
     ).not.toBeInTheDocument();
   });
 
+  test("the reject dialog says the sample's aliquots are rejected with it", async () => {
+    renderChecklist();
+    fireEvent.click(await screen.findByRole("button", { name: /Reject/ }));
+
+    expect(
+      await screen.findByText(messages["sampleAcceptance.reject.aliquots"], {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+  });
+
   test("rejecting without a reason names the field and sends nothing", async () => {
     renderChecklist();
     fireEvent.click(await screen.findByRole("button", { name: /Reject/ }));

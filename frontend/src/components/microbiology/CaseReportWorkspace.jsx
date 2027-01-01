@@ -21,6 +21,7 @@ import {
 import CaseReleaseActions from "./CaseReleaseActions";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
 import { hasRole, Roles } from "../utils/Utils";
+import { useOnline } from "./OfflineNotice";
 
 export function MicrobiologyReportBlock({ report }) {
   const intl = useIntl(),
@@ -41,6 +42,19 @@ export function MicrobiologyReportBlock({ report }) {
               : `${note.text} · ${note.author} · ${labTimestamp(note.at)}`}
         </p>
       ));
+  const performedAt = (lab) =>
+    lab && (
+      <p>
+        {intl.formatMessage(
+          {
+            id: lab.number
+              ? "microbiology.m6.performedAtNumber"
+              : "microbiology.m6.performedAt",
+          },
+          { lab: lab.name, number: lab.number },
+        )}
+      </p>
+    );
   const testRows = (tests) =>
     tests.map((test) => (
       <div key={test.analysisId}>
@@ -74,9 +88,13 @@ export function MicrobiologyReportBlock({ report }) {
           report.cultures.map((row) => (
             <div key={row.id}>
               <p>
-                {row.label}: {t(`outcome.${row.outcome}`)} · {t("incubation")}:{" "}
-                {intl.formatNumber(row.incubationHours)} {t("hours")}
+                {row.label}: {t(`outcome.${row.outcome}`)}
+                {row.incubationHours != null &&
+                  ` · ${t("incubation")}: ${intl.formatNumber(row.incubationHours)} ${t("hours")}`}
+                {row.colonyCount &&
+                  ` · ${t("colonyCount")}: ${row.colonyCount}`}
               </p>
+              {performedAt(row.lab)}
               {notesFor("CULTURE", row.id)}
             </div>
           ))
@@ -88,6 +106,7 @@ export function MicrobiologyReportBlock({ report }) {
             <p>
               {isolate.label}: {isolate.organism}
             </p>
+            {performedAt(isolate.identificationLab)}
             {notesFor("ISOLATE", isolate.id)}
           </div>
         ))}
@@ -107,20 +126,31 @@ export function MicrobiologyReportBlock({ report }) {
                 tested: isolate.tested,
               },
             );
+          const labsAndNotes = (
+            <>
+              {isolate.astLabs?.map((lab, index) => (
+                <React.Fragment key={index}>{performedAt(lab)}</React.Fragment>
+              ))}
+              {notesFor("AST", isolate.id)}
+            </>
+          );
           return (
             <React.Fragment key={isolate.id}>
               {!isolate.susceptibilities.length && (
-                <p>
-                  {`${isolate.label}: ${isolate.organism}`}
-                  {reportedOfTested && ` · ${reportedOfTested}`}
-                </p>
+                <>
+                  <p>
+                    {`${isolate.label}: ${isolate.organism}`}
+                    {reportedOfTested && ` · ${reportedOfTested}`}
+                  </p>
+                  {labsAndNotes}
+                </>
               )}
-              {notesFor("AST", isolate.id)}
               {isolate.susceptibilities.length > 0 && (
                 <TableContainer
                   title={`${isolate.label}: ${isolate.organism}`}
                   description={reportedOfTested}
                 >
+                  {labsAndNotes}
                   <Table
                     tabIndex={0}
                     aria-label={`${isolate.label} ${t("ast")}`}
@@ -146,6 +176,8 @@ export function MicrobiologyReportBlock({ report }) {
                           </TableCell>
                           <TableCell>
                             {t(`interpretation.${row.interpretation}`)}
+                            {row.breakpointSiteOfInfection &&
+                              ` (${row.breakpointSiteOfInfection})`}
                             {row.manualInterpretation && " †"}
                           </TableCell>
                           <TableCell>
@@ -199,6 +231,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const admin = hasRole(userSessionDetails, Roles.GLOBAL_ADMIN);
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const [state, setState] = useState(null),
     [versionId, setVersionId] = useState(""),
     [error, setError] = useState(""),
@@ -224,7 +257,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
         }
       })
       .catch(() => {
-        if (live) setError("saveError");
+        if (live) setError("load");
       });
     return () => {
       live = false;
@@ -237,7 +270,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
       setVersionId(next.versions[next.versions.length - 1].id);
       onChanged?.();
     } catch {
-      setError("saveError");
+      setError("load");
     }
   };
   const select = async (analysisId, selected) => {
@@ -285,7 +318,11 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
       {error && (
         <InlineNotification
           kind="error"
-          title={t("saveError")}
+          title={
+            error === "load"
+              ? intl.formatMessage({ id: "microbiology.case.loadError" })
+              : t("saveError")
+          }
           hideCloseButton
         />
       )}
@@ -318,7 +355,7 @@ export default function CaseReportWorkspace({ detail, service, onChanged }) {
                     id={`report-selection-${test.analysisId}`}
                     labelText={test.testName}
                     checked={test.selectedForReport}
-                    disabled={busy}
+                    disabled={busy || !online}
                     onChange={(_, { checked }) =>
                       select(test.analysisId, checked)
                     }

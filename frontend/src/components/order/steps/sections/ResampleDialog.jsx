@@ -88,11 +88,13 @@ const ResampleDialog = ({
         lowContrast
         hideCloseButton
         title=""
-        subtitle={intl.formatMessage({
+        subtitle={`${intl.formatMessage({
           id: "sampleAcceptance.resample.info",
           defaultMessage:
             "Reject this sample and create a new collection order for re-collection. The requester will be notified.",
-        })}
+        })} ${intl.formatMessage({
+          id: "sampleAcceptance.resample.aliquots",
+        })}`}
       />
       <TextArea
         id="resample-reason"

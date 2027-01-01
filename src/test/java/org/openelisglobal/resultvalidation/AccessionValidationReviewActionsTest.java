@@ -253,6 +253,22 @@ public class AccessionValidationReviewActionsTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void autoValidated_carriesTheRunOfItsResult() throws Exception {
+        jdbcTemplate.update("UPDATE clinlims.analysis SET status_id = ?, released_date = NULL WHERE id = 102",
+                Integer.valueOf(statusService.getStatusID(AnalysisStatus.Finalized)));
+        long runId = jdbcTemplate.queryForObject("SELECT nextval('clinlims.result_run_seq')", Long.class);
+        jdbcTemplate.update("INSERT INTO clinlims.result_run (id, source, state, opened_at, last_activity_at)"
+                + " VALUES (?, 'ANALYZER', 'OPEN', now(), now())", runId);
+        jdbcTemplate.update("UPDATE clinlims.result SET run_id = ? WHERE analysis_id = 102", runId);
+
+        mockMvc.perform(
+                get("/rest/AccessionValidation/auto-validated").param("accessionNumber", ACCESSION).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].analysisId").value(OTHER_ID))
+                .andExpect(jsonPath("$[0].runQc.runId").value((int) runId))
+                .andExpect(jsonPath("$[0].clear").value(false));
+    }
+
+    @Test
     public void autoValidated_leavesOutAResultAValidatorReleasedWithoutAnESignature() throws Exception {
         long current = analysisService.get(ANALYSIS_ID).getLastupdated().getTime();
         mockMvc.perform(post("/rest/AccessionValidation/analysis/100/release").session(session)

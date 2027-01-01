@@ -56,7 +56,9 @@ vi.mock("./BarcodeScannerBar", () => ({
     return null;
   },
 }));
-vi.mock("./SaveNavigationButtons", () => ({ default: () => null }));
+vi.mock("./SaveNavigationButtons", () => ({
+  default: () => <div data-testid="order-footer" />,
+}));
 vi.mock("./OrderStepper", async () => {
   const actual = await vi.importActual("./OrderStepper");
   return { ...actual, default: () => null };
@@ -336,5 +338,57 @@ describe("the microbiology cases a saved order opened", () => {
 
     expect(searchCases).not.toHaveBeenCalled();
     expect(screen.queryByText(/Opened a microbiology case/)).toBeNull();
+  });
+});
+
+/**
+ * Report NCE rendered under Back, as the last button of the page. An action
+ * on the order follows the step's content and comes before the footer.
+ */
+describe("actions on the order", () => {
+  const renderWithActions = () =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <OrderWorkflowLayout
+          title="order.step.sampleCheck"
+          pageActions={<button>Report NCE</button>}
+        >
+          <div>form</div>
+        </OrderWorkflowLayout>
+      </IntlProvider>,
+    );
+  const follows = (first, second) =>
+    Boolean(
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+  afterEach(() => {
+    orderContextValue.awaitingAddressedOrder = "";
+  });
+
+  it("come after the step's content and before the footer", () => {
+    renderWithActions();
+    const action = screen.getByRole("button", { name: "Report NCE" });
+    const footer = screen.getByTestId("order-footer");
+
+    expect(follows(screen.getByText("form"), action)).toBe(true);
+    expect(follows(action, footer)).toBe(true);
+  });
+
+  it("stay outside the content a read-only order locks", () => {
+    renderWithActions();
+
+    expect(
+      screen
+        .getByRole("button", { name: "Report NCE" })
+        .closest(".order-content-section"),
+    ).toBeNull();
+  });
+
+  it("wait for the order the address names", () => {
+    orderContextValue.awaitingAddressedOrder = "DEV01260000000000394";
+    renderWithActions();
+
+    expect(screen.queryByRole("button", { name: "Report NCE" })).toBeNull();
   });
 });

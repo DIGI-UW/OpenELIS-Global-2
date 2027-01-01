@@ -31,6 +31,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -199,7 +200,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             }
             this.addWhere(criteriaBuilder, criteriaQuery, root, whereComparisonOperations);
 
-            Map<String, Boolean> orderByMap = new HashMap<>();
+            Map<String, Boolean> orderByMap = new LinkedHashMap<>();
             for (String orderProperty : orderProperties) {
                 orderByMap.put(orderProperty, descending);
             }
@@ -271,7 +272,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             }
             addWhere(criteriaBuilder, criteriaQuery, root, whereComparisonOperations);
 
-            Map<String, Boolean> orderByMap = new HashMap<>();
+            Map<String, Boolean> orderByMap = new LinkedHashMap<>();
             for (String orderProperty : orderProperties) {
                 orderByMap.put(orderProperty, descending);
             }
@@ -395,7 +396,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             }
             addWhere(criteriaBuilder, criteriaQuery, root, whereComparisonOperations);
 
-            Map<String, Boolean> orderByMap = new HashMap<>();
+            Map<String, Boolean> orderByMap = new LinkedHashMap<>();
             for (String orderProperty : orderProperties) {
                 orderByMap.put(orderProperty, descending);
             }
@@ -474,7 +475,7 @@ public abstract class BaseDAOImpl<T extends BaseObject<PK>, PK extends Serializa
             }
             addWhere(criteriaBuilder, criteriaQuery, root, whereComparisonOperations);
 
-            Map<String, Boolean> orderByMap = new HashMap<>();
+            Map<String, Boolean> orderByMap = new LinkedHashMap<>();
             for (String orderProperty : orderProperties) {
                 orderByMap.put(orderProperty, descending);
             }

@@ -48,7 +48,7 @@ public class MicroCaseOrderDetailServiceTest {
     public void setUp() {
         when(referenceService.isActivePatientOriginCode(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         service = new MicroCaseOrderDetailServiceImpl(orderDetailDAO, caseDAO, activityDAO, referenceService,
-                new ObjectMapper());
+                SeededCulturePurposeDAO.service(), new ObjectMapper());
     }
 
     @Test

@@ -117,10 +117,15 @@ export class AnalyzerSetupPage {
 
   /**
    * From the saved Connect step, through Assays as the defaults left them, to
-   * Verify: less the assays named in `assaysOff`.
+   * Verify: less the assays named in `assaysOff`. `atAssays` runs on the
+   * Assays step before anything there changes.
    */
-  async continueToVerify({ assaysOff = [] }: { assaysOff?: string[] } = {}) {
+  async continueToVerify({
+    assaysOff = [],
+    atAssays,
+  }: { assaysOff?: string[]; atAssays?: () => Promise<void> } = {}) {
     await this.continueToAssays();
+    await atAssays?.();
     for (const code of assaysOff) {
       const assay = this.page.getByTestId(`analyzer-assay-${code}`);
       await assay.locator("label").first().click();

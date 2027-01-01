@@ -30,6 +30,12 @@ public interface ResultService extends BaseObjectService<Result, String> {
 
     List<Result> getResultsForAnalysisIdList(List<String> analysisIdList);
 
+    /**
+     * The results whose QC evaluation failed, on any analysis of the samples with
+     * the given lab numbers, ordered by analysis.
+     */
+    List<Result> getFailedQcResultsForAccessionNumbers(List<String> accessionNumbers);
+
     List<Result> getResultsForPanelInDateRange(String panelId, Date lowDate, Date highDate);
 
     List<Result> getResultsForSample(Sample sample);

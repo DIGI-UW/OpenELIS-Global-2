@@ -44,8 +44,8 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
     @Override
     @Transactional(readOnly = true)
     public List<TextMacro> search(String search, TextMacroContext context, TextMacroCategory category, String status,
-            String sort, int offset, int limit) {
-        String hql = "select m from TextMacro m" + where(search, context, category, status) + orderBy(sort);
+            String source, String sort, int offset, int limit) {
+        String hql = "select m from TextMacro m" + where(search, context, category, status, source) + orderBy(sort);
         Query<TextMacro> query = entityManager.unwrap(Session.class).createQuery(hql, TextMacro.class);
         setParameters(query, search, context, category, status);
         query.setFirstResult(offset);
@@ -55,9 +55,11 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
 
     @Override
     @Transactional(readOnly = true)
-    public long countSearch(String search, TextMacroContext context, TextMacroCategory category, String status) {
+    public long countSearch(String search, TextMacroContext context, TextMacroCategory category, String status,
+            String source) {
         Query<Long> query = entityManager.unwrap(Session.class).createQuery(
-                "select count(distinct m.id) from TextMacro m" + where(search, context, category, status), Long.class);
+                "select count(distinct m.id) from TextMacro m" + where(search, context, category, status, source),
+                Long.class);
         setParameters(query, search, context, category, status);
         return query.getSingleResult();
     }
@@ -84,7 +86,8 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
         return query.list();
     }
 
-    private String where(String search, TextMacroContext context, TextMacroCategory category, String status) {
+    private String where(String search, TextMacroContext context, TextMacroCategory category, String status,
+            String source) {
         StringBuilder hql = new StringBuilder(" where 1 = 1");
         if (search != null && !search.isBlank()) {
             hql.append(" and (lower(m.code) like :search or lower(m.expansionText) like :search)");
@@ -97,6 +100,11 @@ public class TextMacroDAOImpl extends BaseDAOImpl<TextMacro, String> implements 
         }
         if (!"ALL".equals(status)) {
             hql.append(" and m.active = :active");
+        }
+        if ("PACKAGED".equals(source)) {
+            hql.append(" and m.packageName is not null");
+        } else if ("LOCAL".equals(source)) {
+            hql.append(" and m.packageName is null");
         }
         return hql.toString();
     }

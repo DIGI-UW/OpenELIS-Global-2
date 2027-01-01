@@ -271,6 +271,12 @@ export interface SampleConfig {
   referringSiteId?: string;
   /** Overrides for the new patient, e.g. a blank sex or birth date. */
   patient?: { gender?: string; birthDateForDisplay?: string };
+  /** Tubes of the sample type to collect, each with the same tests; 1 by default. */
+  tubes?: number;
+  /** Marks the order as an EQA sample of this priority, as Add Order's EQA switch does. */
+  eqaPriority?: "STANDARD" | "URGENT" | "CRITICAL";
+  /** The EQA scheme enrollment an EQA order belongs to; the server refuses one without it. */
+  eqaProgramId?: string;
 }
 
 /**
@@ -387,12 +393,16 @@ export async function createSampleOrder(
     sampleTypes: null,
     sampleXML:
       `<?xml version="1.0" encoding="utf-8"?>` +
-      `<samples><sample sampleID='${sampleTypeId}' date='' time='' ` +
-      `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
-      `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
-      `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
-      `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
-      `numOrderLabels='1' numSpecimenLabels='1'/></samples>`,
+      `<samples>` +
+      (
+        `<sample sampleID='${sampleTypeId}' date='' time='' ` +
+        `collector='' quantity='' uom='' tests='${testIds}' testSectionMap='' testSampleTypeMap='' ` +
+        `panels='${config.panelIds || ""}' rejected='false' rejectReasonId='' initialConditionIds='' ` +
+        `storageLocationId='' storageLocationType='' storagePositionCoordinate='' ` +
+        `gpsLatitude='' gpsLongitude='' gpsAccuracy='' gpsCaptureMethod='' ` +
+        `numOrderLabels='1' numSpecimenLabels='1'/>`
+      ).repeat(Math.max(1, config.tubes || 1)) +
+      `</samples>`,
     patientProperties: {
       patientPK: "",
       patientUpdateStatus: "ADD",
@@ -452,13 +462,13 @@ export async function createSampleOrder(
       priority: priority ? priority.toUpperCase() : "ROUTINE",
       programId: "2",
       additionalQuestions: null,
-      isEQASample: false,
-      eqaProgramId: "",
+      isEQASample: Boolean(config.eqaPriority),
+      eqaProgramId: config.eqaProgramId || "",
       eqaProviderOrganizationId: "",
       eqaProviderSampleId: "",
       eqaParticipantId: "",
       eqaDeadline: "",
-      eqaPriority: "STANDARD",
+      eqaPriority: config.eqaPriority || "STANDARD",
     },
     initialSampleConditionList: [],
     sampleNatureList: null,

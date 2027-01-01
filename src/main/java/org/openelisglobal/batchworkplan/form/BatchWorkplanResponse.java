@@ -35,6 +35,14 @@ public class BatchWorkplanResponse {
     private String generatedBy;
     private BatchQcStatusResponse qc;
     private List<BatchReleaseResponse> releases;
+    /** OGC-1200 FR-I6: the QC layout the batch is laid out by, or null. */
+    private Long qcLayoutId;
+    private String qcLayoutName;
+    /**
+     * OGC-1200 FR-I6: the batches that took the samples beyond the layout's sample
+     * places, in order, each laid out by the same layout.
+     */
+    private List<BatchWorkplanResponse> continuedIn = new ArrayList<>();
 
     public Long getId() {
         return id;
@@ -226,5 +234,29 @@ public class BatchWorkplanResponse {
 
     public void setRunOpen(boolean runOpen) {
         this.runOpen = runOpen;
+    }
+
+    public Long getQcLayoutId() {
+        return qcLayoutId;
+    }
+
+    public void setQcLayoutId(Long qcLayoutId) {
+        this.qcLayoutId = qcLayoutId;
+    }
+
+    public String getQcLayoutName() {
+        return qcLayoutName;
+    }
+
+    public void setQcLayoutName(String qcLayoutName) {
+        this.qcLayoutName = qcLayoutName;
+    }
+
+    public List<BatchWorkplanResponse> getContinuedIn() {
+        return continuedIn;
+    }
+
+    public void setContinuedIn(List<BatchWorkplanResponse> continuedIn) {
+        this.continuedIn = continuedIn;
     }
 }

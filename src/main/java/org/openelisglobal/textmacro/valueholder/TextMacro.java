@@ -10,6 +10,8 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.PrimaryKeyJoinColumn;
+import jakarta.persistence.SecondaryTable;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.util.LinkedHashSet;
@@ -23,6 +25,7 @@ import org.openelisglobal.common.valueholder.BaseObject;
 @Entity
 @Table(name = "text_macro", schema = "clinlims", uniqueConstraints = @UniqueConstraint(name = "uq_text_macro_code_category", columnNames = {
         "code", "category" }))
+@SecondaryTable(name = "text_macro_package", schema = "clinlims", pkJoinColumns = @PrimaryKeyJoinColumn(name = "macro_id"))
 public class TextMacro extends BaseObject<String> {
 
     private static final long serialVersionUID = 1L;
@@ -49,6 +52,12 @@ public class TextMacro extends BaseObject<String> {
 
     @Column(name = "last_updated_by", nullable = false, length = 20)
     private String lastUpdatedBy;
+
+    @Column(name = "package_name", table = "text_macro_package", length = 100)
+    private String packageName;
+
+    @Column(name = "package_version", table = "text_macro_package", length = 40)
+    private String packageVersion;
 
     @ElementCollection(fetch = FetchType.LAZY)
     @BatchSize(size = 100)
@@ -113,5 +122,21 @@ public class TextMacro extends BaseObject<String> {
 
     public void setContexts(Set<TextMacroContext> contexts) {
         this.contexts = contexts == null ? new LinkedHashSet<>() : new LinkedHashSet<>(contexts);
+    }
+
+    public String getPackageName() {
+        return packageName;
+    }
+
+    public void setPackageName(String packageName) {
+        this.packageName = packageName;
+    }
+
+    public String getPackageVersion() {
+        return packageVersion;
+    }
+
+    public void setPackageVersion(String packageVersion) {
+        this.packageVersion = packageVersion;
     }
 }

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2101-OGC-1821-rule-rows-of-no-rule" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-calculation-operations" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="calculation_operation" columnName="calculation_id"/>
+        </preConditions>
+        <comment>OGC-1821: an operation removed from a calculated value rule was kept as a row of no rule that nothing reads. Removed operations are now deleted; this deletes the ones kept before.</comment>
+        <delete tableName="calculation_operation">
+            <where>calculation_id IS NULL</where>
+        </delete>
+        <rollback/>
+    </changeSet>
+
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-reflex-conditions" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="reflex_rule_condition" columnName="reflex_rule_id"/>
+        </preConditions>
+        <comment>OGC-1821: a condition removed from a reflex rule was kept as a row of no rule that nothing reads. Removed conditions are now deleted; this deletes the ones kept before.</comment>
+        <delete tableName="reflex_rule_condition">
+            <where>reflex_rule_id IS NULL</where>
+        </delete>
+        <rollback/>
+    </changeSet>
+
+    <changeSet id="20261230T2101-OGC-1821-rule-rows-of-no-rule-reflex-actions" author="mozzy11">
+        <preConditions onFail="MARK_RAN">
+            <columnExists tableName="reflex_rule_action" columnName="reflex_rule_id"/>
+        </preConditions>
+        <comment>OGC-1821: an action removed from a reflex rule was kept as a row of no rule that nothing reads. Removed actions are now deleted; this deletes the ones kept before.</comment>
+        <delete tableName="reflex_rule_action">
+            <where>reflex_rule_id IS NULL</where>
+        </delete>
+        <rollback/>
+    </changeSet>
+</databaseChangeLog>

@@ -17,4 +17,6 @@ public class MicroCaseNonconformanceRequestForm {
     public String sourceAstRunId;
     public String astTechnique;
     public List<String> orderedAntibioticIds;
+    public String performingLabId;
+    public String referenceLabNumber;
 }

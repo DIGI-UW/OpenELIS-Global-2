@@ -46,15 +46,13 @@ import org.openelisglobal.validation.annotations.ValidAccessionNumber;
 import org.openelisglobal.validation.annotations.ValidDate;
 import org.openelisglobal.validation.annotations.ValidName;
 import org.openelisglobal.validation.constraintvalidator.NameValidator.NameType;
-import org.openelisglobal.workplan.form.WorkplanForm;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class TestResultItem implements ResultItem, Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    @ValidAccessionNumber(format = AccessionFormat.UNFORMATTED, groups = { WorkplanForm.PrintWorkplan.class,
-            LogbookResultsForm.LogbookResults.class })
+    @ValidAccessionNumber(format = AccessionFormat.UNFORMATTED, groups = { LogbookResultsForm.LogbookResults.class })
     private String accessionNumber;
 
     private String sequenceNumber;
@@ -96,7 +94,6 @@ public class TestResultItem implements ResultItem, Serializable {
 
     private String timeHolding;
 
-    @ValidDate(relative = DateRelation.PAST, acceptTime = true, groups = { WorkplanForm.PrintWorkplan.class })
     private String receivedDate;
     /*
      * N.B. test method is the type of test it is (HIV etc). analysisMethod is the
@@ -109,7 +106,6 @@ public class TestResultItem implements ResultItem, Serializable {
     @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { LogbookResultsForm.LogbookResults.class })
     private String analysisMethod;
 
-    @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { WorkplanForm.PrintWorkplan.class })
     private String testName;
 
     @Pattern(regexp = ValidationHelper.ID_REGEX, groups = { LogbookResultsForm.LogbookResults.class })
@@ -194,7 +190,6 @@ public class TestResultItem implements ResultItem, Serializable {
     @Pattern(regexp = ValidationHelper.ID_REGEX, groups = { LogbookResultsForm.LogbookResults.class })
     private String sampleItemId;
 
-    @SafeHtml(level = SafeHtml.SafeListLevel.NONE, groups = { WorkplanForm.PrintWorkplan.class })
     private String patientInfo;
     private String noPatientReasonCode;
     private String noPatientReason;

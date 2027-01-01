@@ -66,11 +66,20 @@ public interface AnalysisReviewService {
     void resultValueChanged(String analysisId, String sysUserId);
 
     /**
-     * How many active users could sign a level with this role: Validation rights
-     * for the lab unit and the role. Without a lab unit (the lab-wide default),
-     * Validation rights for any lab unit count.
+     * How many active users could sign a level with each of these roles: Validation
+     * rights for the lab unit and the role. Without a lab unit (the lab-wide
+     * default), Validation rights for any lab unit count. Every id asked for is a
+     * key, an unknown role counting 0. The users are read once for all the roles.
      */
-    int signerCount(String labUnitId, Integer roleId);
+    Map<Integer, Integer> signerCounts(String labUnitId, Collection<Integer> roleIds);
+
+    /**
+     * {@link #signerCounts} for several lab units at once (null for the lab-wide
+     * default), each unit's roles counted as there; the users are read once for all
+     * of them, so a list of lab unit overrides costs one pass.
+     */
+    Map<String, Map<Integer, Integer>> signerCountsByLabUnit(
+            Map<String, ? extends Collection<Integer>> roleIdsByLabUnit);
 
     /**
      * The analyses each e-signature signed a review level of, by signature id.

@@ -19,7 +19,8 @@ public class MicroAstWorkspaceForm {
     }
 
     public record Isolate(String id, String label, String organism, String protocol, String defaultPanelId,
-            List<Option> panels, List<Assignment> assignments, List<MicroAstRunForm> runs, List<Choice> choices) {
+            List<Option> panels, List<Assignment> assignments, List<MicroAstRunForm> runs, List<Choice> choices,
+            org.openelisglobal.microbiology.service.MicroPerformingLab performingLab) {
     }
 
     public static class Action {
@@ -28,7 +29,7 @@ public class MicroAstWorkspaceForm {
         @jakarta.validation.constraints.NotBlank
         public String action;
         public String runId, readingId, panelId, technique, breakpointStandardId, antibioticId, interpretation, reason,
-                note, analyzerCardId, analyzerInstrumentId, clinicalContext;
+                note, analyzerCardId, analyzerInstrumentId, clinicalContext, performingLabId, referenceLabNumber;
         public boolean awaitAnalyzerResults;
         public boolean reported;
         public List<MicroLotSelectionRequestForm> lotSelections = List.of();

@@ -188,6 +188,36 @@ describe("ConfigMenuDisplay", () => {
     expect(await screen.findByText("Results only")).toBeInTheDocument();
   });
 
+  it("keeps the QC layouts on Workplan Configuration only (OGC-1200 FR-I5)", async () => {
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) => {
+        if (
+          url === `/rest/${MENU}` ||
+          url === "/rest/WorkplanConfigurationMenu"
+        )
+          return callback({ menuList: [config("false")] });
+        if (url === "/rest/qc-layouts") return callback([]);
+        if (url === "/rest/displayList/TEST_SECTION_ACTIVE")
+          return callback([]);
+        return callback(undefined);
+      },
+    );
+    const { unmount } = renderScreen(
+      <ConfigMenuDisplay
+        id="sidenav.label.admin.formEntry.Workplanconfig"
+        menuType="WorkplanConfigurationMenu"
+      />,
+    );
+    expect(await screen.findByTestId("qc-layouts-empty")).toHaveTextContent(
+      "No QC layout yet.",
+    );
+    unmount();
+
+    renderScreen();
+    expect(await screen.findByText("Results only")).toBeInTheDocument();
+    expect(screen.queryByTestId("qc-layouts")).not.toBeInTheDocument();
+  });
+
   it("shows a stored setting key under its translated name and description (OGC-1547)", async () => {
     (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
       (url: string, callback: (r: unknown) => void) =>
@@ -383,6 +413,39 @@ describe("ConfigMenuDisplay", () => {
     const [, body] = (postToOpenElisServer as ReturnType<typeof vi.fn>).mock
       .calls[0];
     expect(JSON.parse(body).value).toBe("true");
+  });
+
+  it("edits a whole-number setting in a number box", async () => {
+    const days = {
+      ...config("7"),
+      name: "referralStuckThresholdDays",
+      paramName: "referralStuckThresholdDays",
+      description: "Days before a referral is flagged",
+      valueType: "int",
+    };
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) => {
+        if (url === `/rest/${MENU}`) return callback({ menuList: [days] });
+        if (url.startsWith(`/rest/${CONFIG}?ID=`)) return callback(days);
+        return callback(undefined);
+      },
+    );
+    (postToOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, body: string, callback: (status: number) => void) =>
+        callback(200),
+    );
+    await openTheEditor();
+
+    const box = await screen.findByRole("spinbutton", { name: "Value" });
+    await waitFor(() => expect(box).toHaveValue(7));
+    await userEvent.clear(box);
+    await userEvent.type(box, "14");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(postToOpenElisServer).toHaveBeenCalled());
+    const [, body] = (postToOpenElisServer as ReturnType<typeof vi.fn>).mock
+      .calls[0];
+    expect(JSON.parse(body).value).toBe("14");
   });
 
   it("does not refresh runtime configuration when saving fails", async () => {

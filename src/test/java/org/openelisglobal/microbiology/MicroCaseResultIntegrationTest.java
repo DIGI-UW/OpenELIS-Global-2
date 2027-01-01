@@ -78,8 +78,6 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     @Autowired
     private MicroPatientReportService reports;
     @Autowired
-    private org.openelisglobal.organization.service.OrganizationService organizations;
-    @Autowired
     private MicroCaseActivityDAO caseActivities;
     @Autowired
     private MicroIncomingItemDAO incomingItems;
@@ -1221,13 +1219,7 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     }
 
     private org.openelisglobal.organization.valueholder.Organization laboratory(String name) {
-        var lab = new org.openelisglobal.organization.valueholder.Organization();
-        lab.setOrganizationName(name + " " + java.util.UUID.randomUUID().toString().substring(0, 8));
-        lab.setIsActive("Y");
-        lab.setMlsSentinelLabFlag("N");
-        lab.setSysUserId(actor);
-        organizations.insert(lab);
-        return lab;
+        return fixtures.createReferralLab(name);
     }
 
     @Test

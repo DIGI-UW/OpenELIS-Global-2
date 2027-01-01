@@ -42,18 +42,24 @@ export const caseBarButton = (page: Page, name: string | RegExp) =>
       typeof name === "string" ? { name, exact: true } : { name },
     );
 
-export const releaseFinalReport = async (
-  page: Page,
-  newerAttempts?: number,
-) => {
+export const releasePartialReport = async (page: Page) => {
+  const release = caseBarButton(page, "Release partial report");
+  await expect(release).toBeEnabled({ timeout: LONG_TIMEOUT });
+  await release.click();
+  const confirm = page.getByRole("dialog", { name: "Release partial report?" });
+  await confirm
+    .getByRole("button", { name: "Release partial", exact: true })
+    .click();
+  await expect(confirm).toHaveCount(0, { timeout: LONG_TIMEOUT });
+};
+
+export const releaseFinalReport = async (page: Page, newerAttempt = false) => {
   const release = caseBarButton(page, "Release final report");
   await expect(release).toBeEnabled({ timeout: LONG_TIMEOUT });
   await release.click();
   const confirm = page.getByRole("dialog", { name: "Release final report?" });
-  if (newerAttempts) {
-    const warning = new RegExp(
-      `^${newerAttempts} agents? ha(s|ve) a newer validated attempt`,
-    );
+  if (newerAttempt) {
+    const warning = / ha(s|ve) a newer validated attempt than the result/;
     await confirm.getByText(warning).click();
     await expect(
       confirm.getByRole("checkbox", { name: warning }),

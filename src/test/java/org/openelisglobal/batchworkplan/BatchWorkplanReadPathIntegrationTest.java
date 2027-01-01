@@ -296,6 +296,50 @@ public class BatchWorkplanReadPathIntegrationTest extends BaseWebContextSensitiv
     }
 
     /**
+     * OGC-1807: a printed list of chosen tests reads those tests whatever the other
+     * filters were when each was chosen, and only while they are pending.
+     */
+    @Test
+    public void theChosenTestsFilterKeepsOnlyThoseTests() {
+        String chosen = createPendingAnalysis("ITBW90001", testInUnitA);
+        createPendingAnalysis("ITBW90002", testInUnitA);
+        String otherUnit = createPendingAnalysis("ITBW90003", testInUnitB);
+
+        PendingTestsQuery picked = new PendingTestsQuery(1, 20, null, List.of(), List.of(), List.of(), List.of(), null,
+                null, null, true, List.of(chosen, otherUnit));
+
+        assertEquals(Arrays.asList(chosen, otherUnit), pendingIds(picked, testInUnitA, testInUnitB));
+        assertEquals(2, countPending(picked, testInUnitA, testInUnitB));
+        assertEquals("a chosen test outside the caller's lab units stays hidden", List.of(chosen),
+                pendingIds(picked, testInUnitA));
+    }
+
+    /**
+     * OGC-1807 (from OGC-1423): a test referred to a reference laboratory is that
+     * laboratory's work, so Pending Tests leaves it out, as the retired worklists
+     * did.
+     */
+    @Test
+    public void aTestReferredToAReferenceLaboratoryIsNotPending() throws Exception {
+        String inHouse = createPendingAnalysis("ITBWA0001", testInUnitA);
+        String referred = createPendingAnalysis("ITBWA0002", testInUnitA);
+        String alsoInHouse = createPendingAnalysis("ITBWA0003", testInUnitA);
+        try (Connection conn = testDataSource.getConnection(); Statement st = conn.createStatement()) {
+            st.executeUpdate("UPDATE clinlims.analysis SET referred_out = true WHERE id = " + referred);
+        }
+
+        List<String> listed = analysisService
+                .getPendingAnalysesForWorkplan(Collections.singletonList(pendingStatusId),
+                        Collections.singletonList(testInUnitA), excluding(Collections.emptyList()), 50)
+                .stream().map(Analysis::getId).collect(Collectors.toList());
+        PendingTestsQuery all = query(1, 20, null, List.of(), null, null, true);
+
+        assertEquals(Arrays.asList(inHouse, alsoInHouse), listed);
+        assertEquals(Arrays.asList(inHouse, alsoInHouse), pendingIds(all, testInUnitA));
+        assertEquals(2, countPending(all, testInUnitA));
+    }
+
+    /**
      * The filters offer every pending test's values, not only the loaded page's.
      */
     @Test

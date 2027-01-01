@@ -118,6 +118,7 @@ import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import WorkplanPrintList from "./components/workplan/batch/WorkplanPrintList";
 import { LegacyWorkplanRedirect } from "./components/workplan/legacyWorkplanRedirects";
 import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
@@ -1659,6 +1660,12 @@ export default function App() {
                   path="/Workplan"
                   exact
                   render={() => <BatchWorkplan />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
+                  path="/Workplan/print"
+                  exact
+                  render={() => <WorkplanPrintList />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute

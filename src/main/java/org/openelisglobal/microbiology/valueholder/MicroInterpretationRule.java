@@ -87,4 +87,15 @@ public class MicroInterpretationRule extends BaseObject<String> {
     public void setActive(boolean value) {
         active = value;
     }
+
+    @Column(name = "version", nullable = false)
+    private int version = 1;
+
+    public int getVersion() {
+        return version;
+    }
+
+    public void setVersion(int version) {
+        this.version = version;
+    }
 }

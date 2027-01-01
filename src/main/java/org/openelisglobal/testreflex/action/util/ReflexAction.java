@@ -220,7 +220,18 @@ public abstract class ReflexAction {
         return match == null ? null : new Target(match.getTypeOfSampleId(), match);
     }
 
+    /**
+     * The specimen of this type the generated test goes on: the triggering specimen
+     * when it is of that type, so an order holding two Serum tubes reports each
+     * tube's reflexed test on that tube (OGC-1821); otherwise the order's first
+     * specimen of the type, added when the order has none. Taking the first one
+     * always put both tubes' tests on tube 1.
+     */
     private Target targetForType(Analysis currentAnalysis, String typeId, boolean createSample) {
+        SampleItem own = currentAnalysis.getSampleItem();
+        if (own != null && typeId.equals(own.getTypeOfSampleId())) {
+            return new Target(typeId, own);
+        }
         RuleResultScope scope = SpringContext.getBean(RuleResultScope.class);
         SampleItem sample = createSample
                 ? scope.resolveOrCreateSampleItemForTarget(currentAnalysis.getSampleItem().getSample(), typeId, actor)

@@ -13,6 +13,7 @@ import { useIntl } from "react-intl";
 import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
 import MicrobiologyService from "./MicrobiologyService";
 import { useLabTimestamp } from "./MicrobiologyTime";
+import { useOnline } from "./OfflineNotice";
 
 const TARGET_TYPES = ["CASE", "ISOLATE", "SAMPLE_ITEM", "RESULT"];
 const METHOD_OPTIONS = ["PHONE", "SMS", "IN_PERSON", "EMAIL"];
@@ -39,6 +40,7 @@ const CriticalCommunicationPanel = ({
 }) => {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   // i18n-keys: microbiology.critical.outcomes.*
   const outcomeLabel = (value) =>
     intl.formatMessage({ id: `microbiology.critical.outcomes.${value}` });
@@ -55,6 +57,7 @@ const CriticalCommunicationPanel = ({
   const [resolutionNote, setResolutionNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const targetLocked = Boolean(entryTargetType && entryTargetId);
 
   const effectiveTargetType = targetLocked ? entryTargetType : targetType;
@@ -81,9 +84,16 @@ const CriticalCommunicationPanel = ({
     : targetId || defaultTargetId;
 
   const loadCommunications = () => {
-    service.getCriticalCommunications(caseId).then((rows) => {
-      setCommunications(Array.isArray(rows) ? rows : []);
-    });
+    service
+      .getCriticalCommunications(caseId)
+      .then((rows) => {
+        setLoadFailed(false);
+        setCommunications(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        setLoadFailed(true);
+        setError(intl.formatMessage({ id: "microbiology.case.loadError" }));
+      });
   };
 
   useEffect(() => {
@@ -330,7 +340,7 @@ const CriticalCommunicationPanel = ({
             <div>
               <Button
                 onClick={logCommunication}
-                disabled={saving || isReadOnly}
+                disabled={saving || isReadOnly || !online}
               >
                 {intl.formatMessage({ id: "microbiology.critical.log" })}
               </Button>
@@ -338,94 +348,106 @@ const CriticalCommunicationPanel = ({
           </div>
         )}
         <div className="microbiology-critical-list">
-          {communications.length === 0 ? (
-            <p>{intl.formatMessage({ id: "microbiology.critical.none" })}</p>
-          ) : (
-            communications.map((communication) => (
-              <div className="microbiology-critical-row" key={communication.id}>
-                <div>
-                  <p>
-                    <strong>{communication.recipient}</strong>:{" "}
-                    {communication.message}
-                  </p>
-                  <p className="microbiology-list__meta">
-                    {formatMicrobiologyEnum(communication.targetType, intl)} ·{" "}
-                    {formatMicrobiologyEnum(
-                      communication.communicationMethod,
-                      intl,
-                    )}
-                    {communication.outcome &&
-                      ` · ${outcomeLabel(communication.outcome)}`}
-                    {communication.communicatedAt &&
-                      ` · ${labTimestamp(communication.communicatedAt)}`}
-                  </p>
-                  {communication.followUpNeeded && (
-                    <Tag
-                      type={statusTagType(communication.acknowledgementStatus)}
-                      data-testid="microbiology-critical-status"
-                    >
+          {communications.length === 0
+            ? !loadFailed && (
+                <p>
+                  {intl.formatMessage({ id: "microbiology.critical.none" })}
+                </p>
+              )
+            : communications.map((communication) => (
+                <div
+                  className="microbiology-critical-row"
+                  key={communication.id}
+                >
+                  <div>
+                    <p>
+                      <strong>{communication.recipient}</strong>:{" "}
+                      {communication.message}
+                    </p>
+                    <p className="microbiology-list__meta">
+                      {formatMicrobiologyEnum(communication.targetType, intl)} ·{" "}
                       {formatMicrobiologyEnum(
-                        communication.acknowledgementStatus,
+                        communication.communicationMethod,
                         intl,
                       )}
-                    </Tag>
-                  )}
-                  {communication.resolutionNote && (
-                    <p>{communication.resolutionNote}</p>
-                  )}
-                  {communication.closedAt && (
-                    <p className="microbiology-list__meta">
-                      {intl.formatMessage(
-                        { id: "microbiology.critical.closedBy" },
-                        {
-                          user: communication.closedByDisplay,
-                          at: labTimestamp(communication.closedAt),
-                        },
-                      )}
+                      {communication.outcome &&
+                        ` · ${outcomeLabel(communication.outcome)}`}
+                      {communication.communicatedAt &&
+                        ` · ${labTimestamp(communication.communicatedAt)}`}
                     </p>
-                  )}
-                </div>
-                <div className="microbiology-critical-row__actions">
-                  {communication.followUpNeeded &&
-                    communication.acknowledgementStatus !== "CLOSED" &&
-                    closingId !== communication.id && (
+                    {communication.followUpNeeded && (
+                      <Tag
+                        type={statusTagType(
+                          communication.acknowledgementStatus,
+                        )}
+                        data-testid="microbiology-critical-status"
+                      >
+                        {formatMicrobiologyEnum(
+                          communication.acknowledgementStatus,
+                          intl,
+                        )}
+                      </Tag>
+                    )}
+                    {communication.resolutionNote && (
+                      <p>{communication.resolutionNote}</p>
+                    )}
+                    {communication.closedAt && (
+                      <p className="microbiology-list__meta">
+                        {intl.formatMessage(
+                          { id: "microbiology.critical.closedBy" },
+                          {
+                            user: communication.closedByDisplay,
+                            at: labTimestamp(communication.closedAt),
+                          },
+                        )}
+                      </p>
+                    )}
+                  </div>
+                  <div className="microbiology-critical-row__actions">
+                    {communication.followUpNeeded &&
+                      communication.acknowledgementStatus !== "CLOSED" &&
+                      closingId !== communication.id && (
+                        <Button
+                          kind="secondary"
+                          size="sm"
+                          onClick={() => setClosingId(communication.id)}
+                          disabled={saving || isReadOnly}
+                        >
+                          {intl.formatMessage({
+                            id: "microbiology.critical.resolveFollowUp",
+                          })}
+                        </Button>
+                      )}
+                  </div>
+                  {closingId === communication.id && (
+                    <div className="microbiology-form-grid__wide">
+                      <TextArea
+                        id={`microbiology-critical-resolution-${communication.id}`}
+                        labelText={intl.formatMessage({
+                          id: "microbiology.critical.resolution",
+                        })}
+                        value={resolutionNote}
+                        onChange={(event) =>
+                          setResolutionNote(event.target.value)
+                        }
+                      />
                       <Button
-                        kind="secondary"
-                        size="sm"
-                        onClick={() => setClosingId(communication.id)}
-                        disabled={saving || isReadOnly}
+                        onClick={() => close(communication.id)}
+                        disabled={
+                          saving ||
+                          isReadOnly ||
+                          !online ||
+                          !resolutionNote.trim()
+                        }
                       >
                         {intl.formatMessage({
                           id: "microbiology.critical.resolveFollowUp",
                         })}
                       </Button>
-                    )}
+                    </div>
+                  )}
                 </div>
-                {closingId === communication.id && (
-                  <div className="microbiology-form-grid__wide">
-                    <TextArea
-                      id={`microbiology-critical-resolution-${communication.id}`}
-                      labelText={intl.formatMessage({
-                        id: "microbiology.critical.resolution",
-                      })}
-                      value={resolutionNote}
-                      onChange={(event) =>
-                        setResolutionNote(event.target.value)
-                      }
-                    />
-                    <Button
-                      onClick={() => close(communication.id)}
-                      disabled={saving || isReadOnly || !resolutionNote.trim()}
-                    >
-                      {intl.formatMessage({
-                        id: "microbiology.critical.resolveFollowUp",
-                      })}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ))
-          )}
+              ))}
         </div>
       </div>
     </section>

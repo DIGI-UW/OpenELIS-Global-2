@@ -69,9 +69,9 @@ public class SampleTypeManagementRestControllerIntegrationTest extends BaseWebCo
     private void cleanup() {
         jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id = 95603");
         jdbc.update("DELETE FROM clinlims.test WHERE id = 95603");
-        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (95601, 95602)");
-        jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (95601, 95602)");
-        jdbc.update("DELETE FROM clinlims.localization WHERE id IN (95601, 95602)");
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (95601, 95602, 95604)");
+        jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (95601, 95602, 95604)");
+        jdbc.update("DELETE FROM clinlims.localization WHERE id IN (95601, 95602, 95604)");
     }
 
     @Test
@@ -193,5 +193,58 @@ public class SampleTypeManagementRestControllerIntegrationTest extends BaseWebCo
                 .andExpect(status().isUnprocessableEntity());
         org.junit.Assert.assertEquals(Integer.valueOf(0), jdbc
                 .queryForObject("SELECT count(*) FROM clinlims.sampletype_test WHERE test_id = 95603", Integer.class));
+    }
+
+    /**
+     * OGC-1205: a seed changeset inserted the TB sample types without lastupdated.
+     * The renumber updates every sample type "where lastupdated = ?", so with one
+     * such row every Display Order save failed with a 500.
+     */
+    @Test
+    public void displayOrder_withASampleTypeSeededWithoutLastUpdated_renumbersEveryType() throws Exception {
+        insertSampleTypeTheWayASeedDoes();
+        java.util.List<java.util.Map<String, Object>> positions = jdbc
+                .queryForList("SELECT id, sort_order FROM clinlims.type_of_sample");
+        try {
+            mockMvc.perform(put("/rest/sample-types/95602/display-order").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"position\":1}").session(session)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true)).andExpect(jsonPath("$.data[0].id").value("95602"));
+
+            org.junit.Assert.assertEquals(Integer.valueOf(1), jdbc
+                    .queryForObject("SELECT sort_order FROM clinlims.type_of_sample WHERE id = 95602", Integer.class));
+            org.junit.Assert.assertNotEquals(Integer.valueOf(904), jdbc
+                    .queryForObject("SELECT sort_order FROM clinlims.type_of_sample WHERE id = 95604", Integer.class));
+        } finally {
+            for (java.util.Map<String, Object> position : positions) {
+                jdbc.update("UPDATE clinlims.type_of_sample SET sort_order = ? WHERE id = ?",
+                        position.get("sort_order"), position.get("id"));
+            }
+            typeOfSampleService.clearCache();
+        }
+    }
+
+    /** OGC-1205: the same row's Basic Info saves too. */
+    @Test
+    public void update_aSampleTypeSeededWithoutLastUpdated_saves() throws Exception {
+        insertSampleTypeTheWayASeedDoes();
+
+        mockMvc.perform(put("/rest/sample-types/95604").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"id\":\"95604\",\"name\":\"STMgmtIT Seeded\",\"description\":\"STMgmtIT Seeded fluid\","
+                        + "\"domain\":\"CLINICAL\",\"abbreviation\":\"STS\",\"isActive\":true}")
+                .session(session)).andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+
+        org.junit.Assert.assertEquals("STMgmtIT Seeded fluid",
+                jdbc.queryForObject("SELECT description FROM clinlims.type_of_sample WHERE id = 95604", String.class));
+    }
+
+    private void insertSampleTypeTheWayASeedDoes() {
+        jdbc.update("INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (95604, 'type of"
+                + " sample name', NOW())");
+        jdbc.update("INSERT INTO clinlims.localization_value (id, localization_id, locale, value) VALUES (956041,"
+                + " 95604, 'en', 'STMgmtIT Seeded')");
+        jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                + " sort_order, name_localization_id) VALUES (95604, 'STMgmtIT Seeded', 'H', 'STS', true, 904,"
+                + " 95604)");
+        typeOfSampleService.clearCache();
     }
 }

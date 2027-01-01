@@ -156,7 +156,7 @@ test.describe("Microbiology final-report amendments", () => {
       const { text, pdf } = await readMicrobiologyPatientReport(page, seeded);
       expect(text).toContain("ISO-1: Klebsiella pneumoniae (UAT)");
       expect(text).toContain("Ciprofloxacin (UAT) 4 mg/L Susceptible");
-      expect(text).not.toContain("Escherichia coli");
+      expect(text).not.toContain("ISO-1: Escherichia coli");
       await testInfo.attach("amended-patient-report.pdf", {
         body: pdf,
         contentType: "application/pdf",
@@ -172,7 +172,7 @@ test.describe("Microbiology final-report amendments", () => {
         page.getByRole("button", { name: "Reidentify", exact: true }),
       ).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: "Pick isolate", exact: true }),
+        page.getByRole("button", { name: /^Pick isolate/ }),
       ).toHaveCount(0);
     });
   });

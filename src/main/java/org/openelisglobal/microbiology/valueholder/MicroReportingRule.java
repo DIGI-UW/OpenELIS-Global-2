@@ -158,4 +158,17 @@ public class MicroReportingRule extends BaseObject<String> {
     public void setSampleTypeIds(Set<String> value) {
         sampleTypeIds = value == null ? new HashSet<>() : value;
     }
+
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "micro_reporting_rule_location", schema = "clinlims", joinColumns = @JoinColumn(name = "rule_id"))
+    @Column(name = "organization_id", length = 20)
+    private Set<String> locationIds = new HashSet<>();
+
+    public Set<String> getLocationIds() {
+        return locationIds;
+    }
+
+    public void setLocationIds(Set<String> value) {
+        locationIds = value == null ? new HashSet<>() : value;
+    }
 }

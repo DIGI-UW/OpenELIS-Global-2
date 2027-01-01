@@ -14,6 +14,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.services.TableIdService;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseRequestDAO;
@@ -24,6 +25,12 @@ import org.openelisglobal.microbiology.service.MicroCaseMembershipService;
 import org.openelisglobal.microbiology.service.MicroOrderRoutingService;
 import org.openelisglobal.microbiology.service.MicroWorklistService;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
+import org.openelisglobal.organization.service.OrganizationService;
+import org.openelisglobal.organization.service.OrganizationTypeService;
+import org.openelisglobal.organization.valueholder.Organization;
+import org.openelisglobal.organization.valueholder.OrganizationType;
+import org.openelisglobal.requester.service.SampleRequesterService;
+import org.openelisglobal.requester.valueholder.SampleRequester;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.OrderPriority;
@@ -37,6 +44,7 @@ import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testreflex.action.util.ReflexAction;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,6 +85,14 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
     private MicroWorklistService worklist;
     @Autowired
     private org.openelisglobal.microbiology.service.MicroCaseWorkspaceService workspace;
+    @Autowired
+    private TypeOfSampleService sampleTypes;
+    @Autowired
+    private OrganizationService organizations;
+    @Autowired
+    private OrganizationTypeService organizationTypes;
+    @Autowired
+    private SampleRequesterService requesters;
     private Sample order;
     private org.openelisglobal.test.valueholder.Test test;
     private TypeOfSample type;
@@ -293,6 +309,42 @@ public class MicroOrderRoutingIntegrationTest extends BaseWebContextSensitiveTes
         assertEquals(original.getId(), owners.getFirst().getProgramId());
         assertEquals(replacement.getId(),
                 programSamples.getProgrammeSampleBySample(Integer.valueOf(order.getId()), null).getProgram().getId());
+    }
+
+    @Test
+    public void anIsolateFromAReferringLabOpensItsCaseForConfirmatoryTesting() {
+        type = fixtures.createTypeOfSample();
+        type.setMicrobiologyIsolate(true);
+        sampleTypes.update(type);
+        var referringClinic = organizationTypes.getOrganizationTypeByName("referring clinic");
+        if (referringClinic == null) {
+            referringClinic = new OrganizationType();
+            referringClinic.setName("referring clinic");
+            referringClinic.setSysUserId(actor);
+            organizationTypes.insert(referringClinic);
+        }
+        String startupReferringClinic = TableIdService.getInstance().REFERRING_ORG_TYPE_ID;
+        TableIdService.getInstance().REFERRING_ORG_TYPE_ID = referringClinic.getId();
+        try {
+            var lab = new Organization();
+            lab.setOrganizationName("Referring lab " + UUID.randomUUID().toString().substring(0, 8));
+            lab.setMlsSentinelLabFlag("N");
+            lab.setIsActive("Y");
+            lab.setOrganizationTypes(Set.of(referringClinic));
+            organizations.insert(lab);
+            var requester = new SampleRequester();
+            requester.setSampleId(Long.parseLong(order.getId()));
+            requester.setRequesterId(lab.getId());
+            requester.setRequesterTypeId(TableIdService.getInstance().ORGANIZATION_REQUESTER_TYPE_ID);
+            requesters.insert(requester);
+            request(test.getId());
+
+            routing.routeOrder(order, actor);
+        } finally {
+            TableIdService.getInstance().REFERRING_ORG_TYPE_ID = startupReferringClinic;
+        }
+
+        assertEquals("CONFIRMATORY_TESTING", cases.getByOrder(order.getId()).getFirst().getCulturePurpose());
     }
 
     @Test
