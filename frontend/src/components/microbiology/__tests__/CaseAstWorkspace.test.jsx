@@ -1139,6 +1139,73 @@ it("asks for a panel adjustment reason only when the run does not use the organi
   expect(save).toBeEnabled();
 });
 
+const adjustToAgents = async (names) => {
+  const started = await startDialog();
+  started.service.getAntibiotics = vi.fn().mockResolvedValue([
+    { id: "a", name: "Amikacin" },
+    { id: "g", name: "Gentamicin" },
+  ]);
+  started.service.getAstPanelAntibiotics = vi
+    .fn()
+    .mockResolvedValue([{ antibioticId: "g" }, { antibioticId: "a" }]);
+  fireEvent.change(started.indication, { target: { value: "NON_MENINGITIS" } });
+  fireEvent.click(
+    within(started.modal).getByLabelText(
+      messages["microbiology.ast.adjustPanel"],
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      started.modal.querySelector("#ast-ordered-agents-input"),
+    ).not.toBeNull(),
+  );
+  fireEvent.click(started.modal.querySelector("#ast-ordered-agents-input"));
+  for (const name of names)
+    fireEvent.click(await screen.findByRole("option", { name }));
+  return started;
+};
+
+it("asks no adjustment reason when the agents picked are the panel's own, and keeps the panel's order", async () => {
+  const { service, modal, save } = await adjustToAgents([
+    "Amikacin",
+    "Gentamicin",
+  ]);
+  await waitFor(() =>
+    expect(service.getAstPanelAntibiotics).toHaveBeenCalled(),
+  );
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(
+    within(modal).queryByLabelText(
+      messages["microbiology.ast.panelAdjustmentReason"],
+      { exact: false },
+    ),
+  ).not.toBeInTheDocument();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(service.astAction).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        action: "start",
+        orderedAntibioticIds: ["g", "a"],
+      }),
+      false,
+    ),
+  );
+});
+
+it("asks for an adjustment reason when the agents picked differ from the panel", async () => {
+  const { modal, save } = await adjustToAgents(["Amikacin"]);
+  await waitFor(() =>
+    expect(
+      within(modal).getByLabelText(
+        messages["microbiology.ast.panelAdjustmentReason"],
+        { exact: false },
+      ),
+    ).toBeInTheDocument(),
+  );
+  expect(save).toBeDisabled();
+});
+
 const defaultChanged = () => {
   const data = workspace("IN_PROGRESS");
   data.isolates[0].defaultPanelId = "current";
