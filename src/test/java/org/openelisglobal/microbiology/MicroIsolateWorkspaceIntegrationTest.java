@@ -496,6 +496,26 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anAstEntryWithoutATechniqueAsksForOne() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+
+        for (String action : List.of("start", "repeat", "retest")) {
+            var request = new MicroAstWorkspaceForm.Action();
+            request.isolateId = id;
+            request.action = action;
+            request.runId = run.getId();
+            request.panelId = ref.panel().getId();
+            request.reason = "Subculture grew";
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> astWorkspace.act(c.getId(), request, writer, false));
+            assertEquals("AST_TECHNIQUE_REQUIRED", refused.getMessage());
+        }
+    }
+
+    @Test
     public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
         String id = pick();
         var lab = laboratory("QMRL");
