@@ -1,6 +1,7 @@
 package org.openelisglobal.dataexchange.order.controller;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -40,7 +41,6 @@ import org.openelisglobal.test.service.TestService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.validation.BindingResult;
-import static org.junit.Assert.assertNotNull;
 
 /**
  * Incoming Orders (/rest/ElectronicOrders), with all information asked for,
@@ -59,7 +59,7 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
 
     @Before
     public void setUp() {
-        controller = new RestElectronicOrdersController(null);
+        controller = new RestElectronicOrdersController();
 
         StatusOfSampleService statusService = mock(StatusOfSampleService.class);
         StatusOfSample entered = mock(StatusOfSample.class);
@@ -108,7 +108,7 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
         assertEquals(List.of("error in data collection - FHIR resource not found"), row.getWarnings());
         assertNull(row.getTestName());
     }
-    
+
     @Test
     public void showElectronicOrdersHandlesNonNumericPageGracefully() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -117,10 +117,13 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
         BindingResult bindingResult = mock(BindingResult.class);
 
         ElectronicOrderViewForm result = controller.showElectronicOrders(request, form, bindingResult);
-        
+
         assertNotNull(result);
+        assertEquals(true, result.isSearchFinished());
+        assertEquals("1", result.getPaging().getCurrentPage());
+
     }
-    
+
     private void storeHolding(Map<String, Bundle> byIdentifier, Map<String, Bundle> byId) {
         ReflectionTestUtils.setField(controller, "orderRequests", new ElectronicOrderRequests() {
             @Override
