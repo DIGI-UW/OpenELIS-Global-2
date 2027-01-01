@@ -1020,6 +1020,11 @@ describe("where each part of a result sits", () => {
     await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
 
     expect(part("Specimen ID")).toHaveValue("");
+    expect(
+      parts().getByText(
+        "Left empty, the specimen ID is read from O.3. Name another order field, such as O.4.3, if the instrument puts it there.",
+      ),
+    ).toBeInTheDocument();
     await move("Specimen ID", "O.4.3");
     await save();
 

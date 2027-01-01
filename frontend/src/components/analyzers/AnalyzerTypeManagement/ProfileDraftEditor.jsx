@@ -282,11 +282,12 @@ const ProfileDraftEditor = ({
     );
   };
   const valueAt = (path) => path.reduce((value, key) => value?.[key], profile);
-  const input = (path, label, kind = "text") => (
+  const input = (path, label, kind = "text", helperText) => (
     <TextInput
       key={path.join(".")}
       id={`profile-${path.join("-")}`}
       labelText={text(label)}
+      helperText={helperText}
       type={kind}
       value={valueAt(path) ?? ""}
       onChange={(event) => {
@@ -676,6 +677,10 @@ const ProfileDraftEditor = ({
                     part,
                   ],
                   `part.${part}`,
+                  "text",
+                  part === "specimenId"
+                    ? text("part.specimenId.help")
+                    : undefined,
                 ),
               )}
             </fieldset>
