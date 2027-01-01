@@ -1,12 +1,13 @@
 import React from "react";
 import { vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
 import messages from "../../../../languages/en.json";
 import SentMessages, { maskAddress } from "../SentMessages";
+import { getFromOpenElisServer } from "../../../utils/Utils";
 
 const PAGE = {
   rows: [
@@ -209,6 +210,22 @@ describe("SentMessages", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("keeps the filtered list when the answer for the earlier list arrives later", async () => {
+    const answers = [];
+    const hold = (url, callback) => answers.push({ url, callback });
+    getFromOpenElisServer.mockImplementationOnce(hold).mockImplementationOnce(hold);
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "FAILED" } });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(answers[1].url).toContain("status=FAILED");
+
+    act(() => answers[1].callback({ ...PAGE, rows: [PAGE.rows[0]], total: 1 }));
+    act(() => answers[0].callback(PAGE));
+
+    expect(screen.getByTestId("sent-row-41")).toBeInTheDocument();
+    expect(screen.queryByTestId("sent-row-44")).not.toBeInTheDocument();
   });
 
   it("offers Resend only for rows that are not queued and queues the message again", async () => {
