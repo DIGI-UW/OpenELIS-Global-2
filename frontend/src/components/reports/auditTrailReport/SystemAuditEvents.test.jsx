@@ -152,4 +152,30 @@ describe("System audit trail filters", () => {
     expect(screen.queryByText(/Selected Patient/)).not.toBeInTheDocument();
     expect(lastEventsQuery().has("entityType")).toBe(false);
   });
+
+  it("turning a page keeps the filters that were searched", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/systemAuditEvents?")) {
+        callback({
+          events: [{ entityType: "TEST", entityId: "42", action: "Update" }],
+          totalItems: 60,
+        });
+      } else {
+        callback([]);
+      }
+    });
+    renderEvents();
+    const searchText = screen.getByRole("textbox", { name: /Search/ });
+    await userEvent.type(searchText, "42");
+    await userEvent.click(screen.getByRole("button", { name: /^Search/ }));
+    await userEvent.type(searchText, "7");
+
+    await userEvent.click(screen.getByRole("button", { name: "Next Page" }));
+    expect(lastEventsQuery().get("page")).toBe("2");
+    expect(lastEventsQuery().get("search")).toBe("42");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Search/ }));
+    expect(lastEventsQuery().get("page")).toBe("1");
+    expect(lastEventsQuery().get("search")).toBe("427");
+  });
 });

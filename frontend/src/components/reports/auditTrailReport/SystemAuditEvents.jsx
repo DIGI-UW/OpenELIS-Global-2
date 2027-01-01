@@ -122,37 +122,38 @@ const SystemAuditEvents = () => {
     });
   }, []);
 
-  const buildParams = useCallback(
-    (p, ps) => {
-      const params = new URLSearchParams();
-      if (p !== undefined) params.set("page", p);
-      if (ps !== undefined) params.set("pageSize", ps);
-      if (startDate) params.set("startDate", startDate);
-      if (endDate) params.set("endDate", endDate);
-      if (selectedEntityType) params.set("entityType", selectedEntityType);
-      if (selectedAction) params.set("action", selectedAction);
-      if (selectedUser) params.set("userId", selectedUser);
-      if (searchText) params.set("search", searchText);
-      if (selectedPatient?.patientPK) {
-        params.set("patientId", selectedPatient.patientPK);
-      }
-      return params;
-    },
-    [
-      startDate,
-      endDate,
-      selectedEntityType,
-      selectedAction,
-      selectedUser,
-      searchText,
-      selectedPatient,
-    ],
-  );
+  const buildParams = useCallback(() => {
+    const params = new URLSearchParams();
+    if (startDate) params.set("startDate", startDate);
+    if (endDate) params.set("endDate", endDate);
+    if (selectedEntityType) params.set("entityType", selectedEntityType);
+    if (selectedAction) params.set("action", selectedAction);
+    if (selectedUser) params.set("userId", selectedUser);
+    if (searchText) params.set("search", searchText);
+    if (selectedPatient?.patientPK) {
+      params.set("patientId", selectedPatient.patientPK);
+    }
+    return params;
+  }, [
+    startDate,
+    endDate,
+    selectedEntityType,
+    selectedAction,
+    selectedUser,
+    searchText,
+    selectedPatient,
+  ]);
+
+  // The filters of the last search. Turning a page keeps them, so filters
+  // changed since then wait for the next search.
+  const searchedFilters = useRef(new URLSearchParams());
 
   const fetchEvents = useCallback(
     (p, ps) => {
       setIsLoading(true);
-      const params = buildParams(p, ps);
+      const params = new URLSearchParams(searchedFilters.current);
+      params.set("page", p);
+      params.set("pageSize", ps);
 
       getFromOpenElisServer(
         "/rest/systemAuditEvents?" + params.toString(),
@@ -206,17 +207,19 @@ const SystemAuditEvents = () => {
         },
       );
     },
-    [buildParams],
+    [],
   );
 
   useEffect(() => {
     if (linkedEntityType.current) {
+      searchedFilters.current = buildParams();
       fetchEvents(1, pageSize);
     }
   }, []);
 
   const handleSearch = () => {
     setPage(1);
+    searchedFilters.current = buildParams();
     fetchEvents(1, pageSize);
   };
 
