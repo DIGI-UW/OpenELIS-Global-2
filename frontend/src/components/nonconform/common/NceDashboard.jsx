@@ -33,6 +33,7 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import { getFromOpenElisServer, postToOpenElisServer } from "../../utils/Utils";
 import config from "../../../config.json";
+import { AlertDialog } from "../../common/CustomNotification";
 import { NotificationContext } from "../../layout/Layout";
 import { useHistory, useLocation } from "react-router-dom";
 import { formatActionType } from "./actionTypes";
@@ -653,6 +654,7 @@ export const NceDashboard = () => {
 
   return (
     <div className="nce-dashboard">
+      <AlertDialog />
       {/* Header */}
       <div className="nce-dashboard-header">
         <div className="nce-dashboard-title">
