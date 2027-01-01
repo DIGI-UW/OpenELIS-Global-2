@@ -213,8 +213,9 @@ public class InstrumentRegisterIntegrationTest extends BaseWebContextSensitiveTe
                 "analyzer.instrument.error.testUnknown");
         expectRefused(body("IR New", "BALANCE", null, null, null, null, List.of("990999"), List.of(TEST_A)),
                 "analyzer.instrument.error.labUnitUnknown");
-        String notAKind = jdbc.queryForObject("SELECT min(d.id)::text FROM clinlims.dictionary d JOIN"
-                + " clinlims.dictionary_category c ON c.id = d.dictionary_category_id WHERE c.name <> 'INSTRUMENT_KIND'",
+        String notAKind = jdbc.queryForObject("SELECT COALESCE((SELECT min(d.id) FROM clinlims.dictionary d JOIN"
+                + " clinlims.dictionary_category c ON c.id = d.dictionary_category_id"
+                + " WHERE c.name <> 'INSTRUMENT_KIND'), (SELECT COALESCE(max(id), 0) + 1 FROM clinlims.dictionary))::text",
                 String.class);
         mockMvc.perform(globalAdmin(post("/rest/analyzer/instruments")).content(objectMapper
                 .writeValueAsString(Map.of("name", "IR New", "kindId", notAKind, "usedForTestIds", List.of(TEST_A)))))

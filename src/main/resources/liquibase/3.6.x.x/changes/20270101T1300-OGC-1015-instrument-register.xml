@@ -25,7 +25,7 @@
   </addColumn>
  </changeSet>
 
- <changeSet id="20270101T1300-OGC-1015-instrument-kind-category" author="mozzy11">
+ <changeSet id="20270101T1300-OGC-1015-instrument-register-kind-category" author="mozzy11">
   <preConditions onFail="MARK_RAN">
    <tableExists schemaName="clinlims" tableName="dictionary_category"/>
    <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary_category WHERE name = 'INSTRUMENT_KIND'</sqlCheck>
@@ -40,7 +40,7 @@
   </insert>
  </changeSet>
 
- <changeSet id="20270101T1300-OGC-1015-instrument-kind-entries" author="mozzy11">
+ <changeSet id="20270101T1300-OGC-1015-instrument-register-kind-entries" author="mozzy11">
   <preConditions onFail="MARK_RAN">
    <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary d JOIN clinlims.dictionary_category c ON c.id = d.dictionary_category_id WHERE c.name = 'INSTRUMENT_KIND'</sqlCheck>
   </preConditions>
@@ -67,7 +67,7 @@
   </sql>
  </changeSet>
 
- <changeSet id="20270101T1300-OGC-1015-analyzer-kind-backfill" author="mozzy11">
+ <changeSet id="20270101T1300-OGC-1015-instrument-register-kind-backfill" author="mozzy11">
   <preConditions onFail="MARK_RAN">
    <columnExists schemaName="clinlims" tableName="analyzer" columnName="kind_id"/>
   </preConditions>
