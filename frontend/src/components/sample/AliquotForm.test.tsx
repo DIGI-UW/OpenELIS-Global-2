@@ -303,4 +303,48 @@ describe("Aliquot completion state", () => {
     const body = JSON.parse(mockPost.mock.calls[0][1] as string);
     expect(body.sampleItems[0].aliquots[0].quantity).toBe(2);
   });
+
+  it("gives a new aliquot an unused ID after one in the middle was removed", async () => {
+    mockPost.mockImplementation((_url, _body, callback) => callback(200));
+    const Harness = () => {
+      const [sampleData, setSampleData] = useState<AliquotSampleData>({
+        accessionNumber: "ACC-10",
+        sampleItems: [
+          {
+            externalId: "SPEC-10",
+            typeOfSample: "Serum",
+            analysis: [],
+            aliquots: [1, 2, 3].map((number) => ({
+              id: `SPEC-10.${number}`,
+              externalId: `SPEC-10.${number}`,
+              quantity: 1,
+              analyses: number === 2 ? [] : [{ id: `AN-${number}` }],
+            })),
+          },
+        ],
+      });
+      return (
+        <SampleItemsDisplay
+          sampleData={sampleData}
+          setSampleData={setSampleData}
+          onSaveSuccess={vi.fn()}
+        />
+      );
+    };
+    renderScreen(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /Show Aliquoting/ }),
+    );
+    if (!document.getElementById("aliquot-quantity-0-0")) {
+      await userEvent.click(getExpandButton());
+    }
+
+    await userEvent.click(screen.getAllByRole("button", { name: /Remove/ })[1]);
+    await userEvent.click(screen.getByRole("button", { name: /Add Aliquot/ }));
+
+    const ids = screen
+      .getAllByText(/^Aliquot ID/)
+      .map((label) => label.parentElement?.textContent?.match(/SPEC.*/)?.[0]);
+    expect(ids).toEqual(["SPEC-10.1", "SPEC-10.3", "SPEC-10.4"]);
+  });
 });
