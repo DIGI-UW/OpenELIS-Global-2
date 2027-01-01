@@ -71,9 +71,10 @@ public interface QCResultDAO extends BaseDAO<QCResult, String> {
             throws LIMSRuntimeException;
 
     /**
-     * Bench QC activity for a window, grouped by lab unit and test (OGC-1147).
-     * Returns {testSectionId, testId, source, totalRuns, failedRuns, lastRun}. A
-     * null {@code source} covers both MANUAL and RDT.
+     * Bench QC activity for a window, grouped by lab unit, test and control label
+     * (OGC-1147). Returns {testSectionId, testId, source, totalRuns, failedRuns,
+     * lastRun, lastRunId, controlLabel}. A null {@code source} covers both MANUAL
+     * and RDT.
      */
     List<Object[]> summariseBenchQc(Timestamp startDate, Timestamp endDate, QCSource source)
             throws LIMSRuntimeException;

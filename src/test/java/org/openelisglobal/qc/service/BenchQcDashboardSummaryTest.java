@@ -88,6 +88,19 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void namesTheAntibioticOfEachAstControlBesideTheLotsTest() {
+        recordAstControl("Aztreonam/Avibactam", QCQualitativeOutcome.FAIL);
+        recordAstControl("Ceftazidime", QCQualitativeOutcome.PASS);
+
+        List<String> failedByName = dashboardService.getBenchQcSummary(WINDOW_START, WINDOW_END, null).stream()
+                .map(r -> r.testName() + " failed " + r.failedRuns() + " of " + r.totalRuns()).sorted()
+                .collect(Collectors.toList());
+
+        assertEquals(List.of("Bench Haemoglobin (Aztreonam/Avibactam) failed 1 of 1",
+                "Bench Haemoglobin (Ceftazidime) failed 0 of 1"), failedByName);
+    }
+
+    @Test
     public void filtersToASingleSource() {
         recordManual(QCQualitativeOutcome.PASS, new BigDecimal("100.00000"), "2025-06-10 08:00:00");
         recordRdt(QCQualitativeOutcome.VALID, "2025-06-10 10:00:00");
@@ -197,6 +210,14 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
                 .withTestSectionId(LAB_UNIT).withControlLotId("bench-lot-a").withOutcome(outcome).withResultValue(value)
                 .withTarget(new BigDecimal("100.00000"), new BigDecimal("5.00000")).withRunDateTime(runAt).build(),
                 TECHNICIAN);
+    }
+
+    private void recordAstControl(String antibiotic, QCQualitativeOutcome outcome) {
+        qcResultService.createRangeJudgedBenchQCResult(BenchQCCaptureFormBuilder.create(QCSource.MANUAL)
+                .withTestId(TEST_ID).withTestSectionId(LAB_UNIT).withControlLotId("bench-lot-a")
+                .withControlLabel(antibiotic).withOutcome(outcome).withResultValue(new BigDecimal("20.00000"))
+                .withTarget(new BigDecimal("28.00000"), new BigDecimal("3.00000"))
+                .withRunDateTime("2025-06-10 08:00:00").build(), TECHNICIAN);
     }
 
     private void recordRdt(QCQualitativeOutcome outcome, String runAt) {

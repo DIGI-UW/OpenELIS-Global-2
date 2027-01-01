@@ -207,8 +207,9 @@ public class QCDashboardServiceImpl implements QCDashboardService {
             String testSectionId = Objects.toString(row[0], null);
             String testId = Objects.toString(row[1], null);
             summary.add(new BenchQcSummaryRow(testSectionId, resolveTestSectionName(testSectionId), testId,
-                    testService.getLabelOrDefault(testId, Test::getName, null), Objects.toString(row[2], null),
-                    row[3] == null ? 0L : ((Number) row[3]).longValue(),
+                    QCResult.nameWithControlLabel(testService.getLabelOrDefault(testId, Test::getName, null),
+                            (String) row[7]),
+                    Objects.toString(row[2], null), row[3] == null ? 0L : ((Number) row[3]).longValue(),
                     row[4] == null ? 0L : ((Number) row[4]).longValue(), (Timestamp) row[5],
                     row[6] == null ? null : ((Number) row[6]).longValue()));
         }

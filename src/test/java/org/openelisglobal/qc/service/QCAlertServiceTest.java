@@ -18,6 +18,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.openelisglobal.qc.dao.QCAlertDAO;
+import org.openelisglobal.qc.dao.QCResultDAO;
 import org.openelisglobal.qc.valueholder.QCAlert;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
 import org.openelisglobal.systemuser.service.SystemUserService;
@@ -33,6 +34,9 @@ public class QCAlertServiceTest {
 
     @Mock
     private QCAlertDAO alertDAO;
+
+    @Mock
+    private QCResultDAO resultDAO;
 
     @Mock
     private SystemUserService systemUserService;

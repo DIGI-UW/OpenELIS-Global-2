@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import org.apache.commons.lang3.StringUtils;
 import org.hibernate.annotations.Type;
 import org.openelisglobal.common.valueholder.BaseObject;
 
@@ -282,6 +283,13 @@ public class QCResult extends BaseObject<String> {
 
     public void setControlLabel(String controlLabel) {
         this.controlLabel = controlLabel;
+    }
+
+    public static String nameWithControlLabel(String testName, String controlLabel) {
+        if (StringUtils.isBlank(controlLabel)) {
+            return testName;
+        }
+        return testName == null ? controlLabel : testName + " (" + controlLabel + ")";
     }
 
     public Long getRunId() {
