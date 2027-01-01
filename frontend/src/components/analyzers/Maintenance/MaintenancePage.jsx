@@ -11,7 +11,6 @@ import {
   Button,
   Column,
   DataTable,
-  DatePicker,
   DatePickerInput,
   DismissibleTag,
   Dropdown,
@@ -32,6 +31,7 @@ import {
   Tile,
   Toggle,
 } from "@carbon/react";
+import { DatePicker } from "../../common/DatePicker";
 import { Add, DocumentPdf } from "@carbon/icons-react";
 import UserSessionDetailsContext from "../../../UserSessionDetailsContext";
 import { Roles } from "../../utils/Utils";

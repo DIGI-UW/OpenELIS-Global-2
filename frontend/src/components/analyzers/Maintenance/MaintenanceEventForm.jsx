@@ -3,7 +3,6 @@ import { useIntl } from "react-intl";
 import {
   Button,
   ComboBox,
-  DatePicker,
   DatePickerInput,
   FileUploader,
   InlineNotification,
@@ -13,6 +12,8 @@ import {
   TextArea,
   TextInput,
 } from "@carbon/react";
+import { DatePicker } from "../../common/DatePicker";
+import { labNow } from "../../utils/labClock";
 import {
   attachMaintenanceCertificate,
   createMaintenanceEvent,
@@ -165,7 +166,7 @@ const MaintenanceEventForm = ({
     performedDate: !values.performedDate,
     outcome: !values.outcome,
   };
-  const today = toIsoDate(new Date());
+  const today = toIsoDate(labNow());
   const malformed = (field) => !!values[field] && !ISO_DATE.test(values[field]);
   const futureDate =
     !malformed("performedDate") &&
