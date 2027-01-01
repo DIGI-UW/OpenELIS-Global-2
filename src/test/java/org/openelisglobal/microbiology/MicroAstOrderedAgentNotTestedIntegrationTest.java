@@ -11,6 +11,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -45,6 +46,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstAttemptType;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
+import org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
@@ -194,6 +196,74 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
         assertEquals("REVIEWED", validated.getStatus());
         assertEquals("ADJUSTED", validated.getPanelProvenance());
         assertEquals(NOT_REPORTED, validated.getPanelAdjustmentReason());
+    }
+
+    @Test
+    public void agentsSharingADisplayOrderFollowTheirNamesOnThePanelAndTheNewRun() {
+        List<String> expected = new ArrayList<>(List.of(first, second, cycloserine));
+        expected.addAll(tiedPanelAgentsInNameOrder());
+
+        var run = ast.startRun(isolate, null, reference.standard().getId(), null, MicroAstTechnique.BROTH_MICRODILUTION,
+                List.of(), null, actor);
+
+        assertEquals(expected, ast.getPanelAntibiotics(reference.panel().getId()).stream()
+                .map(MicroAstPanelAntibiotic::getAntibioticId).toList());
+        assertEquals(expected, orderedAgentIds(run));
+    }
+
+    @Test
+    public void requestingTiedAgentsInNameOrderIsNotAPanelAdjustment() {
+        List<String> requested = new ArrayList<>(List.of(first, second, cycloserine));
+        requested.addAll(tiedPanelAgentsInNameOrder());
+
+        var run = ast.startRun(isolate, null, reference.standard().getId(), "Same agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), requested, actor);
+
+        assertEquals("ORGANISM_DEFAULT", run.getPanelProvenance());
+    }
+
+    @Test
+    public void runAgentsSharingADisplayOrderFollowTheirNames() {
+        var run = ast.startRun(isolate, null, reference.standard().getId(), null, MicroAstTechnique.BROTH_MICRODILUTION,
+                List.of(), null, actor);
+        List<String> expected = new ArrayList<>(List.of(first, second, cycloserine));
+        for (String antibioticId : tiedPanelAgentsInNameOrder()) {
+            var row = new MicroAstRunAntibiotic();
+            row.setId(descendingId(expected.size()));
+            row.setAstRunId(run.getId());
+            row.setAntibioticId(antibioticId);
+            row.setDisplayOrder(4);
+            orderedAgents.insert(row);
+            expected.add(antibioticId);
+        }
+
+        assertEquals(expected, orderedAgentIds(run));
+    }
+
+    private List<String> orderedAgentIds(MicroAstRun run) {
+        return ast.getOrderedAntibioticsForRun(run.getId()).stream().map(MicroAstRunAntibiotic::getAntibioticId)
+                .toList();
+    }
+
+    private List<String> tiedPanelAgentsInNameOrder() {
+        List<String> antibioticIds = new ArrayList<>();
+        for (String name : List.of("Tied agent A", "Tied agent B", "Tied agent C")) {
+            var drug = new MicroAntibiotic();
+            drug.setDisplayName(name);
+            antibiotics.insert(drug);
+            var row = new MicroAstPanelAntibiotic();
+            row.setId(descendingId(antibioticIds.size()));
+            row.setPanelId(reference.panel().getId());
+            row.setAntibioticId(drug.getId());
+            row.setDisplayOrder(4);
+            panelDrugs.insert(row);
+            antibioticIds.add(drug.getId());
+        }
+        return antibioticIds;
+    }
+
+    private static String descendingId(int position) {
+        return (9 - position) + UUID.randomUUID().toString().substring(1);
     }
 
     @Test
