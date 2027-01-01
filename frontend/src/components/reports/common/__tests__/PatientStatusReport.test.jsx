@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -182,6 +182,37 @@ describe("Report site", () => {
     await user.clear(siteBox());
 
     expect(department).toHaveValue("");
+  });
+
+  it("offers no department of the cleared site", async () => {
+    const user = userEvent.setup();
+    renderPage(<PatientStatusReport report="patient" id="report.select.site" />);
+    await chooseSite(user);
+    utilsMock.getFromOpenElisServer.mockImplementation(() => {});
+    await user.clear(siteBox());
+
+    expect(screen.queryByRole("option", { name: "Pediatrics" })).toBeNull();
+  });
+
+  it("ignores the departments of a site that was cleared before they arrived", async () => {
+    const user = userEvent.setup();
+    const held = [];
+    utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.includes("SAMPLE_PATIENT_REFERRING_CLINIC")) {
+        callback([{ id: "3", value: "Kampala Clinic" }]);
+      } else if (url.endsWith("refferingSiteId=3")) {
+        held.push(callback);
+      } else {
+        callback([]);
+      }
+    });
+    renderPage(<PatientStatusReport report="patient" id="report.select.site" />);
+    await chooseSite(user);
+    await user.clear(siteBox());
+
+    act(() => held[0]([{ id: "31", value: "Pediatrics" }]));
+
+    expect(screen.queryByRole("option", { name: "Pediatrics" })).toBeNull();
   });
 
   it("leaves a cleared site out of the non-conformity notification", async () => {
