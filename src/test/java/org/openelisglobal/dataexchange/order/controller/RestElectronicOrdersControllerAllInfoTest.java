@@ -24,6 +24,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
+import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderDisplayItem;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderType;
@@ -36,7 +37,10 @@ import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.statusofsample.service.StatusOfSampleService;
 import org.openelisglobal.statusofsample.valueholder.StatusOfSample;
 import org.openelisglobal.test.service.TestService;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.validation.BindingResult;
+import static org.junit.Assert.assertNotNull;
 
 /**
  * Incoming Orders (/rest/ElectronicOrders), with all information asked for,
@@ -55,7 +59,7 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
 
     @Before
     public void setUp() {
-        controller = new RestElectronicOrdersController();
+        controller = new RestElectronicOrdersController(null);
 
         StatusOfSampleService statusService = mock(StatusOfSampleService.class);
         StatusOfSample entered = mock(StatusOfSample.class);
@@ -104,7 +108,19 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
         assertEquals(List.of("error in data collection - FHIR resource not found"), row.getWarnings());
         assertNull(row.getTestName());
     }
+    
+    @Test
+    public void showElectronicOrdersHandlesNonNumericPageGracefully() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter("page", "invalid-page");
+        ElectronicOrderViewForm form = new ElectronicOrderViewForm();
+        BindingResult bindingResult = mock(BindingResult.class);
 
+        ElectronicOrderViewForm result = controller.showElectronicOrders(request, form, bindingResult);
+        
+        assertNotNull(result);
+    }
+    
     private void storeHolding(Map<String, Bundle> byIdentifier, Map<String, Bundle> byId) {
         ReflectionTestUtils.setField(controller, "orderRequests", new ElectronicOrderRequests() {
             @Override

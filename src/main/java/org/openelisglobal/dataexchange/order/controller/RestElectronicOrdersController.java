@@ -15,6 +15,7 @@ import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.ServiceRequest;
 import org.hl7.fhir.r4.model.Task;
 import org.openelisglobal.common.controller.BaseController;
+import org.openelisglobal.common.dao.AccessionDAOImpl;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.DisplayListService.ListType;
@@ -50,6 +51,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class RestElectronicOrdersController extends BaseController {
 
+    private final AccessionDAOImpl accessionDAOImpl;
+
     private static final String[] ALLOWED_FIELDS = new String[] { "searchType", "searchValue", "startDate", "endDate",
             "testIds", "statusId", "useAllInfo" };
 
@@ -72,6 +75,10 @@ public class RestElectronicOrdersController extends BaseController {
     @Autowired
     private FhirConfig fhirConfig;
     ElectronicOrderRequests orderRequests = new ElectronicOrderRequests();
+
+    RestElectronicOrdersController(AccessionDAOImpl accessionDAOImpl) {
+        this.accessionDAOImpl = accessionDAOImpl;
+    }
 
     @InitBinder
     public void initBinder(final WebDataBinder webdataBinder) {
@@ -101,9 +108,19 @@ public class RestElectronicOrdersController extends BaseController {
                 paging.setDatabaseResults(request, form, eOrderDisplayItems);
             }
         } else {
-            int requestedPageNumber = Integer.parseInt(requestedPage);
-            // Sets the requested page in the response.
-            paging.page(request, form, requestedPageNumber);
+            try {
+                int requestedPageNumber = Integer.parseInt(requestedPage.trim());
+                // Sets the requested page in the response.
+                paging.page(request, form, requestedPageNumber);
+            } catch (NumberFormatException e) {
+                LogEvent.logWarn(
+                        this.getClass().getSimpleName(),
+                        "showElectronicOrders",
+                        "Invalid page parameter: " + requestedPage);
+
+                paging.page(request, form, 1);
+
+            }
         }
         form.setSearchFinished(true);
         return form;
