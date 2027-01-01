@@ -420,6 +420,24 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void benchNamesTheSpecimenOnlyWhenTheCaseHasMoreThanOne() {
+        pendingCulture(specimen);
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+        assertNull(benchWorkspace.search(query, actor).rows.getFirst().specimenLabel);
+
+        var second = additionalSource(null, 2);
+        second.setExternalId("M4-URINE-2");
+        em.merge(second);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        specimen.setExternalId("M4-URINE-1");
+        em.merge(specimen);
+        em.flush();
+
+        assertEquals("M4-URINE-1", benchWorkspace.search(query, actor).rows.getFirst().specimenLabel);
+    }
+
+    @Test
     public void caseAnalysesOfOneSpecimenFollowTestOrderThenStartTime() {
         var lastTest = fixtures.createCatalogTest();
         lastTest.setSortOrder("10");

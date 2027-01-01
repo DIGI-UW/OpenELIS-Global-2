@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { Router } from "react-router-dom";
@@ -158,6 +158,9 @@ test("batch inoculation keeps the test selection outside the culture request", a
     screen.getByRole("button", { name: "Inoculate selected cases" }),
   );
   await screen.findByText("Blood culture");
+  expect(
+    screen.queryByText(messages["microbiology.culture.sourceSampleItemId"]),
+  ).toBeNull();
   for (const [id, value] of Object.entries({
     cultureTestId: "culture-test",
     mediumItemId: "1",
@@ -194,6 +197,54 @@ test("batch inoculation keeps the test selection outside the culture request", a
   expect(
     screen.getByRole("button", { name: "Inoculate selected cases" }),
   ).toBeDisabled();
+});
+
+test("the bench names the specimen a case with several specimens will be inoculated from", async () => {
+  const row = (caseId, accessionNumber, specimenLabel) => ({
+    id: caseId,
+    caseId,
+    sampleItemId: `${caseId}-tube`,
+    sampleTypeId: "urine",
+    specimenType: "Urine",
+    specimenLabel,
+    accessionNumber,
+    canWrite: true,
+    attention: [],
+    cultureTests: [{ id: "culture-test", value: "Urine culture" }],
+  });
+  const service = {
+    searchBench: vi.fn().mockResolvedValue({
+      rows: [
+        row("case-1", "OWNED-001", "OWNED-001-1"),
+        row("case-2", "OWNED-002"),
+      ],
+      labUnits: [],
+      total: 2,
+    }),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ media: [], atmospheres: [] }),
+  };
+  renderPage(<CultureWorklist service={service} />);
+  const first = (await screen.findByText("OWNED-001")).closest("tr");
+  expect(within(first).getByText("OWNED-001-1")).toBeVisible();
+  const second = screen.getByText("OWNED-002").closest("tr");
+  expect(within(second).getAllByRole("cell")[3].textContent).toBe("Urine");
+  fireEvent.change(
+    screen.getByLabelText(messages["microbiology.culture.title"]),
+    { target: { value: "AWAITING_INOCULATION" } },
+  );
+  await screen.findByText("OWNED-001");
+  fireEvent.click(screen.getAllByRole("checkbox").at(-2));
+  fireEvent.click(screen.getAllByRole("checkbox").at(-1));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Inoculate selected cases" }),
+  );
+  const source = await screen.findByText(
+    messages["microbiology.culture.sourceSampleItemId"],
+  );
+  expect(source.parentElement).toHaveTextContent("OWNED-001-1");
+  expect(source.parentElement).not.toHaveTextContent("OWNED-002");
 });
 
 test("a bench extension with the reason Other cannot be saved without a note", async () => {
