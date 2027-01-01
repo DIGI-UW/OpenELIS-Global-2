@@ -173,11 +173,20 @@ const SampleBatchEntrySetup = () => {
   }, []);
 
   useEffect(() => {
+    let current = true;
     getFromOpenElisServer(
       "/rest/departments-for-site?refferingSiteId=" +
         (orderFormValues.sampleOrderItems.referringSiteId || ""),
-      loadDepartments,
+      (data) => {
+        // Skip the answer for a site that is no longer chosen.
+        if (current) {
+          loadDepartments(data);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [orderFormValues.sampleOrderItems.referringSiteId]);
 
   const getSampleEntryPreform = (response) => {
@@ -281,6 +290,7 @@ const SampleBatchEntrySetup = () => {
   // Typing in the box drops the site chosen before, with its department;
   // choosing a site sets it again.
   function handleSiteNameChange() {
+    setDepartments([]);
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
