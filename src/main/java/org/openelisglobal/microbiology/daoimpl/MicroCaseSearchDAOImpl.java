@@ -295,7 +295,7 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     @Override
     public List<SampleItem> getSamples(String id) {
         return session().createQuery(
-                "select si from MicroCaseSample m join SampleItem si on si.id = m.sampleItemId join fetch si.sample s left join fetch si.typeOfSample where m.caseId = :id and m.splitOutAt is null order by m.joinedAt, s.accessionNumber, si.sortOrder, length(si.externalId), si.externalId",
+                "select si from MicroCaseSample m join SampleItem si on si.id = m.sampleItemId join fetch si.sample s left join fetch si.typeOfSample where m.caseId = :id and m.splitOutAt is null order by s.accessionNumber, si.sortOrder, length(si.externalId), si.externalId",
                 SampleItem.class).setParameter("id", id).list();
     }
 
