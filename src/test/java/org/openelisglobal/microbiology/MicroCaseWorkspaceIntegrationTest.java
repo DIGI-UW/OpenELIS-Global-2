@@ -53,11 +53,16 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItems;
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO orderDetails;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
+    @Autowired
+    private org.openelisglobal.qaevent.service.NceCategoryService nceCategories;
     @PersistenceContext
     private EntityManager em;
     private String actor, viewer;
     private TestSection source, destination, other;
     private MicroCase own, hidden;
+    private org.openelisglobal.sampleitem.valueholder.SampleItem specimen;
 
     @Before
     @Override
@@ -78,11 +83,11 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         u.setSysUserId(actor);
         viewer = systemUsers.insert(u);
         grant(source.getId());
-        var sample = fixtures.createSampleWithSampleItem("M2-OWN");
-        sample.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
-        sampleItems.update(sample);
-        own = createCase(sample.getSample().getId(), sample.getTypeOfSample().getId(), source.getId());
-        hidden = createCase(sample.getSample().getId(), sample.getTypeOfSample().getId(), other.getId());
+        specimen = fixtures.createSampleWithSampleItem("M2-OWN");
+        specimen.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
+        sampleItems.update(specimen);
+        own = createCase(specimen.getSample().getId(), specimen.getTypeOfSample().getId(), source.getId());
+        hidden = createCase(specimen.getSample().getId(), specimen.getTypeOfSample().getId(), other.getId());
         var t = fixtures.createCatalogCultureTest(fixtures.createMethodId());
         t.setTestSection(destination);
         t.setOpensMicrobiologyCase(true);
@@ -296,6 +301,45 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         em.merge(destination);
         em.flush();
         assertThrows(IllegalArgumentException.class, () -> workspace.transfer(own.getId(), source.getId(), viewer));
+    }
+
+    private org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm nonconformance(String disposition,
+            String eventType) {
+        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
+        category.setName("Specimen handling " + UUID.randomUUID());
+        category.setActive(true);
+        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
+        request.categoryId = String.valueOf(nceCategories.insert(category));
+        request.reportingUnitId = Integer.valueOf(own.getLabUnitId());
+        request.severity = "MINOR";
+        request.description = "Container found empty";
+        request.disposition = disposition;
+        request.eventType = eventType;
+        return request;
+    }
+
+    @Test
+    public void aNonconformanceOnASpecimenNotYetCollectedSaysItIsNotCollected() {
+        for (var request : List.of(nonconformance("FLAG_ONLY", "NONCONFORMANCE"),
+                nonconformance("REJECT_TEST", "SPECIMEN_LOST"))) {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> nonconformances.report(own.getId(), request, actor));
+            assertEquals("MICROBIOLOGY_SPECIMEN_NOT_COLLECTED", refused.getMessage());
+        }
+    }
+
+    @Test
+    public void aCaseWhoseSpecimenIsLostSaysSoInItsBarAndWorklistRow() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        em.flush();
+        assertEquals("IN_PROGRESS", workspace.get(own.getId(), viewer).caseStatus);
+
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+
+        assertEquals("LOST_SPECIMEN", workspace.get(own.getId(), viewer).caseStatus);
+        assertEquals(List.of("LOST_SPECIMEN"), workspace.search(query(), viewer).rows.stream()
+                .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
     }
 
     @Test

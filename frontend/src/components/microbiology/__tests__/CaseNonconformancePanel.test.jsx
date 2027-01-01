@@ -376,6 +376,29 @@ describe("CaseNonconformancePanel", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it("says the specimen is not collected yet when it cannot be marked lost for that reason", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 400,
+      error: "MICROBIOLOGY_VALIDATION_ERROR",
+      message: "MICROBIOLOGY_SPECIMEN_NOT_COLLECTED",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Never arrived");
+    await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+    expect(
+      await screen.findByText(
+        "The specimen has not been collected yet. Record its collection first.",
+      ),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("offers the reviewed runs to retest when the laboratory list cannot be loaded", async () => {
     const user = userEvent.setup();
     const { service } = renderPanel({
