@@ -106,7 +106,7 @@ describe("InstrumentDetailPage analyzer context", () => {
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     const breadcrumbQueries = within(breadcrumb);
     expect(
-      breadcrumbQueries.getByRole("link", { name: "Analyzers" }),
+      breadcrumbQueries.getByRole("link", { name: "Instruments" }),
     ).toHaveAttribute("href", "/analyzers?search=gene&status=ACTIVE");
     expect(
       breadcrumbQueries.getByRole("link", {

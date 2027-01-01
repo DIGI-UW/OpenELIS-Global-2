@@ -102,6 +102,12 @@ public class AnalyzerServiceImpl extends AuditableBaseObjectServiceImpl<Analyzer
     }
 
     @Override
+    @Transactional
+    public void lockRegister() {
+        baseObjectDAO.lockRegister();
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<AnalyzerTestCapability> getCapabilitiesForTest(String testId) {
         return baseObjectDAO.findCapabilitiesByTestId(testId);

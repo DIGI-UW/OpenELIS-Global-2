@@ -97,6 +97,11 @@ public interface ResultRunDAO extends BaseDAO<ResultRun, Long> {
     /** Runs with rows still to work (Open or Held), newest first. */
     List<ResultRun> getActiveRuns();
 
+    /**
+     * How many runs with rows still to work (Open or Held) came from the analyzer.
+     */
+    long countActiveRunsOfAnalyzer(String analyzerId);
+
     /** The values of the given runs still waiting in staging, in arrival order. */
     List<AnalyzerResults> getStagedRows(Collection<Long> runIds);
 

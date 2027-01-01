@@ -2,6 +2,7 @@ package org.openelisglobal.analyzer.controller;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -24,6 +25,7 @@ import org.openelisglobal.analyzer.service.AnalyzerInstanceService;
 import org.openelisglobal.analyzer.service.AnalyzerInstanceState;
 import org.openelisglobal.analyzer.service.AnalyzerInstanceView;
 import org.openelisglobal.analyzer.service.BridgeAnalyzerConnectionException;
+import org.openelisglobal.analyzer.service.InstrumentRegisterService;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.config.ControllerSetup;
@@ -56,7 +58,8 @@ public class AnalyzerInstanceRestControllerTest {
 
     @Before
     public void setUp() {
-        controller = new AnalyzerInstanceRestController(service, adoptionService, editorService);
+        controller = new AnalyzerInstanceRestController(service, adoptionService, editorService,
+                mock(InstrumentRegisterService.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new ControllerSetup()).build();
         input = new AnalyzerInstanceRequest();
         input.setName("Synthetic bench 1");
@@ -193,10 +196,10 @@ public class AnalyzerInstanceRestControllerTest {
                 null, Analyzer.AnalyzerStatus.INACTIVE, 0L, null);
         when(service.list()).thenReturn(List.of(retired, untyped));
 
-        assertEquals(List.of("44"), ids(controller.list(null, null, false)));
-        assertEquals(List.of("43", "44"), ids(controller.list(null, null, true)));
-        assertEquals(List.of("43"), ids(controller.list(null, "RETIRED", false)));
-        assertEquals(List.of("44"), ids(controller.list("migrated", null, false)));
+        assertEquals(List.of("44"), ids(controller.list(null, null, false, null, null, null)));
+        assertEquals(List.of("43", "44"), ids(controller.list(null, null, true, null, null, null)));
+        assertEquals(List.of("43"), ids(controller.list(null, "RETIRED", false, null, null, null)));
+        assertEquals(List.of("44"), ids(controller.list("migrated", null, false, null, null, null)));
     }
 
     @SuppressWarnings("unchecked")
@@ -209,7 +212,7 @@ public class AnalyzerInstanceRestControllerTest {
     public void listsReferenceOnlyAnalyzerSummaries() {
         when(service.list()).thenReturn(List.of(connectedView().state()));
 
-        ResponseEntity<Map<String, Object>> response = controller.list("synthetic", "SETUP", false);
+        ResponseEntity<Map<String, Object>> response = controller.list("synthetic", "SETUP", false, null, null, null);
 
         assertEquals(HttpStatus.OK, response.getStatusCode());
         @SuppressWarnings("unchecked")

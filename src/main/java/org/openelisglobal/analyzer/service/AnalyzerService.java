@@ -21,5 +21,11 @@ public interface AnalyzerService extends BaseObjectService<Analyzer, String> {
 
     Optional<Analyzer> findByIdForUpdate(String id);
 
+    /**
+     * Takes the instrument register's lock until the transaction ends, so two saves
+     * that check names and serial numbers run one after the other.
+     */
+    void lockRegister();
+
     List<AnalyzerTestCapability> getCapabilitiesForTest(String testId);
 }
