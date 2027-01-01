@@ -55,6 +55,7 @@ vi.mock("../../../patient/SearchPatientForm", () => ({
 }));
 
 import PatientStatusReport from "../PatientStatusReport";
+import NonConformityNotification from "../../study/NonConformityNotification";
 
 const renderReport = () => {
   utilsMock.getFromOpenElisServer.mockImplementation((url, callback) =>
@@ -107,5 +108,92 @@ describe("Patient report patient selection", () => {
     expect(screen.getByTestId("selected-patient")).toHaveTextContent("None");
     expect(screen.getByTestId("mock-patient-search")).toBeInTheDocument();
     expect(screen.queryByTestId("clear-patient")).not.toBeInTheDocument();
+  });
+});
+
+describe("Report site", () => {
+  let open;
+
+  beforeEach(() => {
+    open = vi.spyOn(window, "open").mockImplementation(() => null);
+    utilsMock.getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.includes("SAMPLE_PATIENT_REFERRING_CLINIC")) {
+        callback([{ id: "3", value: "Kampala Clinic" }]);
+      } else if (url.endsWith("refferingSiteId=3")) {
+        callback([{ id: "31", value: "Pediatrics" }]);
+      } else {
+        callback([]);
+      }
+    });
+  });
+
+  afterEach(() => {
+    open.mockRestore();
+    vi.clearAllMocks();
+  });
+
+  const renderPage = (page) =>
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        {page}
+      </IntlProvider>,
+    );
+
+  const siteBox = () => document.getElementById("siteName");
+
+  const chooseSite = async (user) => {
+    await user.type(siteBox(), "kam");
+    await user.click(screen.getByText("Kampala Clinic"));
+  };
+
+  const print = async (user) => {
+    await user.click(
+      screen.getByRole("button", { name: "Generate Printable Version" }),
+    );
+    return new URL(open.mock.lastCall[0], "http://localhost").searchParams;
+  };
+
+  it("leaves a cleared site and its department out of the patient report", async () => {
+    const user = userEvent.setup();
+    renderPage(<PatientStatusReport report="patient" id="report.select.site" />);
+    await chooseSite(user);
+    await user.selectOptions(
+      document.getElementById("requesterDepartmentId"),
+      "Pediatrics",
+    );
+    const chosen = await print(user);
+    expect(chosen.get("referringSiteId")).toBe("3");
+    expect(chosen.get("referringSiteDepartmentId")).toBe("31");
+
+    await user.clear(siteBox());
+
+    const cleared = await print(user);
+    expect(cleared.get("referringSiteId")).toBe("");
+    expect(cleared.get("referringSiteDepartmentId")).toBe("");
+  });
+
+  it("shows no department while the list for the cleared site loads", async () => {
+    const user = userEvent.setup();
+    renderPage(<PatientStatusReport report="patient" id="report.select.site" />);
+    await chooseSite(user);
+    const department = document.getElementById("requesterDepartmentId");
+    await user.selectOptions(department, "Pediatrics");
+    utilsMock.getFromOpenElisServer.mockImplementation(() => {});
+    await user.clear(siteBox());
+
+    expect(department).toHaveValue("");
+  });
+
+  it("leaves a cleared site out of the non-conformity notification", async () => {
+    const user = userEvent.setup();
+    renderPage(
+      <NonConformityNotification report="notification" id="report.select.site" />,
+    );
+    await chooseSite(user);
+    expect((await print(user)).get("selectList.selection")).toBe("3");
+
+    await user.clear(siteBox());
+
+    expect((await print(user)).get("selectList.selection")).toBe("");
   });
 });

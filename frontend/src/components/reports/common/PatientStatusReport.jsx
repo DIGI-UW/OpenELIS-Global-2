@@ -114,6 +114,8 @@ function PatientStatusReport(props) {
     setReportFormValues((current) => ({
       ...current,
       referringSiteName: e.target.value,
+      referringSiteId: "",
+      referringSiteDepartmentId: "",
     }));
   }
 
@@ -400,6 +402,9 @@ function PatientStatusReport(props) {
                             id: "order.department.label",
                             defaultMessage: "ward/dept/unit",
                           })}
+                          value={
+                            reportFormValues.referringSiteDepartmentId || ""
+                          }
                           onChange={handleRequesterDept}
                         >
                           <SelectItem value="" text="" />
