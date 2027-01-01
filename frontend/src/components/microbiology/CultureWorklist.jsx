@@ -416,6 +416,7 @@ export default function CultureWorklist({ service }) {
                         <TableCell>
                           {item.culture?.containerIdentifier ||
                             item.specimenType}
+                          {item.specimenLabel && <p>{item.specimenLabel}</p>}
                         </TableCell>
                         <TableCell>
                           {item.attention.map((a) => (
@@ -465,6 +466,16 @@ export default function CultureWorklist({ service }) {
           <h3>{t(`microbiology.bench.action.${action}`)}</h3>
           {action === "INOCULATE" && (
             <>
+              {selection.some((item) => item.specimenLabel) && (
+                <div>
+                  <p>{t("microbiology.culture.sourceSampleItemId")}</p>
+                  {selection
+                    .filter((item) => item.specimenLabel)
+                    .map((item) => (
+                      <p key={item.id}>{item.specimenLabel}</p>
+                    ))}
+                </div>
+              )}
               {choice(
                 "cultureTestId",
                 "test.name",
