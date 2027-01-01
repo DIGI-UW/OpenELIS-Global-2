@@ -64,6 +64,10 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     @Transactional
     public void delete(String analyzerId, String actor) {
         Analyzer analyzer = find(analyzerId);
+        if (!analyzer.isSendsResults()) {
+            throw new AnalyzerRequestException("analyzer.instrument.error.neverDeleted",
+                    "An instrument that does not send results is retired, never deleted");
+        }
         if (analyzer.getLastActivatedDate() != null
                 || !analyzerResultsService.getResultsbyAnalyzer(analyzer.getId()).isEmpty()
                 || !activationRecordService.findByAnalyzerId(analyzer.getId()).isEmpty()) {

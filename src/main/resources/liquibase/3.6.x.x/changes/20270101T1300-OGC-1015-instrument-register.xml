@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270101T1300-OGC-1015-instrument-register"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20270101T1300-OGC-1015-instrument-register-columns" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <tableExists schemaName="clinlims" tableName="analyzer"/>
+   <not>
+    <columnExists schemaName="clinlims" tableName="analyzer" columnName="sends_results"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-A1/FR-A2: the analyzer table becomes the register of every instrument the lab uses. sends_results is false for an instrument whose results are typed by hand (a balance, a pipette, a spectrophotometer read at the bench); every analyzer already configured sends results. The other columns describe the instrument; used_for_test_ids lists the tests a not-connected instrument is used for (a connected analyzer's come from its mapping). kind_id holds an INSTRUMENT_KIND dictionary id that InstrumentRegisterService checks on every save; it has no foreign key to dictionary, so reloading the dictionary (TRUNCATE ... CASCADE in the test fixtures) never empties the instrument register.</comment>
+  <addColumn schemaName="clinlims" tableName="analyzer">
+   <column name="sends_results" type="boolean" defaultValueBoolean="true">
+    <constraints nullable="false"/>
+   </column>
+   <column name="kind_id" type="numeric(10)"/>
+   <column name="make_model" type="varchar(200)"/>
+   <column name="serial_number" type="varchar(100)"/>
+   <column name="asset_tag" type="varchar(100)"/>
+   <column name="location" type="varchar(200)"/>
+   <column name="used_for_test_ids" type="text"/>
+  </addColumn>
+ </changeSet>
+
+ <changeSet id="20270101T1300-OGC-1015-instrument-kind-category" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <tableExists schemaName="clinlims" tableName="dictionary_category"/>
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary_category WHERE name = 'INSTRUMENT_KIND'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015 FR-A3: the kinds of instrument, a Dictionary category a lab extends through the Dictionary admin.</comment>
+  <insert schemaName="clinlims" tableName="dictionary_category">
+   <column name="id" valueComputed="nextval('clinlims.dictionary_category_seq')"/>
+   <column name="name" value="INSTRUMENT_KIND"/>
+   <column name="description" value="Kinds of laboratory instrument"/>
+   <column name="local_abbrev" value="INSTKIND"/>
+   <column name="lastupdated" valueComputed="now()"/>
+  </insert>
+ </changeSet>
+
+ <changeSet id="20270101T1300-OGC-1015-instrument-kind-entries" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.dictionary d JOIN clinlims.dictionary_category c ON c.id = d.dictionary_category_id WHERE c.name = 'INSTRUMENT_KIND'</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015 FR-A3: the seeded kinds. local_abbrev is the stable code and display_key (analyzer.kind.*) the interface catalogue key Transifex translates; ANALYZER is the kind of every instrument that sends results unless a user changes it.</comment>
+  <sql>
+   INSERT INTO clinlims.dictionary (id, dictionary_category_id, dict_entry, local_abbrev, display_key, is_active, sort_order, lastupdated)
+   SELECT nextval('clinlims.dictionary_seq'), c.id, k.entry, k.code, 'analyzer.kind.' || lower(k.code), 'Y', k.sort_order, now()
+   FROM clinlims.dictionary_category c
+   CROSS JOIN (VALUES
+    ('Analyzer', 'ANALYZER', 10),
+    ('Analytical balance', 'BALANCE', 20),
+    ('Pipette', 'PIPETTE', 30),
+    ('Spectrophotometer', 'SPECTROPHOTOMETER', 40),
+    ('Incubator', 'INCUBATOR', 50),
+    ('Centrifuge', 'CENTRIFUGE', 60),
+    ('Microscope', 'MICROSCOPE', 70),
+    ('Thermometer', 'THERMOMETER', 80),
+    ('Water bath', 'WATER_BATH', 90),
+    ('Biosafety cabinet', 'BIOSAFETY_CABINET', 100),
+    ('Refrigerator or freezer', 'REFRIGERATOR_FREEZER', 110),
+    ('Other', 'OTHER', 120)
+   ) AS k(entry, code, sort_order)
+   WHERE c.name = 'INSTRUMENT_KIND'
+  </sql>
+ </changeSet>
+
+ <changeSet id="20270101T1300-OGC-1015-analyzer-kind-backfill" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <columnExists schemaName="clinlims" tableName="analyzer" columnName="kind_id"/>
+  </preConditions>
+  <comment>OGC-1015 FR-A3: every instrument already in the register is an analyzer that sends results.</comment>
+  <sql>
+   UPDATE clinlims.analyzer a SET kind_id = d.id
+   FROM clinlims.dictionary d JOIN clinlims.dictionary_category c ON c.id = d.dictionary_category_id
+   WHERE c.name = 'INSTRUMENT_KIND' AND d.local_abbrev = 'ANALYZER' AND a.kind_id IS NULL
+  </sql>
+ </changeSet>
+</databaseChangeLog>

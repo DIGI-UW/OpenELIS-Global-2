@@ -1,0 +1,28 @@
+.instrument-details-form {
+  margin: 0 0 1rem;
+}
+
+.instrument-details-form__title {
+  font-size: 1rem;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.instrument-details-form__hint {
+  color: var(--cds-text-secondary);
+  margin-bottom: 1rem;
+}
+
+.instrument-details-form__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem 1.5rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+.instrument-details-form__actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}

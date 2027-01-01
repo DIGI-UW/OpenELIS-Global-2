@@ -86,6 +86,18 @@ export interface Analyzer {
   connected?: boolean;
   connection?: AnalyzerConnection;
   connectionErrorKey?: string;
+  /** False for an instrument whose results are entered by hand (OGC-1015). */
+  sendsResults?: boolean;
+  kindId?: string | null;
+  kindCode?: string | null;
+  kindLabel?: string | null;
+  makeModel?: string | null;
+  serialNumber?: string | null;
+  assetTag?: string | null;
+  location?: string | null;
+  usedForTestIds?: string[];
+  /** IN_SERVICE, RESTRICTED or OUT_OF_SERVICE; null when retired. */
+  serviceStatus?: string | null;
 }
 
 export interface AnalyzerApiError {

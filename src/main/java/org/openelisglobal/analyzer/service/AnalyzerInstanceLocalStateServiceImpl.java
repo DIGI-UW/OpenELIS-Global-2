@@ -92,6 +92,10 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new IllegalArgumentException("Analyzer request is required");
         }
         Analyzer analyzer = copyForUpdate(find(analyzerId));
+        if (!analyzer.isSendsResults()) {
+            throw new AnalyzerRequestException("analyzer.instrument.error.notConnected",
+                    "An instrument that does not send results is edited from the instrument list, not set up");
+        }
         if (request.getBridgeId() != null && !request.getBridgeId().equals(analyzer.getBridgeId())) {
             throw new IllegalArgumentException("An existing analyzer cannot change its Bridge");
         }

@@ -35,6 +35,35 @@ export interface AnalyzerFilters {
   includeRetired?: boolean;
   testUnit?: string;
   analyzerType?: string;
+  /** "true" for connected analyzers, "false" for instruments that do not send results. */
+  sendsResults?: string;
+  /** An INSTRUMENT_KIND dictionary id. */
+  kind?: string;
+}
+
+/** An entry of the INSTRUMENT_KIND dictionary category. */
+export interface InstrumentKind {
+  id: string;
+  code: string;
+  label: string;
+  active: boolean;
+}
+
+/** What describes an instrument in the register (OGC-1015). */
+export interface InstrumentDetailsPayload {
+  name?: string;
+  kindId: string;
+  makeModel?: string;
+  serialNumber?: string;
+  assetTag?: string;
+  location?: string;
+  labUnitIds?: string[];
+  usedForTestIds?: string[];
+}
+
+export interface InstrumentTestOption {
+  id: string;
+  value: string;
 }
 
 export interface AnalyzersResponse {
@@ -501,6 +530,15 @@ export const getAnalyzers = (
     if (filters.includeRetired) {
       params.append("includeRetired", "true");
     }
+    if (filters.testUnit) {
+      params.append("labUnit", filters.testUnit);
+    }
+    if (filters.sendsResults) {
+      params.append("sendsResults", filters.sendsResults);
+    }
+    if (filters.kind) {
+      params.append("kind", filters.kind);
+    }
   }
 
   if (params.toString()) {
@@ -604,6 +642,71 @@ const putAnalyzerJson = (
         extraParams,
       );
     });
+};
+
+/** The kinds an instrument can be, active or not, in sort order. */
+export const getInstrumentKinds = (
+  callback: DataCallback<InstrumentKind[]>,
+  signal: AbortSignal | null = null,
+) => {
+  getFromOpenElisServer<InstrumentKind[]>(
+    "/rest/analyzer/instruments/kinds",
+    (response) => callback(Array.isArray(response) ? response : []),
+    signal,
+  );
+};
+
+/**
+ * How many runs still being worked (Open or Held) came from the instrument,
+ * stated when it is retired (OGC-1015 FR-A5). Zero when it cannot be read.
+ */
+export const getInstrumentOpenRuns = (
+  id: string,
+  callback: (count: number) => void,
+  signal: AbortSignal | null = null,
+) => {
+  getFromOpenElisServer<{ openRuns?: number }>(
+    `/rest/analyzer/instruments/${encodeURIComponent(id)}/open-runs`,
+    (response) => callback(Number(response?.openRuns) || 0),
+    signal,
+  );
+};
+
+/** The active tests of the catalogue, for an instrument's Used for field. */
+export const getInstrumentTestOptions = (
+  callback: DataCallback<InstrumentTestOption[]>,
+  signal: AbortSignal | null = null,
+) => {
+  getFromOpenElisServer<InstrumentTestOption[]>(
+    "/rest/displayList/ALL_TESTS",
+    (response) => callback(Array.isArray(response) ? response : []),
+    signal,
+  );
+};
+
+/** Registers an instrument that does not send results. */
+export const createInstrument = (
+  payload: InstrumentDetailsPayload,
+  callback: ApiCallback,
+) => {
+  postToOpenElisServerJsonResponse(
+    "/rest/analyzer/instruments",
+    JSON.stringify(payload),
+    callback,
+  );
+};
+
+/** Changes an instrument's description. */
+export const updateInstrumentDetails = (
+  id: string,
+  payload: InstrumentDetailsPayload,
+  callback: ApiCallback,
+) => {
+  putAnalyzerJson(
+    `/rest/analyzer/instruments/${encodeURIComponent(id)}`,
+    payload as unknown as JsonObject,
+    callback,
+  );
 };
 
 export const updateAnalyzer = (

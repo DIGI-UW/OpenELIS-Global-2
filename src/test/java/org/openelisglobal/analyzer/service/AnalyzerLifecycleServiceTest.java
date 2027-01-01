@@ -260,6 +260,20 @@ public class AnalyzerLifecycleServiceTest {
         verify(auditTrailService, never()).saveHistory(any(), any(), any(), any(), any());
     }
 
+    @Test
+    public void anInstrumentThatDoesNotSendResultsIsRetiredNeverDeleted() {
+        Analyzer balance = analyzer(Analyzer.AnalyzerStatus.INACTIVE);
+        balance.setSendsResults(false);
+        given(balance);
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.delete("42", "17"));
+
+        assertEquals("analyzer.instrument.error.neverDeleted", refused.messageKey());
+        verify(mappingDAO, never()).deleteAnalyzerWithItsMappings(any());
+        verify(auditTrailService, never()).saveHistory(any(), any(), any(), any(), any());
+    }
+
     private void given(Analyzer analyzer) {
         when(analyzerService.findByIdForUpdate("42")).thenReturn(Optional.of(analyzer));
         when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(analyzer));
