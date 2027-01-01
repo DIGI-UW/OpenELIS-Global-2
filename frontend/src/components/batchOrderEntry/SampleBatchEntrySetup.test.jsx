@@ -218,3 +218,66 @@ describe("SampleBatchEntrySetup viral load form", () => {
     expect(next()).toBeDisabled();
   });
 });
+
+describe("SampleBatchEntrySetup site", () => {
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/SamplePatientEntry") {
+        callback({
+          sampleOrderItems: {
+            referringSiteList: [{ id: "3", value: "Kampala Clinic" }],
+          },
+        });
+      } else if (endpoint.endsWith("refferingSiteId=3")) {
+        callback([{ id: "31", value: "Pediatrics" }]);
+      } else {
+        callback([]);
+      }
+    });
+    postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const chooseSite = async (user) => {
+    renderSetup();
+    await chooseEidWithMethod(user);
+    await user.click(box("DNA PCR"));
+    await user.type(document.getElementById("siteName"), "kam");
+    await user.click(screen.getByText("Kampala Clinic"));
+    await user.selectOptions(
+      document.getElementById("requesterDepartmentId"),
+      "Pediatrics",
+    );
+  };
+
+  test("sends the site and department that were chosen", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+
+    expect(await postedForm(user)).toMatchObject({
+      facilityID: "3",
+      sampleOrderItems: {
+        referringSiteId: "3",
+        referringSiteName: "Kampala Clinic",
+        referringSiteDepartmentId: "31",
+      },
+    });
+  });
+
+  test("sends no site after the chosen one is cleared", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+    await user.clear(document.getElementById("siteName"));
+
+    expect(await postedForm(user)).toMatchObject({
+      facilityID: "",
+      sampleOrderItems: {
+        referringSiteId: "",
+        referringSiteName: "",
+        referringSiteDepartmentId: "",
+        referringSiteDepartmentName: "",
+      },
+    });
+  });
+});

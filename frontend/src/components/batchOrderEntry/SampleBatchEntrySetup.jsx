@@ -278,6 +278,22 @@ const SampleBatchEntrySetup = () => {
     });
   }
 
+  // Typing in the box drops the site chosen before, with its department;
+  // choosing a site sets it again.
+  function handleSiteNameChange() {
+    setOrderFormValues({
+      ...orderFormValues,
+      sampleOrderItems: {
+        ...orderFormValues.sampleOrderItems,
+        referringSiteId: "",
+        referringSiteName: "",
+        referringSiteDepartmentId: "",
+        referringSiteDepartmentName: "",
+      },
+      facilityID: "",
+    });
+  }
+
   function handleAutoCompleteSiteName(siteId) {
     const site = siteNames.find((site) => site.id == siteId);
     setOrderFormValues({
@@ -688,7 +704,7 @@ const SampleBatchEntrySetup = () => {
                           ? orderFormValues.sampleOrderItems.referringSiteId
                           : orderFormValues.sampleOrderItems.referringSiteName
                       }
-                      //onChange={handleSiteName}
+                      onChange={handleSiteNameChange}
                       onSelect={handleAutoCompleteSiteName}
                       label={<FormattedMessage id="order.legend.siteName" />}
                       style={{ width: "!important 100%" }}
