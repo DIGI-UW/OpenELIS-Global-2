@@ -51,6 +51,7 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new IllegalArgumentException("Profile revision must be at least 1");
         }
         List<String> labUnitIds = normalizeLabUnits(request.getTestUnitIds());
+        instrumentRegisterService.requireFreeInRegister(null, name, null, null);
 
         Analyzer analyzer = new Analyzer();
         analyzer.ensureFhirUuid();

@@ -94,6 +94,20 @@ public class AnalyzerInstanceLocalStateServiceTest {
         assertEquals(Analyzer.AnalyzerStatus.SETUP, analyzer.getStatus());
         assertEquals("17", analyzer.getSysUserId());
         assertNull(analyzer.getBridgeConnectionId());
+        verify(instrumentRegisterService).requireFreeInRegister(isNull(), eq("Synthetic bench 1"), isNull(), isNull());
+    }
+
+    @Test
+    public void aNewAnalyzerNamedLikeAnInstrumentInUseIsRefusedBeforeItIsSaved() {
+        org.mockito.Mockito.doThrow(new AnalyzerRequestException("analyzer.instrument.error.nameTaken", "Name taken"))
+                .when(instrumentRegisterService)
+                .requireFreeInRegister(isNull(), eq("Synthetic bench 1"), isNull(), isNull());
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.create(request, "17"));
+
+        assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
+        verify(analyzerService, never()).insert(any(Analyzer.class));
     }
 
     @Test

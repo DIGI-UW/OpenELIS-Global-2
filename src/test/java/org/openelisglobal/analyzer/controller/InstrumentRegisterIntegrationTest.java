@@ -286,6 +286,17 @@ public class InstrumentRegisterIntegrationTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void aNewAnalyzerIsNotAddedUnderANameAnotherInstrumentInUseHas() throws Exception {
+        mockMvc.perform(globalAdmin(post("/rest/analyzer/analyzers")).content(
+                "{\"name\":\"ir sysmex xn-550\",\"profileId\":\"any\",\"profileRevision\":1,\"testUnitIds\":[\""
+                        + LAB_UNIT + "\"]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("analyzer.instrument.error.nameTaken"));
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.analyzer WHERE lower(name) = 'ir sysmex xn-550'", Integer.class));
+    }
+
+    @Test
     public void identicalCreatesSentTogetherSaveOneInstrument() throws Exception {
         String content = body("IR Twin", "BALANCE", null, null, null, null, List.of(), List.of(TEST_A));
         int requests = 4;
