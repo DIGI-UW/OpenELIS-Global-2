@@ -105,6 +105,7 @@ class DeploymentTest(unittest.TestCase):
         trust.start()
         self.addCleanup(trust.stop)
         self.health_url = server.url
+        self.server = server
         self.request["readiness"].update(url=server.url + "/health", timeout=1)
 
     def compose_calls(self, verb):
@@ -423,6 +424,20 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual(str(release), target["release"])
         self.assertEqual(set(deployment.SERVICES), set(target["images"]))
         self.assertEqual("DEV01900361250089391", target["verification"]["analyzerDelivery"]["accession"])
+
+    def test_healthy_backend_with_an_unreachable_web_interface_cannot_publish_ready(self):
+        for response, reason in [((502, {"Content-Type": "text/html"}, b"Bad Gateway"), "HTTP 502"),
+                                 ((200, {"Content-Type": "application/json"}, b"{}"), "Expected HTML")]:
+            with self.subTest(reason=reason):
+                self.ready_health()
+                self.server.pages["/"] = response
+                with self.assertRaisesRegex(RuntimeError, "web interface did not load .*" + reason):
+                    self.deploy()
+                self.assertFalse(self.target.exists())
+                self.assertTrue(json.loads((self.diagnostics / "readiness.json").read_text())["ready"])
+                self.assertFalse(json.loads((self.diagnostics / "page-readiness.json").read_text())["ready"])
+                self.assertFalse(any(args[:1] == ["env"] for args in self.commands))
+                self.assertEqual([], self.delivery)
 
     def test_failed_delivery_proof_withdraws_ready_identity(self):
         self.ready_health()
