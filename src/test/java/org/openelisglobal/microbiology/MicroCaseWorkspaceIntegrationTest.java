@@ -57,6 +57,8 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
     @Autowired
     private org.openelisglobal.qaevent.service.NceCategoryService nceCategories;
+    @Autowired
+    private MicroCriticalCommunicationService criticalCalls;
     @PersistenceContext
     private EntityManager em;
     private String actor, viewer;
@@ -340,6 +342,65 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         assertEquals("LOST_SPECIMEN", workspace.get(own.getId(), viewer).caseStatus);
         assertEquals(List.of("LOST_SPECIMEN"), workspace.search(query(), viewer).rows.stream()
                 .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
+    }
+
+    private org.openelisglobal.sampleitem.valueholder.SampleItem joinNewSpecimen(MicroCase microCase) {
+        var item = fixtures.createSampleWithSampleItem("M2-SECOND");
+        item.setSample(em.find(org.openelisglobal.sample.valueholder.Sample.class, microCase.getSampleId()));
+        item.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
+        sampleItems.update(item);
+        membership.addSample(microCase.getId(), item.getId(), actor);
+        return item;
+    }
+
+    private String resultOn(org.openelisglobal.sampleitem.valueholder.SampleItem item) {
+        var result = new org.openelisglobal.result.valueholder.Result();
+        result.setAnalysis(fixtures.createAnalysis(item, fixtures.createCatalogTest()));
+        result.setSysUserId(actor);
+        result.setResultType("N");
+        result.setValue("1");
+        result.setIsReportable("Y");
+        em.persist(result);
+        em.flush();
+        return result.getId();
+    }
+
+    private MicroCriticalCommunication criticalCall(MicroCriticalCommunicationTargetType type, String targetId) {
+        return criticalCalls.logCommunication(own.getId(), type, targetId, "Provider on call", "555-0100", "PHONE",
+                "CONFIRMED", "Positive culture called", false, actor);
+    }
+
+    @Test
+    public void aCriticalCallCanNameTheCasesSecondSpecimenOrAResultOnIt() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        var second = joinNewSpecimen(own);
+        String result = resultOn(second);
+
+        assertEquals(result, criticalCall(MicroCriticalCommunicationTargetType.RESULT, result).getTargetId());
+        assertEquals(second.getId(),
+                criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, second.getId()).getTargetId());
+    }
+
+    @Test
+    public void aCriticalCallCannotNameAnotherCasesSpecimen() {
+        membership.addSample(hidden.getId(), specimen.getId(), actor);
+        joinNewSpecimen(own);
+        String result = resultOn(specimen);
+
+        assertEquals("Sample item target does not belong to the microbiology case",
+                assertThrows(IllegalArgumentException.class,
+                        () -> criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, specimen.getId()))
+                        .getMessage());
+        assertEquals("Result target does not belong to the microbiology case specimen",
+                assertThrows(IllegalArgumentException.class,
+                        () -> criticalCall(MicroCriticalCommunicationTargetType.RESULT, result)).getMessage());
+    }
+
+    @Test
+    public void aSpecimenCallOnACaseWithNoCollectedSpecimenIsRefused() {
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, specimen.getId()));
+        assertEquals("Sample item target does not belong to the microbiology case", refused.getMessage());
     }
 
     @Test
