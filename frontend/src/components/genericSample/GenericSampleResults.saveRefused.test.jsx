@@ -106,7 +106,7 @@ describe("GenericSampleResults save outcome", () => {
     );
   });
 
-  it("keeps a test that is not reportable so when a refused save is sent again", async () => {
+  it("keeps a test not reportable when a refused save is sent again", async () => {
     renderAndSave({ status: 500 }, { ...ROW, reportable: "N" });
     const save = await screen.findByRole("button", { name: "Save" });
     fireEvent.click(save);
