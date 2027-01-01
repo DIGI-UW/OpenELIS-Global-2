@@ -138,6 +138,59 @@ describe("useTypedDateCommit", () => {
     ).not.toBeInTheDocument();
   });
 
+  const dayOfThisMonth = (input, day) => {
+    const calendar =
+      input._flatpickr?.calendarContainer ||
+      document.querySelector(".flatpickr-calendar");
+    return Array.from(calendar.querySelectorAll(".flatpickr-day")).find(
+      (element) =>
+        element.textContent === String(day) &&
+        !element.classList.contains("prevMonthDay") &&
+        !element.classList.contains("nextMonthDay"),
+    );
+  };
+
+  it.each([
+    [
+      "clicked",
+      (day) => {
+        fireEvent.click(day);
+      },
+    ],
+    [
+      "chosen with Enter",
+      (day) => {
+        act(() => day.focus());
+        fireEvent.keyDown(day, { key: "Enter", keyCode: 13, which: 13 });
+      },
+    ],
+  ])(
+    "sends a day %s in the calendar after refused text, and drops the mark",
+    (_, pickDay) => {
+      const onChange = vi.fn();
+      renderPicker({ onChange });
+      const input = screen.getByLabelText("From");
+
+      type(input, "3/9");
+      clickElsewhere();
+      expect(input).toHaveAttribute("data-invalid");
+
+      act(() => input.focus());
+      fireEvent.click(input);
+      const day = dayOfThisMonth(input, 15);
+      pickDay(day);
+
+      const picked = onChange.mock.calls.at(-1)[0];
+      expect(picked).toHaveLength(1);
+      expect(picked[0].getDate()).toBe(15);
+      expect(input.value).not.toBe("3/9");
+      expect(input).not.toHaveAttribute("data-invalid");
+      expect(
+        screen.queryByText("Enter a valid date as mm/dd/yyyy."),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("refuses a typed date past the picker's latest date", () => {
     const onChange = vi.fn();
     renderPicker({ onChange, maxDate: new Date(2026, 0, 31).getTime() });

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.openelisglobal.analyzer.form.MaintenanceEventRequest;
 import org.openelisglobal.analyzer.service.AnalyzerMaintenanceService;
 import org.openelisglobal.analyzer.service.AnalyzerRequestException;
@@ -19,6 +20,7 @@ import org.openelisglobal.common.rest.BaseRestController;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -49,6 +51,10 @@ import org.springframework.web.multipart.MultipartFile;
 public class AnalyzerMaintenanceRestController extends BaseRestController {
 
     private static final String LOG_RIGHTS = "hasAnyRole('RESULTS', 'ADMIN')";
+
+    private static final String CHANGED_BEFORE_SAVE = "analyzer.maintenance.error.changedBeforeSave";
+
+    private static final String CHANGED_SINCE_OPENED = "analyzer.maintenance.error.changedSinceOpened";
 
     private static final String VERIFY_RIGHTS = "hasAnyRole('VALIDATION', 'ADMIN')";
 
@@ -86,35 +92,39 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
     @PutMapping("/events/{id}")
     public ResponseEntity<MaintenanceEventView> update(@PathVariable String id,
             @Valid @RequestBody MaintenanceEventRequest input, HttpServletRequest request) {
-        return ResponseEntity.ok(maintenanceService.update(id, input, getSysUserId(request)));
+        return ResponseEntity.ok(
+                refusingStale(CHANGED_BEFORE_SAVE, () -> maintenanceService.update(id, input, getSysUserId(request))));
     }
 
     @PreAuthorize(VERIFY_RIGHTS)
     @PostMapping("/events/{id}/verify")
     public ResponseEntity<MaintenanceEventView> verify(@PathVariable String id,
             @RequestBody(required = false) Map<String, String> body, HttpServletRequest request) {
-        return ResponseEntity
-                .ok(maintenanceService.verify(id, body == null ? null : body.get("version"), getSysUserId(request)));
+        return ResponseEntity.ok(refusingStale(CHANGED_SINCE_OPENED,
+                () -> maintenanceService.verify(id, body == null ? null : body.get("version"), getSysUserId(request))));
     }
 
     @PreAuthorize(LOG_RIGHTS)
     @PostMapping("/events/{id}/archive")
     public ResponseEntity<MaintenanceEventView> archive(@PathVariable String id, HttpServletRequest request) {
-        return ResponseEntity.ok(maintenanceService.archive(id, getSysUserId(request)));
+        return ResponseEntity
+                .ok(refusingStale(CHANGED_BEFORE_SAVE, () -> maintenanceService.archive(id, getSysUserId(request))));
     }
 
     @PreAuthorize(LOG_RIGHTS)
     @PostMapping("/events/{id}/unarchive")
     public ResponseEntity<MaintenanceEventView> unarchive(@PathVariable String id, HttpServletRequest request) {
-        return ResponseEntity.ok(maintenanceService.unarchive(id, getSysUserId(request)));
+        return ResponseEntity
+                .ok(refusingStale(CHANGED_BEFORE_SAVE, () -> maintenanceService.unarchive(id, getSysUserId(request))));
     }
 
     @PreAuthorize(LOG_RIGHTS)
     @PostMapping(value = "/events/{id}/certificate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<MaintenanceEventView> attachCertificate(@PathVariable String id,
             @RequestPart("file") MultipartFile file, HttpServletRequest request) throws IOException {
-        return ResponseEntity.ok(maintenanceService.attachCertificate(id, file.getOriginalFilename(),
-                file.getContentType(), file.getBytes(), getSysUserId(request)));
+        byte[] content = file.getBytes();
+        return ResponseEntity.ok(refusingStale(CHANGED_BEFORE_SAVE, () -> maintenanceService.attachCertificate(id,
+                file.getOriginalFilename(), file.getContentType(), content, getSysUserId(request))));
     }
 
     /**
@@ -133,6 +143,33 @@ public class AnalyzerMaintenanceRestController extends BaseRestController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                 .header("X-Content-Type-Options", "nosniff").contentLength(file.content().length)
                 .body(new ByteArrayResource(file.content()));
+    }
+
+    /**
+     * Two writes from the same version at the same moment both pass the service's
+     * version check, and the database stops the later one. It is refused with the
+     * same words as a write from an older version, not a bare server error.
+     */
+    private static <T> T refusingStale(String messageKey, Supplier<T> write) {
+        try {
+            return write.get();
+        } catch (RuntimeException e) {
+            if (isStale(e)) {
+                throw new AnalyzerRequestException(messageKey, "The event changed while it was being saved");
+            }
+            throw e;
+        }
+    }
+
+    private static boolean isStale(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause() == cause ? null : cause.getCause()) {
+            if (cause instanceof OptimisticLockingFailureException
+                    || cause instanceof jakarta.persistence.OptimisticLockException
+                    || cause instanceof org.hibernate.StaleStateException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

@@ -82,7 +82,9 @@ function selectedText(fp) {
  * held a date the field no longer showed. The mark goes as soon as the text is
  * edited and the text is checked again when the user leaves: a mark kept until
  * then vanished on the press of the button below, which moved up out from under
- * the click.
+ * the click. A day picked in the calendar replaces text the picker refused:
+ * flatpickr closes before it reports the pick, so the close would otherwise
+ * refuse the old text again and clear the day just picked.
  */
 export default function useTypedDateCommit() {
   const intl = useIntl();
@@ -180,6 +182,19 @@ export default function useTypedDateCommit() {
       fp.config.onClose.push(() => {
         reconcile();
       });
+      const picksDay = (event) => {
+        if (event.type === "keydown" && event.key !== "Enter") return;
+        const day = event.target?.closest?.(".flatpickr-day");
+        if (
+          day &&
+          !day.classList.contains("flatpickr-disabled") &&
+          !day.classList.contains("notAllowed")
+        ) {
+          pending.clear();
+        }
+      };
+      fp.calendarContainer?.addEventListener("click", picksDay, true);
+      fp.calendarContainer?.addEventListener("keydown", picksDay, true);
       const wrapper =
         fp.input.closest(".cds--date-picker") || fp.input.parentElement;
       const isOwnInput = (target) => inputs.includes(target);

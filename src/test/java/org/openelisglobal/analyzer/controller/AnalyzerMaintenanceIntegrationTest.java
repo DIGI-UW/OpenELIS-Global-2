@@ -18,6 +18,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -494,6 +496,29 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
     }
 
     @Test
+    public void aSaveThatLosesARaceWithAnotherSaveFromTheSameVersionIsRefusedAsChangedAndKeepsTheOther()
+            throws Exception {
+        Map<String, Object> service = event(BALANCE, "SERVICE", LocalDate.now().minusDays(2), "COMPLETED");
+        String edited = idOf(mockMvc.perform(logAsTech(service)).andExpect(status().isCreated()).andReturn());
+        service.put("version", versionOf(edited));
+        service.put("notes", "Saved a moment too late");
+        MockHttpServletRequestBuilder edit = as(put(BASE + "/events/{id}", edited), VERIFIER, "RESULTS")
+                .content(write(service));
+        raceAgainstOtherSave(edited, () -> mockMvc.perform(edit).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("analyzer.maintenance.error.changedBeforeSave")));
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
+                + " AND notes = 'Saved first'", edited));
+
+        Map<String, Object> repair = event(BALANCE, "REPAIR", LocalDate.now().minusDays(1), "COMPLETED");
+        String verified = idOf(mockMvc.perform(logAsTech(repair)).andExpect(status().isCreated()).andReturn());
+        MockHttpServletRequestBuilder verifying = verifyAt(verified, versionOf(verified), VERIFIER, "VALIDATION");
+        raceAgainstOtherSave(verified, () -> mockMvc.perform(verifying).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.messageKey").value("analyzer.maintenance.error.changedSinceOpened")));
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_maintenance_event WHERE id = CAST(? AS numeric)"
+                + " AND notes = 'Saved first' AND verified_by_user_id IS NULL", verified));
+    }
+
+    @Test
     public void aCertificateReplacedByAFileOfTheSameNameChangesTheVersionAndCountsAsAnEdit() throws Exception {
         Map<String, Object> calibration = event(BALANCE, "CALIBRATION", LocalDate.now().minusDays(1), "COMPLETED");
         calibration.put("performedByUserId", TECH);
@@ -632,6 +657,43 @@ public class AnalyzerMaintenanceIntegrationTest extends BaseWebContextSensitiveT
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("version", version);
         return as(post(BASE + "/events/{id}/verify", id), userId, roles).content(write(body));
+    }
+
+    /** A request that must not throw, for the racing save. */
+    private interface Request {
+        void perform() throws Exception;
+    }
+
+    /**
+     * Another save changes the event and holds its row while the request runs from
+     * the version read before, then commits first: the request's own update then
+     * finds the version gone.
+     */
+    private void raceAgainstOtherSave(String eventId, Request request) throws Exception {
+        CountDownLatch holding = new CountDownLatch(1);
+        ExecutorService other = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> otherSave = other.submit(() -> {
+                try (Connection connection = dataSource.getConnection()) {
+                    connection.setAutoCommit(false);
+                    try (PreparedStatement update = connection
+                            .prepareStatement("UPDATE clinlims.analyzer_maintenance_event SET notes = 'Saved first',"
+                                    + " last_updated = now() + interval '1 second' WHERE id = CAST(? AS numeric)")) {
+                        update.setString(1, eventId);
+                        update.executeUpdate();
+                    }
+                    holding.countDown();
+                    Thread.sleep(3000);
+                    connection.commit();
+                }
+                return null;
+            });
+            assertTrue("The other save holds the event", holding.await(30, TimeUnit.SECONDS));
+            request.perform();
+            otherSave.get(30, TimeUnit.SECONDS);
+        } finally {
+            other.shutdownNow();
+        }
     }
 
     private String versionOf(String id) throws Exception {

@@ -713,6 +713,47 @@ describe("MaintenancePage", () => {
     expect(due).toHaveValue("2027-13-04");
   });
 
+  test("a day picked in the calendar after a due date that is not a day is the one saved", async () => {
+    const user = userEvent.setup();
+    updateMaintenanceEvent.mockImplementation((_id, payload, callback) =>
+      callback({ ...calibration, ...payload }),
+    );
+    renderPage({ roles: ["Results"], userId: "7" });
+    await user.click(await screen.findByTestId("maintenance-row-edit-9001"));
+    await user.click(screen.getByTestId("maintenance-edit-fields"));
+    const due = screen.getByLabelText("Valid until / Next due");
+
+    await user.clear(due);
+    await user.type(due, "2027-13-04");
+    await user.tab();
+    expect(due).toHaveValue("2027-13-04");
+    await user.click(due);
+    const calendar = (
+      due._flatpickr ||
+      due.closest(".cds--date-picker").querySelector("input")._flatpickr
+    ).calendarContainer;
+    const day = Array.from(calendar.querySelectorAll(".flatpickr-day")).find(
+      (element) =>
+        element.textContent === "15" &&
+        !element.classList.contains("prevMonthDay") &&
+        !element.classList.contains("nextMonthDay"),
+    );
+    const picked = [
+      day.dateObj.getFullYear(),
+      String(day.dateObj.getMonth() + 1).padStart(2, "0"),
+      "15",
+    ].join("-");
+    await user.click(day);
+    expect(due).toHaveValue(picked);
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(updateMaintenanceEvent).toHaveBeenCalledWith(
+      "9001",
+      expect.objectContaining({ nextDueDate: picked }),
+      expect.any(Function),
+    );
+  });
+
   test("a due date typed over the one shown is kept as typed and saved", async () => {
     const user = userEvent.setup();
     updateMaintenanceEvent.mockImplementation((_id, payload, callback) =>
