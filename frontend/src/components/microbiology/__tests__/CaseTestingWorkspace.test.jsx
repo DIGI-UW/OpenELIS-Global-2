@@ -1218,6 +1218,52 @@ test("re-identifying from the Isolates section refreshes the case timeline", asy
   );
 });
 
+test("a critical call on the specimen targets the case's own specimen, not the first one listed", async () => {
+  const api = service();
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  api.logCriticalCommunication = vi
+    .fn()
+    .mockResolvedValue({ id: "communication-1" });
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace
+        detail={{
+          ...detail,
+          sampleItemId: "sample-2",
+          samples: [
+            detail.samples[0],
+            { ...detail.samples[0], sampleItemId: "sample-2" },
+          ],
+        }}
+        service={api}
+        scanSearch="?scope=CRITICAL"
+      />
+    </IntlProvider>,
+  );
+  fireEvent.change(await screen.findByLabelText("Critical result target"), {
+    target: { value: "SAMPLE_ITEM" },
+  });
+  fireEvent.change(screen.getByLabelText("Recipient"), {
+    target: { value: "Provider" },
+  });
+  fireEvent.change(screen.getByLabelText("Call outcome"), {
+    target: { value: "CONFIRMED" },
+  });
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Critical result called" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Log communication" }));
+  await waitFor(() =>
+    expect(api.logCriticalCommunication).toHaveBeenCalledWith(
+      "case-1",
+      expect.objectContaining({
+        targetType: "SAMPLE_ITEM",
+        targetId: "sample-2",
+      }),
+    ),
+  );
+});
+
 test("consumes a critical communication target after saving and unlocks the next entry", async () => {
   const api = service();
   api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
