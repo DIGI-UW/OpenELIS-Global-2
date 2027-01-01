@@ -73,6 +73,12 @@ public class MicroPatientReportServiceTest {
         assertFalse(MicroPatientReportService.includedNoteTarget(report, "CULTURE", "unfinished"));
     }
 
+    @Test
+    public void aLaboratoryWithoutAgentsIsStoredWithoutAnAgentsField() {
+        assertEquals("{\"name\":\"QMRL\",\"number\":null}", service
+                .encode(new org.openelisglobal.microbiology.form.MicroPatientReportForm.Lab("QMRL", null, null)));
+    }
+
     @Before
     public void setup() {
         MockitoAnnotations.initMocks(this);

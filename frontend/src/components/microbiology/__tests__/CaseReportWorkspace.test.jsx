@@ -723,6 +723,27 @@ it("names the laboratory that performed a culture, an identification and AST, wi
   expect(screen.queryByText(/Incubation/)).toBeNull();
 });
 
+it("names the agents a reference laboratory did when the rest of the isolate was done elsewhere", async () => {
+  const data = report();
+  data.isolates[0] = {
+    ...data.isolates[0],
+    astLabs: [
+      { name: "QMRL", number: "REF-017", agents: ["Ciprofloxacin"] },
+      { name: "CPHL", number: null, agents: ["Amikacin", "Levofloxacin"] },
+    ],
+  };
+  show(undefined, undefined, data);
+  expect(
+    await screen.findByText(
+      "Ciprofloxacin: Performed at QMRL, lab number REF-017",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Amikacin, Levofloxacin: Performed at CPHL"),
+  ).toBeVisible();
+  expect(screen.getAllByText(/Performed at/)).toHaveLength(2);
+});
+
 it("prints a culture's colony count, and nothing for a culture with none", async () => {
   const data = report();
   data.cultures = [
