@@ -1271,7 +1271,7 @@ export default function App() {
                   path="/qa/qms/audit-trail"
                   exact
                   render={() => <AuditTrailReportIndex />}
-                  role={Roles.GLOBAL_ADMIN}
+                  role={[Roles.GLOBAL_ADMIN, Roles.AUDIT_TRAIL]}
                 />
                 <SecureRoute
                   path="/qa/qms/e-signature-log"
@@ -1355,7 +1355,7 @@ export default function App() {
                   path="/qa/qms/audit-trail"
                   exact
                   render={() => <AuditTrailReportIndex />}
-                  role={Roles.GLOBAL_ADMIN}
+                  role={[Roles.GLOBAL_ADMIN, Roles.AUDIT_TRAIL]}
                 />
                 <SecureRoute
                   path="/qa/qms/e-signature-log"
