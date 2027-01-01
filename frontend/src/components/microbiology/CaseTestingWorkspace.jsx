@@ -449,6 +449,7 @@ export default function CaseTestingWorkspace({
   const [note, setNote] = useState("");
   const [sendWithResult, setSendWithResult] = useState(false);
   const [noting, setNoting] = useState(false);
+  const severalSpecimens = detail.samples?.length > 1;
   useEffect(() => {
     let live = true;
     setSelection(
@@ -456,13 +457,12 @@ export default function CaseTestingWorkspace({
         sampleItemId: s.sampleItemId,
         sampleRejected: s.sampleRejected,
         sampleTypeId: s.sampleTypeId,
-        sampleTypeName:
-          detail.samples.length > 1
-            ? t("microbiology.testing.specimenWithLabel", {
-                type: s.specimenType,
-                label: s.label,
-              })
-            : s.specimenType,
+        sampleTypeName: severalSpecimens
+          ? t("microbiology.testing.specimenWithLabel", {
+              type: s.specimenType,
+              label: s.label,
+            })
+          : s.specimenType,
         tests: [],
         panels: [],
       })),
@@ -601,7 +601,6 @@ export default function CaseTestingWorkspace({
       if (mounted.current) setError(true);
     }
   };
-  const severalSpecimens = detail.samples?.length > 1;
   const renderTests = (targetCultureId) => (
     <TableContainer>
       <Table aria-label={t("microbiology.testing.title")}>
@@ -821,7 +820,7 @@ export default function CaseTestingWorkspace({
                     key={`${detail.id}-${scanParams.get("action")}-${scanParams.get("targetType")}-${scanParams.get("targetId")}`}
                     onEntryComplete={() => onScopeChange?.("CRITICAL")}
                     caseId={detail.id}
-                    sampleItemId={detail.samples?.[0]?.sampleItemId}
+                    sampleItemId={detail.sampleItemId}
                     isolates={auxiliaryIsolates}
                     projectedResults={tests.flatMap((test) =>
                       test.components

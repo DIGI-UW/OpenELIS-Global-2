@@ -203,7 +203,7 @@ public class MicroBenchServiceImpl implements MicroBenchService {
         shell.samples.stream().filter(s -> Objects.equals(s.sampleItemId, r.sampleItemId)).findFirst().ifPresent(s -> {
             r.sampleTypeId = s.sampleTypeId;
             r.specimenType = s.specimenType;
-            if (shell.samples.size() > 1)
+            if (shell.samples.size() > 1 && (culture != null || existingCultures != null))
                 r.specimenLabel = s.label;
         });
         if (culture != null && shell.samples.stream().noneMatch(s -> Objects.equals(s.sampleItemId, r.sampleItemId))) {
