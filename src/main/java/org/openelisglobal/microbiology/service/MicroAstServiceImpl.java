@@ -200,7 +200,8 @@ public class MicroAstServiceImpl implements MicroAstService {
             MicroCaseServiceImpl.requireText(command.analyzerCardId(), "analyzerCardId");
         }
         var lab = MicroPerformingLab.of(organizations, command.performingLabId(), command.referenceLabNumber());
-        if (command.awaitAnalyzerResults() && lab.performingLabId() != null)
+        if (lab.performingLabId() != null && (command.awaitAnalyzerResults()
+                || trimToNull(command.analyzerInstrumentId()) != null || trimToNull(command.analyzerCardId()) != null))
             throw new IllegalArgumentException("AST_REFERRED_RUN_ANALYZER");
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
