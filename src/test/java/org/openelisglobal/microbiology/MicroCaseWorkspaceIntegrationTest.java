@@ -342,6 +342,9 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         assertEquals("LOST_SPECIMEN", workspace.get(own.getId(), viewer).caseStatus);
         assertEquals(List.of("LOST_SPECIMEN"), workspace.search(query(), viewer).rows.stream()
                 .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
+        var inProgress = query();
+        inProgress.caseStatus = "IN_PROGRESS";
+        assertTrue(workspace.search(inProgress, viewer).rows.stream().noneMatch(r -> own.getId().equals(r.id)));
     }
 
     private org.openelisglobal.sampleitem.valueholder.SampleItem joinNewSpecimen(MicroCase microCase) {
