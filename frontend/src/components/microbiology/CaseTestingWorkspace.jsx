@@ -456,7 +456,13 @@ export default function CaseTestingWorkspace({
         sampleItemId: s.sampleItemId,
         sampleRejected: s.sampleRejected,
         sampleTypeId: s.sampleTypeId,
-        sampleTypeName: s.specimenType,
+        sampleTypeName:
+          detail.samples.length > 1
+            ? t("microbiology.testing.specimenWithLabel", {
+                type: s.specimenType,
+                label: s.label,
+              })
+            : s.specimenType,
         tests: [],
         panels: [],
       })),
@@ -595,6 +601,7 @@ export default function CaseTestingWorkspace({
       if (mounted.current) setError(true);
     }
   };
+  const severalSpecimens = detail.samples?.length > 1;
   const renderTests = (targetCultureId) => (
     <TableContainer>
       <Table aria-label={t("microbiology.testing.title")}>
@@ -602,6 +609,7 @@ export default function CaseTestingWorkspace({
           <TableRow>
             {[
               "test",
+              ...(severalSpecimens ? ["specimen"] : []),
               "result",
               "flag",
               "performedBy",
@@ -610,7 +618,11 @@ export default function CaseTestingWorkspace({
               "notes",
             ].map((key) => (
               <TableHeader key={key}>
-                {t(`microbiology.testing.${key}`)}
+                {t(
+                  key === "specimen"
+                    ? "microbiology.worklist.column.specimen"
+                    : `microbiology.testing.${key}`,
+                )}
               </TableHeader>
             ))}
           </TableRow>
@@ -633,6 +645,15 @@ export default function CaseTestingWorkspace({
                       </Tag>
                     )}
                   </TableCell>
+                  {severalSpecimens && (
+                    <TableCell>
+                      {
+                        detail.samples.find(
+                          (s) => s.sampleItemId === test.sampleItemId,
+                        )?.label
+                      }
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Stack gap={2}>
                       {test.components.map((row) => (
@@ -715,7 +736,7 @@ export default function CaseTestingWorkspace({
                   detail.canWrite &&
                   test.canEdit && (
                     <TableRow>
-                      <TableCell colSpan={7}>
+                      <TableCell colSpan={severalSpecimens ? 8 : 7}>
                         <ResultEditor
                           test={test}
                           caseId={detail.id}
