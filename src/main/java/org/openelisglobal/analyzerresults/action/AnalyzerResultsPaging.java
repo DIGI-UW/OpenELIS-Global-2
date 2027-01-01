@@ -83,6 +83,16 @@ public class AnalyzerResultsPaging {
         return paging.getAllResults(request.getSession(), pagingHelper);
     }
 
+    /**
+     * The rows of the page that was submitted, and only those. The session cache keeps
+     * every page, so a save that took {@link #getResults} would act on rows from pages the
+     * reviewer never opened.
+     */
+    public List<AnalyzerResultItem> getSubmittedPage(AnalyzerResultsForm form) {
+        List<AnalyzerResultItem> submitted = form.getResultList();
+        return submitted == null ? List.of() : submitted;
+    }
+
     public void setEmptyPageBean(HttpServletRequest request, IPagingForm form)
             throws IllegalAccessException, InvocationTargetException, NoSuchMethodException {
         form.setPaging(paging.getPagingBeanWithSearchMapping(0, request.getSession()));
