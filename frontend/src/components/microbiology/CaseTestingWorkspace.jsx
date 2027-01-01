@@ -332,6 +332,7 @@ import CaseIsolateWorkspace from "./CaseIsolateWorkspace";
 
 export default function CaseTestingWorkspace({
   detail,
+  readiness,
   service,
   onCaseChanged,
   onScopeChange,
@@ -786,8 +787,9 @@ export default function CaseTestingWorkspace({
                 {placement === "AMENDMENT" && (
                   <AmendmentHistoryPanel
                     caseId={detail.id}
-                    sampleItemId={detail.sampleItemId}
                     finalReleaseState={detail.finalReleaseState}
+                    detail={detail}
+                    readiness={readiness}
                     service={service}
                     canAmend={detail.canAmend}
                     onCaseUpdated={refreshTesting}

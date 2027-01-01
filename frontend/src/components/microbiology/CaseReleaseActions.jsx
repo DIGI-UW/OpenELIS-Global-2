@@ -41,6 +41,8 @@ export default function CaseReleaseActions({
   service,
   readiness,
   onReleased,
+  onBlocked = onReleased,
+  focusCurrentStep = true,
   partialReady,
 }) {
   const intl = useIntl();
@@ -172,7 +174,7 @@ export default function CaseReleaseActions({
       }
       await onReleased?.();
       setReleaseType(null);
-      if (type !== "preliminary")
+      if (type !== "preliminary" && focusCurrentStep)
         setTimeout(() => document.getElementById(CASE_CURRENT_STEP)?.focus());
     } catch (releaseError) {
       setError(releaseError);
@@ -209,7 +211,7 @@ export default function CaseReleaseActions({
       : null;
     if (fresh && !fresh.finalReleaseReady && !fresh.releasableWithReason) {
       setError({ response: { blockers: fresh.blockers || [] } });
-      onReleased?.();
+      onBlocked?.();
     } else if (fresh && !needsConfirm(fresh)) {
       setCurrent(fresh);
       setError(null);

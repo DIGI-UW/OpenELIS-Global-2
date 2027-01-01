@@ -17,6 +17,7 @@ import { useOnline } from "./OfflineNotice";
 import SearchableSelect from "../common/SearchableSelect";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import PerformingLabFields, { performingLab } from "./PerformingLabFields";
+import { requestFailed, serverMessage } from "../utils/requestOutcome";
 
 const EMPTY_ISOLATES = [];
 // Matched by key, not by label: labels follow the user's language (OGC-1507).
@@ -233,9 +234,17 @@ const CaseNonconformancePanel = ({
             }
           : {}),
       })
-      .then(onComplete)
-      .catch(() => {
-        setError(intl.formatMessage({ id: "microbiology.nce.submitError" }));
+      .then((response) => {
+        if (requestFailed(response)) throw response;
+        onComplete(response);
+      })
+      .catch((refusal) => {
+        const key = `microbiology.m6.error.${serverMessage(refusal)}`;
+        setError(
+          intl.formatMessage({
+            id: intl.messages[key] ? key : "microbiology.nce.submitError",
+          }),
+        );
       })
       .finally(() => setSaving(false));
   };
