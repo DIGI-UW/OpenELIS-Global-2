@@ -35,6 +35,7 @@ describe("passwordRules", () => {
     expect(passwordRuleFor({ PasswordRequirments: "cdi" })).toBe(cdi);
     expect(passwordRuleFor({ PasswordRequirments: "" })).toBe(minn);
     expect(passwordRuleFor({ PasswordRequirments: "OTHER" })).toBe(minn);
+    expect(passwordRuleFor({ PasswordRequirments: null })).toBe(minn);
   });
 
   test("the shipped rule applies until the setting has loaded", () => {

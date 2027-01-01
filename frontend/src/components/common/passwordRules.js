@@ -35,7 +35,7 @@ const MINN = {
 
 /**
  * The rule the server applies on this site. Like the server, any value other
- * than HAITI or CDI means MINN, a blank one included. Until the
+ * than HAITI or CDI means MINN, a blank or null one included. Until the
  * site's setting has loaded, the shipped one (CDI, same rule as HAITI) is used.
  */
 export const passwordRuleFor = (configurationProperties) => {
@@ -43,7 +43,9 @@ export const passwordRuleFor = (configurationProperties) => {
   if (setting === undefined) {
     return HAITI;
   }
-  return ["HAITI", "CDI"].includes(setting.toUpperCase()) ? HAITI : MINN;
+  return ["HAITI", "CDI"].includes((setting ?? "").toUpperCase())
+    ? HAITI
+    : MINN;
 };
 
 export const isPasswordValid = (rule, value) =>
