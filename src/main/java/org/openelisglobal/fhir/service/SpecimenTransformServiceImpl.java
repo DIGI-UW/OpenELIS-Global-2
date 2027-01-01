@@ -385,7 +385,13 @@ public class SpecimenTransformServiceImpl implements SpecimenTransformService {
             quantity.setValue(sampleItem.getQuantity());
 
             if (sampleItem.getUnitOfMeasure() != null && sampleItem.getUnitOfMeasure().getName() != null) {
-                UcumUnits.applyTo(quantity, sampleItem.getUnitOfMeasure());
+                UnitOfMeasure unitOfMeasure = sampleItem.getUnitOfMeasure();
+                quantity.setUnit(unitOfMeasure.getName());
+                String ucumCode = UcumUnits.isValid(unitOfMeasure.getUcumCode()) ? unitOfMeasure.getUcumCode()
+                        : UcumUnits.isValid(unitOfMeasure.getName()) ? unitOfMeasure.getName() : null;
+                if (ucumCode != null) {
+                    quantity.setSystem(UcumUnits.SYSTEM).setCode(ucumCode);
+                }
             }
 
             container.setSpecimenQuantity(quantity);

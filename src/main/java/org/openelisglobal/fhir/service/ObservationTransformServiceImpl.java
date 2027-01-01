@@ -188,7 +188,10 @@ public class ObservationTransformServiceImpl implements ObservationTransformServ
                 if (unitOfMeasure != null) {
                     UcumUnits.applyTo(quantity, unitOfMeasure);
                 } else {
-                    UcumUnits.applyTo(quantity, resultService.getUOM(result));
+                    String fallbackUnit = resultService.getUOM(result);
+                    if (!GenericValidator.isBlankOrNull(fallbackUnit)) {
+                        quantity.setUnit(fallbackUnit);
+                    }
                 }
                 observation.setValue(quantity);
             } else if (TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(result.getResultType())) {

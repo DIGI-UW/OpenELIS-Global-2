@@ -38,8 +38,8 @@ import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
 
 /**
  * CB-11: verifies FHIR Observation.valueQuantity carries the UCUM system and
- * code when a numeric result's UnitOfMeasure has a valid UCUM code or valid
- * UCUM name fallback, and leaves system/code unset otherwise.
+ * code only when a numeric result's UnitOfMeasure has a valid ucumCode, and
+ * leaves system/code unset otherwise so unit names are never misread as UCUM.
  */
 @RunWith(MockitoJUnitRunner.Silent.class)
 public class ObservationTransformServiceTest {
@@ -132,7 +132,7 @@ public class ObservationTransformServiceTest {
     }
 
     @Test
-    public void numericObservation_withInvalidOrNullUcumCodeAndValidName_fallsBackToNameAsCode() {
+    public void numericObservation_withInvalidOrNullUcumCode_leavesSystemAndCodeUnset() {
         UnitOfMeasure uomWithNull = new UnitOfMeasure();
         uomWithNull.setUnitOfMeasureName("mg/dL");
         uomWithNull.setUcumCode(null);
@@ -141,8 +141,8 @@ public class ObservationTransformServiceTest {
 
         Quantity nullCodeQuantity = observationTransformService.transformResultToObservation(result).getValueQuantity();
         assertEquals("mg/dL", nullCodeQuantity.getUnit());
-        assertEquals(UcumUnits.SYSTEM, nullCodeQuantity.getSystem());
-        assertEquals("mg/dL", nullCodeQuantity.getCode());
+        assertNull(nullCodeQuantity.getSystem());
+        assertNull(nullCodeQuantity.getCode());
 
         UnitOfMeasure uomWithInvalid = new UnitOfMeasure();
         uomWithInvalid.setUnitOfMeasureName("mg/dL");
@@ -152,8 +152,23 @@ public class ObservationTransformServiceTest {
         Quantity invalidCodeQuantity = observationTransformService.transformResultToObservation(result)
                 .getValueQuantity();
         assertEquals("mg/dL", invalidCodeQuantity.getUnit());
-        assertEquals(UcumUnits.SYSTEM, invalidCodeQuantity.getSystem());
-        assertEquals("mg/dL", invalidCodeQuantity.getCode());
+        assertNull(invalidCodeQuantity.getSystem());
+        assertNull(invalidCodeQuantity.getCode());
+    }
+
+    @Test
+    public void numericObservation_withAmbiguousLabUnitNamesAndNoUcumCode_setsUnitOnly() {
+        for (String unitName : new String[] { "K/uL", "u/L", "G/L", "T/L" }) {
+            UnitOfMeasure uom = new UnitOfMeasure();
+            uom.setUnitOfMeasureName(unitName);
+            uom.setUcumCode(null);
+            testEntity.setUnitOfMeasure(uom);
+
+            Quantity quantity = observationTransformService.transformResultToObservation(result).getValueQuantity();
+            assertEquals(unitName, quantity.getUnit());
+            assertNull(unitName + " must not emit UCUM system", quantity.getSystem());
+            assertNull(unitName + " must not emit UCUM code", quantity.getCode());
+        }
     }
 
     @Test
@@ -172,7 +187,7 @@ public class ObservationTransformServiceTest {
     }
 
     @Test
-    public void numericObservation_withNullUnitOfMeasure_handlesBlankAndFallbackGracefully() {
+    public void numericObservation_withNullUnitOfMeasure_keepsFallbackAsPlainUnitText() {
         testEntity.setUnitOfMeasure(null);
 
         when(resultService.getUOM(result)).thenReturn("");
@@ -182,10 +197,11 @@ public class ObservationTransformServiceTest {
         assertNull(blankQuantity.getCode());
 
         when(resultService.getUOM(result)).thenReturn("g/L");
-        Quantity validFallback = observationTransformService.transformResultToObservation(result).getValueQuantity();
-        assertEquals("g/L", validFallback.getUnit());
-        assertEquals(UcumUnits.SYSTEM, validFallback.getSystem());
-        assertEquals("g/L", validFallback.getCode());
+        Quantity ucumLookingFallback = observationTransformService.transformResultToObservation(result)
+                .getValueQuantity();
+        assertEquals("g/L", ucumLookingFallback.getUnit());
+        assertNull(ucumLookingFallback.getSystem());
+        assertNull(ucumLookingFallback.getCode());
 
         when(resultService.getUOM(result)).thenReturn("HPF");
         Quantity textFallback = observationTransformService.transformResultToObservation(result).getValueQuantity();

@@ -25,24 +25,23 @@ public final class UcumUnits {
     }
 
     /**
-     * Resolves a valid UCUM code from a {@link UnitOfMeasure}: prefers
-     * {@link UnitOfMeasure#getUcumCode()}, falling back to
-     * {@link UnitOfMeasure#getName()}. Returns {@code null} when neither is valid
-     * UCUM.
+     * Resolves a valid UCUM code from a {@link UnitOfMeasure} using
+     * {@link UnitOfMeasure#getUcumCode()} only. Does not fall back to
+     * {@link UnitOfMeasure#getName()}, because case-sensitive lab names such as
+     * {@code K/uL}, {@code u/L}, {@code G/L}, or {@code T/L} pass UCUM syntax
+     * validation with different physical meanings.
      */
     public static String resolveCode(UnitOfMeasure unitOfMeasure) {
-        if (unitOfMeasure == null) {
+        if (unitOfMeasure == null || !isValid(unitOfMeasure.getUcumCode())) {
             return null;
         }
-        if (isValid(unitOfMeasure.getUcumCode())) {
-            return unitOfMeasure.getUcumCode();
-        }
-        return isValid(unitOfMeasure.getName()) ? unitOfMeasure.getName() : null;
+        return unitOfMeasure.getUcumCode();
     }
 
     /**
-     * Applies display {@code unit} and, when a valid UCUM code resolves,
-     * {@code system} ({@link #SYSTEM}) and {@code code} to a FHIR {@link Quantity}.
+     * Applies display {@code unit} from {@link UnitOfMeasure#getName()} and, only
+     * when {@link UnitOfMeasure#getUcumCode()} is valid UCUM, {@code system}
+     * ({@link #SYSTEM}) and {@code code} to a FHIR {@link Quantity}.
      */
     public static void applyTo(Quantity quantity, UnitOfMeasure unitOfMeasure) {
         if (quantity == null || unitOfMeasure == null) {
@@ -55,20 +54,6 @@ public final class UcumUnits {
         String ucumCode = resolveCode(unitOfMeasure);
         if (ucumCode != null) {
             quantity.setSystem(SYSTEM).setCode(ucumCode);
-        }
-    }
-
-    /**
-     * Applies a fallback display {@code unit} string and, when it is valid UCUM,
-     * {@code system} ({@link #SYSTEM}) and {@code code} to a FHIR {@link Quantity}.
-     */
-    public static void applyTo(Quantity quantity, String unit) {
-        if (quantity == null || unit == null || unit.isBlank()) {
-            return;
-        }
-        quantity.setUnit(unit);
-        if (isValid(unit)) {
-            quantity.setSystem(SYSTEM).setCode(unit);
         }
     }
 
