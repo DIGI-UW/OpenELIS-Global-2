@@ -118,6 +118,26 @@ describe("useTypedDateCommit", () => {
     expect(input).not.toHaveAttribute("data-invalid");
   });
 
+  it("drops the mark as soon as refused text is edited, so the message does not vanish under the next click", () => {
+    const onChange = vi.fn();
+    renderPicker({ onChange });
+    const input = screen.getByLabelText("From");
+
+    type(input, "3/9");
+    clickElsewhere();
+    expect(input).toHaveAttribute("data-invalid");
+    expect(
+      screen.getByText("Enter a valid date as mm/dd/yyyy."),
+    ).toBeInTheDocument();
+
+    type(input, "03/09/2026");
+
+    expect(input).not.toHaveAttribute("data-invalid");
+    expect(
+      screen.queryByText("Enter a valid date as mm/dd/yyyy."),
+    ).not.toBeInTheDocument();
+  });
+
   it("refuses a typed date past the picker's latest date", () => {
     const onChange = vi.fn();
     renderPicker({ onChange, maxDate: new Date(2026, 0, 31).getTime() });

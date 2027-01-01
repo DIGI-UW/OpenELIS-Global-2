@@ -79,7 +79,10 @@ function selectedText(fp) {
  * is not a date stays in the field, marked invalid, while the date is cleared.
  * A typed start of a range is kept when the click that commits it lands outside:
  * flatpickr drops a one-date range there without telling onChange, so the page
- * held a date the field no longer showed.
+ * held a date the field no longer showed. The mark goes as soon as the text is
+ * edited and the text is checked again when the user leaves: a mark kept until
+ * then vanished on the press of the button below, which moved up out from under
+ * the click.
  */
 export default function useTypedDateCommit() {
   const intl = useIntl();
@@ -207,6 +210,7 @@ export default function useTypedDateCommit() {
             return;
           }
           pending.set(input, input.value);
+          setInvalid(key, null);
         });
       });
     },
