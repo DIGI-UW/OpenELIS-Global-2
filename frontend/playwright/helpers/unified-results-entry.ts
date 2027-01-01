@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { signIfAsked } from "./results-nce-ui";
 import { expect } from "./test-base";
 import { LONG_TIMEOUT, NAV_TIMEOUT, UI_TIMEOUT } from "./timeouts";
 
@@ -8,7 +9,8 @@ type WorklistRow = { analysisId: string; testName: string };
 
 /**
  * Enters the order's one result on the Results page, or corrects it: a saved
- * result is opened for editing first.
+ * result is opened for editing first. With e-signatures on, the save waits
+ * for the signature, so it is signed when asked.
  */
 export async function enterResult(
   page: Page,
@@ -55,5 +57,6 @@ export async function enterResult(
     .first()
     .getByRole("button", { name: "Save", exact: true })
     .click();
+  await signIfAsked(page);
   expect((await saved).status()).toBeLessThan(300);
 }

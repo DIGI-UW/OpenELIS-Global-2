@@ -1,7 +1,6 @@
 import { expect, type Page } from "@playwright/test";
+import { signIfAsked } from "./results-nce-ui";
 import { LONG_TIMEOUT, NAV_TIMEOUT, UI_TIMEOUT } from "./timeouts";
-
-const password = process.env.TEST_PASS || "adminADMIN!";
 
 const queueRead = (page: Page) =>
   page.waitForResponse(
@@ -24,24 +23,6 @@ export async function openValidationQueue(page: Page, accession: string) {
   await expect(page.getByTestId("release-all-clear")).toBeVisible({
     timeout: LONG_TIMEOUT,
   });
-}
-
-/** Completes the e-signature ceremony when the site has it switched on. */
-async function signIfAsked(page: Page) {
-  const dialog = page.getByRole("dialog");
-  const passwordInput = dialog.locator('input[type="password"]');
-  if (!(await passwordInput.isVisible())) {
-    return;
-  }
-  const acknowledgement = dialog.locator(
-    'label[for="certification-acknowledgement"]',
-  );
-  if (await acknowledgement.isVisible()) {
-    await acknowledgement.click();
-  }
-  await passwordInput.fill(password);
-  await dialog.getByRole("button", { name: /^sign/i }).click();
-  await expect(dialog).toBeHidden({ timeout: LONG_TIMEOUT });
 }
 
 /** Releases every result in the Clear lane in one action. */
