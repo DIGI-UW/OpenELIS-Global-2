@@ -489,6 +489,23 @@ public class MicrobiologyTestFixtures {
         return new ReferenceData(organism, antibiotic, panel, panelAntibiotic, standard, rule);
     }
 
+    public MicroAntibiotic addAntibiotic(ReferenceData referenceData, String displayName) {
+        MicroAntibiotic antibiotic = new MicroAntibiotic();
+        antibiotic.setDisplayName(displayName + " " + uniqueSuffix());
+        antibiotic.setWhonetCode("CIP" + uniqueSuffix());
+        antibiotic.setAntibioticClass("Fluoroquinolones");
+        configurationService.createAntibiotic(antibiotic);
+        MicroAstPanelAntibiotic panelAntibiotic = new MicroAstPanelAntibiotic();
+        panelAntibiotic.setPanelId(referenceData.panel().getId());
+        panelAntibiotic.setAntibioticId(antibiotic.getId());
+        panelAntibiotic.setDisplayOrder(2);
+        configurationService.addAntibioticToPanel(panelAntibiotic);
+        configurationService
+                .createBreakpointRule(breakpointRule(referenceData.standard().getId(), referenceData.organism().getId(),
+                        antibiotic.getId(), new BigDecimal("8.0000"), new BigDecimal("32.0000")));
+        return antibiotic;
+    }
+
     public AlternativeBreakpointData createAlternativeBreakpoint(ReferenceData referenceData) {
         String suffix = uniqueSuffix();
         MicroBreakpointStandard standard = configurationService.getOrCreateBreakpointStandard("EUCAST",

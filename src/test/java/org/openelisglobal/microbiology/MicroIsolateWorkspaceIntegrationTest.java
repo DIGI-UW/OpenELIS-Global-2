@@ -317,6 +317,39 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anAgentRepeatedAtAReferenceLaboratoryIsTheOnlyOneCreditedToThatLaboratory() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        var ciprofloxacin = fixtures.addAntibiotic(ref, "Ciprofloxacin");
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(
+                new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, null, null, null, null, null),
+                writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.recordReading(run.getId(), ciprofloxacin.getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Sent out for confirmation",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(ciprofloxacin.getId()), lab.getId(),
+                "QM-2041-R", writer);
+        var reading = ast.recordReading(repeat.getId(), ciprofloxacin.getId(), MicroAstMethod.MIC, new BigDecimal("8"),
+                writer);
+        ast.reviewRun(repeat.getId(), validator);
+        reportChoices.select(id, ciprofloxacin.getId(), reading.getId(), "Reference result", validator);
+        reload();
+
+        var text = MicroPatientReportRows.of(patientReports.preview(c.getId())).stream()
+                .map(org.openelisglobal.microbiology.form.MicroPatientReportRow::getText).filter(Objects::nonNull)
+                .toList();
+        String performedAt = "Performed at " + lab.getOrganizationName() + ", lab number QM-2041-R";
+        assertEquals(List.of(ciprofloxacin.getDisplayName() + ": " + performedAt),
+                text.stream().filter(line -> line.contains(performedAt)).toList());
+    }
+
+    @Test
     public void aRepeatAstDoneAtAReferenceLaboratoryPrintsThatLaboratoryOnTheReport() {
         String id = pick();
         var lab = laboratory("QMRL");
