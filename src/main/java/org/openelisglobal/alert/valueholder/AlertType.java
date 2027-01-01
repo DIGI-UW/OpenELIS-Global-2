@@ -104,5 +104,13 @@ public enum AlertType {
      * entity type is AnalyzerMaintenanceDue and alert_entity_ref is
      * {@code <analyzerId>/<eventTypeId>}.
      */
-    EQUIPMENT_MAINTENANCE_DUE
+    EQUIPMENT_MAINTENANCE_DUE,
+
+    /**
+     * An instrument is out of service (OGC-1015 FR-C4, FR-D2): raised when it
+     * enters Out of service, its message updated while the reasons change, resolved
+     * when it leaves. One alert per instrument: the entity type is
+     * AnalyzerServiceStatus and alert_entity_ref is the analyzer id.
+     */
+    INSTRUMENT_OUT_OF_SERVICE
 }

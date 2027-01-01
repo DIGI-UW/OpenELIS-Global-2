@@ -22,7 +22,8 @@ public interface AnalyzerMaintenanceEventDAO extends BaseDAO<AnalyzerMaintenance
     /**
      * Holds the maintenance alert lock until the transaction ends, so two refreshes
      * running at once (saves of the same check, the hourly job) cannot both find no
-     * open alert and open one each.
+     * open alert and open one each, nor record the same service status change
+     * twice.
      */
     void lockAlerts();
 }

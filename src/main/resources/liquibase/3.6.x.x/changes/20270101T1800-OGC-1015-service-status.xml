@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270101T1800-OGC-1015-service-status"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20270101T1800-OGC-1015-service-status-required-check-table" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="analyzer_required_check"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-C1 and FR-C2: the checks an instrument must have. A check is due by certificate validity (the Valid until of its last satisfying event) or by an interval after it; it can take the instrument out of service when overdue and can require a second person's verification. Deactivated, never deleted; one active check per instrument and event type. event_type_id holds an EQUIPMENT_MAINTENANCE_TYPE dictionary id that the service checks on every save; it has no foreign key to dictionary, so reloading the dictionary (TRUNCATE ... CASCADE in the test fixtures) never empties this table.</comment>
+  <createSequence schemaName="clinlims" sequenceName="analyzer_required_check_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="analyzer_required_check">
+   <column name="id" type="numeric(10)">
+    <constraints primaryKey="true" primaryKeyName="pk_analyzer_required_check" nullable="false"/>
+   </column>
+   <column name="analyzer_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_required_check_analyzer" referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
+   </column>
+   <column name="event_type_id" type="numeric(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="due_by" type="varchar(20)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="interval_value" type="integer"/>
+   <column name="interval_unit" type="varchar(10)"/>
+   <column name="out_of_service_when_overdue" type="boolean" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="verification_required" type="boolean" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="first_due_date" type="date"/>
+   <column name="active" type="boolean" defaultValueBoolean="true">
+    <constraints nullable="false"/>
+   </column>
+   <column name="added_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_required_check_added_by" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="added_at" type="timestamp with time zone">
+    <constraints nullable="false"/>
+   </column>
+   <column name="deactivated_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_required_check_deactivated_by" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="deactivated_at" type="timestamp with time zone"/>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()"/>
+  </createTable>
+  <sql>
+   ALTER TABLE clinlims.analyzer_required_check ADD CONSTRAINT chk_required_check_due_by CHECK (
+    (due_by = 'INTERVAL' AND interval_value &gt; 0 AND interval_unit IN ('DAYS', 'MONTHS'))
+    OR (due_by = 'CERTIFICATE' AND interval_value IS NULL AND interval_unit IS NULL));
+   CREATE UNIQUE INDEX uq_required_check_active ON clinlims.analyzer_required_check (analyzer_id, event_type_id) WHERE active;
+  </sql>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="analyzer_required_check"/>
+   <dropSequence schemaName="clinlims" sequenceName="analyzer_required_check_seq"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1800-OGC-1015-service-status-removal-table" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="analyzer_service_removal"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-D3: an instrument a user took out of service by hand, with the note (in the note table) that says why, until a user returns it. At most one open removal per instrument.</comment>
+  <createSequence schemaName="clinlims" sequenceName="analyzer_service_removal_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="analyzer_service_removal">
+   <column name="id" type="numeric(10)">
+    <constraints primaryKey="true" primaryKeyName="pk_analyzer_service_removal" nullable="false"/>
+   </column>
+   <column name="analyzer_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_service_removal_analyzer" referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
+   </column>
+   <column name="taken_out_by_user_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_service_removal_taken_out_by" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="taken_out_at" type="timestamp with time zone">
+    <constraints nullable="false"/>
+   </column>
+   <column name="note_id" type="numeric(10)"/>
+   <column name="returned_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_service_removal_returned_by" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="returned_at" type="timestamp with time zone"/>
+   <column name="return_note_id" type="numeric(10)"/>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()"/>
+  </createTable>
+  <sql>
+   CREATE UNIQUE INDEX uq_service_removal_open ON clinlims.analyzer_service_removal (analyzer_id) WHERE returned_at IS NULL;
+  </sql>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="analyzer_service_removal"/>
+   <dropSequence schemaName="clinlims" sequenceName="analyzer_service_removal_seq"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1800-OGC-1015-service-status-change-table" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="analyzer_service_status_change"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-D7: every change of an instrument's service status with its reasons and what caused it (an event, a check, a user or the daily recalculation). Rows are only added; the newest row of an instrument is its last recorded status, and an instrument with no row has always been in service.</comment>
+  <createSequence schemaName="clinlims" sequenceName="analyzer_service_status_change_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="analyzer_service_status_change">
+   <column name="id" type="numeric(10)">
+    <constraints primaryKey="true" primaryKeyName="pk_analyzer_service_status_change" nullable="false"/>
+   </column>
+   <column name="analyzer_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="fk_service_status_change_analyzer" referencedTableSchemaName="clinlims" referencedTableName="analyzer" referencedColumnNames="id"/>
+   </column>
+   <column name="previous_status" type="varchar(20)"/>
+   <column name="status" type="varchar(20)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="reasons" type="varchar(4000)"/>
+   <column name="cause" type="varchar(500)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="changed_by_user_id" type="numeric(10)">
+    <constraints foreignKeyName="fk_service_status_change_user" referencedTableSchemaName="clinlims" referencedTableName="system_user" referencedColumnNames="id"/>
+   </column>
+   <column name="changed_at" type="timestamp with time zone">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()"/>
+  </createTable>
+  <sql>
+   ALTER TABLE clinlims.analyzer_service_status_change ADD CONSTRAINT chk_service_status_change_status CHECK (
+    status IN ('IN_SERVICE', 'RESTRICTED', 'OUT_OF_SERVICE')
+    AND (previous_status IS NULL OR previous_status IN ('IN_SERVICE', 'RESTRICTED', 'OUT_OF_SERVICE')));
+   CREATE INDEX idx_service_status_change_analyzer ON clinlims.analyzer_service_status_change (analyzer_id, id);
+  </sql>
+  <rollback>
+   <dropTable schemaName="clinlims" tableName="analyzer_service_status_change"/>
+   <dropSequence schemaName="clinlims" sequenceName="analyzer_service_status_change_seq"/>
+  </rollback>
+ </changeSet>
+
+ <changeSet id="20270101T1800-OGC-1015-service-status-audit" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <sqlCheck expectedResult="0">SELECT count(*) FROM clinlims.reference_tables WHERE lower(name) IN ('analyzer_required_check', 'analyzer_service_removal', 'analyzer_service_status_change')</sqlCheck>
+  </preConditions>
+  <comment>OGC-1015: checks added, edited and deactivated, instruments taken out of and returned to service, and service status changes are kept in the audit trail.</comment>
+  <sql>
+   INSERT INTO clinlims.reference_tables (id, name, keep_history, lastupdated)
+   SELECT nextval('clinlims.reference_tables_seq'), t.name, 'Y', now()
+   FROM (VALUES ('analyzer_required_check'), ('analyzer_service_removal'), ('analyzer_service_status_change')) AS t(name)
+  </sql>
+  <rollback>
+   <delete schemaName="clinlims" tableName="reference_tables">
+    <where>lower(name) IN ('analyzer_required_check', 'analyzer_service_removal', 'analyzer_service_status_change')</where>
+   </delete>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

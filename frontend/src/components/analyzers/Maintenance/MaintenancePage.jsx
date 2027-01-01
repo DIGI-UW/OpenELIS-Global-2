@@ -38,6 +38,7 @@ import { Roles } from "../../utils/Utils";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
 import MaintenanceEventForm from "./MaintenanceEventForm";
 import MaintenanceEventDetail from "./MaintenanceEventDetail";
+import ServiceStatusPanel from "./ServiceStatusPanel";
 import {
   archiveMaintenanceEvent,
   getMaintenanceEventTypes,
@@ -77,6 +78,7 @@ const MaintenancePage = () => {
   const isAdmin = roles.includes(Roles.GLOBAL_ADMIN);
   const canLog = isAdmin || roles.includes(Roles.RESULTS);
   const canVerify = isAdmin || roles.includes(Roles.VALIDATION);
+  const canSetStatus = isAdmin || roles.includes(Roles.VALIDATION);
 
   const [instruments, setInstruments] = useState([]);
   const [types, setTypes] = useState([]);
@@ -101,10 +103,15 @@ const MaintenancePage = () => {
 
   useEffect(() => {
     const controller = new AbortController();
-    getMaintenanceInstruments(setInstruments, controller.signal);
     getMaintenanceEventTypes(setTypes, controller.signal);
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getMaintenanceInstruments(setInstruments, controller.signal);
+    return () => controller.abort();
+  }, [reload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -184,6 +191,11 @@ const MaintenancePage = () => {
   );
   const selectedScope = scopeItems.filter((item) => scope.includes(item.id));
   const single = scope.length === 1;
+  const statusInstrument = single
+    ? instruments.find(
+        (instrument) => instrument.id === scope[0] && !instrument.retired,
+      )
+    : null;
   const events = log?.events || [];
   const shown = useMemo(
     () =>
@@ -384,6 +396,13 @@ const MaintenancePage = () => {
     }
   };
 
+  const openEvent = (eventId) => {
+    const index = shown.findIndex((event) => event.id === eventId);
+    if (index >= 0) {
+      setPage(Math.floor(index / pageSize) + 1);
+    }
+    setExpandedId(eventId);
+  };
   const typeItems = [
     { id: ALL, text: t("analyzer.maintenance.filter.allTypes") },
     ...types.map((type) => ({ id: type.id, text: type.label })),
@@ -463,7 +482,19 @@ const MaintenancePage = () => {
               ))}
             </div>
           </div>
-          {log && (
+          {statusInstrument && (
+            <ServiceStatusPanel
+              key={scope[0]}
+              analyzerId={scope[0]}
+              types={types}
+              canSetStatus={canSetStatus}
+              canManage={isAdmin}
+              reloadToken={reload}
+              onChanged={refresh}
+              onOpenEvent={openEvent}
+            />
+          )}
+          {log && !statusInstrument && (
             <Tile
               className="maintenance-summary"
               data-testid="maintenance-summary"
@@ -486,6 +517,18 @@ const MaintenancePage = () => {
               <span data-testid="maintenance-summary-due30">
                 {t("label.analyzer.maintenance.summary.due30", {
                   count: log.dueIn30Days,
+                })}
+              </span>
+              <span
+                className={
+                  log.outOfService > 0
+                    ? "maintenance-summary__alert"
+                    : undefined
+                }
+                data-testid="maintenance-summary-out-of-service"
+              >
+                {t("label.analyzer.maintenance.summary.outOfService", {
+                  count: log.outOfService || 0,
                 })}
               </span>
             </Tile>

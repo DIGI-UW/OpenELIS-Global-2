@@ -2,7 +2,9 @@ package org.openelisglobal.analyzer.service;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.PersistenceException;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Set;
 import org.openelisglobal.analyzer.dao.AnalyzerMappingDAO;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
@@ -24,11 +26,13 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     private final BridgeAnalyzerConnectionClient bridgeClient;
     private final BridgeProfileCatalogService profileCatalogService;
     private final InstrumentRegisterService instrumentRegisterService;
+    private final InstrumentServiceStatusService serviceStatusService;
 
     public AnalyzerLifecycleServiceImpl(AnalyzerService analyzerService, AnalyzerMappingDAO mappingDAO,
             AnalyzerResultsService analyzerResultsService, AnalyzerActivationRecordService activationRecordService,
             AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient,
-            BridgeProfileCatalogService profileCatalogService, InstrumentRegisterService instrumentRegisterService) {
+            BridgeProfileCatalogService profileCatalogService, InstrumentRegisterService instrumentRegisterService,
+            InstrumentServiceStatusService serviceStatusService) {
         this.analyzerService = analyzerService;
         this.mappingDAO = mappingDAO;
         this.analyzerResultsService = analyzerResultsService;
@@ -37,6 +41,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         this.bridgeClient = bridgeClient;
         this.profileCatalogService = profileCatalogService;
         this.instrumentRegisterService = instrumentRegisterService;
+        this.serviceStatusService = serviceStatusService;
     }
 
     @Override
@@ -50,6 +55,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         }
         requireStoppedReception(analyzer);
         save(analyzer, Analyzer.AnalyzerStatus.RETIRED, actor);
+        serviceStatusService.refresh(Set.of(analyzer.getId()), LocalDate.now(), actor, "Retired");
     }
 
     @Override
@@ -62,6 +68,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         instrumentRegisterService.requireFreeInRegister(analyzer.getId(), analyzer.getName(),
                 analyzer.getSerialNumber(), analyzer.getKindId());
         save(analyzer, Analyzer.AnalyzerStatus.INACTIVE, actor);
+        serviceStatusService.refresh(Set.of(analyzer.getId()), LocalDate.now(), actor, "Restored");
     }
 
     @Override

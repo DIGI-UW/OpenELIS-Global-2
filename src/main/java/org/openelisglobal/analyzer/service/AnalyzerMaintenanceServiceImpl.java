@@ -1,41 +1,32 @@
 package org.openelisglobal.analyzer.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.openelisglobal.alert.service.AlertService;
-import org.openelisglobal.alert.valueholder.Alert;
-import org.openelisglobal.alert.valueholder.AlertSeverity;
-import org.openelisglobal.alert.valueholder.AlertType;
 import org.openelisglobal.analyzer.dao.AnalyzerMaintenanceCertificateDAO;
 import org.openelisglobal.analyzer.dao.AnalyzerMaintenanceEventDAO;
+import org.openelisglobal.analyzer.dao.AnalyzerRequiredCheckDAO;
 import org.openelisglobal.analyzer.form.MaintenanceEventRequest;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceCertificate;
 import org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceEvent;
+import org.openelisglobal.analyzer.valueholder.AnalyzerRequiredCheck;
 import org.openelisglobal.analyzer.valueholder.MaintenanceOutcome;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
-import org.openelisglobal.dictionary.service.DictionaryService;
-import org.openelisglobal.dictionary.valueholder.Dictionary;
-import org.openelisglobal.dictionarycategory.service.DictionaryCategoryService;
-import org.openelisglobal.dictionarycategory.valueholder.DictionaryCategory;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.springframework.beans.BeanUtils;
@@ -65,30 +56,29 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
 
     private final AnalyzerMaintenanceEventDAO eventDAO;
     private final AnalyzerMaintenanceCertificateDAO certificateDAO;
+    private final AnalyzerRequiredCheckDAO checkDAO;
     private final AnalyzerService analyzerService;
     private final InstrumentRegisterService instrumentRegisterService;
-    private final DictionaryService dictionaryService;
-    private final DictionaryCategoryService dictionaryCategoryService;
+    private final MaintenanceEventTypes maintenanceEventTypes;
     private final SystemUserService systemUserService;
-    private final AlertService alertService;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final InstrumentServiceStatusService serviceStatusService;
 
     @Autowired
     public AnalyzerMaintenanceServiceImpl(AnalyzerMaintenanceEventDAO eventDAO,
-            AnalyzerMaintenanceCertificateDAO certificateDAO, AnalyzerService analyzerService,
-            InstrumentRegisterService instrumentRegisterService, DictionaryService dictionaryService,
-            DictionaryCategoryService dictionaryCategoryService, SystemUserService systemUserService,
-            AlertService alertService) {
+            AnalyzerMaintenanceCertificateDAO certificateDAO, AnalyzerRequiredCheckDAO checkDAO,
+            AnalyzerService analyzerService, InstrumentRegisterService instrumentRegisterService,
+            MaintenanceEventTypes maintenanceEventTypes, SystemUserService systemUserService,
+            InstrumentServiceStatusService serviceStatusService) {
         super(AnalyzerMaintenanceEvent.class);
         this.auditTrailLog = true;
         this.eventDAO = eventDAO;
         this.certificateDAO = certificateDAO;
+        this.checkDAO = checkDAO;
         this.analyzerService = analyzerService;
         this.instrumentRegisterService = instrumentRegisterService;
-        this.dictionaryService = dictionaryService;
-        this.dictionaryCategoryService = dictionaryCategoryService;
+        this.maintenanceEventTypes = maintenanceEventTypes;
         this.systemUserService = systemUserService;
-        this.alertService = alertService;
+        this.serviceStatusService = serviceStatusService;
     }
 
     @Override
@@ -99,28 +89,23 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional(readOnly = true)
     public List<InstrumentKindOption> eventTypes() {
-        DictionaryCategory category = dictionaryCategoryService.getDictionaryCategoryByName(TYPE_CATEGORY);
-        if (category == null || category.getId() == null) {
-            return List.of();
-        }
-        List<Dictionary> entries = dictionaryService.getDictionaryEntriesByCategoryId(category.getId());
-        if (entries == null) {
-            return List.of();
-        }
-        return entries.stream()
-                .sorted((left, right) -> Integer.compare(left.getSortOrder() == null ? 0 : left.getSortOrder(),
-                        right.getSortOrder() == null ? 0 : right.getSortOrder()))
-                .map(entry -> new InstrumentKindOption(entry.getId(), entry.getLocalAbbreviation(),
-                        entry.getLocalizedName(), IActionConstants.YES.equals(entry.getIsActive())))
-                .toList();
+        return maintenanceEventTypes.all();
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<MaintenanceInstrumentOption> instruments() {
+        Map<String, List<String>> certificateTypes = new HashMap<>();
+        for (AnalyzerRequiredCheck check : checkDAO.findChecks(Set.of(), false)) {
+            if (check.getDueBy() == AnalyzerRequiredCheck.DueBy.CERTIFICATE) {
+                certificateTypes.computeIfAbsent(check.getAnalyzerId(), id -> new ArrayList<>())
+                        .add(check.getEventTypeId());
+            }
+        }
         return instrumentRegisterService.detailsByAnalyzerId().values().stream()
                 .map(details -> new MaintenanceInstrumentOption(details.analyzerId(), details.name(),
-                        details.kindLabel(), isRetired(details.status())))
+                        details.kindLabel(), isRetired(details.status()),
+                        certificateTypes.getOrDefault(details.analyzerId(), List.of())))
                 .sorted((left, right) -> String.CASE_INSENSITIVE_ORDER.compare(nullToEmpty(left.name()),
                         nullToEmpty(right.name())))
                 .toList();
@@ -140,30 +125,38 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         int overdue = 0;
         int dueSoon = 0;
         int dueIn30Days = 0;
-        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(withArchived)) {
-            InstrumentDetails instrument = instruments.get(current.getAnalyzerId());
+        for (RequiredCheckRules.Due due : RequiredCheckRules.dues(withArchived, checkDAO.findChecks(scope, false),
+                today)) {
+            InstrumentDetails instrument = instruments.get(due.analyzerId());
             if (instrument == null || isRetired(instrument.status())) {
                 continue;
             }
-            MaintenanceDue.State state = MaintenanceDue.state(current.getNextDueDate(), today);
-            if (state != null) {
-                dueStates.put(current.getId(), state);
+            if (due.neverDone()) {
+                overdue++;
+                continue;
+            }
+            MaintenanceDue.State state = MaintenanceDue.state(due.dueDate(), today);
+            if (state != null && due.event() != null) {
+                dueStates.put(due.event().getId(), state);
             }
             if (state == MaintenanceDue.State.OVERDUE) {
                 overdue++;
             } else if (state == MaintenanceDue.State.DUE_SOON) {
                 dueSoon++;
             }
-            if (!current.getNextDueDate().isBefore(today)
-                    && !current.getNextDueDate().isAfter(today.plusDays(MaintenanceDue.DUE_WITHIN_DAYS))) {
+            if (!due.dueDate().isBefore(today)
+                    && !due.dueDate().isAfter(today.plusDays(MaintenanceDue.DUE_WITHIN_DAYS))) {
                 dueIn30Days++;
             }
         }
+        int outOfService = (int) serviceStatusService.summaries(today).values().stream()
+                .filter(summary -> scope.isEmpty() || scope.contains(summary.analyzerId()))
+                .filter(summary -> InstrumentServiceStatus.OUT_OF_SERVICE.name().equals(summary.status())).count();
         Map<String, InstrumentKindOption> types = typesById();
         Map<String, String> names = new HashMap<>();
         List<MaintenanceEventView> views = events.stream()
                 .map(event -> view(event, instruments, types, names, dueStates.get(event.getId()))).toList();
-        return new MaintenanceLog(views, overdue, dueSoon, dueIn30Days);
+        return new MaintenanceLog(views, overdue, dueSoon, dueIn30Days, outOfService);
     }
 
     @Override
@@ -176,7 +169,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         event.setArchived(false);
         event.setSysUserId(userId);
         String id = insert(event);
-        refreshDueAlerts(LocalDate.now(), userId);
+        serviceStatusService.refresh(Set.of(event.getAnalyzerId()), LocalDate.now(), userId,
+                "Maintenance event " + id + " logged");
         return view(find(id));
     }
 
@@ -200,7 +194,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         describe(update, require(request), persisted);
         update.setSysUserId(userId);
         update(update);
-        refreshDueAlerts(LocalDate.now(), userId);
+        serviceStatusService.refresh(Set.copyOf(List.of(persisted.getAnalyzerId(), update.getAnalyzerId())),
+                LocalDate.now(), userId, "Maintenance event " + eventId + " changed");
         return view(find(eventId));
     }
 
@@ -237,6 +232,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         update.setVerifiedAt(OffsetDateTime.now());
         update.setSysUserId(userId);
         update(update);
+        serviceStatusService.refresh(Set.of(persisted.getAnalyzerId()), LocalDate.now(), userId,
+                "Maintenance event " + eventId + " verified");
         return view(find(eventId));
     }
 
@@ -254,7 +251,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         update.setArchivedAt(OffsetDateTime.now());
         update.setSysUserId(userId);
         update(update);
-        refreshDueAlerts(LocalDate.now(), userId);
+        serviceStatusService.refresh(Set.of(persisted.getAnalyzerId()), LocalDate.now(), userId,
+                "Maintenance event " + eventId + " archived");
         return view(find(eventId));
     }
 
@@ -271,7 +269,8 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         update.setArchivedAt(null);
         update.setSysUserId(userId);
         update(update);
-        refreshDueAlerts(LocalDate.now(), userId);
+        serviceStatusService.refresh(Set.of(persisted.getAnalyzerId()), LocalDate.now(), userId,
+                "Maintenance event " + eventId + " unarchived");
         return view(find(eventId));
     }
 
@@ -342,99 +341,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
     @Override
     @Transactional
     public void refreshDueAlerts(LocalDate today, String userId) {
-        eventDAO.lockAlerts();
-        Map<String, InstrumentDetails> instruments = instrumentRegisterService.detailsByAnalyzerId();
-        Map<String, InstrumentKindOption> types = typesById();
-        Map<String, AnalyzerMaintenanceEvent> due = new LinkedHashMap<>();
-        Map<String, AlertSeverity> severities = new HashMap<>();
-        Map<String, String> endings = new HashMap<>();
-        for (AnalyzerMaintenanceEvent current : MaintenanceDue.current(eventDAO.findEvents(Set.of(), true))) {
-            InstrumentDetails instrument = instruments.get(current.getAnalyzerId());
-            String ref = AnalyzerMaintenanceService.alertRef(current.getAnalyzerId(), current.getEventTypeId());
-            if (instrument == null || isRetired(instrument.status())) {
-                endings.put(ref, instrument == null ? DUE_ENDED_GONE : DUE_ENDED_RETIRED);
-                continue;
-            }
-            LocalDate dueDate = current.getNextDueDate();
-            if (dueDate.isAfter(today.plusDays(MaintenanceDue.DUE_SOON_DAYS))) {
-                endings.put(ref, DUE_ENDED_LATER);
-                continue;
-            }
-            due.put(ref, current);
-            severities.put(ref, dueDate.isAfter(today) ? AlertSeverity.WARNING : AlertSeverity.CRITICAL);
-        }
-        Map<String, Alert> outstanding = new HashMap<>();
-        Integer actor = Integer.valueOf(userId);
-        for (Alert alert : alertService.getOutstandingAlerts(ALERT_ENTITY_TYPE, AlertType.EQUIPMENT_MAINTENANCE_DUE)) {
-            if (alert.getAlertEntityRef() != null && due.containsKey(alert.getAlertEntityRef())) {
-                outstanding.put(alert.getAlertEntityRef(), alert);
-            } else {
-                alertService.resolveAlert(alert.getId(), actor,
-                        endings.getOrDefault(alert.getAlertEntityRef(), DUE_ENDED_UNSCHEDULED));
-            }
-        }
-        for (Map.Entry<String, AnalyzerMaintenanceEvent> entry : due.entrySet()) {
-            AlertSeverity severity = severities.get(entry.getKey());
-            AnalyzerMaintenanceEvent event = entry.getValue();
-            InstrumentDetails instrument = instruments.get(event.getAnalyzerId());
-            InstrumentKindOption type = types.get(event.getEventTypeId());
-            String typeLabel = type == null ? "Maintenance" : type.label();
-            String message = severity == AlertSeverity.CRITICAL
-                    ? typeLabel + " of " + instrument.name() + " was due on " + event.getNextDueDate()
-                    : typeLabel + " of " + instrument.name() + " is due on " + event.getNextDueDate();
-            Map<String, Object> context = context(event, instrument, typeLabel);
-            Alert existing = outstanding.get(entry.getKey());
-            if (existing != null && existing.getSeverity() == AlertSeverity.CRITICAL
-                    && severity == AlertSeverity.WARNING) {
-                alertService.resolveAlert(existing.getId(), actor, "Resolved automatically: the due date moved later");
-                existing = null;
-            }
-            if (existing != null && existing.getSeverity() == severity) {
-                if (!message.equals(existing.getMessage()) || !sameContext(existing.getContextData(), context)) {
-                    existing.setMessage(message);
-                    existing.setContextData(json(context));
-                    alertService.update(existing);
-                }
-                continue;
-            }
-            alertService.createAlert(AlertType.EQUIPMENT_MAINTENANCE_DUE, ALERT_ENTITY_TYPE, entry.getKey(), severity,
-                    message, json(context));
-        }
-    }
-
-    private Map<String, Object> context(AnalyzerMaintenanceEvent event, InstrumentDetails instrument,
-            String typeLabel) {
-        Map<String, Object> context = new LinkedHashMap<>();
-        context.put("eventId", event.getId());
-        context.put("analyzerId", event.getAnalyzerId());
-        context.put("analyzerName", instrument.name());
-        context.put("eventTypeId", event.getEventTypeId());
-        context.put("eventType", typeLabel);
-        context.put("dueDate", event.getNextDueDate().toString());
-        return context;
-    }
-
-    private String json(Map<String, Object> context) {
-        try {
-            return objectMapper.writeValueAsString(context);
-        } catch (JsonProcessingException e) {
-            return "{}";
-        }
-    }
-
-    /**
-     * Whether a stored alert context (jsonb, so its spacing and key order are the
-     * database's) holds the same values as the one computed now.
-     */
-    private boolean sameContext(String stored, Map<String, Object> context) {
-        if (stored == null) {
-            return false;
-        }
-        try {
-            return objectMapper.readTree(stored).equals(objectMapper.valueToTree(context));
-        } catch (JsonProcessingException e) {
-            return false;
-        }
+        serviceStatusService.refreshDueAlerts(today, userId);
     }
 
     private void describe(AnalyzerMaintenanceEvent event, MaintenanceEventRequest request,
@@ -517,6 +424,14 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         event.setCertificateNumber(trimToNull(request.getCertificateNumber()));
         event.setCertificateIssuer(trimToNull(request.getCertificateIssuer()));
         event.setCorrectsEventId(correctsId);
+        boolean certificateCheck = checkDAO.findChecks(Set.of(analyzerId), false).stream()
+                .anyMatch(check -> typeId.equals(check.getEventTypeId())
+                        && check.getDueBy() == AnalyzerRequiredCheck.DueBy.CERTIFICATE);
+        if (certificateCheck && parsedOutcome == MaintenanceOutcome.COMPLETED
+                && (event.getCertificateNumber() == null || event.getNextDueDate() == null)) {
+            throw new AnalyzerRequestException("validation.analyzer.maintenance.certificateRequired",
+                    "A certificate-based check needs a certificate number and a valid-until date");
+        }
     }
 
     private static MaintenanceEventRequest require(MaintenanceEventRequest request) {
@@ -559,10 +474,12 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
         LocalDate today = LocalDate.now();
         MaintenanceDue.State state = null;
         if (!event.isArchived()) {
-            List<AnalyzerMaintenanceEvent> current = MaintenanceDue
-                    .current(eventDAO.findEvents(Set.of(event.getAnalyzerId()), true));
-            if (current.stream().anyMatch(candidate -> candidate.getId().equals(event.getId()))) {
-                state = MaintenanceDue.state(event.getNextDueDate(), today);
+            Set<String> own = Set.of(event.getAnalyzerId());
+            for (RequiredCheckRules.Due due : RequiredCheckRules.dues(eventDAO.findEvents(own, true),
+                    checkDAO.findChecks(own, false), today)) {
+                if (due.event() != null && due.event().getId().equals(event.getId()) && !due.neverDone()) {
+                    state = MaintenanceDue.state(due.dueDate(), today);
+                }
             }
         }
         return view(event, instrumentRegisterService.detailsByAnalyzerId(), typesById(), new HashMap<>(), state);
@@ -611,8 +528,7 @@ public class AnalyzerMaintenanceServiceImpl extends AuditableBaseObjectServiceIm
     }
 
     private Map<String, InstrumentKindOption> typesById() {
-        return eventTypes().stream()
-                .collect(Collectors.toMap(InstrumentKindOption::id, Function.identity(), (left, right) -> left));
+        return maintenanceEventTypes.byId();
     }
 
     private String nameOf(String userId, Map<String, String> names) {

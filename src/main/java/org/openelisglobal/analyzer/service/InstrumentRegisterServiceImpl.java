@@ -259,13 +259,11 @@ public class InstrumentRegisterServiceImpl implements InstrumentRegisterService 
 
     private static InstrumentDetails details(Analyzer analyzer, Map<String, InstrumentKindOption> kinds) {
         InstrumentKindOption kind = kinds.get(effectiveKindId(analyzer.getKindId(), kinds));
-        boolean retired = analyzer.getStatus() == Analyzer.AnalyzerStatus.RETIRED;
         return new InstrumentDetails(analyzer.getId(), analyzer.getName(), analyzer.isSendsResults(),
                 kind == null ? null : kind.id(), kind == null ? null : kind.code(), kind == null ? null : kind.label(),
                 analyzer.getMakeModel(), analyzer.getSerialNumber(), analyzer.getAssetTag(), analyzer.getLocation(),
                 analyzer.getTestUnitIds(), analyzer.isSendsResults() ? List.of() : analyzer.getUsedForTestIds(),
-                analyzer.getStatus() == null ? null : analyzer.getStatus().name(),
-                retired ? null : InstrumentServiceStatus.IN_SERVICE);
+                analyzer.getStatus() == null ? null : analyzer.getStatus().name());
     }
 
     private static List<String> distinct(List<String> ids) {

@@ -12,8 +12,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -47,6 +49,8 @@ public class AnalyzerLifecycleServiceTest {
     private BridgeProfileCatalogService profileCatalogService;
     @Mock
     private InstrumentRegisterService instrumentRegisterService;
+    @Mock
+    private InstrumentServiceStatusService serviceStatusService;
 
     private AnalyzerLifecycleService service;
 
@@ -54,7 +58,7 @@ public class AnalyzerLifecycleServiceTest {
     public void setUp() {
         service = new AnalyzerLifecycleServiceImpl(analyzerService, mappingDAO, analyzerResultsService,
                 activationRecordService, auditTrailService, bridgeClient, profileCatalogService,
-                instrumentRegisterService);
+                instrumentRegisterService, serviceStatusService);
     }
 
     @Test
@@ -70,6 +74,9 @@ public class AnalyzerLifecycleServiceTest {
         assertEquals(Analyzer.AnalyzerStatus.RETIRED, saved.getValue().getStatus());
         assertFalse(saved.getValue().isActive());
         assertEquals("17", saved.getValue().getSysUserId());
+        InOrder afterSave = inOrder(analyzerService, serviceStatusService);
+        afterSave.verify(analyzerService).update(any(Analyzer.class));
+        afterSave.verify(serviceStatusService).refresh(eq(Set.of("42")), any(LocalDate.class), eq("17"), eq("Retired"));
     }
 
     @Test
@@ -207,6 +214,7 @@ public class AnalyzerLifecycleServiceTest {
         InOrder order = inOrder(instrumentRegisterService, analyzerService);
         order.verify(instrumentRegisterService).requireFreeInRegister(eq("42"), any(), any(), any());
         order.verify(analyzerService).update(any(Analyzer.class));
+        verify(serviceStatusService).refresh(eq(Set.of("42")), any(LocalDate.class), eq("17"), eq("Restored"));
     }
 
     @Test
@@ -220,6 +228,7 @@ public class AnalyzerLifecycleServiceTest {
 
         assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
         verify(analyzerService, never()).update(any(Analyzer.class));
+        verify(serviceStatusService, never()).refresh(any(), any(), any(), any());
     }
 
     @Test

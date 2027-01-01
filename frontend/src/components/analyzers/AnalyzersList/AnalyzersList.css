@@ -137,3 +137,17 @@
 .analyzers-list__notice .cds--inline-notification {
   max-width: none;
 }
+
+.analyzers-list-due {
+  white-space: nowrap;
+}
+
+.analyzers-list-due--overdue {
+  color: var(--cds-text-error, #da1e28);
+  font-weight: 600;
+}
+
+.analyzers-list-due--soon {
+  color: var(--cds-support-warning-inverse, #8e6a00);
+  font-weight: 600;
+}

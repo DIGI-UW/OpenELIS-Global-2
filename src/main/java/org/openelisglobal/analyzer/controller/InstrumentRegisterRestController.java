@@ -95,7 +95,6 @@ public class InstrumentRegisterRestController extends BaseRestController {
         body.put("testUnitIds", details.labUnitIds());
         body.put("usedForTestIds", details.usedForTestIds());
         body.put("status", details.status());
-        body.put("serviceStatus", details.serviceStatus() == null ? null : details.serviceStatus().name());
         return body;
     }
 }

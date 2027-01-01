@@ -12,11 +12,22 @@ import {
   archiveMaintenanceEvent,
   attachMaintenanceCertificate,
   createMaintenanceEvent,
+  getMaintenanceInstruments,
   getMaintenanceLog,
   updateMaintenanceEvent,
   verifyMaintenanceEvent,
 } from "../../../services/analyzerMaintenanceService";
+import { getServiceStatus } from "../../../services/instrumentServiceStatusService";
 import messages from "../../../languages/en.json";
+
+vi.mock("../../../services/instrumentServiceStatusService", () => ({
+  getServiceStatus: vi.fn(),
+  addRequiredCheck: vi.fn(),
+  updateRequiredCheck: vi.fn(),
+  deactivateRequiredCheck: vi.fn(),
+  takeOutOfService: vi.fn(),
+  returnToService: vi.fn(),
+}));
 
 vi.mock("../../../services/analyzerMaintenanceService", () => ({
   getMaintenanceEventTypes: vi.fn((callback) =>
@@ -125,6 +136,26 @@ describe("MaintenancePage", () => {
         overdue: 1,
         dueSoon: 0,
         dueIn30Days: 2,
+        outOfService: 1,
+      }),
+    );
+    getServiceStatus.mockImplementation((_id, callback) =>
+      callback({
+        analyzerId: "21",
+        name: "Balance B-03",
+        retired: false,
+        status: "OUT_OF_SERVICE",
+        reasons: [
+          {
+            code: "checkOverdue",
+            date: "2027-01-01",
+            checkId: "41",
+            eventId: "9001",
+            eventTypeLabel: "Calibration",
+          },
+        ],
+        checks: [],
+        manualRemoval: null,
       }),
     );
   });
@@ -156,6 +187,12 @@ describe("MaintenancePage", () => {
       "Due in the next 30 days: 2",
     );
     expect(
+      screen.getByTestId("maintenance-summary-out-of-service"),
+    ).toHaveTextContent("1 instrument out of service");
+    expect(
+      screen.queryByTestId("service-status-panel"),
+    ).not.toBeInTheDocument();
+    expect(
       screen.getByRole("columnheader", { name: /Instrument/ }),
     ).toBeInTheDocument();
     expect(getMaintenanceLog).toHaveBeenCalledWith(
@@ -179,6 +216,38 @@ describe("MaintenancePage", () => {
     expect(
       screen.queryByRole("columnheader", { name: /Instrument/ }),
     ).not.toBeInTheDocument();
+  });
+
+  test("one instrument in scope shows its service status panel in place of the summary", async () => {
+    const user = userEvent.setup();
+    renderPage({ path: "/analyzers/maintenance?analyzerId=21" });
+
+    expect(await screen.findByTestId("service-status-tag")).toHaveTextContent(
+      "Out of service",
+    );
+    expect(getServiceStatus).toHaveBeenCalledWith(
+      "21",
+      expect.any(Function),
+      expect.anything(),
+    );
+    expect(screen.queryByTestId("maintenance-summary")).not.toBeInTheDocument();
+    expect(screen.getByTestId("service-status-take-out")).toBeDisabled();
+    expect(screen.getByTestId("required-check-add")).toBeDisabled();
+
+    await user.click(screen.getByTestId("service-status-open-event-9001"));
+    expect(
+      await screen.findByTestId("maintenance-detail-9001"),
+    ).toBeInTheDocument();
+  });
+
+  test("a retired instrument in scope has no service status panel", async () => {
+    renderPage({ path: "/analyzers/maintenance?analyzerId=23" });
+
+    expect(
+      await screen.findByTestId("maintenance-scope-chip-23"),
+    ).toBeInTheDocument();
+    expect(getServiceStatus).not.toHaveBeenCalled();
+    expect(screen.getByTestId("maintenance-summary")).toBeInTheDocument();
   });
 
   test("a retired instrument stays in the filter, marked retired, so its history can be found", async () => {
@@ -340,6 +409,83 @@ describe("MaintenancePage", () => {
     expect(
       await screen.findByTestId("maintenance-notice-success"),
     ).toHaveTextContent("Event logged.");
+  });
+
+  test("a required check due by certificate validity makes the certificate number and Valid until required for a Completed event", async () => {
+    const user = userEvent.setup();
+    getMaintenanceInstruments.mockImplementationOnce((callback) =>
+      callback([
+        {
+          id: "21",
+          name: "Balance B-03",
+          kindLabel: "Analytical balance",
+          retired: false,
+          certificateTypeIds: ["702"],
+        },
+      ]),
+    );
+    renderPage();
+    await user.click(await screen.findByTestId("maintenance-log-new"));
+    await user.click(
+      screen.getByRole("combobox", { name: "Instrument (required)" }),
+    );
+    await user.click(
+      await screen.findByRole("option", {
+        name: "Balance B-03 (Analytical balance)",
+      }),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Event type (required)"),
+      "701",
+    );
+    expect(
+      screen.getByTestId("maintenance-certificate-legend"),
+    ).toHaveTextContent("Certificate (optional)");
+
+    await user.selectOptions(
+      screen.getByLabelText("Event type (required)"),
+      "702",
+    );
+    expect(
+      screen.getByTestId("maintenance-certificate-legend"),
+    ).toHaveTextContent(
+      "Certificate (required: a required check is due by certificate validity)",
+    );
+    await user.type(
+      screen.getByLabelText("Date performed (required)"),
+      "2026-12-01",
+    );
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(createMaintenanceEvent).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "A certificate-based check needs the certificate number.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("A certificate-based check needs the valid-until date."),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Certificate number *"), "KEBS-9");
+    await user.type(
+      screen.getByLabelText("Valid until / Next due *"),
+      "2027-12-01",
+    );
+    createMaintenanceEvent.mockImplementation((_payload, callback) =>
+      callback({ ...calibration, id: "9004" }),
+    );
+    await user.click(screen.getByTestId("maintenance-save"));
+
+    expect(createMaintenanceEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        analyzerId: "21",
+        eventTypeId: "702",
+        certificateNumber: "KEBS-9",
+        nextDueDate: "2027-12-01",
+      }),
+      expect.any(Function),
+    );
   });
 
   test("a certificate that is not a PDF is refused before anything is sent", async () => {

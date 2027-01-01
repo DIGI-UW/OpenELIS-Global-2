@@ -1,3 +1,4 @@
+import type { ServiceReason } from "./ServiceStatusTag";
 export type AnalyzerStatus =
   | "RETIRED"
   | "INACTIVE"
@@ -98,6 +99,14 @@ export interface Analyzer {
   usedForTestIds?: string[];
   /** IN_SERVICE, RESTRICTED or OUT_OF_SERVICE; null when retired. */
   serviceStatus?: string | null;
+  /** How many reasons keep it out of service, and the first of them. */
+  serviceReasonCount?: number;
+  serviceReason?: ServiceReason | null;
+  /** The earliest due check or due date; null when nothing is due. */
+  nextDueDate?: string | null;
+  /** OVERDUE, DUE_SOON or NEVER_DONE when the next due needs attention. */
+  nextDueState?: string | null;
+  nextDueEventType?: string | null;
 }
 
 export interface AnalyzerApiError {
