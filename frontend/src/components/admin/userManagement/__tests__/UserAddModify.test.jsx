@@ -678,6 +678,34 @@ describe("UserAddModify", () => {
      * queued after the dialog hid; a second save showed both, and they
      * followed the admin to the user list.
      */
+    it("does not copy the permissions of a user whose name was cleared", async () => {
+      getFromOpenElisServer.mockImplementation((url, callback) => {
+        if (url.startsWith("/rest/UnifiedSystemUser"))
+          return callback(user("qa_target", { [HEMATOLOGY]: [VALIDATION] }));
+        if (url.startsWith("/rest/users"))
+          return callback([{ id: "9", value: "Source,Grace" }]);
+        return callback(undefined);
+      });
+      renderAt("/MasterListsPage/userEdit?ID=5-5&startingRecNo=1");
+      await waitFor(() =>
+        expect(document.getElementById("login-name")).toHaveValue("qa_target"),
+      );
+      const source = document.getElementById("copy-permissions");
+      await userEvent.type(source, "Source");
+      await userEvent.click(await screen.findByText("Source,Grace"));
+      expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+      await userEvent.clear(source);
+
+      expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      const [, body] = postToOpenElisServerJsonResponse.mock.calls[0];
+      expect(JSON.parse(body)).toMatchObject({
+        allowCopyUserRoles: "N",
+        systemUserIdToCopy: "",
+        selectedTestSectionLabUnits: { [HEMATOLOGY]: [VALIDATION] },
+      });
+    });
+
     it("keeps one saved notice when the admin saves twice (OGC-1786)", async () => {
       postToOpenElisServerJsonResponse.mockImplementation((url, body, cb) =>
         cb({ forward: "redirect:/UnifiedSystemUser" }),

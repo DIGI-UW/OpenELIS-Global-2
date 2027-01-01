@@ -162,6 +162,7 @@ const loginNameProblem = (loginName, rule) => {
 };
 const nameRegex = /^(?=.*[a-zA-Z])[a-zA-Z .'_@-]*$/;
 const ALL_LAB_UNITS = "AllLabUnits";
+const NO_USER_TO_COPY = "0";
 const ALL_LAB_UNITS_EXCLUSIVE_ERROR = "labUnitRoles.allLabUnitsExclusive";
 // Only this forward means the user was written; a refused save answers 400
 // with the reason in the user's language (OGC-1545).
@@ -226,7 +227,7 @@ function UserAddModify() {
   const [isLocked, setIsLocked] = useState("radio-2");
   const [isDisabled, setIsDisabled] = useState("radio-4");
   const [isActive, setIsActive] = useState("radio-6");
-  const [copyUserPermission, setCopyUserPermission] = useState("0");
+  const [copyUserPermission, setCopyUserPermission] = useState(NO_USER_TO_COPY);
   const [copyUserPermissionList, setCopyUserPermissionList] = useState(null);
   const [userData, setUserData] = useState(null);
   const [userDataShow, setUserDataShow] = useState({});
@@ -505,18 +506,19 @@ function UserAddModify() {
   }, [userDataShow]);
 
   useEffect(() => {
-    if (copyUserPermission) {
-      setUserDataPost((prevUserDataPost) => ({
-        ...prevUserDataPost,
-        systemUserIdToCopy: copyUserPermission,
-        allowCopyUserRoles: "Y",
-      }));
-      setUserDataShow((prevUserData) => ({
-        ...prevUserData,
-        systemUserIdToCopy: copyUserPermission,
-        allowCopyUserRoles: "Y",
-      }));
-    }
+    const isCopying = copyUserPermission !== NO_USER_TO_COPY;
+    const copyRequest = {
+      systemUserIdToCopy: isCopying ? copyUserPermission : "",
+      allowCopyUserRoles: isCopying ? "Y" : "N",
+    };
+    setUserDataPost((prevUserDataPost) => ({
+      ...prevUserDataPost,
+      ...copyRequest,
+    }));
+    setUserDataShow((prevUserData) => ({
+      ...prevUserData,
+      ...copyRequest,
+    }));
   }, [copyUserPermission]);
 
   useEffect(() => {
@@ -852,7 +854,9 @@ function UserAddModify() {
     }));
   }
 
+  // Typing in the box drops the user chosen before; choosing one sets it again.
   function handleCopyUserPermissionsChange() {
+    setCopyUserPermission(NO_USER_TO_COPY);
     if (copyUserPermission.length > 0) {
       setSaveButton(false);
       setValidation((prev) => ({ ...prev, copy: true }));
@@ -1546,7 +1550,7 @@ function UserAddModify() {
                   <br />
                   <Button
                     data-cy="apply-button"
-                    disabled={copyUserPermission === "0"}
+                    disabled={copyUserPermission === NO_USER_TO_COPY}
                     type="button"
                     onClick={() => {
                       handleCopyUserPermissionsChangeClick();
