@@ -60,5 +60,8 @@
   <addColumn schemaName="clinlims" tableName="analyzer_mapping">
    <column name="model" type="VARCHAR(255)"/>
   </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="analyzer_mapping" columnName="model"/>
+  </rollback>
  </changeSet>
 </databaseChangeLog>

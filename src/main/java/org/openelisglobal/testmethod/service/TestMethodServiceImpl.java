@@ -1,6 +1,7 @@
 package org.openelisglobal.testmethod.service;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.openelisglobal.analyzer.service.AnalyzerMethodCoverageService;
 import org.openelisglobal.common.action.IActionConstants;
@@ -255,8 +256,9 @@ public class TestMethodServiceImpl extends AuditableBaseObjectServiceImpl<TestMe
         if (linked != null && !linked.isEmpty()) {
             return linked;
         }
-        return methodService.getAllActiveMethods().stream()
-                .filter(m -> !isPlugin(m) || baseObjectDAO.testMethodLinkExists(testId, m.getId()))
+        Set<String> linkedIds = baseObjectDAO.getActiveTestMethodsByTestId(testId).stream().map(TestMethod::getMethodId)
+                .collect(Collectors.toSet());
+        return methodService.getAllActiveMethods().stream().filter(m -> !isPlugin(m) || linkedIds.contains(m.getId()))
                 .map(m -> new IdValuePair(m.getId(), m.getLocalizedValue())).sorted(BY_NAME)
                 .collect(Collectors.toList());
     }
