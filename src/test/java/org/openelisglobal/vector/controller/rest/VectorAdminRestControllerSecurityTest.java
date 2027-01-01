@@ -3,6 +3,7 @@ package org.openelisglobal.vector.controller.rest;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,7 +66,7 @@ public class VectorAdminRestControllerSecurityTest extends SecuritySliceMockMvcT
     }
 
     private static MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request) {
-        return request.contentType(MediaType.APPLICATION_JSON).content("{}");
+        return request.contentType(MediaType.APPLICATION_JSON).content("{}").with(csrf());
     }
 
     private static String describe(MvcResult result) {
@@ -79,8 +80,7 @@ public class VectorAdminRestControllerSecurityTest extends SecuritySliceMockMvcT
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
