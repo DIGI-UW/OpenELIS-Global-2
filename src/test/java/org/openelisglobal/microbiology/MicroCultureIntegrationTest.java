@@ -443,23 +443,22 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void caseSpecimensJoinedTogetherFollowTheirSpecimenNumber() {
-        membership.addSample(microCase.getId(), additionalSource(null, 2).getId(), actor);
-        membership.addSample(microCase.getId(), additionalSource(null, 3).getId(), actor);
-        var members = caseSamples.getByCaseId(microCase.getId()).stream()
-                .sorted(Comparator.comparing(MicroCaseSample::getId)).toList();
-        assertEquals(3, members.size());
-        var expected = new ArrayList<String>();
-        for (int i = 0; i < members.size(); i++) {
-            var member = members.get(i);
-            member.setJoinedAt(received);
-            em.merge(member);
-            em.find(SampleItem.class, member.getSampleItemId()).setSortOrder(Integer.toString(members.size() - i));
-            expected.add(0, member.getSampleItemId());
-        }
+    public void caseSpecimensFollowTheirSpecimenNumberWhateverOrderTheyJoinedIn() {
+        var third = additionalSource(null, 3);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), third.getId(), actor);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        var members = caseSamples.getByCaseId(microCase.getId());
+        var thirdJoined = members.stream().filter(m -> m.getSampleItemId().equals(third.getId())).findFirst()
+                .orElseThrow().getJoinedAt();
+        var secondMember = members.stream().filter(m -> m.getSampleItemId().equals(second.getId())).findFirst()
+                .orElseThrow();
+        secondMember.setJoinedAt(new Timestamp(thirdJoined.getTime() + 1000));
+        em.merge(secondMember);
         em.flush();
 
-        assertEquals(expected, benchSearch.getSamples(microCase.getId()).stream().map(SampleItem::getId).toList());
+        assertEquals(List.of(specimen.getId(), second.getId(), third.getId()),
+                benchSearch.getSamples(microCase.getId()).stream().map(SampleItem::getId).toList());
     }
 
     @Test
