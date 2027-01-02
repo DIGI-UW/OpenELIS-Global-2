@@ -27,6 +27,10 @@ import "./GlobalMenuManagement.scss";
 
 const queryKey = ["navigation", "administration"];
 const endpoint = "/rest/admin/menu";
+// Switching either off removes the only way back into Admin, or the Home
+// link, with no on-screen way to undo it (issue #5901). MenuServiceImpl
+// refuses the save as well, so this is a UI-level guard, not the only one.
+const PROTECTED_ELEMENT_IDS = new Set(["menu_administration", "menu_home"]);
 const breadcrumbs = [
   { label: "home.label", link: "/" },
   { label: "breadcrums.admin.managment", link: "/MasterListsPage" },
@@ -77,6 +81,7 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
     (typeof menu.displayKey === "string" &&
       menu.displayKey.startsWith("mod.")) ||
     (typeof menu.id === "string" && menu.id.startsWith("module:"));
+  const protectedEntry = PROTECTED_ELEMENT_IDS.has(menu.elementId);
   const locked = saving || contributed;
   return (
     <AccordionItem
@@ -92,6 +97,14 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
             {label("menu.module.managed")}
           </p>
         )}
+        {protectedEntry && (
+          <p
+            className="menu-settings-protected-note"
+            data-testid={`menu-protected-note-${menu.elementId}`}
+          >
+            {label("menu.protected.note")}
+          </p>
+        )}
         <div
           className="menu-settings-fields"
           data-testid={`menu-fields-${menu.elementId}`}
@@ -100,7 +113,7 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
             id={`${menu.elementId}-active`}
             labelText={label("common.active")}
             toggled={current.isActive}
-            disabled={locked}
+            disabled={locked || protectedEntry}
             onToggle={(value) => onChange(menu, "isActive", value)}
           />
           <Select
