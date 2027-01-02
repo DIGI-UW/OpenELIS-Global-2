@@ -516,6 +516,25 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aRepeatAttemptWithoutAnAttemptTypeIsABadRequest() throws Exception {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        var session = new org.openelisglobal.login.valueholder.UserSessionData();
+        session.setSytemUserId(Integer.parseInt(writer));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/rest/microbiology/ast/runs/{runId}/attempts", run.getId())
+                .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, session)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Subculture grew\",\"technique\":\"BROTH_MICRODILUTION\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("attemptType is required"));
+    }
+
+    @Test
     public void anAstRunCannotNameAnAnalyzerThatDoesNotExist() {
         String id = pick();
         var ref = fixtures.createReferenceData(method);
