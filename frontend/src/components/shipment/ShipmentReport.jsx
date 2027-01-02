@@ -69,6 +69,22 @@ const ShipmentReport = () => {
       id: "RECONCILED",
       text: intl.formatMessage({ id: "shipment.state.reconciled" }),
     },
+    {
+      id: "IN_TRANSIT",
+      text: intl.formatMessage({ id: "shipment.state.inTransit" }),
+    },
+    {
+      id: "PARTIALLY_RECEIVED",
+      text: intl.formatMessage({ id: "shipment.state.partiallyReceived" }),
+    },
+    {
+      id: "CANCELLED",
+      text: intl.formatMessage({ id: "shipment.state.cancelled" }),
+    },
+    {
+      id: "LOST_IN_TRANSIT",
+      text: intl.formatMessage({ id: "shipment.state.lostInTransit" }),
+    },
   ];
 
   useEffect(() => {
@@ -150,6 +166,10 @@ const ShipmentReport = () => {
       SENT: "shipment.state.sent",
       RECEIVED: "shipment.state.received",
       RECONCILED: "shipment.state.reconciled",
+      IN_TRANSIT: "shipment.state.inTransit",
+      PARTIALLY_RECEIVED: "shipment.state.partiallyReceived",
+      CANCELLED: "shipment.state.cancelled",
+      LOST_IN_TRANSIT: "shipment.state.lostInTransit",
     };
     return intl.formatMessage({
       id: stateKey[state] || "shipment.state.draft",
@@ -163,6 +183,10 @@ const ShipmentReport = () => {
       SENT: "purple",
       RECEIVED: "green",
       RECONCILED: "teal",
+      IN_TRANSIT: "cyan",
+      PARTIALLY_RECEIVED: "warm-gray",
+      CANCELLED: "red",
+      LOST_IN_TRANSIT: "magenta",
     };
     return (
       <Tag type={stateConfig[state] || "gray"}>{getStateLabel(state)}</Tag>
