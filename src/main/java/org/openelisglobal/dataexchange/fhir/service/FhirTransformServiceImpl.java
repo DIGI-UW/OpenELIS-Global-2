@@ -708,11 +708,14 @@ public class FhirTransformServiceImpl implements FhirTransformService {
     private void addToOperations(FhirOperations fhirOperations, TempIdGenerator tempIdGenerator, Resource resource) {
         LogEvent.logTrace(this.getClass().getSimpleName(), "addToOperations", "addToOperations called");
 
+        boolean isCreate = common.setTempIdIfMissing(resource, tempIdGenerator);
+
         // Use composite key (resourceType/id) to prevent collisions between different
-        // resource types
+        // resource types; compute after setTempIdIfMissing so newly assigned temp IDs
+        // produce distinct keys instead of colliding on "<ResourceType>/null"
         String compositeKey = resource.getResourceType() + "/" + resource.getIdElement().getIdPart();
 
-        if (common.setTempIdIfMissing(resource, tempIdGenerator)) {
+        if (isCreate) {
             if (fhirOperations.createResources.containsKey(compositeKey)) {
                 LogEvent.logWarn("", "", "collision on id: " + compositeKey);
             }
