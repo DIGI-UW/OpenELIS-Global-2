@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import ca.uhn.fhir.context.FhirContext;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.dataexchange.fhir.FhirConfig;
 import org.openelisglobal.dataexchange.fhir.FhirUtil;
 import org.openelisglobal.dataexchange.order.ElectronicOrderRequests;
+import org.openelisglobal.dataexchange.order.form.ElectronicOrderPaging;
 import org.openelisglobal.dataexchange.order.form.ElectronicOrderViewForm;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrderDisplayItem;
@@ -116,11 +118,17 @@ public class RestElectronicOrdersControllerAllInfoTest extends BaseWebContextSen
         ElectronicOrderViewForm form = new ElectronicOrderViewForm();
         BindingResult bindingResult = mock(BindingResult.class);
 
+        List<ElectronicOrderDisplayItem> orders = new ArrayList<>();
+        orders.add(new ElectronicOrderDisplayItem());
+        new ElectronicOrderPaging().setDatabaseResults(request, form, orders);
+
         ElectronicOrderViewForm result = controller.showElectronicOrders(request, form, bindingResult);
 
         assertNotNull(result);
         assertEquals(true, result.isSearchFinished());
+        assertNotNull(result.getPaging());
         assertEquals("1", result.getPaging().getCurrentPage());
+        assertEquals(1, result.geteOrders().size());
 
     }
 
