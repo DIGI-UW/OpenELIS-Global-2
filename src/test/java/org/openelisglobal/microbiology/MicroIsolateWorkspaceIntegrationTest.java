@@ -516,6 +516,22 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void anAstEntryWithAnUnknownTechniqueAsksForOne() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var request = new MicroAstWorkspaceForm.Action();
+        request.isolateId = id;
+        request.action = "start";
+        request.panelId = ref.panel().getId();
+        request.technique = "BOGUS";
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> astWorkspace.act(c.getId(), request, writer, false));
+        assertEquals("AST_TECHNIQUE_REQUIRED", refused.getMessage());
+    }
+
+    @Test
     public void aRepeatAttemptWithoutAnAttemptTypeIsABadRequest() throws Exception {
         String id = pick();
         var ref = fixtures.createReferenceData(method);
@@ -546,6 +562,23 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var refused = assertThrows(IllegalArgumentException.class,
                 () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
                         MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, missing, "CARD-1", null, null,
+                        null), writer));
+
+        assertEquals("AST_ANALYZER_NOT_FOUND", refused.getMessage());
+        assertTrue(ast.getRunsForIsolate(id).isEmpty());
+    }
+
+    @Test
+    public void anAstRunCannotNameAnAnalyzerWhoseIdIsNotANumber() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, "abc", "CARD-1", null, null,
                         null), writer));
 
         assertEquals("AST_ANALYZER_NOT_FOUND", refused.getMessage());
