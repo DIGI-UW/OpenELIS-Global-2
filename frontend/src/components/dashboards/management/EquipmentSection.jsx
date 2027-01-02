@@ -4,6 +4,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import ServerDataState from "../../utils/ServerDataState";
 import { useServerData } from "../../utils/useServerData";
 import { equipmentUrl } from "./managementApi";
+import ServiceStatusTag from "../../analyzers/ServiceStatusTag";
 import "../../qa/common/QAStyles.css";
 import "./EquipmentSection.css";
 
@@ -51,7 +52,7 @@ const EquipmentSection = ({ scope, scopeLabel, features }) => {
         </h3>
         <p className="mgmt-equipment__subtitle">
           <FormattedMessage
-            id="label.mgmt.equipment.subtitle"
+            id="label.mgmt.equipment.subtitleWithService"
             values={{ 0: scopeLabel }}
           />
         </p>
@@ -77,6 +78,15 @@ const EquipmentSection = ({ scope, scopeLabel, features }) => {
                     <FormattedMessage id={status.labelKey} />
                   </Tag>
                 </div>
+                {analyzer.serviceStatus && (
+                  <div className="mgmt-equipment__service">
+                    <ServiceStatusTag
+                      status={analyzer.serviceStatus}
+                      size="sm"
+                      testId="mgmt-equipment-service-status"
+                    />
+                  </div>
+                )}
                 <p>
                   <FormattedMessage
                     id="label.mgmt.equipment.samples"
@@ -104,6 +114,43 @@ const EquipmentSection = ({ scope, scopeLabel, features }) => {
                     }}
                   />
                 </p>
+                {(analyzer.nextDueDate ||
+                  analyzer.nextDueState === "NEVER_DONE") && (
+                  <p
+                    className={
+                      analyzer.nextDueState
+                        ? "mgmt-equipment__meta mgmt-equipment__due--attention"
+                        : "mgmt-equipment__meta"
+                    }
+                    data-testid="mgmt-equipment-next-due"
+                  >
+                    <FormattedMessage
+                      id={
+                        analyzer.nextDueState === "NEVER_DONE"
+                          ? "label.mgmt.equipment.nextDueNever"
+                          : "label.mgmt.equipment.nextDue"
+                      }
+                      values={{
+                        type: analyzer.nextDueEventType || "",
+                        date: analyzer.nextDueDate || "",
+                      }}
+                    />
+                  </p>
+                )}
+                {analyzer.lastMaintenanceDate && (
+                  <p
+                    className="mgmt-equipment__meta"
+                    data-testid="mgmt-equipment-last-maintenance"
+                  >
+                    <FormattedMessage
+                      id="label.mgmt.equipment.lastMaintenance"
+                      values={{
+                        type: analyzer.lastMaintenanceEventType || "",
+                        date: analyzer.lastMaintenanceDate,
+                      }}
+                    />
+                  </p>
+                )}
               </Tile>
             );
           })}

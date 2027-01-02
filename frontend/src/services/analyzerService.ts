@@ -39,6 +39,8 @@ export interface AnalyzerFilters {
   sendsResults?: string;
   /** An INSTRUMENT_KIND dictionary id. */
   kind?: string;
+  /** IN_SERVICE, RESTRICTED or OUT_OF_SERVICE. */
+  serviceStatus?: string;
 }
 
 /** An entry of the INSTRUMENT_KIND dictionary category. */
@@ -538,6 +540,9 @@ export const getAnalyzers = (
     }
     if (filters.kind) {
       params.append("kind", filters.kind);
+    }
+    if (filters.serviceStatus) {
+      params.append("serviceStatus", filters.serviceStatus);
     }
   }
 

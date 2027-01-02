@@ -52,6 +52,7 @@ import AnalyzerSetup, {
 } from "../AnalyzerSetup/AnalyzerSetup";
 import BridgePairing from "../BridgePairing/BridgePairing";
 import InstrumentDetailsForm from "../InstrumentDetailsForm/InstrumentDetailsForm";
+import ServiceStatusTag, { reasonSentence } from "../ServiceStatusTag";
 import {
   analyzerResultsPath,
   importIssuesPath,
@@ -82,6 +83,7 @@ interface AnalyzerTableRow {
   name: string;
   connection: string;
   serviceStatus: string;
+  nextDue: string;
   location: string;
   labUnits: string;
   type: string;
@@ -312,6 +314,7 @@ const AnalyzersList = () => {
   const listIncludeRetired = queryParams.get("includeRetired") === "true";
   const listSendsResults = queryParams.get("sendsResults") || "";
   const listKind = queryParams.get("kind") || "";
+  const listServiceStatus = queryParams.get("serviceStatus") || "";
   const listView =
     VIEWS.find((view) => view === queryParams.get("view")) || "all";
   const selectView = (view: AnalyzerView) => {
@@ -448,6 +451,7 @@ const AnalyzersList = () => {
       analyzerType: listAnalyzerType,
       sendsResults: listSendsResults,
       kind: listKind,
+      serviceStatus: listServiceStatus,
       includeRetired: listIncludeRetired,
       ...(listSearch ? { search: listSearch } : {}),
     });
@@ -558,6 +562,7 @@ const AnalyzersList = () => {
         ...initialFilters,
         sendsResults: listSendsResults,
         kind: listKind,
+        serviceStatus: listServiceStatus,
         includeRetired: listIncludeRetired,
         ...(listSearch ? { search: listSearch } : {}),
       },
@@ -570,6 +575,7 @@ const AnalyzersList = () => {
     listIncludeRetired,
     listKind,
     listSearch,
+    listServiceStatus,
     listSendsResults,
     listStatus,
     listTestUnit,
@@ -693,6 +699,10 @@ const AnalyzersList = () => {
       header: intl.formatMessage({ id: "analyzer.table.header.serviceStatus" }),
     },
     {
+      key: "nextDue",
+      header: intl.formatMessage({ id: "analyzer.table.header.nextDue" }),
+    },
+    {
       key: "location",
       header: intl.formatMessage({ id: "analyzer.table.header.location" }),
     },
@@ -785,6 +795,7 @@ const AnalyzersList = () => {
         name: analyzer.name || "-",
         connection: owner ? owner.name + " · " + connection : connection,
         serviceStatus: analyzer.serviceStatus || "",
+        nextDue: analyzer.nextDueDate || analyzer.nextDueState || "",
         location: analyzer.location || "-",
         labUnits:
           analyzer.testUnitIds && analyzer.testUnitIds.length > 0
@@ -1130,6 +1141,34 @@ const AnalyzersList = () => {
           </Column>
           <Column lg={4} md={4} sm={4}>
             <Dropdown
+              id="service-status-filter"
+              data-testid="analyzer-service-status-filter"
+              titleText={intl.formatMessage({
+                id: "analyzer.table.header.serviceStatus",
+              })}
+              label={intl.formatMessage({
+                id: "analyzer.filter.serviceStatus.all",
+              })}
+              items={["", "IN_SERVICE", "OUT_OF_SERVICE"]}
+              itemToString={(item) =>
+                intl.formatMessage({
+                  id:
+                    item === "IN_SERVICE"
+                      ? "analyzer.service.inService"
+                      : item === "OUT_OF_SERVICE"
+                        ? "analyzer.service.outOfService"
+                        : "analyzer.filter.serviceStatus.all",
+                })
+              }
+              selectedItem={listServiceStatus}
+              onChange={({ selectedItem }) =>
+                setListParam("serviceStatus", selectedItem || "")
+              }
+              size="lg"
+            />
+          </Column>
+          <Column lg={4} md={4} sm={4}>
+            <Dropdown
               id="lab-unit-filter"
               data-testid="analyzer-lab-unit-filter"
               titleText={intl.formatMessage({ id: "analyzer.filter.testUnit" })}
@@ -1269,16 +1308,64 @@ const AnalyzersList = () => {
                                 );
                               } else if (headerKey === "serviceStatus") {
                                 testId = `analyzer-service-status-${row.id}`;
+                                const reason = analyzer?.serviceReason;
+                                const more =
+                                  Number(analyzer?.serviceReasonCount || 0) - 1;
+                                cellContent = cell.value ? (
+                                  <>
+                                    <ServiceStatusTag
+                                      status={cell.value}
+                                      size="sm"
+                                    />
+                                    {reason && (
+                                      <span
+                                        className="analyzers-list-secondary"
+                                        data-testid={`analyzer-service-reason-${row.id}`}
+                                      >
+                                        {reasonSentence(intl, reason)}
+                                        {more > 0 &&
+                                          ` ${intl.formatMessage(
+                                            {
+                                              id: "analyzer.service.moreReasons",
+                                            },
+                                            { count: more },
+                                          )}`}
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  "-"
+                                );
+                              } else if (headerKey === "nextDue") {
+                                testId = `analyzer-next-due-${row.id}`;
+                                const state = analyzer?.nextDueState;
                                 cellContent =
-                                  cell.value === "IN_SERVICE" ? (
-                                    <Tag
-                                      type="green"
-                                      renderIcon={CheckmarkFilled}
+                                  analyzer?.nextDueDate ||
+                                  state === "NEVER_DONE" ? (
+                                    <span
+                                      className={
+                                        state === "OVERDUE" ||
+                                        state === "NEVER_DONE"
+                                          ? "analyzers-list-due analyzers-list-due--overdue"
+                                          : state === "DUE_SOON"
+                                            ? "analyzers-list-due analyzers-list-due--soon"
+                                            : "analyzers-list-due"
+                                      }
                                     >
-                                      {intl.formatMessage({
-                                        id: "analyzer.service.inService",
-                                      })}
-                                    </Tag>
+                                      {intl.formatMessage(
+                                        {
+                                          id:
+                                            state === "NEVER_DONE"
+                                              ? "analyzer.list.nextDue.neverDone"
+                                              : "analyzer.list.nextDue.on",
+                                        },
+                                        {
+                                          type:
+                                            analyzer?.nextDueEventType || "",
+                                          date: analyzer?.nextDueDate || "",
+                                        },
+                                      )}
+                                    </span>
                                   ) : (
                                     "-"
                                   );

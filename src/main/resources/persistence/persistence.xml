@@ -182,6 +182,9 @@
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerDeliveryAction</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceEvent</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceCertificate</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerRequiredCheck</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerServiceRemoval</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerServiceStatusChange</class>
         <class>org.openelisglobal.analyzerresults.valueholder.AnalyzerResults</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRun</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunEvent</class>

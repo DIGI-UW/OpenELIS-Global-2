@@ -3,6 +3,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useIntl } from "react-intl";
@@ -38,6 +39,7 @@ import { Roles } from "../../utils/Utils";
 import AnalyzerPageHeader from "../AnalyzerPageHeader";
 import MaintenanceEventForm from "./MaintenanceEventForm";
 import MaintenanceEventDetail from "./MaintenanceEventDetail";
+import ServiceStatusPanel from "./ServiceStatusPanel";
 import {
   archiveMaintenanceEvent,
   getMaintenanceEventTypes,
@@ -77,6 +79,7 @@ const MaintenancePage = () => {
   const isAdmin = roles.includes(Roles.GLOBAL_ADMIN);
   const canLog = isAdmin || roles.includes(Roles.RESULTS);
   const canVerify = isAdmin || roles.includes(Roles.VALIDATION);
+  const canSetStatus = isAdmin || roles.includes(Roles.VALIDATION);
 
   const [instruments, setInstruments] = useState([]);
   const [types, setTypes] = useState([]);
@@ -92,19 +95,27 @@ const MaintenancePage = () => {
   const [vendorSearch, setVendorSearch] = useState("");
   const [dateRange, setDateRange] = useState(["", ""]);
   const [hasCertificate, setHasCertificate] = useState(false);
+  const [filtersCleared, setFiltersCleared] = useState(0);
   const [form, setForm] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  const [pendingOpenId, setPendingOpenId] = useState(null);
+  const sortedIds = useRef([]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getMaintenanceEventTypes(setTypes, controller.signal);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     getMaintenanceInstruments(setInstruments, controller.signal);
-    getMaintenanceEventTypes(setTypes, controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [reload]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -139,6 +150,7 @@ const MaintenancePage = () => {
     );
   const dateFilter = (index, id, labelId) => (
     <DatePicker
+      key={`${id}-${filtersCleared}`}
       datePickerType="single"
       dateFormat="Y-m-d"
       onChange={(dates) =>
@@ -184,6 +196,11 @@ const MaintenancePage = () => {
   );
   const selectedScope = scopeItems.filter((item) => scope.includes(item.id));
   const single = scope.length === 1;
+  const statusInstrument = single
+    ? instruments.find(
+        (instrument) => instrument.id === scope[0] && !instrument.retired,
+      )
+    : null;
   const events = log?.events || [];
   const shown = useMemo(
     () =>
@@ -384,6 +401,43 @@ const MaintenancePage = () => {
     }
   };
 
+  /**
+   * Opens an event named by the status panel. An event the filters hide is
+   * shown by clearing them, with a notice saying so: the click otherwise
+   * changed nothing on screen. The date filters are remounted to clear the
+   * text they show. The page is chosen after the next render, from the rows
+   * in the order the table sorts them, so a sorted column still lands on the
+   * page that shows the event.
+   */
+  const openEvent = (eventId) => {
+    const hidden =
+      !shown.some((event) => event.id === eventId) &&
+      events.some((event) => event.id === eventId);
+    if (hidden) {
+      setTypeFilter(ALL);
+      setOutcomeFilter(ALL);
+      setVendorSearch("");
+      setDateRange(["", ""]);
+      setHasCertificate(false);
+      setFiltersCleared((count) => count + 1);
+      setNotice({
+        kind: "info",
+        text: t("analyzer.maintenance.filtersClearedToOpen"),
+      });
+    }
+    setPendingOpenId(eventId);
+    setExpandedId(eventId);
+  };
+  useEffect(() => {
+    if (pendingOpenId === null) {
+      return;
+    }
+    const index = sortedIds.current.indexOf(pendingOpenId);
+    if (index >= 0) {
+      setPage(Math.floor(index / pageSize) + 1);
+    }
+    setPendingOpenId(null);
+  }, [pendingOpenId, pageSize]);
   const typeItems = [
     { id: ALL, text: t("analyzer.maintenance.filter.allTypes") },
     ...types.map((type) => ({ id: type.id, text: type.label })),
@@ -463,7 +517,19 @@ const MaintenancePage = () => {
               ))}
             </div>
           </div>
-          {log && (
+          {statusInstrument && (
+            <ServiceStatusPanel
+              key={scope[0]}
+              analyzerId={scope[0]}
+              types={types}
+              canSetStatus={canSetStatus}
+              canManage={isAdmin}
+              reloadToken={reload}
+              onChanged={refresh}
+              onOpenEvent={openEvent}
+            />
+          )}
+          {log && !statusInstrument && (
             <Tile
               className="maintenance-summary"
               data-testid="maintenance-summary"
@@ -486,6 +552,18 @@ const MaintenancePage = () => {
               <span data-testid="maintenance-summary-due30">
                 {t("label.analyzer.maintenance.summary.due30", {
                   count: log.dueIn30Days,
+                })}
+              </span>
+              <span
+                className={
+                  log.outOfService > 0
+                    ? "maintenance-summary__alert"
+                    : undefined
+                }
+                data-testid="maintenance-summary-out-of-service"
+              >
+                {t("label.analyzer.maintenance.summary.outOfService", {
+                  count: log.outOfService || 0,
                 })}
               </span>
             </Tile>
@@ -579,6 +657,7 @@ const MaintenancePage = () => {
               getHeaderProps,
               getTableProps,
             }) => {
+              sortedIds.current = sortedRows.map((row) => row.id);
               const start = (page - 1) * pageSize;
               const pageRows = sortedRows.slice(start, start + pageSize);
               return (

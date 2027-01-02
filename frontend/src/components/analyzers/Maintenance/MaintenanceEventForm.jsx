@@ -59,8 +59,10 @@ const amountOrNull = (value) => {
 /**
  * The inline row that logs a maintenance event, edits one that is not yet
  * verified, or logs the correction of a verified one (OGC-1015 FR-B3, FR-B4,
- * FR-B8). The certificate fields are optional until required checks say an
- * event type is certificate-based; the PDF uploads after the event saves. A
+ * FR-B8). The certificate fields are optional until a required check of the
+ * instrument is due by certificate validity for the event type: then a
+ * Completed event needs a certificate number and a Valid until date (FR-C2).
+ * The PDF uploads after the event saves. A
  * correction starts from the verified event's fields, except its notes and its
  * PDF, so only what was wrong needs changing.
  *
@@ -181,11 +183,20 @@ const MaintenanceEventForm = ({
   const selectedUser =
     userItems.find((item) => item.id === values.performedByUserId) || null;
 
+  const certificateRequired =
+    values.outcome === "COMPLETED" &&
+    !!values.eventTypeId &&
+    (
+      instruments.find((instrument) => instrument.id === values.analyzerId)
+        ?.certificateTypeIds || []
+    ).includes(values.eventTypeId);
   const missing = {
     analyzerId: !values.analyzerId,
     eventTypeId: !values.eventTypeId,
     performedDate: !values.performedDate,
     outcome: !values.outcome,
+    certificateNumber: certificateRequired && !values.certificateNumber.trim(),
+    nextDueDate: certificateRequired && !values.nextDueDate,
   };
   const today = toIsoDate(labNow());
   const malformed = (field) => !!values[field] && !isIsoDay(values[field]);
@@ -350,7 +361,7 @@ const MaintenanceEventForm = ({
       <DatePickerInput
         id={`maintenance-${field}`}
         data-testid={`maintenance-${field}`}
-        labelText={t(labelId)}
+        labelText={extra.required ? `${t(labelId)} *` : t(labelId)}
         placeholder="yyyy-mm-dd"
         size="sm"
         invalidText={extra.invalidText}
@@ -440,8 +451,12 @@ const MaintenanceEventForm = ({
           ))}
         </Select>
         {dateInput("nextDueDate", "analyzer.maintenance.validUntilOrNextDue", {
-          invalid: malformed("nextDueDate"),
-          invalidText: t("analyzer.maintenance.error.dateInvalid"),
+          required: certificateRequired,
+          invalid:
+            malformed("nextDueDate") || (showErrors && missing.nextDueDate),
+          invalidText: malformed("nextDueDate")
+            ? t("analyzer.maintenance.error.dateInvalid")
+            : t("analyzer.maintenance.error.validUntilRequired"),
           warn: dueBeforePerformed,
           warnText: t(
             "validation.analyzer.maintenance.validUntilBeforePerformed",
@@ -544,14 +559,26 @@ const MaintenanceEventForm = ({
         onChange={(event) => set("notes", event.target.value)}
       />
       <fieldset className="maintenance-form__certificate">
-        <legend>{t("analyzer.maintenance.certificate.optional")}</legend>
+        <legend data-testid="maintenance-certificate-legend">
+          {certificateRequired
+            ? t("analyzer.maintenance.certificate.required")
+            : t("analyzer.maintenance.certificate.optional")}
+        </legend>
         <div className="maintenance-form__row">
           <TextInput
             id="maintenance-certificate-number"
             data-testid="maintenance-certificate-number"
             size="sm"
-            labelText={t("analyzer.maintenance.certificateNumber")}
+            labelText={
+              certificateRequired
+                ? `${t("analyzer.maintenance.certificateNumber")} *`
+                : t("analyzer.maintenance.certificateNumber")
+            }
             value={values.certificateNumber}
+            invalid={showErrors && missing.certificateNumber}
+            invalidText={t(
+              "analyzer.maintenance.error.certificateNumberRequired",
+            )}
             maxLength={100}
             onChange={(event) => set("certificateNumber", event.target.value)}
           />

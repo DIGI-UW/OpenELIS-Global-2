@@ -1271,6 +1271,7 @@ describe("AnalyzersList", () => {
       "Name",
       "Connection",
       "Service status",
+      "Next due",
       "Location",
       "Lab Units",
       "Analyzer type",
@@ -1870,6 +1871,98 @@ describe("AnalyzersList", () => {
         ),
       );
       expect(window.location.search).toContain("sendsResults=false");
+    });
+
+    test("shows the computed status with its first reason and the next due check", async () => {
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() =>
+          callback({
+            analyzers: [
+              {
+                ...balance,
+                serviceStatus: "OUT_OF_SERVICE",
+                serviceReasonCount: 3,
+                serviceReason: {
+                  code: "certExpired",
+                  eventTypeLabel: "Calibration",
+                  certificateNumber: "CAL-881",
+                  date: "2026-12-20",
+                },
+                nextDueDate: "2026-12-19",
+                nextDueState: "OVERDUE",
+                nextDueEventType: "Calibration",
+              },
+            ],
+          }),
+        );
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      expect(
+        await screen.findByTestId("analyzer-service-status-77"),
+      ).toHaveTextContent("Out of service");
+      expect(
+        screen.getByTestId("analyzer-service-reason-77"),
+      ).toHaveTextContent(
+        "Calibration certificate CAL-881 expired 2026-12-20 (+2 more)",
+      );
+      const due = screen.getByTestId("analyzer-next-due-77");
+      expect(due).toHaveTextContent("Calibration: 2026-12-19");
+      expect(due.querySelector(".analyzers-list-due--overdue")).not.toBeNull();
+    });
+
+    test("names a required check that was never done and shows no reason when in service", async () => {
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() =>
+          callback({
+            analyzers: [
+              {
+                ...balance,
+                serviceReasonCount: 0,
+                serviceReason: null,
+                nextDueDate: null,
+                nextDueState: "NEVER_DONE",
+                nextDueEventType: "Inspection",
+              },
+            ],
+          }),
+        );
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      expect(
+        await screen.findByTestId("analyzer-service-status-77"),
+      ).toHaveTextContent("In service");
+      expect(
+        screen.queryByTestId("analyzer-service-reason-77"),
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId("analyzer-next-due-77")).toHaveTextContent(
+        "Inspection: never done",
+      );
+    });
+
+    test("filters by service status through the address and the server", async () => {
+      const user = userEvent.setup();
+      getAnalyzers.mockImplementation((_filters, callback) => {
+        act(() => callback({ analyzers: [balance] }));
+      });
+      renderWithIntl(<AnalyzersList />);
+
+      await user.click(
+        within(
+          await screen.findByTestId("analyzer-service-status-filter"),
+        ).getByRole("combobox"),
+      );
+      await user.click(screen.getByRole("option", { name: "Out of service" }));
+
+      await waitFor(() =>
+        expect(getAnalyzers).toHaveBeenLastCalledWith(
+          expect.objectContaining({ serviceStatus: "OUT_OF_SERVICE" }),
+          expect.any(Function),
+          expect.anything(),
+        ),
+      );
+      expect(window.location.search).toContain("serviceStatus=OUT_OF_SERVICE");
     });
   });
 });
