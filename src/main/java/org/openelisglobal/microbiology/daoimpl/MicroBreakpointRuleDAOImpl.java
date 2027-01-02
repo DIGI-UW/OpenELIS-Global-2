@@ -61,7 +61,8 @@ public class MicroBreakpointRuleDAOImpl extends BaseDAOImpl<MicroBreakpointRule,
                         + " case when r.diskContent = :diskContent then 0 else 1 end,"
                         + " case when r.clinicalContext = :clinicalContext then 0 else 1 end,"
                         + " case when r.specimenTypeId = :specimenTypeId then 0 else 1 end,"
-                        + " case when r.method = :method then 0 else 1 end, r.id", MicroBreakpointRule.class);
+                        + " case when r.method = :method then 0 else 1 end, r.organismGroup",
+                        MicroBreakpointRule.class);
         query.setParameter("standardId", standardId);
         query.setParameter("organismId", organismId);
         // Hibernate 5 cannot bind an empty list; no group is ever blank.

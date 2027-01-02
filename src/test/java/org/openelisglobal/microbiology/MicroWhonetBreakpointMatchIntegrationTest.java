@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNull;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -118,6 +119,79 @@ public class MicroWhonetBreakpointMatchIntegrationTest extends BaseWebContextSen
         rule("GENUS_CODE", "KL-", "Uncomplicated urinary tract infection", "3");
         String general = rule("GENUS_CODE", "KL-", null, "4");
         assertEquals(general, match("kpn").getId());
+    }
+
+    @Test
+    public void rulesOfOneSiteRankAreReadBySiteNameWhateverTheirOrder() {
+        String family = rule("FAMILY_CODE", "EBC", "Oral", "8");
+        rule("FAMILY_CODE", "EBC", "Oral, Other indications", "1");
+        assertEquals(family, match("kpn").getId());
+
+        rule("GENUS_CODE", "KL-", "Oral, Other indications", "1");
+        String genus = rule("GENUS_CODE", "KL-", "Oral", "8");
+        assertEquals(genus, match("kpn").getId());
+    }
+
+    @Test
+    public void ofTwoMicRulesForOneSiteTheLowerValueIsReadWhateverTheirOrder() {
+        String family = rule("FAMILY_CODE", "EBC", null, "2");
+        rule("FAMILY_CODE", "EBC", null, "8");
+        assertEquals(family, match("kpn").getId());
+
+        rule("GENUS_CODE", "KL-", null, "8");
+        String genus = rule("GENUS_CODE", "KL-", null, "2");
+        assertEquals(genus, match("kpn").getId());
+    }
+
+    @Test
+    public void ofTwoZoneRulesForOneSiteTheWiderZoneIsReadWhateverTheirOrder() {
+        String family = zoneRule("FAMILY_CODE", "EBC", "26");
+        zoneRule("FAMILY_CODE", "EBC", "21");
+        assertEquals(family, matchZone("kpn").getId());
+
+        zoneRule("GENUS_CODE", "KL-", "21");
+        String genus = zoneRule("GENUS_CODE", "KL-", "26");
+        assertEquals(genus, matchZone("kpn").getId());
+    }
+
+    private String zoneRule(String level, String code, String susceptible) {
+        MicroBreakpointRule zone = rules.get(rule(level, code, null, susceptible)).orElseThrow();
+        zone.setBreakpointType("ZONE");
+        zone.setDiskContent("5 mcg");
+        zone.setResistantValue(new BigDecimal("15"));
+        rules.update(zone);
+        return zone.getId();
+    }
+
+    private MicroBreakpointRule matchZone(String whonetCode) {
+        String organismId = organisms.findByWhonetCodeIgnoreCase(whonetCode).orElseThrow().getId();
+        return breakpoints.findWhonetBreakpointRule(standardId, organismId, antibioticId, "ZONE", "5 mcg", null, null);
+    }
+
+    @Test
+    public void anOrganismInTwoGroupsReadsTheRuleOfTheFirstGroupByName() {
+        groupRule("ffffffff-0000-0000-0000-000000000001", "Enterobacterales", "2");
+        groupRule("00000000-0000-0000-0000-000000000001", "Gram negative rods", "8");
+        String organismId = organisms.findByWhonetCodeIgnoreCase("kpn").orElseThrow().getId();
+
+        MicroBreakpointRule read = breakpoints.findBreakpointRule(standardId, organismId,
+                Set.of("Gram negative rods", "Enterobacterales"), antibioticId, "MIC", null, "MIC");
+
+        assertEquals("Enterobacterales", read.getOrganismGroup());
+        assertEquals(0, new BigDecimal("2").compareTo(read.getSusceptibleValue()));
+    }
+
+    private void groupRule(String id, String group, String susceptible) {
+        MicroBreakpointRule rule = new MicroBreakpointRule();
+        rule.setId(id);
+        rule.setStandardId(standardId);
+        rule.setAntibioticId(antibioticId);
+        rule.setOrganismGroup(group);
+        rule.setMethod("MIC");
+        rule.setBreakpointType("MIC");
+        rule.setSusceptibleValue(new BigDecimal(susceptible));
+        rule.setResistantValue(new BigDecimal("64"));
+        rules.insert(rule);
     }
 
     @Test
