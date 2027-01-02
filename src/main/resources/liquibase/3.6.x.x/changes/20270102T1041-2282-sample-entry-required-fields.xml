@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+      http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd"
+    logicalFilePath="20270102T1041-2282-sample-entry-required-fields">
+
+    <changeSet author="icy" id="20270102T1041-2282-sample-entry-required-fields">
+        <comment>Issue #2282: migrate PatientRequired and SampleEntryReferralSiteNameRequired from FormFields to site_information under sampleEntryConfig, preserving each site's effective value from setFieldForm.</comment>
+        <sql>
+            INSERT INTO clinlims.site_information (
+                id, name, lastupdated, description, value, encrypted, domain_id,
+                value_type, instruction_key, "group"
+            )
+            SELECT
+                nextval('clinlims.site_information_seq'),
+                'patientRequired',
+                now(),
+                'If true, a patient is required on Order Entry. Default true.',
+                'true',
+                false,
+                (SELECT id FROM clinlims.site_information_domain WHERE name = 'sampleEntryConfig'),
+                'boolean',
+                'instructions.order.entry.patientReq',
+                0
+            WHERE NOT EXISTS (
+                SELECT 1 FROM clinlims.site_information WHERE name = 'patientRequired'
+            );
+
+            INSERT INTO clinlims.site_information (
+                id, name, lastupdated, description, value, encrypted, domain_id,
+                value_type, instruction_key, "group"
+            )
+            SELECT
+                nextval('clinlims.site_information_seq'),
+                'sampleEntryReferralSiteNameRequired',
+                now(),
+                'If true, the referring site name is required on Order Entry.',
+                CASE
+                    WHEN NOT EXISTS (
+                        SELECT 1 FROM clinlims.site_information WHERE name = 'setFieldForm'
+                    ) THEN 'true'
+                    WHEN EXISTS (
+                        SELECT 1 FROM clinlims.site_information
+                        WHERE name = 'setFieldForm'
+                          AND UPPER(TRIM(value)) IN ('CI_GENERAL', 'LNSP_CI', 'KENYA', 'MAURITIUS')
+                    ) THEN 'true'
+                    ELSE 'false'
+                END,
+                false,
+                (SELECT id FROM clinlims.site_information_domain WHERE name = 'sampleEntryConfig'),
+                'boolean',
+                'instructions.order.entry.refSiteReq',
+                0
+            WHERE NOT EXISTS (
+                SELECT 1 FROM clinlims.site_information WHERE name = 'sampleEntryReferralSiteNameRequired'
+            );
+        </sql>
+        <rollback>
+            <delete schemaName="clinlims" tableName="site_information">
+                <where>name IN ('patientRequired', 'sampleEntryReferralSiteNameRequired')</where>
+            </delete>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
