@@ -49,10 +49,12 @@ const ROW = {
   resultValue: "",
 };
 
-const renderAndSave = (saveResponse) => {
+const renderAndSave = (saveResponse, row = ROW) => {
   utilsMock.getFromOpenElisServer.mockImplementation((url, callback) =>
     callback(
-      url.startsWith("/rest/LogbookResults") ? { testResult: [ROW] } : [],
+      url.startsWith("/rest/LogbookResults")
+        ? { testResult: [{ ...row }] }
+        : [],
     ),
   );
   utilsMock.postToOpenElisServerJsonResponse.mockImplementation(
@@ -102,5 +104,17 @@ describe("GenericSampleResults save outcome", () => {
     expect(notify.addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "success" }),
     );
+  });
+
+  it("keeps a test not reportable when a refused save is sent again", async () => {
+    renderAndSave({ status: 500 }, { ...ROW, reportable: "N" });
+    const save = await screen.findByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    fireEvent.click(save);
+
+    const sent = utilsMock.postToOpenElisServerJsonResponse.mock.calls.map(
+      ([, body]) => JSON.parse(body).testResult[0].reportable,
+    );
+    expect(sent).toEqual([false, false]);
   });
 });
