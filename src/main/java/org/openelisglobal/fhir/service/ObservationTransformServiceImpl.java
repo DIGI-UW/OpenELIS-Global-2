@@ -41,6 +41,7 @@ import org.openelisglobal.systemuser.valueholder.SystemUser;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
+import org.openelisglobal.unitofmeasure.valueholder.UnitOfMeasure;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -183,7 +184,15 @@ public class ObservationTransformServiceImpl implements ObservationTransformServ
                 observation.setValue(terminologyTransformService.transformAnswerToCodeableConcept(dictionary));
             } else if (TypeOfTestResultServiceImpl.ResultType.isNumeric(result.getResultType())) {
                 Quantity quantity = numericQuantity(result.getValue());
-                quantity.setUnit(resultService.getUOM(result));
+                UnitOfMeasure unitOfMeasure = test != null ? test.getUnitOfMeasure() : null;
+                if (unitOfMeasure != null) {
+                    UcumUnits.applyTo(quantity, unitOfMeasure);
+                } else {
+                    String fallbackUnit = resultService.getUOM(result);
+                    if (!GenericValidator.isBlankOrNull(fallbackUnit)) {
+                        quantity.setUnit(fallbackUnit);
+                    }
+                }
                 observation.setValue(quantity);
             } else if (TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(result.getResultType())) {
                 observation.setValue(new StringType(result.getValue()));
