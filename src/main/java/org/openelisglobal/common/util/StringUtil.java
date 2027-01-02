@@ -97,6 +97,13 @@ public class StringUtil {
         return string == null || string.equals("") || string.equals("null");
     }
 
+    public static String requireText(String value, String label) {
+        if (value == null || value.trim().isEmpty()) {
+            throw new IllegalArgumentException(label + " is required");
+        }
+        return value.trim();
+    }
+
     /**
      * Escape a value for one CSV cell: guards formula injection (CWE-1236) by
      * prefixing dangerous leading characters, then quotes when the value contains a

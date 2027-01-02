@@ -1,5 +1,7 @@
 package org.openelisglobal.analyzer.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -127,13 +129,6 @@ public class AnalyzerActivationRecordServiceImpl implements AnalyzerActivationRe
             throw new IllegalArgumentException(label + " is invalid");
         }
         return fingerprint;
-    }
-
-    private static String requireText(String value, String label) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required");
-        }
-        return value.trim();
     }
 
     private static boolean sameId(String left, String right) {
