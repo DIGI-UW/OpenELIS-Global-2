@@ -16,6 +16,7 @@ import {
 } from "../utils/Utils";
 
 import useInAppNavigation from "../common/useInAppNavigation";
+import { refusalMessage } from "./utils/refusalMessage";
 const AddToBoxModal = ({ open, onClose, sample, onSuccess }) => {
   const intl = useIntl();
   const navigate = useInAppNavigation();
@@ -111,9 +112,17 @@ const AddToBoxModal = ({ open, onClose, sample, onSuccess }) => {
                   id: "shipment.error.sampleAlreadyAssigned",
                 });
               } else {
-                errorMessage =
-                  errorText ||
-                  intl.formatMessage({ id: "shipment.error.assignToBox" });
+                let body;
+                try {
+                  body = JSON.parse(errorText);
+                } catch {
+                  body = null;
+                }
+                errorMessage = refusalMessage(
+                  intl,
+                  body,
+                  "shipment.error.assignToBox",
+                );
               }
 
               setError(errorMessage);

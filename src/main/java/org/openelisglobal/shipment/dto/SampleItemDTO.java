@@ -30,6 +30,8 @@ public class SampleItemDTO {
     private String receptionNotes; // Non-conformity notes from reception
     private String destinationFacilityId; // Referral organization PK (for box lookup/creation)
 
+    private List<String> destinationFacilityIds = new ArrayList<>();
+
     public SampleItemDTO() {
     }
 
@@ -140,6 +142,14 @@ public class SampleItemDTO {
 
     public void setDestinationFacilityId(String destinationFacilityId) {
         this.destinationFacilityId = destinationFacilityId;
+    }
+
+    public List<String> getDestinationFacilityIds() {
+        return destinationFacilityIds;
+    }
+
+    public void setDestinationFacilityIds(List<String> destinationFacilityIds) {
+        this.destinationFacilityIds = destinationFacilityIds;
     }
 
     /**

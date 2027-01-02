@@ -328,6 +328,35 @@ describe("Unassigned Samples modals and search (Issue #5625)", () => {
     expect(putToOpenElisServerFullResponse).not.toHaveBeenCalled();
   });
 
+  it("shows each sample's referral status on Unassigned Samples", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
+        return callback([]);
+      if (url === "/rest/shipping-box/statistics") return callback({});
+      if (url === "/rest/unassigned-sample/items")
+        return callback([
+          {
+            ...SECOND_SPECIMEN,
+            referralTests: [
+              { ...SECOND_SPECIMEN.referralTests[0], status: "DRAFT" },
+              { ...SECOND_SPECIMEN.referralTests[1], status: "REQUESTED" },
+            ],
+          },
+        ]);
+      return callback([]);
+    });
+
+    wrapWithProviders(<ShipmentDashboard />, "/SampleShipment/unassigned");
+
+    const row = (await screen.findByText("DEV0126000000202")).closest("tr");
+    expect(
+      screen.getByRole("columnheader", { name: "Referral status" }),
+    ).toBeInTheDocument();
+    expect(row).toHaveTextContent(
+      `${messages["referral.status.draft"]}, ${messages["referral.status.requested"]}`,
+    );
+  });
+
   it("filters Unassigned Samples by accessionNumber, typeOfSample, testName, and organizationName", async () => {
     getFromOpenElisServer.mockImplementation((url, callback) => {
       if (url === "/rest/displayList/REFERRAL_ORGANIZATIONS")
