@@ -66,11 +66,12 @@ the frontend container:
 - ../../volume/translation:/app/public/translation
 ```
 
-**Production** — mount your own directory into the frontend service:
+**Production** — mount your own directory into the proxy service (which serves
+the built frontend bundle):
 
 ```yaml
-frontend.openelis.org:
-  image: itechuw/openelis-global-2-frontend:develop
+proxy:
+  image: itechuw/openelis-global-2-proxy:develop
   volumes:
     - ./configs/translation:/usr/share/nginx/html/translation:ro
 ```

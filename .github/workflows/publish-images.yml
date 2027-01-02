@@ -131,9 +131,6 @@ jobs:
           - compose_image: certgen
             dockerhub_suffix: certs
             compose_service: certs
-          - compose_image: frontend
-            dockerhub_suffix: frontend
-            compose_service: frontend.openelis.org
           - compose_image: openelisglobal-proxy.build
             dockerhub_suffix: proxy
             compose_service: proxy
@@ -345,7 +342,7 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib
           parts = [json.loads(p.read_text()) for p in pathlib.Path('published-images').glob('*.json')]
-          services = {'oe.openelis.org', 'db.openelis.org', 'fhir.openelis.org', 'frontend.openelis.org', 'proxy',
+          services = {'oe.openelis.org', 'db.openelis.org', 'fhir.openelis.org', 'proxy',
                       'openelis-analyzer-bridge', 'astm-simulator', 'certs'}
           if len(parts) != len(services) or {p['service'] for p in parts} != services:
               raise SystemExit('Incomplete or duplicate image manifest')

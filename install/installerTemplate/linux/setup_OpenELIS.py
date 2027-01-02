@@ -81,7 +81,6 @@ DOCKER_OE_REPO_NAME = "openelisglobal" #must match docker image name (not contai
 DOCKER_OE_CONTAINER_NAME = "openelisglobal-webapp" 
 DOCKER_FHIR_API_CONTAINER_NAME = "external-fhir-api"
 DOCKER_NGINX_CONTAINER_NAME = "openelisglobal-proxy"
-DOCKER_FRONTEND_CONTAINER_NAME = "openelisglobal-frontend"
 DOCKER_ANALYZER_BRIDGE_CONTAINER_NAME = "openelis-analyzer-bridge"
 DOCKER_AUTOHEAL_CONTAINER_NAME = "autoheal-oe"
 DOCKER_DB_CONTAINER_NAME = "openelisglobal-database" 
@@ -334,8 +333,6 @@ def create_docker_compose_file():
             line = line.replace("[% fhir_api_name %]", DOCKER_FHIR_API_CONTAINER_NAME )
         if line.find("[% nginx_name %]")  >= 0:
             line = line.replace("[% nginx_name %]", DOCKER_NGINX_CONTAINER_NAME )
-        if line.find("[% frontend_name %]")  >= 0:
-            line = line.replace("[% frontend_name %]", DOCKER_FRONTEND_CONTAINER_NAME )
         if line.find("[% autoheal_name %]")  >= 0:
             line = line.replace("[% autoheal_name %]", DOCKER_AUTOHEAL_CONTAINER_NAME )
         if line.find("[% timezone %]")  >= 0:
@@ -866,8 +863,9 @@ def uninstall_docker_images():
     cmd = 'docker rm $(docker stop $(docker ps -a -q --filter="name=' + DOCKER_NGINX_CONTAINER_NAME + '" --format="{{.ID}}"))'
     os.system(cmd)
     
-    log("removing frontend image...", PRINT_TO_CONSOLE)
-    cmd = 'docker rm $(docker stop $(docker ps -a -q --filter="name=' + DOCKER_FRONTEND_CONTAINER_NAME + '" --format="{{.ID}}"))'
+    # Legacy installs prior to #3457 may still run a separate frontend container.
+    log("removing legacy frontend container if present...", PRINT_TO_CONSOLE)
+    cmd = 'docker rm $(docker stop $(docker ps -a -q --filter="name=openelisglobal-frontend" --format="{{.ID}}"))'
     os.system(cmd)
     
     if ANALYZER_BRIDGE:
@@ -1501,10 +1499,6 @@ def load_docker_image():
     
     log("loading autoheal docker image", PRINT_TO_CONSOLE)
     cmd = 'sudo docker load < ' + INSTALLER_DOCKER_DIR + 'AutoHeal_DockerImage.tar.gz'
-    os.system(cmd)
-    
-    log("loading openelisglobal-frontend docker image", PRINT_TO_CONSOLE)
-    cmd = 'sudo docker load < ' + INSTALLER_DOCKER_DIR + 'ReactFrontend_DockerImage.tar.gz'
     os.system(cmd)
     
     log("loading nginx-proxy docker image", PRINT_TO_CONSOLE)

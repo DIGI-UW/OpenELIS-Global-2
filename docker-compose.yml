@@ -129,16 +129,6 @@ services:
               target: /etc/openelis-global
               volume:
                 nocopy: true
-    frontend.openelis.org:
-        image: itechuw/openelis-global-2-frontend:develop
-        container_name: openelisglobal-front-end
-        platform: linux/amd64
-        networks:
-            - default
-        environment:
-            - CHOKIDAR_USEPOLLING=true
-        tty: true
-
     proxy:
         image: itechuw/openelis-global-2-proxy:develop
         container_name: openelisglobal-proxy

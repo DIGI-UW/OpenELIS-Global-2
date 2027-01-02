@@ -157,21 +157,6 @@ services:
       retries: 3
       start_period: 2m
     
-  frontend.openelis.org:
-    container_name: [% frontend_name %]
-    image: openelisglobal-frontend
-    networks:
-      - openelis-network
-    restart: unless-stopped  
-    logging: *local-logging
-#    logging: *loki-logging
-    healthcheck:
-      test: ["CMD", "/healthcheck.sh"]
-      timeout: 10s
-      interval: 30s
-      retries: 3
-      start_period: 2m
-    
   autoheal:
     container_name: [% autoheal_name %]
     image: willfarrell/autoheal:1.2.0

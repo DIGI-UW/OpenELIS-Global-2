@@ -8,15 +8,15 @@
 #   base    — node + deps + source (shared foundation, deduped by layer cache)
 #   dev     — Vite dev server with HMR (used by harness local-dev mode)
 #   build   — runs `npm run build` to produce dist/ (intermediate, not shipped)
-#   runtime — nginx serving the built SPA (used by CI, prod, harness CI-parity)
+#   runtime — standalone nginx serving dist/ (kept for standalone builds;
+#             CI/prod compose stacks now serve dist/ directly from nginx-proxy/)
 #
 # Callers:
-#   - build.docker-compose.yml            → no `target:` → defaults to last stage = runtime
-#   - .github/workflows/e2e-playwright.yml → bake reads compose → runtime
 #   - .github/workflows/publish-dev-frontend-images.yml → `target: dev` (multi-platform)
 #   - projects/analyzer-harness/docker-compose.dev.yml → `build.target: dev`
+#   - scripts/ci/frontend.sh (`frontend-image`) → default final stage = runtime
 #
-# `runtime` MUST stay last (build-push-action defaults to the final stage).
+# `runtime` MUST stay last (default stage for standalone builds).
 
 # ---- base: shared foundation ----
 FROM node:20.20-alpine AS base

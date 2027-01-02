@@ -4,8 +4,8 @@
 # without these three, the stack still cannot start on arm64 hosts
 # (Apple Silicon, AWS Graviton, Oracle Ampere, Raspberry Pi).
 #
-# These images only copy config onto multi-arch base images (postgres, tomcat,
-# nginx), so building both platforms under QEMU takes a few minutes.
+# Database and fhir only copy config onto multi-arch base images; proxy also
+# builds the platform-independent Vite dist/ bundle natively via $BUILDPLATFORM.
 #
 # Upstream pushes to Docker Hub (vars.DOCKERHUB_USERNAME); forks push to their
 # own GHCR namespace with GITHUB_TOKEN, so the workflow can be tested on a fork
@@ -21,6 +21,9 @@ on:
       - "fhir/**"
       - "tomcat/**"
       - "nginx-proxy/**"
+      - "frontend/**"
+      - "!frontend/playwright/**"
+      - "!frontend/cypress/**"
       - ".github/workflows/publish-dev-support-images.yml"
   # A pull request that changes the same files builds the images and pushes
   # nothing, so a change to them is tried before it reaches develop.
@@ -29,9 +32,45 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-push:
-    # Pushes to develop build only upstream; a fork can still test it by dispatching it by hand.
+  # Keep database/fhir from rebuilding on frontend-only changes and vice versa
+  # (mirrors #5640 path-scoping discipline).
+  changes:
     if: github.repository == 'DIGI-UW/OpenELIS-Global-2' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      support: ${{ steps.filter.outputs.support || 'true' }}
+      proxy: ${{ steps.filter.outputs.proxy || 'true' }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v7
+      - name: Detect changed image inputs
+        id: filter
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            support:
+              - 'db/**'
+              - 'fhir/**'
+              - 'tomcat/**'
+              - '.github/workflows/publish-dev-support-images.yml'
+            proxy:
+              - 'nginx-proxy/**'
+              - 'frontend/**'
+              - '!frontend/playwright/**'
+              - '!frontend/cypress/**'
+              - '.github/workflows/publish-dev-support-images.yml'
+
+  build-and-push:
+    needs: changes
+    # Pushes to develop build only upstream; a fork can still test it by dispatching it by hand.
+    if: |
+      (github.repository == 'DIGI-UW/OpenELIS-Global-2' || github.event_name == 'workflow_dispatch') &&
+      (needs.changes.outputs.support == 'true' || needs.changes.outputs.proxy == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -41,16 +80,29 @@ jobs:
       matrix:
         include:
           - name: database
+            group: support
             context: .
             file: ./db/Dockerfile
           - name: fhir
+            group: support
             context: .
             file: ./fhir/Dockerfile
           - name: proxy
-            context: ./nginx-proxy
+            group: proxy
+            context: .
             file: ./nginx-proxy/Dockerfile
     steps:
+      - name: Skip unchanged image group
+        id: gate
+        run: |
+          if [ "${{ matrix.group }}" = "proxy" ]; then
+            echo "enabled=${{ needs.changes.outputs.proxy }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=${{ needs.changes.outputs.support }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Prepare image name
+        if: steps.gate.outputs.enabled == 'true'
         id: prep
         run: |
           branch="${{ github.ref_name }}"
@@ -67,23 +119,26 @@ jobs:
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
+        if: steps.gate.outputs.enabled == 'true'
         uses: actions/checkout@v7
 
       - name: Set up QEMU
+        if: steps.gate.outputs.enabled == 'true'
         uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
+        if: steps.gate.outputs.enabled == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
-        if: ${{ steps.prep.outputs.registry == 'docker.io' && github.event_name != 'pull_request' }}
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.prep.outputs.registry == 'docker.io' && github.event_name != 'pull_request' }}
         uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Login to GHCR
-        if: ${{ steps.prep.outputs.registry == 'ghcr.io' && github.event_name != 'pull_request' }}
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.prep.outputs.registry == 'ghcr.io' && github.event_name != 'pull_request' }}
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -91,7 +146,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build without pushing
-        if: github.event_name == 'pull_request'
+        if: steps.gate.outputs.enabled == 'true' && github.event_name == 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -99,7 +154,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
 
       - name: Build and push (linux/amd64, linux/arm64)
-        if: github.event_name != 'pull_request'
+        if: steps.gate.outputs.enabled == 'true' && github.event_name != 'pull_request'
         uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
@@ -111,5 +166,5 @@ jobs:
           cache-to: type=registry,ref=${{ steps.prep.outputs.image }}:buildcache-dev,mode=max
 
       - name: Inspect image
-        if: github.event_name != 'pull_request'
+        if: steps.gate.outputs.enabled == 'true' && github.event_name != 'pull_request'
         run: docker buildx imagetools inspect ${{ steps.prep.outputs.image }}:${{ steps.prep.outputs.tag }}

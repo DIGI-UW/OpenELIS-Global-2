@@ -40,10 +40,6 @@ services:
         published: "0"
         host_ip: 127.0.0.1
 
-  frontend.openelis.org:
-    container_name: !reset null
-    image: ${CI_PARITY_IMAGE_PREFIX}-frontend:ci
-
   proxy:
     container_name: !reset null
     image: ${CI_PARITY_IMAGE_PREFIX}-proxy:ci
