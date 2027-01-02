@@ -123,6 +123,20 @@ describe("Aliquot completion state", () => {
     expect(getFromOpenElisServer).toHaveBeenCalledOnce();
   });
 
+  it.each(["A&B", "A#B", "A%41", "A+B"])(
+    "searches for accession number %s exactly as it was typed (#6145)",
+    async (accessionNumber) => {
+      renderScreen(<SearchHarness />);
+      await userEvent.type(getById("accessionNumber"), accessionNumber);
+      await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+      await waitFor(() => expect(mockGet).toHaveBeenCalledOnce());
+      const url = new URL(mockGet.mock.calls[0][0], "http://localhost");
+      expect(url.pathname).toBe("/rest/SampleItem");
+      expect(url.searchParams.get("accessionNumber")).toBe(accessionNumber);
+    },
+  );
+
   it("requests the parent workflow reset only after a successful save", async () => {
     const onSaveSuccess = vi.fn();
     mockPost.mockImplementation((_url, _body, callback) => callback(200));

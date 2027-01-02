@@ -130,7 +130,8 @@ const ModifyOrder = () => {
         !order?.sampleOrderItems?.noPatientOverride
       ) {
         getFromOpenElisServer(
-          "/rest/patientByLabNumer?accessionNumber=" + accessionNumber,
+          "/rest/patientByLabNumer?accessionNumber=" +
+            encodeURIComponent(accessionNumber),
           (response) => {
             if (componentMounted.current && response && response.id) {
               setPatientId(response.id);
@@ -145,7 +146,7 @@ const ModifyOrder = () => {
         "/rest/SampleEdit?patientId=" +
           patientIdParam +
           "&accessionNumber=" +
-          accessionNumber,
+          encodeURIComponent(accessionNumber),
         loadOrderValues,
       );
     };

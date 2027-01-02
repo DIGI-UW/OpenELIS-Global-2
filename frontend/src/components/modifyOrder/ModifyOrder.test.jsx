@@ -659,3 +659,28 @@ describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
     expect(body).not.toHaveProperty("patientMessageChoices");
   });
 });
+
+describe("ModifyOrder — loads the lab number in the page address (#6145)", () => {
+  beforeEach(() => utilsMock.getFromOpenElisServer.mockReset());
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  test.each(["A&B", "A#B", "A%41", "A+B"])("asks for %s", (labNumber) => {
+    window.history.replaceState(
+      null,
+      "",
+      "/ModifyOrder?accessionNumber=" + encodeURIComponent(labNumber),
+    );
+    mountAndCaptureLoad();
+
+    const requested = (path) => {
+      const [url] = utilsMock.getFromOpenElisServer.mock.calls.find(
+        ([endPoint]) => endPoint.startsWith(path),
+      );
+      return new URL(url, "http://localhost").searchParams.get(
+        "accessionNumber",
+      );
+    };
+    expect(requested("/rest/patientByLabNumer?")).toBe(labNumber);
+    expect(requested("/rest/SampleEdit?")).toBe(labNumber);
+  });
+});

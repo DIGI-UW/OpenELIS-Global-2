@@ -199,7 +199,7 @@ export function SearchSampleForm(props: SearchSampleFormProps) {
 
     const accessionNumber = values.accessionNumber;
     const searchEndPoint =
-      "/rest/SampleItem?accessionNumber=" + accessionNumber;
+      "/rest/SampleItem?accessionNumber=" + encodeURIComponent(accessionNumber);
 
     getFromOpenElisServer<SampleSearchResponse>(searchEndPoint, setSampleData);
   };
