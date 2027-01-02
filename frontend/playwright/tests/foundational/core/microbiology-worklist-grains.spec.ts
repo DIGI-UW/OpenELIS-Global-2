@@ -36,7 +36,7 @@ test.describe("M-07 microbiology worklist grains", () => {
     );
     await expectColumns(page, [
       "Lab #",
-      "Patient",
+      "Patient or site",
       "Specimen",
       "Stage",
       "Due action",
@@ -84,7 +84,7 @@ test.describe("M-07 microbiology worklist grains", () => {
     await expectColumns(page, [
       "Lab #",
       "Isolate",
-      "Patient",
+      "Patient or site",
       "Organism",
       "Panel",
       "Status",

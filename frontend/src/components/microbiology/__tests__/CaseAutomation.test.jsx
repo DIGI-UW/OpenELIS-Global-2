@@ -108,6 +108,9 @@ test("culture filters request culture-grain rows and show due reasons", async ()
   };
   renderPage(<CultureWorklist service={service} />);
   expect(await screen.findByText("Plate A")).toBeVisible();
+  expect(
+    screen.getByRole("columnheader", { name: "Patient or site" }),
+  ).toBeVisible();
   fireEvent.change(
     screen.getByLabelText(messages["microbiology.culture.title"]),
     { target: { value: "CHECK_DUE" } },

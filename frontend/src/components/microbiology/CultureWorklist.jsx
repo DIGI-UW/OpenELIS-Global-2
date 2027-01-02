@@ -308,7 +308,7 @@ export default function CultureWorklist({ service }) {
         }))}
         headers={[
           { key: "accessionNumber", header: t("common.labNumber") },
-          { key: "patientName", header: t("common.patient") },
+          { key: "patientName", header: t("microbiology.case.subject") },
           { key: "cultureId", header: t("microbiology.culture.title") },
           { key: "attention", header: t("microbiology.bench.attentionOnly") },
           { key: "dueAt", header: t("microbiology.bench.due") },
