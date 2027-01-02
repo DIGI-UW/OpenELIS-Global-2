@@ -5,6 +5,7 @@
  * redirect then never completed).
  */
 import React from "react";
+import { expect, test, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
@@ -12,17 +13,27 @@ import messages from "../../languages/en.json";
 
 const { utilsMock } = vi.hoisted(() => ({
   utilsMock: {
-    getFromOpenElisServer: vi.fn(),
-    postToOpenElisServerFullResponse: vi.fn(),
+    getFromOpenElisServer:
+      vi.fn<(url: string, callback: (response?: any) => void) => void>(),
+    postToOpenElisServerFullResponse:
+      vi.fn<
+        (
+          url: string,
+          payload: string,
+          callback: (response: any) => Promise<void>,
+        ) => void
+      >(),
   },
 }));
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
   ...utilsMock,
-  resolveApiErrorMessage: (await importOriginal()).resolveApiErrorMessage,
+  resolveApiErrorMessage: (
+    await importOriginal<typeof import("../utils/Utils")>()
+  ).resolveApiErrorMessage,
 }));
 
-vi.mock("../layout/Layout", () => ({
+vi.mock("../layout/contexts", () => ({
   ConfigurationContext: React.createContext({}),
   NotificationContext: React.createContext({
     notificationVisible: false,

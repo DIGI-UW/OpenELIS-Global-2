@@ -3,25 +3,37 @@
  * sits, and will not submit a sample that has a type but no test.
  */
 import React, { useEffect } from "react";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
+import type { NewSample } from "./types";
 
 const { utilsMock, stepSamples } = vi.hoisted(() => ({
   utilsMock: {
-    getFromOpenElisServer: vi.fn(),
-    postToOpenElisServerFullResponse: vi.fn(),
+    getFromOpenElisServer:
+      vi.fn<(url: string, callback: (response?: any) => void) => void>(),
+    postToOpenElisServerFullResponse:
+      vi.fn<
+        (
+          url: string,
+          payload: string,
+          callback: (response: any) => Promise<void>,
+        ) => void
+      >(),
   },
-  stepSamples: { value: [] },
+  stepSamples: { value: [] as NewSample[] },
 }));
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
   ...utilsMock,
-  resolveApiErrorMessage: (await importOriginal()).resolveApiErrorMessage,
+  resolveApiErrorMessage: (
+    await importOriginal<typeof import("../utils/Utils")>()
+  ).resolveApiErrorMessage,
 }));
 
-vi.mock("../layout/Layout", () => ({
+vi.mock("../layout/contexts", () => ({
   ConfigurationContext: React.createContext({ configurationProperties: {} }),
   NotificationContext: React.createContext({
     notificationVisible: false,
@@ -37,7 +49,7 @@ vi.mock("../common/CustomNotification", () => ({
 
 vi.mock("../addOrder/AddOrder", () => ({ default: () => <div /> }));
 vi.mock("./EditSample", () => ({
-  default: ({ setSamples }) => {
+  default: ({ setSamples }: { setSamples: (samples: NewSample[]) => void }) => {
     useEffect(() => {
       setSamples(stepSamples.value);
     }, []);
@@ -56,7 +68,14 @@ vi.mock("../addOrder/sampleObject", () => ({
 
 import ModifyOrder from "./ModifyOrder";
 
-const addedSample = (sampleTypeId, tests) => ({
+const addedSample = (
+  sampleTypeId: string,
+  tests: NewSample["tests"],
+): NewSample => ({
+  index: 0,
+  sampleRejected: false,
+  rejectionReason: "",
+  requestReferralEnabled: false,
   sampleTypeId,
   tests,
   panels: [],
@@ -111,7 +130,7 @@ describe("Modify Order added samples (OGC-1406)", () => {
       blankSample(),
       addedSample("37", [{ id: "322", name: "Histopathology examination" }]),
     ];
-    let body;
+    let body: any;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, payload) => {
         body = JSON.parse(payload);
@@ -131,7 +150,7 @@ describe("Modify Order added samples (OGC-1406)", () => {
     const measured = addedSample("37", [{ id: "322", name: "Histopathology" }]);
     measured.sampleXML = { ...measured.sampleXML, quantity: "2.5", uom: "14" };
     stepSamples.value = [measured];
-    let body;
+    let body: any;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, payload) => {
         body = JSON.parse(payload);
@@ -150,7 +169,7 @@ describe("Modify Order added samples (OGC-1406)", () => {
 
   test("an added sample without a quantity or unit sends them empty", async () => {
     stepSamples.value = [addedSample("37", [{ id: "322", name: "Histo" }])];
-    let body;
+    let body: any;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, payload) => {
         body = JSON.parse(payload);

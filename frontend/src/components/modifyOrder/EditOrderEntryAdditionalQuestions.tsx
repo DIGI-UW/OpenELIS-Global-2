@@ -1,4 +1,10 @@
-import React, { useEffect, useState } from "react";
+import React, {
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { Stack, InlineLoading } from "@carbon/react";
 import { FormattedMessage } from "react-intl";
 import "../../index.css";
@@ -13,6 +19,22 @@ import {
   answeredQuestionnaireResponse,
   questionnaireAnswer,
 } from "../common/questionnaireAnswers";
+import type {
+  ModifyOrderForm,
+  ProgramQuestionnaire,
+  ProgramQuestionnaireResponse,
+} from "./types";
+
+type QuestionnaireResult =
+  | ProgramQuestionnaire
+  | "Check server logs"
+  | null
+  | undefined;
+
+interface EditOrderEntryAdditionalQuestionsProps {
+  orderFormValues: ModifyOrderForm;
+  setOrderFormValues?: Dispatch<SetStateAction<ModifyOrderForm>>;
+}
 
 /**
  * Modify Order's program step: the order's program and its questions with the
@@ -26,16 +48,20 @@ const EditOrderEntryAdditionalQuestions = ({
   setOrderFormValues = () => {
     console.debug("default setOrderFormValues change function does nothing");
   },
-}) => {
-  const [questionnaire, setQuestionnaire] = useState({});
-  const [questionnaireResponse, setQuestionnaireResponse] = useState({});
+}: EditOrderEntryAdditionalQuestionsProps) => {
+  const [questionnaire, setQuestionnaire] = useState<
+    ProgramQuestionnaire | null | undefined
+  >({});
+  const [questionnaireResponse, setQuestionnaireResponse] = useState<
+    ProgramQuestionnaireResponse | null | undefined
+  >({});
   const [loading, setLoading] = useState(true);
   const programId = orderFormValues?.sampleOrderItems?.programId;
   const labNo = orderFormValues?.sampleOrderItems?.labNo;
 
   useEffect(() => {
     if (programId) {
-      getFromOpenElisServer(
+      getFromOpenElisServer<QuestionnaireResult>(
         "/rest/program/" + programId + "/questionnaire",
         setDefaultAdditionalQuestions,
       );
@@ -45,7 +71,7 @@ const EditOrderEntryAdditionalQuestions = ({
     }
   }, [programId, labNo]);
 
-  const handleProgramSelection = (event) => {
+  const handleProgramSelection = (event: ChangeEvent<HTMLSelectElement>) => {
     if (!event.target.value) {
       setAdditionalQuestions(null);
       setOrderFormValues({
@@ -56,7 +82,7 @@ const EditOrderEntryAdditionalQuestions = ({
         },
       });
     } else {
-      getFromOpenElisServer(
+      getFromOpenElisServer<QuestionnaireResult>(
         "/rest/program/" + event.target.value + "/questionnaire",
         setAdditionalQuestions,
       );
@@ -70,11 +96,13 @@ const EditOrderEntryAdditionalQuestions = ({
     }
   };
 
-  function convertQuestionnaireToResponse(questionnaire) {
-    var items = [];
+  function convertQuestionnaireToResponse(
+    questionnaire: ProgramQuestionnaire | null | undefined,
+  ) {
+    var items: NonNullable<ProgramQuestionnaireResponse["item"]> = [];
     if (questionnaire && "item" in questionnaire) {
-      for (let i = 0; i < questionnaire.item.length; i++) {
-        let currentItem = questionnaire.item[i];
+      for (let i = 0; i < questionnaire.item!.length; i++) {
+        let currentItem = questionnaire.item![i];
         items.push({
           linkId: currentItem.linkId,
           definition: currentItem.definition,
@@ -95,7 +123,7 @@ const EditOrderEntryAdditionalQuestions = ({
     return null;
   }
 
-  function setAdditionalQuestions(res) {
+  function setAdditionalQuestions(res: QuestionnaireResult) {
     console.debug(res);
     if (res !== "Check server logs") {
       setQuestionnaire(res);
@@ -104,7 +132,7 @@ const EditOrderEntryAdditionalQuestions = ({
     }
   }
 
-  function setDefaultAdditionalQuestions(res) {
+  function setDefaultAdditionalQuestions(res: QuestionnaireResult) {
     console.debug(res);
     if (res !== "Check server logs") {
       setQuestionnaire(res);
@@ -117,7 +145,7 @@ const EditOrderEntryAdditionalQuestions = ({
     }
   }
 
-  const answerChange = (e) => {
+  const answerChange = (e: { target: { id: string; value: unknown } }) => {
     const answered = answeredQuestionnaireResponse(
       questionnaire,
       questionnaireResponse,
@@ -136,7 +164,7 @@ const EditOrderEntryAdditionalQuestions = ({
     }));
   };
 
-  const getAnswer = (linkId) =>
+  const getAnswer = (linkId: string) =>
     questionnaireAnswer(questionnaire, questionnaireResponse, linkId);
 
   return (
@@ -161,7 +189,7 @@ const EditOrderEntryAdditionalQuestions = ({
             <input
               type="hidden"
               name="additionalQuestions"
-              value={questionnaireResponse}
+              value={String(questionnaireResponse)}
             />
           )}
           {loading && <InlineLoading />}

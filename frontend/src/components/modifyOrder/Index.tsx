@@ -4,7 +4,10 @@ import { FormattedMessage } from "react-intl";
 import { Column, Grid, Heading, Section } from "@carbon/react";
 import SearchOrder from "./SearchOrder";
 import { AlertDialog } from "../common/CustomNotification";
-import { NotificationContext } from "../layout/Layout";
+import {
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import PageBreadCrumb from "../common/PageBreadCrumb";
 let breadcrumbs = [
   { label: "home.label", link: "/" },
@@ -12,7 +15,9 @@ let breadcrumbs = [
 ];
 
 const Index = () => {
-  const { notificationVisible } = useContext(NotificationContext);
+  const { notificationVisible } = useContext(
+    NotificationContext,
+  ) as NotificationContextValue;
   return (
     <div className="pageContent">
       {notificationVisible === true ? <AlertDialog /> : ""}

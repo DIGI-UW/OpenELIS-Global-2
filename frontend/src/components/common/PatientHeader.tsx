@@ -12,8 +12,8 @@ export interface AssignedStaffEntry {
 }
 
 export interface NoPatientInfo {
-  reasonCode?: string;
-  reason?: string;
+  reasonCode?: string | null;
+  reason?: string | null;
 }
 
 export interface PatientHeaderProps {

@@ -2,44 +2,71 @@
  * Modify Order's "Current Tests" table renders each row's cells as a keyed list;
  * the Remove Sample cell used to come back wrapped in an unkeyed fragment.
  */
-import React from "react";
-import { vi } from "vitest";
+import React, { type SetStateAction } from "react";
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import EditSample from "./EditSample";
 import { getFromOpenElisServer } from "../utils/Utils";
+import type {
+  ModifyOrderForm,
+  NewSample,
+  OrderTest,
+  SampleTypeUpdate,
+} from "./types";
+
+interface PickerProps {
+  id: string;
+  value?: string;
+  onChange: (value: string) => void;
+}
+
+interface SampleTypeProps {
+  sampleTypeObject: (update: SampleTypeUpdate) => void;
+}
+
+type SetOrderFormValues = (values: SetStateAction<ModifyOrderForm>) => void;
 
 const { sampleTypeProps, pickerProps } = vi.hoisted(() => ({
-  sampleTypeProps: [],
-  pickerProps: [],
+  sampleTypeProps: [] as SampleTypeProps[],
+  pickerProps: [] as Array<PickerProps & { kind: "date" | "time" }>,
 }));
 
 vi.mock("../addOrder/SampleType", () => ({
-  default: (props) => {
+  default: (props: SampleTypeProps) => {
     sampleTypeProps.push(props);
     return <div />;
   },
 }));
 vi.mock("../common/CustomDatePicker", () => ({
-  default: (props) => {
+  default: (props: PickerProps) => {
     pickerProps.push({ kind: "date", ...props });
     return <input id={props.id} readOnly value={props.value || ""} />;
   },
 }));
 vi.mock("../common/CustomTimePicker", () => ({
-  default: (props) => {
+  default: (props: PickerProps) => {
     pickerProps.push({ kind: "time", ...props });
     return <input id={props.id} readOnly value={props.value || ""} />;
   },
 }));
 vi.mock("../utils/Utils", async (importOriginal) => {
-  const actual = await importOriginal();
+  const actual = await importOriginal<typeof import("../utils/Utils")>();
   return { ...actual, getFromOpenElisServer: vi.fn() };
 });
 
-const test = (id, name, accessionNumber) => ({
+const mockGet = vi.mocked(getFromOpenElisServer);
+
+const savedForm = (setOrderFormValues: Mock<SetOrderFormValues>) =>
+  setOrderFormValues.mock.lastCall![0] as ModifyOrderForm;
+
+const test = (
+  id: string,
+  name: string,
+  accessionNumber: string,
+): OrderTest => ({
   testId: id,
   testName: name,
   accessionNumber,
@@ -62,6 +89,7 @@ describe("EditSample current tests", () => {
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             existingTests: [
               test("13", "Hemoglobin", "DEV01260000000000270-1"),
               test("14", "Hematocrit", ""),
@@ -86,7 +114,11 @@ describe("EditSample current tests", () => {
 });
 
 describe("EditSample collection date and time (OGC-1681)", () => {
-  const row = (analysisId, sampleItemId, accessionNumber) => ({
+  const row = (
+    analysisId: string,
+    sampleItemId: string,
+    accessionNumber: string,
+  ) => ({
     ...test(analysisId, "Test " + analysisId, accessionNumber),
     analysisId,
     sampleItemId,
@@ -95,7 +127,7 @@ describe("EditSample collection date and time (OGC-1681)", () => {
   });
 
   const renderRows = (
-    setOrderFormValues,
+    setOrderFormValues: SetOrderFormValues,
     existingTests = [
       row("276", "291", "DEV01260000000000454-2"),
       row("277", "291", ""),
@@ -110,6 +142,7 @@ describe("EditSample collection date and time (OGC-1681)", () => {
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             existingTests,
             possibleTests: [],
           }}
@@ -119,15 +152,16 @@ describe("EditSample collection date and time (OGC-1681)", () => {
       </IntlProvider>,
     );
   };
-  const firstPicker = (kind) => pickerProps.find((p) => p.kind === kind);
+  const firstPicker = (kind: "date" | "time") =>
+    pickerProps.find((p) => p.kind === kind)!;
 
   it("gives every row of the edited sample the new date and marks it changed", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderRows(setOrderFormValues);
 
     firstPicker("date").onChange("11/28/2026");
 
-    const saved = setOrderFormValues.mock.calls.at(-1)[0].existingTests;
+    const saved = savedForm(setOrderFormValues).existingTests;
     expect(
       saved.map((t) => [
         t.analysisId,
@@ -142,7 +176,7 @@ describe("EditSample collection date and time (OGC-1681)", () => {
   });
 
   it("marks nothing changed when a picker reports the value the sample already has", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderRows(setOrderFormValues);
 
     firstPicker("time").onChange("08:00");
@@ -157,13 +191,14 @@ describe("EditSample collection date and time (OGC-1681)", () => {
     { ...row("277", "291", ""), collectionDate: "", collectionTime: "" },
     { ...row("278", "291", ""), collectionDate: "", collectionTime: "" },
   ];
-  const collectionOf = (setOrderFormValues) =>
-    setOrderFormValues.mock.calls
-      .at(-1)[0]
-      .existingTests.map((t) => [t.collectionDate, t.collectionTime]);
+  const collectionOf = (setOrderFormValues: Mock<SetOrderFormValues>) =>
+    savedForm(setOrderFormValues).existingTests.map((t) => [
+      t.collectionDate,
+      t.collectionTime,
+    ]);
 
   it("keeps the tube's date when only the time changes on a later row", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
 
     pickerProps.filter((p) => p.kind === "time")[2].onChange("10:15");
@@ -176,7 +211,7 @@ describe("EditSample collection date and time (OGC-1681)", () => {
   });
 
   it("keeps the tube's time when only the date changes", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
 
     firstPicker("date").onChange("11/26/2026");
@@ -189,7 +224,7 @@ describe("EditSample collection date and time (OGC-1681)", () => {
   });
 
   it("does not clear the stored date when the picker refuses or clears the input", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderRows(setOrderFormValues, datedOnTheFirstRowOnly());
 
     firstPicker("date").onChange("");
@@ -203,21 +238,28 @@ describe("EditSample added samples (OGC-1388)", () => {
   it("an unticked test on an added sample is no longer carried", () => {
     window.scrollTo = vi.fn();
     sampleTypeProps.length = 0;
-    const added = {
+    const added: NewSample = {
       index: 1,
+      sampleRejected: false,
+      rejectionReason: "",
+      requestReferralEnabled: false,
       sampleTypeId: "37",
       sampleXML: null,
       panels: [],
       tests: [{ id: "322", name: "Histopathology examination" }],
       referralItems: [],
     };
-    const setSamples = vi.fn();
+    const setSamples = vi.fn<(samples: SetStateAction<NewSample[]>) => void>();
     render(
       <IntlProvider locale="en" messages={messages}>
         <EditSample
           samples={[added]}
           setSamples={setSamples}
-          orderFormValues={{ existingTests: [], possibleTests: [] }}
+          orderFormValues={{
+            existingTests: [],
+            possibleTests: [],
+            sampleOrderItems: {},
+          }}
           setOrderFormValues={vi.fn()}
           error={() => null}
         />
@@ -229,25 +271,31 @@ describe("EditSample added samples (OGC-1388)", () => {
       sampleObjectIndex: 0,
     });
 
-    const update = setSamples.mock.calls[0][0];
+    const update = setSamples.mock.calls[0][0] as (
+      samples: NewSample[],
+    ) => NewSample[];
     expect(update([added])[0].tests).toEqual([]);
     expect(added.tests).toHaveLength(1);
   });
 });
 
 describe("EditSample rows for a test on two samples", () => {
-  const glucose = (analysisId, sampleItemId, accessionNumber) => ({
+  const glucose = (
+    analysisId: string,
+    sampleItemId: string,
+    accessionNumber: string,
+  ) => ({
     ...test("3", "Glucose", accessionNumber),
     analysisId,
     sampleItemId,
     sampleType: "Plasma",
   });
-  const possible = (sampleItemId, accessionNumber) => ({
+  const possible = (sampleItemId: string, accessionNumber: string) => ({
     ...test("9", "Platelets", accessionNumber),
     sampleItemId,
   });
 
-  const renderTwoSamples = (setOrderFormValues) => {
+  const renderTwoSamples = (setOrderFormValues: SetOrderFormValues) => {
     window.scrollTo = vi.fn();
     return render(
       <IntlProvider locale="en" messages={messages}>
@@ -255,6 +303,7 @@ describe("EditSample rows for a test on two samples", () => {
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             existingTests: [
               glucose("276", "291", "DEV01260000000000454-2"),
               glucose("315", "312", "DEV01260000000000454-3"),
@@ -272,7 +321,7 @@ describe("EditSample rows for a test on two samples", () => {
   };
 
   it("shows each sample's row and cancels only the ticked one", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     const { container } = renderTwoSamples(setOrderFormValues);
 
     const currentTests = within(container.querySelectorAll("table")[0]);
@@ -287,7 +336,7 @@ describe("EditSample rows for a test on two samples", () => {
 
     fireEvent.click(cancelBoxes[1]);
 
-    const saved = setOrderFormValues.mock.calls.at(-1)[0].existingTests;
+    const saved = savedForm(setOrderFormValues).existingTests;
     expect(saved.map((t) => [t.analysisId, t.canceled])).toEqual([
       ["276", false],
       ["315", true],
@@ -295,13 +344,13 @@ describe("EditSample rows for a test on two samples", () => {
   });
 
   it("adds a test to only the sample it was ticked on", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     const { container } = renderTwoSamples(setOrderFormValues);
 
     fireEvent.click(container.querySelectorAll('input[name="add"]')[0]);
 
-    const saved = setOrderFormValues.mock.calls.at(-1)[0].possibleTests;
-    expect(saved.map((t) => [t.sampleItemId, t.add])).toEqual([
+    const saved = savedForm(setOrderFormValues).possibleTests;
+    expect(saved!.map((t) => [t.sampleItemId, t.add])).toEqual([
       ["291", true],
       ["312", false],
     ]);
@@ -312,7 +361,7 @@ describe("EditSample rows for a test on two samples", () => {
    * paged checkbox table for the whole order.
    */
   it("offers each sample its own test search and adds the picked test to that sample", () => {
-    const setOrderFormValues = vi.fn();
+    const setOrderFormValues = vi.fn<SetOrderFormValues>();
     renderTwoSamples(setOrderFormValues);
 
     expect(
@@ -332,8 +381,8 @@ describe("EditSample rows for a test on two samples", () => {
     fireEvent.change(searches[1], { target: { value: "plat" } });
     fireEvent.click(screen.getByRole("menuitem", { name: "Platelets" }));
 
-    const saved = setOrderFormValues.mock.calls.at(-1)[0].possibleTests;
-    expect(saved.map((t) => [t.sampleItemId, t.add])).toEqual([
+    const saved = savedForm(setOrderFormValues).possibleTests;
+    expect(saved!.map((t) => [t.sampleItemId, t.add])).toEqual([
       ["291", false],
       ["312", true],
     ]);
@@ -347,6 +396,7 @@ describe("EditSample rows for a test on two samples", () => {
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             existingTests: [glucose("276", "291", "DEV01260000000000454-2")],
             possibleTests: [],
           }}
@@ -371,6 +421,7 @@ describe("EditSample rows for a test on two samples", () => {
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             accessionNumber: "DEV01260000000000412",
             existingTests: [],
             possibleTests: [],
@@ -392,7 +443,7 @@ describe("EditSample rows for a test on two samples", () => {
 describe("EditSample on an order whose samples are not prepared (OGC-1239)", () => {
   it("names the specimens the order still asks for", async () => {
     window.scrollTo = vi.fn();
-    getFromOpenElisServer.mockImplementation((url, callback) => {
+    mockGet.mockImplementation((url, callback) => {
       if (url.startsWith("/rest/order/search")) {
         callback({ id: "286", workflowType: "clinical" });
       } else if (url === "/rest/sample-type-requests/sample/286/pending") {
@@ -412,6 +463,7 @@ describe("EditSample on an order whose samples are not prepared (OGC-1239)", () 
           samples={[]}
           setSamples={vi.fn()}
           orderFormValues={{
+            sampleOrderItems: {},
             accessionNumber: "DEV01260000000000412",
             existingTests: [],
             possibleTests: [],

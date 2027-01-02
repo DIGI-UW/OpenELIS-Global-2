@@ -1,5 +1,5 @@
 import React, { useContext, useState, useEffect, useRef } from "react";
-import { FormattedMessage, injectIntl, useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import "../Style.css";
 import { getFromOpenElisServer, postToOpenElisServer } from "../utils/Utils";
 import {
@@ -787,4 +787,4 @@ function SearchPatientForm(props: SearchPatientFormProps) {
   );
 }
 
-export default injectIntl(SearchPatientForm);
+export default SearchPatientForm;

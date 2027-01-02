@@ -7,11 +7,13 @@ import messages from "../../languages/en.json";
 import PendingSpecimensNotice from "./PendingSpecimensNotice";
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
-  ...(await importOriginal()),
+  ...(await importOriginal<typeof import("../utils/Utils")>()),
   getFromOpenElisServer: vi.fn(),
 }));
 
 import { getFromOpenElisServer } from "../utils/Utils";
+
+const mockGet = vi.mocked(getFromOpenElisServer);
 
 const LAB_NUMBER = "DEV01260000000000412";
 
@@ -23,8 +25,8 @@ const serumRequest = {
   status: "REQUESTED",
 };
 
-const serve = ({ order, pending }) =>
-  getFromOpenElisServer.mockImplementation((url, callback) => {
+const serve = ({ order, pending }: { order: object; pending: object[] }) =>
+  mockGet.mockImplementation((url, callback) => {
     if (url.startsWith("/rest/order/search")) {
       callback(order);
     } else if (url.startsWith("/rest/sample-type-requests/sample/")) {
@@ -41,7 +43,7 @@ const renderNotice = () =>
 
 describe("Modify Order: specimens the order asks for that are not prepared yet", () => {
   beforeEach(() => {
-    getFromOpenElisServer.mockReset();
+    mockGet.mockReset();
   });
 
   it("lists each requested specimen with its tests", async () => {

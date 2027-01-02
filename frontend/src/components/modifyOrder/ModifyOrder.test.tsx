@@ -1,8 +1,15 @@
 import React from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
+import type { ModifyOrderForm } from "./types";
+
+interface FormStepProps {
+  orderFormValues: ModifyOrderForm;
+  setOrderFormValues: (values: object) => void;
+}
 
 // ---------------------------------------------------------------------------
 // OGC-1191 — Edit Order regressions.
@@ -22,18 +29,28 @@ import messages from "../../languages/en.json";
 
 const { utilsMock, addNotification } = vi.hoisted(() => ({
   utilsMock: {
-    getFromOpenElisServer: vi.fn(),
-    postToOpenElisServerFullResponse: vi.fn(),
+    getFromOpenElisServer:
+      vi.fn<(url: string, callback: (response?: any) => void) => void>(),
+    postToOpenElisServerFullResponse:
+      vi.fn<
+        (
+          url: string,
+          payload: string,
+          callback: (response: any) => Promise<void>,
+        ) => void
+      >(),
   },
   addNotification: vi.fn(),
 }));
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
   ...utilsMock,
-  resolveApiErrorMessage: (await importOriginal()).resolveApiErrorMessage,
+  resolveApiErrorMessage: (
+    await importOriginal<typeof import("../utils/Utils")>()
+  ).resolveApiErrorMessage,
 }));
 
-vi.mock("../layout/Layout", () => ({
+vi.mock("../layout/contexts", () => ({
   ConfigurationContext: React.createContext({
     configurationProperties: { REQUESTER_REQUIRED: "true" },
   }),
@@ -52,9 +69,12 @@ vi.mock("../common/CustomNotification", () => ({
 vi.mock("../addOrder/AddOrder", () => ({ default: () => <div /> }));
 vi.mock("./EditSample", () => ({ default: () => <div /> }));
 vi.mock("./EditOrderEntryAdditionalQuestions", async () => {
-  const { useEffect } = await vi.importActual("react");
+  const { useEffect } = await vi.importActual<typeof import("react")>("react");
   /** Like the real step, it writes back the form it mounted with. */
-  const ProgramStep = ({ orderFormValues, setOrderFormValues }) => {
+  const ProgramStep = ({
+    orderFormValues,
+    setOrderFormValues,
+  }: FormStepProps) => {
     useEffect(() => {
       setOrderFormValues({ ...orderFormValues });
     }, []);
@@ -63,9 +83,9 @@ vi.mock("./EditOrderEntryAdditionalQuestions", async () => {
   return { default: ProgramStep };
 });
 vi.mock("../addOrder/OrderSuccessMessage", async () => {
-  const { useEffect } = await vi.importActual("react");
+  const { useEffect } = await vi.importActual<typeof import("react")>("react");
   /** Like the real success step, it clears the form when it mounts. */
-  const SuccessStep = ({ setOrderFormValues }) => {
+  const SuccessStep = ({ setOrderFormValues }: FormStepProps) => {
     useEffect(() => {
       setOrderFormValues({ sampleOrderItems: {} });
     }, []);
@@ -74,7 +94,11 @@ vi.mock("../addOrder/OrderSuccessMessage", async () => {
   return { default: SuccessStep };
 });
 vi.mock("../common/PatientHeader", () => ({
-  default: ({ noPatient }) => (
+  default: ({
+    noPatient,
+  }: {
+    noPatient?: { reasonCode: string; reason: string };
+  }) => (
     <div data-testid="patient-header">
       {noPatient ? `${noPatient.reasonCode}:${noPatient.reason}` : ""}
     </div>
@@ -101,7 +125,7 @@ const orderPayload = () => ({
 
 /** Mount ModifyOrder; return a getter for the loadOrderValues callback. */
 const mountAndCaptureLoad = () => {
-  let loadCb;
+  let loadCb: (response?: any) => void;
   utilsMock.getFromOpenElisServer.mockImplementation((url, cb) => {
     if (typeof url === "string" && url.includes("/rest/order/search")) {
       cb({ labNumber: "DEV01260000000000519", sampleOrderItems: {} });
@@ -191,7 +215,7 @@ describe("ModifyOrder — successful reassignment switches to the new Lab Number
       "/ModifyOrder?accessionNumber=OLD01260000000000001",
     );
 
-    let submitCallback;
+    let submitCallback!: (response: any) => Promise<void>;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, body, cb) => {
         submitCallback = cb;
@@ -232,8 +256,8 @@ describe("ModifyOrder — a refused save says why (OGC-1366)", () => {
     addNotification.mockReset();
   });
 
-  const submitAndAnswer = async (response) => {
-    let submitCallback;
+  const submitAndAnswer = async (response: object) => {
+    let submitCallback!: (response: any) => Promise<void>;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, body, cb) => {
         submitCallback = cb;
@@ -322,7 +346,7 @@ describe("ModifyOrder — a refused save says why (OGC-1366)", () => {
 // they are sent to their own workflow's Enter Order page instead.
 // ---------------------------------------------------------------------------
 describe("nonClinicalEditPath (OGC-1192)", () => {
-  const order = (workflowType) => ({
+  const order = (workflowType?: string) => ({
     labNumber: "DEV01260000000000254",
     sampleOrderItems: { environmentalFields: { workflowType } },
   });
@@ -347,14 +371,15 @@ describe("nonClinicalEditPath (OGC-1192)", () => {
 });
 
 describe("ModifyOrder — non-clinical orders leave the clinical wizard (OGC-1192)", () => {
+  const testWindow = window as unknown as { location?: object };
   const originalLocation = window.location;
-  let replace;
+  let replace: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     utilsMock.getFromOpenElisServer.mockReset();
     replace = vi.fn();
-    delete window.location;
-    window.location = {
+    delete testWindow.location;
+    testWindow.location = {
       ...originalLocation,
       search: "?accessionNumber=DEV01260000000000254",
       replace,
@@ -362,7 +387,7 @@ describe("ModifyOrder — non-clinical orders leave the clinical wizard (OGC-119
   });
 
   afterEach(() => {
-    window.location = originalLocation;
+    testWindow.location = originalLocation;
   });
 
   const requestedUrls = () =>
@@ -529,7 +554,7 @@ describe("ModifyOrder: an order taken without a patient (OGC-1239)", () => {
   });
 
   const mountNoPatientOrder = () => {
-    let loadCb;
+    let loadCb: (response?: any) => void;
     utilsMock.getFromOpenElisServer.mockImplementation((url, cb) => {
       if (url.includes("/rest/order/search")) {
         cb({
@@ -568,7 +593,7 @@ describe("ModifyOrder: an order taken without a patient (OGC-1239)", () => {
   });
 
   test("the header still carries it after the save clears the form", async () => {
-    let submitCallback;
+    let submitCallback!: (response: any) => Promise<void>;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, body, cb) => {
         submitCallback = cb;
@@ -598,7 +623,7 @@ describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
     utilsMock.postToOpenElisServerFullResponse.mockReset();
   });
 
-  const orderWith = (patientId) => ({
+  const orderWith = (patientId: string) => ({
     accessionNumber: "DEV01260000000002185",
     patientId,
     sampleOrderItems: {
@@ -628,8 +653,8 @@ describe("ModifyOrder: the patient's message choices (OGC-1506 FR-F1)", () => {
     ],
   });
 
-  const submitted = async (payload) => {
-    let body;
+  const submitted = async (payload: object) => {
+    let body: any;
     utilsMock.postToOpenElisServerFullResponse.mockImplementation(
       (url, json) => {
         body = JSON.parse(json);
