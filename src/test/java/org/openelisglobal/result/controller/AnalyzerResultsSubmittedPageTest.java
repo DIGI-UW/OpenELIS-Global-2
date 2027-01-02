@@ -5,12 +5,12 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.withSettings;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -80,8 +80,7 @@ public class AnalyzerResultsSubmittedPageTest {
         // Mockito builds the instance without running the constructor, so the
         // controller's static helpers (which want a live Spring context) stay out of
         // the way; the method under test then runs for real.
-        controller = mock(AnalyzerResultsController.class,
-                withSettings().defaultAnswer(CALLS_REAL_METHODS));
+        controller = mock(AnalyzerResultsController.class, withSettings().defaultAnswer(CALLS_REAL_METHODS));
         ReflectionTestUtils.setField(controller, "acceptService", acceptService);
         ReflectionTestUtils.setField(controller, "acknowledgementService", acknowledgementService);
         ReflectionTestUtils.setField(controller, "testAlertEvaluationService", mock(TestAlertEvaluationService.class));
