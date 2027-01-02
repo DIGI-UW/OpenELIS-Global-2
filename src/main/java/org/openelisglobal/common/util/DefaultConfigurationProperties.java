@@ -398,6 +398,8 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
         properties.setPropertyValue(Property.GPS_ACCURACY_METERS, "100");
         properties.setPropertyValue(Property.GPS_TIMEOUT_SECONDS, "10");
         properties.setPropertyValue(Property.USE_NEW_ADDRESS_HIERARCHY, "true"); // Default to new address hierarchy
+        properties.setPropertyValue(Property.PATIENT_REQUIRED, "true");
+        properties.setPropertyValue(Property.SAMPLE_ENTRY_REFERRAL_SITE_NAME_REQUIRED, "true");
 
         // A deployment whose site_information row is missing or deleted still visits
         // every optional pathology bench stage, so a stage can never be switched off

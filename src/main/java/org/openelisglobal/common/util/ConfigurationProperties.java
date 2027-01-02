@@ -330,7 +330,8 @@ public abstract class ConfigurationProperties {
         // its bundled ones, so a deployment can reword any string without a
         // source change or a frontend rebuild.
         OVERRIDE_DEFAULT_TRANSLATION("overrideDefaultTranslation", "text"),
-        REQUESTER_REQUIRED("requesterRequired", "text"),
+        REQUESTER_REQUIRED("requesterRequired", "text"), PATIENT_REQUIRED("patientRequired", "text"),
+        SAMPLE_ENTRY_REFERRAL_SITE_NAME_REQUIRED("sampleEntryReferralSiteNameRequired", "text"),
         CONSENT_REQUIRED_FOR_COLLECTION("consentRequiredForCollection", "text"),
         // OGC-1029 (Validation v4 V3, FR-B4): gates "Release all clear" — the only
         // bulk release; per-row release in the review panel is always available.

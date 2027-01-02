@@ -439,9 +439,9 @@ public class DisplayListController extends BaseRestController {
         configs.put(Property.CONSENT_REQUIRED_FOR_COLLECTION.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.CONSENT_REQUIRED_FOR_COLLECTION));
         configs.put(FormFields.Field.PatientRequired.name(),
-                String.valueOf(FormFields.getInstance().useField(FormFields.Field.PatientRequired)));
-        configs.put(FormFields.Field.SampleEntryReferralSiteNameRequired.name(), String
-                .valueOf(FormFields.getInstance().useField(FormFields.Field.SampleEntryReferralSiteNameRequired)));
+                ConfigurationProperties.getInstance().getPropertyValue(Property.PATIENT_REQUIRED));
+        configs.put(FormFields.Field.SampleEntryReferralSiteNameRequired.name(), ConfigurationProperties.getInstance()
+                .getPropertyValue(Property.SAMPLE_ENTRY_REFERRAL_SITE_NAME_REQUIRED));
         return configs;
     }
 
