@@ -450,6 +450,9 @@ export default function CaseTestingWorkspace({
   const [sendWithResult, setSendWithResult] = useState(false);
   const [noting, setNoting] = useState(false);
   const severalSpecimens = detail.samples?.length > 1;
+  const specimenLabel = (test) =>
+    severalSpecimens &&
+    detail.samples.find((s) => s.sampleItemId === test.sampleItemId)?.label;
   useEffect(() => {
     let live = true;
     setSelection(
@@ -646,11 +649,7 @@ export default function CaseTestingWorkspace({
                   </TableCell>
                   {severalSpecimens && (
                     <TableCell style={{ whiteSpace: "nowrap" }}>
-                      {
-                        detail.samples.find(
-                          (s) => s.sampleItemId === test.sampleItemId,
-                        )?.label
-                      }
+                      {specimenLabel(test)}
                     </TableCell>
                   )}
                   <TableCell>
@@ -831,7 +830,12 @@ export default function CaseTestingWorkspace({
                         .filter((component) => component.resultId)
                         .map((component) => ({
                           id: component.resultId,
-                          label: component.testName,
+                          label: specimenLabel(test)
+                            ? t("microbiology.testing.specimenWithLabel", {
+                                type: component.testName,
+                                label: specimenLabel(test),
+                              })
+                            : component.testName,
                         })),
                     )}
                     entryTargetType={

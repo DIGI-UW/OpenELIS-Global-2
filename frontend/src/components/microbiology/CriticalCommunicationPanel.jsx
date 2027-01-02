@@ -77,9 +77,11 @@ const CriticalCommunicationPanel = ({
     }
     return [];
   }, [effectiveTargetType, isolates, projectedResults, specimens]);
-  const specimenLabel = (communication) =>
-    communication.targetType === "SAMPLE_ITEM" && specimens.length > 1
-      ? specimens.find((s) => s.id === communication.targetId)?.label
+  const targetLabel = (communication) =>
+    specimens.length > 1
+      ? { SAMPLE_ITEM: specimens, RESULT: projectedResults }[
+          communication.targetType
+        ]?.find((option) => option.id === communication.targetId)?.label
       : undefined;
   const defaultTargetId =
     effectiveTargetType === "CASE"
@@ -374,7 +376,7 @@ const CriticalCommunicationPanel = ({
                     </p>
                     <p className="microbiology-list__meta">
                       {formatMicrobiologyEnum(communication.targetType, intl)} ·{" "}
-                      {specimenLabel(communication)?.concat(" · ")}
+                      {targetLabel(communication)?.concat(" · ")}
                       {formatMicrobiologyEnum(
                         communication.communicationMethod,
                         intl,
