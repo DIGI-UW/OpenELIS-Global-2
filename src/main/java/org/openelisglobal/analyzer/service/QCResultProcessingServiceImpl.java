@@ -7,6 +7,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.qc.dao.QCControlLotDAO;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.resultrun.service.RunQcService;
@@ -133,8 +134,9 @@ public class QCResultProcessingServiceImpl implements QCResultProcessingService 
     }
 
     private static boolean isUsable(QCControlLot lot) {
-        String status = lot.getStatus();
-        return ("ACTIVE".equals(status) || "ESTABLISHMENT".equals(status)) && (lot.getExpirationDate() == null
-                || !lot.getExpirationDate().toInstant().isBefore(java.time.Instant.now()));
+        QCControlLotStatus status = lot.getStatus();
+        return (status == QCControlLotStatus.ACTIVE || status == QCControlLotStatus.ESTABLISHMENT)
+                && (lot.getExpirationDate() == null
+                        || !lot.getExpirationDate().toInstant().isBefore(java.time.Instant.now()));
     }
 }

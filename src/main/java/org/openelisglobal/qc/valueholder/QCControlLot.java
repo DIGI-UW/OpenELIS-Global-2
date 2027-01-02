@@ -89,10 +89,10 @@ public class QCControlLot extends BaseObject<String> {
     @Column(name = "expiration_date")
     private Timestamp expirationDate;
 
-    // TODO: Use an Enum instead of a hardcoded string
     @NotNull
+    @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 50)
-    private String status = "ESTABLISHMENT";
+    private QCControlLotStatus status = QCControlLotStatus.ESTABLISHMENT;
 
     @Column(name = "sys_user_id", nullable = false)
     private Integer systemUserId;
@@ -234,12 +234,17 @@ public class QCControlLot extends BaseObject<String> {
         this.expirationDate = expirationDate;
     }
 
-    public String getStatus() {
+    public QCControlLotStatus getStatus() {
         return status;
     }
 
-    public void setStatus(String status) {
+    public void setStatus(QCControlLotStatus status) {
         this.status = status;
+    }
+
+    // Overload for backward compatibility if string is passed
+    public void setStatus(String status) {
+        this.status = status != null ? QCControlLotStatus.valueOf(status.toUpperCase()) : null;
     }
 
     public Integer getSystemUserId() {

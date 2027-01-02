@@ -5,6 +5,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.qc.dao.QCControlLotDAO;
 import org.openelisglobal.qc.dao.QCStatisticsDAO;
 import org.openelisglobal.qc.valueholder.QCControlLot;
+import org.openelisglobal.qc.valueholder.QCControlLotStatus;
 import org.openelisglobal.qc.valueholder.QCFrequencyType;
 import org.openelisglobal.qc.valueholder.QCStatistics;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,8 +63,8 @@ public class QCControlLotValidator {
         if (StringUtils.isBlank(lot.getLotNumber()) || StringUtils.isBlank(lot.getTestId())) {
             return;
         }
-        if ("EXPIRED".equals(lot.getStatus()) || controlLotDAO.isStoredLiveUnderKey(lot.getId(), lot.getLotNumber(),
-                lot.getTestId(), lot.getControlLevel())) {
+        if (lot.getStatus() == QCControlLotStatus.EXPIRED || controlLotDAO.isStoredLiveUnderKey(lot.getId(),
+                lot.getLotNumber(), lot.getTestId(), lot.getControlLevel())) {
             return;
         }
         List<QCControlLot> existing = controlLotDAO.getNonExpiredByLotTestAndLevel(lot.getLotNumber(), lot.getTestId(),
@@ -130,7 +131,7 @@ public class QCControlLotValidator {
     }
 
     private void validateActiveRequiresStatistics(QCControlLot lot) {
-        if (!"ACTIVE".equals(lot.getStatus())) {
+        if (lot.getStatus() != QCControlLotStatus.ACTIVE) {
             return;
         }
 
