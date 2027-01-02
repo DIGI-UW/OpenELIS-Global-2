@@ -442,6 +442,37 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anAwaitingSpecimenDoesNotNeedAttentionForAnotherSpecimensCulture() {
+        var program = new org.openelisglobal.program.valueholder.Program();
+        program.setCode("BENCH_" + UUID.randomUUID().toString().substring(0, 8));
+        program.setProgramName("Bench shown fixture");
+        program.setManuallyChanged(true);
+        program.setShowOnMicroCase(true);
+        em.persist(program);
+        microCase.setProgramId(program.getId());
+        cases.update(microCase);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        pendingCulture(specimen);
+        pendingCulture(second);
+        var row = create();
+        var query = new MicroBenchQueryForm();
+        query.needsAttention = true;
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        var overdue = Timestamp.from(Instant.now().plusSeconds(30L * 24 * 3600));
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), overdue));
+        query.cultureFilter = "AWAITING_INOCULATION";
+
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), overdue));
+        var signal = new MicroCultureRequestForm();
+        signal.signal = "Instrument negative after cycle";
+        service.act(microCase.getId(), row.id, "negative-proposal", signal, actor);
+        em.flush();
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+    }
+
+    @Test
     public void benchDefaultsToTheFirstSpecimenWhenALaterSpecimenWasOrderedFirst() {
         var second = additionalSource(null, 2);
         var tenth = additionalSource(null, 10);
