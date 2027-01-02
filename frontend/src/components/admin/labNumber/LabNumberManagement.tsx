@@ -67,6 +67,14 @@ function LabNumberManagement() {
   // Each template preview request takes the next number; only the answer to
   // the latest is shown, so a slow reply cannot replace a newer one.
   const latestTemplatePreview = useRef(0);
+  // Alpha Numeric and Custom lab numbers (through {PREFIX}) use the prefix. It
+  // may hold only letters and digits: other characters give numbers the lab
+  // number check refuses or URLs cut short.
+  const prefixInvalid =
+    (labNumberValues.labNumberType === "ALPHANUM" ||
+      labNumberValues.labNumberType === "CUSTOM") &&
+    labNumberValues.usePrefix &&
+    !/^[A-Za-z0-9]*$/.test((labNumberValues.alphanumPrefix || "").trim());
 
   useEffect(() => {
     componentMounted.current = true;
@@ -136,8 +144,13 @@ function LabNumberManagement() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsSubmitting(true);
+    // Send the prefix trimmed as the check above sees it: the server's trim
+    // keeps characters such as a non-breaking space, which it then refuses.
     // eslint-disable-next-line no-var -- preserve the original JavaScript declaration
-    var submitValues = { ...labNumberValues };
+    var submitValues = {
+      ...labNumberValues,
+      alphanumPrefix: (labNumberValues.alphanumPrefix || "").trim(),
+    };
     postToOpenElisServerFullResponse(
       "/rest/labnumbermanagement",
       JSON.stringify(submitValues),
@@ -307,6 +320,10 @@ function LabNumberManagement() {
                       onChange={handleFieldChange}
                       enableCounter={true}
                       maxCount={5}
+                      invalid={prefixInvalid}
+                      invalidText={intl.formatMessage({
+                        id: "labNumber.prefix.invalid",
+                      })}
                     />
                   </Column>
                   <Column lg={8} md={4} sm={2}>
@@ -345,8 +362,9 @@ function LabNumberManagement() {
                   type="submit"
                   data-testid="submit-button"
                   disabled={
-                    labNumberValues.labNumberType === "CUSTOM" &&
-                    templateError !== ""
+                    prefixInvalid ||
+                    (labNumberValues.labNumberType === "CUSTOM" &&
+                      templateError !== "")
                   }
                 >
                   <FormattedMessage id="label.button.submit" />
