@@ -1458,8 +1458,13 @@ const AnalyzerTypeMappingEditor = ({
         [
           recordLabel(test),
           test.testNameHint,
-          test.selectedTest?.name,
-          test.selectedTest?.code,
+          test.loinc,
+          ...(test.aliases || []),
+          ...(test.codings || []).flatMap(({ code, display }) => [
+            code,
+            display,
+          ]),
+          testItemText(test.selectedTest),
         ]
           .filter(Boolean)
           .some((text) => text.toLowerCase().includes(needle))),

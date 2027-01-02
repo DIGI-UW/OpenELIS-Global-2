@@ -1869,6 +1869,32 @@ describe("AnalyzerTypeMappingEditor", () => {
     );
   });
 
+  it("finds a mapping by the LOINC code displayed on its row", async () => {
+    renderEditor();
+    await showAllRows();
+    const search = screen.getByPlaceholderText("Find a code or test");
+    await userEvent.type(search, "46244-0");
+
+    const rows = screen.getAllByTestId("analyzer-type-mapping-row");
+    expect(rows).toHaveLength(1);
+    expect(within(rows[0]).getByText("RAW-A")).toBeInTheDocument();
+  });
+
+  it("matches aliases and terminology labels without regard to case", async () => {
+    renderEditor();
+    await showAllRows();
+    const search = screen.getByPlaceholderText("Find a code or test");
+    await userEvent.type(search, "shared identity");
+    expect(screen.getByText("RAW-A")).toBeVisible();
+    expect(screen.getByText("RAW-B")).toBeVisible();
+    expect(screen.queryByText("RAW-C")).not.toBeInTheDocument();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "raw a");
+    expect(screen.getByText("RAW-A")).toBeVisible();
+    expect(screen.queryByText("RAW-B")).not.toBeInTheDocument();
+  });
+
   it("repoints one row by LOINC without blocking independent unresolved rows", async () => {
     renderEditor();
     await screen.findByRole("heading", {
