@@ -1,0 +1,22 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- * The contents of this file are subject to the Mozilla Public License
+    * Version 1.1 (the "License"); you may not use this file except in * compliance
+    with the License. You may obtain a copy of the License at * http://www.mozilla.org/MPL/
+    * * Software distributed under the License is distributed on an "AS IS" *
+    basis, WITHOUT WARRANTY OF ANY KIND, either express or implied. See the *
+    License for the specific language governing rights and limitations under
+    * the License. * * The Original Code is OpenELIS code. * * Copyright (C)
+    ITECH, University of Washington, Seattle WA. All Rights Reserved. -->
+<dataset>
+
+    <!-- menu_administration and menu_home must never save as inactive (issue
+        #5901). -->
+    <menu id="9001" element_id="menu_administration" is_active="1"
+        presentation_order="1" />
+    <menu id="9002" element_id="menu_home" is_active="1"
+        presentation_order="2" />
+
+    <!-- An ordinary entry, to prove it can still be switched off as before. -->
+    <menu id="9003" element_id="menu_reports" is_active="1"
+        presentation_order="3" />
+</dataset>

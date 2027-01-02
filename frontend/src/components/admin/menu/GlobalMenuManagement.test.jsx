@@ -220,6 +220,132 @@ test("OGC-1418: does not offer the retired Validation entries, so they cannot be
   ).toBeNull();
 });
 
+test("issue #5901: menu_administration and menu_home cannot be switched off, but their other fields stay editable", async () => {
+  const administration = {
+    menu: {
+      elementId: "menu_administration",
+      displayKey: "sidenav.label.admin",
+      isActive: true,
+      actionURL: "/MasterListsPage",
+      icon: "settings",
+      presentationStyle: null,
+    },
+    childMenus: [],
+  };
+  const home = {
+    menu: {
+      elementId: "menu_home",
+      displayKey: "home.label",
+      isActive: true,
+      actionURL: "/",
+      icon: "home",
+      presentationStyle: null,
+    },
+    childMenus: [],
+  };
+  fetchFromOpenElisServer.mockResolvedValue([administration, home, editable]);
+  mount();
+
+  const adminEntry = await screen.findByTestId(
+    "menu-settings-menu_administration",
+  );
+  fireEvent.click(
+    within(adminEntry).getByRole("button", { name: "Admin", exact: true }),
+  );
+  expect(within(adminEntry).getByRole("switch")).toBeDisabled();
+  expect(
+    screen.getByTestId("menu-protected-note-menu_administration"),
+  ).toHaveTextContent(
+    "This entry must stay on so there is always a way into it.",
+  );
+  // The lock is scoped to the active switch only; other fields stay editable.
+  expect(within(adminEntry).getByLabelText("Display as")).toBeEnabled();
+
+  const homeEntry = screen.getByTestId("menu-settings-menu_home");
+  fireEvent.click(within(homeEntry).getByRole("button", { name: "Home" }));
+  expect(within(homeEntry).getByRole("switch")).toBeDisabled();
+  expect(
+    screen.getByTestId("menu-protected-note-menu_home"),
+  ).toBeInTheDocument();
+
+  // An ordinary entry keeps its switch enabled, proving the lock did not leak.
+  const patient = screen.getByTestId("menu-settings-custom");
+  fireEvent.click(
+    within(patient).getByRole("button", { name: "Patient", exact: true }),
+  );
+  expect(within(patient).getByRole("switch")).toBeEnabled();
+  expect(
+    screen.queryByTestId("menu-protected-note-custom"),
+  ).not.toBeInTheDocument();
+
+  expect(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+});
+
+test("issue #5901: clicking the locked menu_home switch has no effect", async () => {
+  const home = {
+    menu: {
+      elementId: "menu_home",
+      displayKey: "home.label",
+      isActive: true,
+      actionURL: "/",
+      icon: "home",
+      presentationStyle: null,
+    },
+    childMenus: [],
+  };
+  fetchFromOpenElisServer.mockResolvedValue([home]);
+  mount();
+
+  const homeEntry = await screen.findByTestId("menu-settings-menu_home");
+  fireEvent.click(within(homeEntry).getByRole("button", { name: "Home" }));
+  const toggle = within(homeEntry).getByRole("switch");
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  // A disabled input does not fire a change event, so it must still be on and
+  // nothing should have become a pending edit to save.
+  expect(toggle).toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  ).toBeDisabled();
+});
+
+test("issue #5901: an already-off protected entry's switch can still be turned back on", async () => {
+  // A lab whose Administration entry was already off (legacy data, or switched
+  // off before this fix shipped) must have a way out: the lock only applies
+  // while the entry is on, never while it is already off.
+  const administration = {
+    menu: {
+      elementId: "menu_administration",
+      displayKey: "sidenav.label.admin",
+      isActive: false,
+      actionURL: "/MasterListsPage",
+      icon: "settings",
+      presentationStyle: null,
+    },
+    childMenus: [],
+  };
+  fetchFromOpenElisServer.mockResolvedValue([administration]);
+  mount();
+
+  const adminEntry = await screen.findByTestId(
+    "menu-settings-menu_administration",
+  );
+  fireEvent.click(
+    within(adminEntry).getByRole("button", { name: "Admin", exact: true }),
+  );
+  const toggle = within(adminEntry).getByRole("switch");
+  expect(toggle).toBeEnabled();
+  expect(toggle).not.toBeChecked();
+
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  ).toBeEnabled();
+});
+
 test("a module's entry is shown read-only with a note pointing to User Management", async () => {
   const contributed = {
     menu: {
