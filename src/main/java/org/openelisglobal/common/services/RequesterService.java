@@ -92,6 +92,11 @@ public class RequesterService {
 
     public void setSampleId(String sampleId) {
         this.sampleId = sampleId;
+        this.person = null;
+        this.requestorPerson = null;
+        this.requesters = null;
+        this.organization = null;
+        this.organizationDepartment = null;
     }
 
     public String getRequesterPersonId() {
