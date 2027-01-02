@@ -206,7 +206,7 @@ public class MicroAstServiceImpl implements MicroAstService {
                 || trimToNull(command.analyzerInstrumentId()) != null || trimToNull(command.analyzerCardId()) != null))
             throw new IllegalArgumentException("AST_REFERRED_RUN_ANALYZER");
         String analyzerId = trimToNull(command.analyzerInstrumentId());
-        if (analyzerId != null && (!analyzerId.matches("\\d+") || analyzers.getMatch("id", analyzerId).isEmpty()))
+        if (analyzerId != null && (!analyzerId.matches("\\d{1,9}") || analyzers.getMatch("id", analyzerId).isEmpty()))
             throw new IllegalArgumentException("AST_ANALYZER_NOT_FOUND");
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
