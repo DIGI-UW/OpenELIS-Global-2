@@ -645,7 +645,7 @@ export default function CaseTestingWorkspace({
                     )}
                   </TableCell>
                   {severalSpecimens && (
-                    <TableCell>
+                    <TableCell style={{ whiteSpace: "nowrap" }}>
                       {
                         detail.samples.find(
                           (s) => s.sampleItemId === test.sampleItemId,
