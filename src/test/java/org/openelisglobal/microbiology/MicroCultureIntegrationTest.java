@@ -91,6 +91,8 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private org.openelisglobal.vector.service.VectorSamplingSiteService sites;
     @Autowired
     private MicroWorklistContextDAO worklistContext;
+    @Autowired
+    private MicroCaseWorkspaceService workspace;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -500,6 +502,23 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
 
         assertEquals(site, printedRows(sheet).get(0).get("patientName").asText());
         assertEquals(site, worklistContext.getSpecimenContexts(List.of(specimen.getId())).get(0).patientDisplay());
+    }
+
+    @Test
+    public void eachSpecimenOfTheCaseListsTheCultureTestsOrderedOnIt() {
+        var cultureTest = fixtures.createCatalogTest();
+        pendingCulture(specimen, cultureTest);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        em.flush();
+
+        var samples = new com.fasterxml.jackson.databind.ObjectMapper()
+                .valueToTree(workspace.get(microCase.getId(), actor).samples);
+        var ordered = new java.util.HashMap<String, String>();
+        samples.forEach(s -> ordered.put(s.get("sampleItemId").asText(), String.valueOf(s.get("cultureOrderTestIds"))));
+
+        assertEquals("[\"" + cultureTest.getId() + "\"]", ordered.get(specimen.getId()));
+        assertEquals("[]", ordered.get(second.getId()));
     }
 
     @Test
