@@ -246,16 +246,14 @@ function Login(props: LoginProps) {
 
     return (
       <>
-        <Column lg={6} md={0} sm={0} />
-        <Column lg={4} md={8} sm={4}>
+        <Column lg={5} md={1} sm={0} />
+        <Column lg={6} md={6} sm={4}>
           {logoSrc ? (
             <picture>
               <img
                 src={logoSrc}
                 alt="fullsize logo"
-                width="300"
-                height="56"
-                style={{ objectFit: "contain" }}
+                className="oe-loginLogo"
                 onError={(event: React.SyntheticEvent<HTMLImageElement>) => {
                   // Fallback to default logo if custom logo fails to load
                   event.currentTarget.src = `images/openelis_logo_full.png`;
@@ -263,15 +261,15 @@ function Login(props: LoginProps) {
               />
             </picture>
           ) : (
-            <div style={{ width: 300, height: 56 }} aria-hidden="true" />
+            <div className="oe-loginLogo" aria-hidden="true" />
           )}
         </Column>
-        <Column lg={6} md={0} sm={0} />
-        <Column lg={6} md={0} sm={0} />
-        <Column lg={4} md={8} sm={4}>
+        <Column lg={5} md={1} sm={0} />
+        <Column lg={5} md={1} sm={0} />
+        <Column lg={6} md={6} sm={4}>
           <FormattedMessage id="login.notice.message" />
         </Column>
-        <Column lg={6} md={0} sm={0} />
+        <Column lg={5} md={1} sm={0} />
       </>
     );
   };
@@ -367,12 +365,8 @@ function Login(props: LoginProps) {
         <div className="oe-loginPageCenter">
           <Grid fullWidth={true}>{loginMessage()}</Grid>
           <Grid fullWidth={false}>
-            <Column lg={16}>
-              <br />
-              <br />
-            </Column>
-            <Column lg={6} md={0} sm={0} />
-            <Column lg={4} md={8} sm={4}>
+            <Column lg={5} md={1} sm={0} />
+            <Column lg={6} md={6} sm={4}>
               <Section>
                 {shouldAutoRedirectToSaml ? (
                   <Stack gap={5}>
@@ -451,7 +445,10 @@ function Login(props: LoginProps) {
                                   handleChange(event);
                                 }}
                               />
-                              <Stack orientation="horizontal">
+                              <Stack
+                                orientation="horizontal"
+                                className="oe-loginButtons"
+                              >
                                 <Button
                                   type="submit"
                                   disabled={!isValid}
@@ -503,7 +500,7 @@ function Login(props: LoginProps) {
                 )}
               </Section>
             </Column>
-            <Column lg={6} md={0} sm={0} />
+            <Column lg={5} md={1} sm={0} />
             <Column lg={0} md={0} sm={0}>
               {loginMessage()}
             </Column>

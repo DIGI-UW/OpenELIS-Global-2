@@ -156,6 +156,21 @@ li.clickableUserDetails:hover {
   max-width: 1100px;
   margin-left: auto;
   margin-right: auto;
+  padding: 2rem 1rem;
+}
+
+.oe-loginLogo {
+  width: 100%;
+  max-width: 300px;
+  height: auto;
+	aspect-ratio: 300 / 56;
+  object-fit: contain;
+  margin-bottom: 1rem;
+}
+
+.oe-loginButtons {
+  flex-wrap: wrap;
+  row-gap: 1rem;
 }
 
 /* REMOVED: Forcing black text caused dark mode input issues 
