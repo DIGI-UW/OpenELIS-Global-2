@@ -1,6 +1,5 @@
 package org.openelisglobal.security;
 
-import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.security.KeyStore;
@@ -12,18 +11,18 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import org.springframework.core.io.Resource;
 
-public class KeystoreUtil {
+    public class KeystoreUtil {
+        public static KeyStore readKeyStoreFile(Resource resource, char[] keystorePwd)
+        throws KeyStoreException, CertificateException, NoSuchAlgorithmException, IOException {
 
-    public static KeyStore readKeyStoreFile(Resource resource, char[] keystorePwd)
-            throws KeyStoreException, CertificateException, NoSuchAlgorithmException, IOException {
-        FileInputStream fis;
-        try {
-            fis = new FileInputStream(resource.getFile());
+        KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
+
+        try (var inputStream = resource.getInputStream()) {
+            keyStore.load(inputStream, keystorePwd);
         } catch (FileNotFoundException e) {
             return null;
         }
-        KeyStore keyStore = KeyStore.getInstance(KeyStore.getDefaultType());
-        keyStore.load(fis, keystorePwd);
+
         return keyStore;
     }
 
@@ -53,8 +52,17 @@ public class KeystoreUtil {
     public static KeyCertPair getKeyCertFromKeystore(KeyStore keyStore, char[] keystorePwd, String keyAlias,
             char[] keyPwd) throws CertificateException, NoSuchAlgorithmException, KeyStoreException, IOException,
             UnrecoverableKeyException {
-        String alias = keyStore.aliases().nextElement();
-        return new KeyCertPair((PrivateKey) keyStore.getKey(alias, keyPwd), keyStore.getCertificate(alias));
+        if (keyAlias == null || keyAlias.trim().isEmpty()) {
+    throw new IllegalArgumentException("Key alias must not be null or blank");
+}
+
+if (!keyStore.containsAlias(keyAlias)) {
+    throw new KeyStoreException("Key alias not found: " + keyAlias);
+}
+
+return new KeyCertPair(
+        (PrivateKey) keyStore.getKey(keyAlias, keyPwd),
+        keyStore.getCertificate(keyAlias));
     }
 
     public static KeyCertPair getKeyCertFromKeystore(KeyStore keyStore, char[] keystorePwd) throws CertificateException,
