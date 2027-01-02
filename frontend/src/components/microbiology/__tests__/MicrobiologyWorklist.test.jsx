@@ -153,7 +153,9 @@ describe("MicrobiologyWorklist", () => {
     });
     const worklistRow = screen.getByTestId("microbiology-worklist-row-case-1");
     expect(screen.getByRole("columnheader", { name: "Lab #" })).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "Patient" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Patient or site" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("columnheader", { name: "Specimen" }),
     ).toBeVisible();
@@ -850,6 +852,9 @@ describe("MicrobiologyWorklist", () => {
     expect(row).toHaveTextContent("ESBL");
     expect(row).toHaveTextContent("MDR");
     expect(screen.getByRole("columnheader", { name: "Flags" })).toBeVisible();
+    expect(
+      screen.getByRole("columnheader", { name: "Patient or site" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Export to WHONET" }),
     ).toHaveAttribute("href", expect.stringContaining("source=ast-worklist"));
