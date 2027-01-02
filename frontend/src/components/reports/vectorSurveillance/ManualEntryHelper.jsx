@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Grid,
@@ -131,23 +131,33 @@ export default function ManualEntryHelper() {
 
   const { periodStart, periodEnd } = isoWeekToRange(isoWeek);
 
-  const load = useCallback(() => {
-    if (!periodStart || !periodEnd) {
-      return;
-    }
-    setLoading(true);
-    getFromOpenElisServer(
-      `${VIEW_URL}?periodStart=${periodStart}&periodEnd=${periodEnd}`,
-      (data) => {
-        setView(data || { rows: [] });
-        setLoading(false);
-      },
-    );
-  }, [periodStart, periodEnd]);
-
   useEffect(() => {
+    let ignore = false;
+
+    const load = () => {
+      setView(null);
+      if (!periodStart || !periodEnd) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      getFromOpenElisServer(
+        `${VIEW_URL}?periodStart=${periodStart}&periodEnd=${periodEnd}`,
+        (data) => {
+          if (!ignore) {
+            setView(data || { rows: [] });
+            setLoading(false);
+          }
+        },
+      );
+    };
+
     load();
-  }, [load]);
+
+    return () => {
+      ignore = true;
+    };
+  }, [periodStart, periodEnd]);
 
   const handleCopy = (value) => {
     if (value && navigator.clipboard) {
