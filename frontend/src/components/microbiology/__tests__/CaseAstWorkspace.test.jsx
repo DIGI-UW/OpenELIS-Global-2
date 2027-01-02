@@ -624,11 +624,12 @@ it("returns focus to Enter reading after the reading is saved", async () => {
   );
   await waitFor(() => expect(opener).toHaveFocus());
 });
-it("lands focus on the case's current step when Validate run is gone after the save", async () => {
+it("lands focus on the case's current step without scrolling when Validate run is gone after the save", async () => {
   const step = document.createElement("p");
   step.id = CASE_CURRENT_STEP;
   step.tabIndex = -1;
   document.body.append(step);
+  const focus = vi.spyOn(step, "focus");
   const service = show(workspace("IN_PROGRESS"));
   service.astAction.mockResolvedValue(workspace("REVIEWED"));
   const opener = await screen.findByRole("button", {
@@ -643,6 +644,7 @@ it("lands focus on the case's current step when Validate run is gone after the s
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(step).toHaveFocus());
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   step.remove();
 });
 it("keeps focus inside the dialog when validation is refused", async () => {
