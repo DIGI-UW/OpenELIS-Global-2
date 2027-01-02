@@ -14,13 +14,21 @@ if [ -f .githooks/setup.sh ]; then
   bash .githooks/setup.sh
 fi
 
-# 3. Create .env from template if needed
+# 3. Install the locked frontend packages; the pre-commit hook formats with them
+if command -v npm &>/dev/null; then
+  echo "Installing frontend packages..."
+  (cd frontend && npm ci)
+else
+  echo "  WARNING: npm not found; commits that change frontend files will be refused"
+fi
+
+# 4. Create .env from template if needed
 if [ ! -f .env ] && [ -f .env.example ]; then
   cp .env.example .env
   echo "  Created .env from .env.example — defaults support localhost development."
 fi
 
-# 4. Verify prerequisites
+# 5. Verify prerequisites
 echo ""
 echo "Checking prerequisites..."
 if command -v java &>/dev/null; then
