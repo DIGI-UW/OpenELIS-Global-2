@@ -320,7 +320,7 @@ public class ResultReportingCollator {
         return resultReport;
     }
 
-    private TestResultsXmit getResultsWrapperForPatient(String patientId, boolean preferSTNumber) {
+    TestResultsXmit getResultsWrapperForPatient(String patientId, boolean preferSTNumber) {
         boolean usedSTNumber = false;
         List<TestResultsXmit> wrapperList = patientIDToResultsMap.get(patientId);
 
@@ -328,7 +328,7 @@ public class ResultReportingCollator {
         if (wrapperList != null) {
             if (preferSTNumber) {
                 patId = wrapperList.get(0).getPatientSTID();
-                usedSTNumber = true;
+                usedSTNumber = patId != null;
             }
 
             if (patId == null) {
@@ -339,7 +339,7 @@ public class ResultReportingCollator {
             if (preferSTNumber) {
                 patientIdentity = patientIdentityService.getPatitentIdentityForPatientAndType(patientId,
                         ST_IDENTITY_TYPE);
-                usedSTNumber = true;
+                usedSTNumber = patientIdentity != null;
             }
 
             if (patientIdentity == null) {
