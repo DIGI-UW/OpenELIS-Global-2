@@ -123,11 +123,12 @@ public class DBOrderPersister implements IOrderPersister {
 
     private void persist(MessagePatient orderPatient) {
         patient = patientService.getPatientForGuid(orderPatient.getGuid());
+        boolean guidIsNew = patient == null;
         patient = patient == null ? patientService.getPatientByExternalId(orderPatient.getExternalId()) : patient;
         if (patient == null) {
             createNewPatient(orderPatient);
         } else {
-            updatePatient(orderPatient, patient);
+            updatePatient(orderPatient, patient, guidIsNew);
         }
     }
 
@@ -217,7 +218,7 @@ public class DBOrderPersister implements IOrderPersister {
         }
     }
 
-    private void updatePatient(MessagePatient orderPatient, Patient patient) {
+    private void updatePatient(MessagePatient orderPatient, Patient patient, boolean guidIsNew) {
         Person person = patientService.getPerson(patient);
 
         updatePersonIfNeeded(orderPatient, patient, person);
@@ -230,8 +231,12 @@ public class DBOrderPersister implements IOrderPersister {
                 identityService);
         updateIdentityIfNeeded(IDENTITY_PCNUMBER_ID, orderPatient.getPcNumber(), patient.getId(), identityList,
                 identityService);
-        updateIdentityIfNeeded(IDENTITY_GUID_ID, orderPatient.getGuid(), patient.getId(), identityList,
-                identityService);
+        // A GUID that led here is already stored, on this patient or on one merged into
+        // it. Writing a merged patient's GUID here would replace this patient's own.
+        if (guidIsNew) {
+            updateIdentityIfNeeded(IDENTITY_GUID_ID, orderPatient.getGuid(), patient.getId(), identityList,
+                    identityService);
+        }
         updateIdentityIfNeeded(IDENTITY_SUBJECTNUMBER_ID, orderPatient.getSubjectNumber(), patient.getId(),
                 identityList, identityService);
 
