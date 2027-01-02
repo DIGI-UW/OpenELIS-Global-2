@@ -9,7 +9,7 @@
 ##
 # Tomcat's client certificate trust manager (see tomcat/oe_server.xml)
 #
-FROM --platform=$BUILDPLATFORM maven:3-eclipse-temurin-21 AS tomcat-lib
+FROM --platform=$BUILDPLATFORM maven:3-eclipse-temurin-27 AS tomcat-lib
 COPY ./tomcat/client-certificates /build/client-certificates
 RUN mkdir -p /build/classes \
     && javac --release 21 -d /build/classes $(find /build/client-certificates -name '*.java') \
