@@ -64,6 +64,7 @@ public class ReportingSourceConfigurationIntegrationTest extends BaseWebContextS
     @Before
     public void fixture() throws Exception {
         executeDataSetWithStateManagement("testdata/reporting-sample-testing.xml");
+        authenticateAs("report-admin");
         try (var input = new ClassPathResource("fixtures/reporting-sources/sample-summary.json").getInputStream()) {
             json = new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }

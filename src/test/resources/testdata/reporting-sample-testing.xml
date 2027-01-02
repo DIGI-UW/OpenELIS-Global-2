@@ -1,5 +1,28 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <dataset>
+    <!-- reporting authorization -->
+    <system_user id="1" external_id="REPORT-ADMIN"
+        login_name="report-admin" last_name="Administrator"
+        first_name="Report" initials="RA" is_active="Y" is_employee="Y"
+        lastupdated="2025-03-15 12:00:00" />
+    <system_user id="2" external_id="REPORT-READER"
+        login_name="report-reader" last_name="Reader" first_name="Report"
+        initials="RR" is_active="Y" is_employee="Y"
+        lastupdated="2025-03-15 12:00:00" />
+    <system_user id="3" external_id="REPORT-UNASSIGNED"
+        login_name="unassigned-reader" last_name="Reader"
+        first_name="Unassigned" initials="UR" is_active="Y" is_employee="Y"
+        lastupdated="2025-03-15 12:00:00" />
+    <system_role id="1" name="Global Administrator"
+        description="Global administrator" is_grouping_role="false"
+        display_key="role.maintenance" active="1" editable="false" />
+    <system_role id="5" name="Reports"
+        description="Generate reports" is_grouping_role="false"
+        display_key="role.reports" active="1" editable="false" />
+    <system_user_role system_user_id="1" role_id="1" />
+    <system_user_role system_user_id="2" role_id="5" />
+    <system_user_role system_user_id="3" role_id="5" />
+
     <!-- localization -->
     <localization id="1" description="Test Description 1" />
     <localization id="2" description="Test Description 2" />

@@ -84,6 +84,7 @@ public class SampleTestingMappingIntegrationTest extends BaseWebContextSensitive
     @Before
     public void fixture() throws Exception {
         executeDataSetWithStateManagement("testdata/reporting-sample-testing.xml");
+        authenticateAs("report-admin");
     }
 
     /**
