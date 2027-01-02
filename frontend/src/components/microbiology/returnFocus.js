@@ -8,8 +8,11 @@ export const CASE_CURRENT_STEP = "microbiology-case-current-step";
 // Browsers drop focus to <body> when the focused control unmounts or turns disabled.
 export const returnFocus = (trigger) =>
   setTimeout(() => {
-    if (document.activeElement === document.body && trigger?.isConnected)
-      trigger.focus();
+    if (document.activeElement === document.body)
+      (trigger?.isConnected
+        ? trigger
+        : document.getElementById(CASE_CURRENT_STEP)
+      )?.focus();
   });
 
 export const useReturnFocus = () => {
