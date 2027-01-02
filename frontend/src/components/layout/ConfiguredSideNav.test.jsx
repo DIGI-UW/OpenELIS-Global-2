@@ -460,3 +460,195 @@ describe("section boundary styling (#4817)", () => {
     expect(children[5].querySelector("#menu_help_nav")).toBeTruthy();
   });
 });
+
+describe("section heading edge cases (#5805)", () => {
+  it("omits an active top-level section heading and trailing divider when all children are inactive", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_home",
+                    displayKey: "home.label",
+                    actionURL: "/Dashboard",
+                  },
+                  {
+                    elementId: "menu_reports",
+                    displayKey: "sidenav.label.reports",
+                    presentationStyle: "section",
+                    childMenus: [
+                      {
+                        elementId: "menu_reports_routine",
+                        displayKey: "sidenav.label.reports.routine",
+                        actionURL: "/reports/routine",
+                        isActive: false,
+                      },
+                    ],
+                  },
+                  {
+                    elementId: "menu_admin",
+                    displayKey: "sidenav.label.admin",
+                    actionURL: "/MasterListsPage",
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const items = container.querySelector(".cds--side-nav__items");
+    const children = [...items.children];
+
+    expect(screen.queryByRole("heading", { name: "Reports" })).toBeNull();
+    expect(container.querySelector(".configured-nav-section")).toBeNull();
+    expect(container.querySelectorAll(".cds--side-nav__divider")).toHaveLength(
+      0,
+    );
+    expect(children).toHaveLength(2);
+    expect(children[0].querySelector("#menu_home_nav")).toBeTruthy();
+    expect(children[1].querySelector("#menu_admin_nav")).toBeTruthy();
+  });
+
+  it("omits an active top-level section heading with empty childMenus", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_reports",
+                    displayKey: "sidenav.label.reports",
+                    presentationStyle: "section",
+                    childMenus: [],
+                  },
+                  {
+                    elementId: "menu_admin",
+                    displayKey: "sidenav.label.admin",
+                    actionURL: "/MasterListsPage",
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const items = container.querySelector(".cds--side-nav__items");
+    const children = [...items.children];
+
+    expect(screen.queryByRole("heading", { name: "Reports" })).toBeNull();
+    expect(container.querySelectorAll(".cds--side-nav__divider")).toHaveLength(
+      0,
+    );
+    expect(children).toHaveLength(1);
+    expect(children[0].querySelector("#menu_admin_nav")).toBeTruthy();
+  });
+
+  it("renders nested items with presentationStyle 'section' as normal items/submenus inside SideNavMenu", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_qa",
+                    displayKey: "sideNav.label.qa",
+                    childMenus: [
+                      {
+                        elementId: "menu_qa_sub_leaf",
+                        displayKey: "sideNav.label.qa.qms",
+                        actionURL: "/qa/qms",
+                        presentationStyle: "section",
+                        childMenus: [],
+                      },
+                      {
+                        elementId: "menu_qa_sub_group",
+                        displayKey: "sideNav.title.audittrail",
+                        presentationStyle: "section",
+                        childMenus: [
+                          {
+                            elementId: "menu_reports_audittrail_system",
+                            displayKey: "sideNav.label.audittrail.systemEvents",
+                            actionURL: "/qa/qms/audit-trail?type=system",
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    const submenuList = container.querySelector(".cds--side-nav__menu");
+    expect(submenuList).toBeTruthy();
+    expect(submenuList.querySelector(".cds--side-nav__divider")).toBeNull();
+    expect(submenuList.querySelector(".configured-nav-section")).toBeNull();
+    expect(submenuList.querySelector("h2")).toBeNull();
+
+    const leafLink = document.getElementById("menu_qa_sub_leaf_nav");
+    expect(leafLink).toBeTruthy();
+    expect(leafLink).toHaveAttribute("href", "/qa/qms");
+
+    const nestedGroup = document.getElementById("menu_qa_sub_group");
+    expect(nestedGroup).toBeTruthy();
+    expect(nestedGroup.tagName).toBe("BUTTON");
+    expect(
+      document.getElementById("menu_reports_audittrail_system_nav"),
+    ).toHaveAttribute("href", "/qa/qms/audit-trail?type=system");
+  });
+
+  it("does not render a nested section heading directly inside a top-level section", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/"]}>
+        <IntlProvider locale="en" messages={messages}>
+          <SideNav expanded aria-label="Side navigation">
+            <SideNavItems>
+              <ConfiguredSideNav
+                menus={menus([
+                  {
+                    elementId: "menu_reports",
+                    displayKey: "sidenav.label.reports",
+                    presentationStyle: "section",
+                    childMenus: [
+                      {
+                        elementId: "menu_reports_routine",
+                        displayKey: "sidenav.label.reports.routine",
+                        actionURL: "/reports/routine",
+                        presentationStyle: "section",
+                      },
+                    ],
+                  },
+                ])}
+              />
+            </SideNavItems>
+          </SideNav>
+        </IntlProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getAllByRole("heading").map((heading) => heading.textContent),
+    ).toEqual(["Reports"]);
+    expect(container.querySelectorAll(".cds--side-nav__divider")).toHaveLength(
+      1,
+    );
+    expect(document.getElementById("menu_reports_routine_nav")).toHaveAttribute(
+      "href",
+      "/reports/routine",
+    );
+  });
+});
