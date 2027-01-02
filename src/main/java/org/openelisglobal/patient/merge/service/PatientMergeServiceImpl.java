@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -147,6 +148,19 @@ public class PatientMergeServiceImpl implements PatientMergeService {
                 && patient2.getMergedIntoPatientId().equals(request.getPatient1Id())) {
             result.addError("Circular merge reference detected");
             return result;
+        }
+
+        // Validation 5: Check FHIR Patient resources when both patients have FHIR UUIDs
+        if (patient1.getFhirUuid() != null && patient2.getFhirUuid() != null) {
+            boolean patient1IsPrimary = !Objects.equals(patient2.getId(), request.getPrimaryPatientId());
+            Patient primaryPatient = patient1IsPrimary ? patient1 : patient2;
+            Patient mergedPatient = patient1IsPrimary ? patient2 : patient1;
+            List<String> fhirErrors = fhirPatientLinkService.validateFhirPatientResources(
+                    primaryPatient.getFhirUuidAsString(), mergedPatient.getFhirUuidAsString());
+            if (!fhirErrors.isEmpty()) {
+                fhirErrors.forEach(result::addError);
+                return result;
+            }
         }
 
         // All validations passed - create data summary

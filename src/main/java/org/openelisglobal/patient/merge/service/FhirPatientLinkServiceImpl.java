@@ -1,9 +1,14 @@
 package org.openelisglobal.patient.merge.service;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.hl7.fhir.r4.model.Patient;
 import org.hl7.fhir.r4.model.Patient.LinkType;
 import org.hl7.fhir.r4.model.Reference;
+import org.hl7.fhir.r4.model.Resource;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.dataexchange.fhir.exception.FhirLocalPersistingException;
 import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
@@ -28,6 +33,13 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
     @Override
     public void updatePatientLinks(String primaryPatientId, String mergedPatientId, String primaryFhirUuid,
             String mergedFhirUuid) throws FhirLocalPersistingException {
+
+        if (!fhirPersistenceService.isFhirStoreConfigured()) {
+            LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks",
+                    "No local FHIR store configured; skipping FHIR Patient link update for primary patient: "
+                            + primaryPatientId + ", merged patient: " + mergedPatientId);
+            return;
+        }
 
         LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks", "Updating FHIR links for primary patient: "
                 + primaryPatientId + ", merged patient: " + mergedPatientId);
@@ -67,13 +79,14 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
         mergedFhirPatient.getLink().add(mergedLink);
         mergedFhirPatient.setActive(false);
 
-        // Persist updated FHIR resources
+        // Persist updated FHIR resources atomically in a single transaction bundle
+        Map<String, Resource> updates = new LinkedHashMap<>();
+        updates.put(primaryFhirUuid, primaryFhirPatient);
+        updates.put(mergedFhirUuid, mergedFhirPatient);
         try {
-            fhirPersistenceService.updateFhirResourceInFhirStore(primaryFhirPatient);
+            fhirPersistenceService.updateFhirResourcesInFhirStore(updates);
             LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks",
                     "Successfully updated primary patient FHIR resource: " + primaryFhirUuid);
-
-            fhirPersistenceService.updateFhirResourceInFhirStore(mergedFhirPatient);
             LogEvent.logInfo(this.getClass().getName(), "updatePatientLinks",
                     "Successfully updated merged patient FHIR resource: " + mergedFhirUuid);
 
@@ -87,21 +100,30 @@ public class FhirPatientLinkServiceImpl implements FhirPatientLinkService {
     @Override
     public void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid)
             throws FhirLocalPersistingException {
-        Optional<Patient> primaryFhirPatientOpt = fhirPersistenceService.getPatientByUuid(primaryFhirUuid);
-        if (!primaryFhirPatientOpt.isPresent()) {
-            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
-                    "Primary patient FHIR resource not found for UUID: " + primaryFhirUuid);
-            throw new FhirLocalPersistingException(
-                    "Primary patient FHIR resource not found with UUID: " + primaryFhirUuid);
+        List<String> errors = validateFhirPatientResources(primaryFhirUuid, mergedFhirUuid);
+        if (!errors.isEmpty()) {
+            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist", errors.get(0));
+            throw new FhirLocalPersistingException(errors.get(0));
         }
+    }
 
-        Optional<Patient> mergedFhirPatientOpt = fhirPersistenceService.getPatientByUuid(mergedFhirUuid);
-        if (!mergedFhirPatientOpt.isPresent()) {
-            LogEvent.logWarn(this.getClass().getName(), "validateFhirResourcesExist",
-                    "Merged patient FHIR resource not found for UUID: " + mergedFhirUuid);
-            throw new FhirLocalPersistingException(
-                    "Merged patient FHIR resource not found with UUID: " + mergedFhirUuid);
+    @Override
+    public List<String> validateFhirPatientResources(String primaryFhirUuid, String mergedFhirUuid) {
+        List<String> errors = new ArrayList<>();
+        if (!fhirPersistenceService.isFhirStoreConfigured()) {
+            return errors;
         }
+        if (!fhirPersistenceService.storeReachable()) {
+            errors.add("Local FHIR store is configured but unreachable; cannot verify FHIR Patient resources");
+            return errors;
+        }
+        if (!fhirPersistenceService.getPatientByUuid(primaryFhirUuid).isPresent()) {
+            errors.add("Primary patient FHIR resource not found with UUID: " + primaryFhirUuid);
+        }
+        if (!fhirPersistenceService.getPatientByUuid(mergedFhirUuid).isPresent()) {
+            errors.add("Merged patient FHIR resource not found with UUID: " + mergedFhirUuid);
+        }
+        return errors;
     }
 
     @Override

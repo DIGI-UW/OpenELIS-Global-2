@@ -6,8 +6,13 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -59,6 +64,9 @@ public class PatientMergeServiceImplTest {
 
     @Mock
     private SampleHumanService sampleHumanService;
+
+    @Mock
+    private FhirPatientLinkService fhirPatientLinkService;
 
     @InjectMocks
     private PatientMergeServiceImpl patientMergeService;
@@ -227,5 +235,124 @@ public class PatientMergeServiceImplTest {
         assertTrue("Should have error about patient not found",
                 result.getErrors().stream()
                         .anyMatch(err -> err.toLowerCase().contains("not found")));
+    }
+
+    @Test
+    public void testValidateMerge_FhirStoreUnreachable_ShouldFail() {
+        UUID primaryUuid = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID mergedUuid = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        patient1.setFhirUuid(primaryUuid);
+        patient2.setFhirUuid(mergedUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString()))
+                .thenReturn(List
+                        .of("Local FHIR store is configured but unreachable; cannot verify FHIR Patient resources"));
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertFalse("Validation should fail when local FHIR store is unreachable", result.isValid());
+        assertTrue("Error should mention unreachable FHIR store",
+                result.getErrors().stream().anyMatch(err -> err.toLowerCase().contains("unreachable")));
+        verify(fhirPatientLinkService).validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString());
+    }
+
+    @Test
+    public void testValidateMerge_PrimaryFhirResourceMissing_ShouldFail() {
+        UUID primaryUuid = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID mergedUuid = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        patient1.setFhirUuid(primaryUuid);
+        patient2.setFhirUuid(mergedUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString()))
+                .thenReturn(List.of("Primary patient FHIR resource not found with UUID: " + primaryUuid));
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertFalse("Validation should fail when primary FHIR resource is missing", result.isValid());
+        assertTrue("Error should identify missing primary FHIR Patient resource", result.getErrors().stream()
+                .anyMatch(err -> err.contains(primaryUuid.toString()) && err.toLowerCase().contains("primary")));
+        verify(fhirPatientLinkService).validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString());
+    }
+
+    @Test
+    public void testValidateMerge_MergedFhirResourceMissing_ShouldFail() {
+        UUID primaryUuid = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID mergedUuid = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        patient1.setFhirUuid(primaryUuid);
+        patient2.setFhirUuid(mergedUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString()))
+                .thenReturn(List.of("Merged patient FHIR resource not found with UUID: " + mergedUuid));
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertFalse("Validation should fail when merged FHIR resource is missing", result.isValid());
+        assertTrue("Error should identify missing merged FHIR Patient resource", result.getErrors().stream()
+                .anyMatch(err -> err.contains(mergedUuid.toString()) && err.toLowerCase().contains("merged")));
+        verify(fhirPatientLinkService).validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString());
+    }
+
+    @Test
+    public void testValidateMerge_BothFhirResourcesPresent_ShouldSucceed() {
+        UUID primaryUuid = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID mergedUuid = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        patient1.setFhirUuid(primaryUuid);
+        patient2.setFhirUuid(mergedUuid);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString()))
+                .thenReturn(Collections.emptyList());
+        when(iStatusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("2");
+        when(iStatusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("4");
+        when(iStatusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("5");
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertTrue("Validation should succeed when both FHIR resources exist", result.isValid());
+        assertTrue("Should have no errors", result.getErrors().isEmpty());
+        assertNotNull("Should have data summary", result.getDataSummary());
+        verify(fhirPatientLinkService).validateFhirPatientResources(primaryUuid.toString(), mergedUuid.toString());
+    }
+
+    @Test
+    public void testValidateMerge_Patient2AsPrimary_ShouldPassPrimaryAndMergedUuidsInOrder() {
+        UUID patient1Uuid = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID patient2Uuid = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        patient1.setFhirUuid(patient1Uuid);
+        patient2.setFhirUuid(patient2Uuid);
+        validRequest.setPrimaryPatientId("2");
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(fhirPatientLinkService.validateFhirPatientResources(patient2Uuid.toString(), patient1Uuid.toString()))
+                .thenReturn(Collections.emptyList());
+        when(iStatusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("2");
+        when(iStatusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("4");
+        when(iStatusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("5");
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertTrue("Validation should succeed when patient 2 is primary and both FHIR resources exist",
+                result.isValid());
+        verify(fhirPatientLinkService).validateFhirPatientResources(patient2Uuid.toString(), patient1Uuid.toString());
+    }
+
+    @Test
+    public void testValidateMerge_OnlyOnePatientHasFhirUuid_ShouldSkipFhirPreCheck() {
+        patient1.setFhirUuid(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        patient2.setFhirUuid(null);
+        when(patientDAO.getData("1")).thenReturn(patient1);
+        when(patientDAO.getData("2")).thenReturn(patient2);
+        when(iStatusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("2");
+        when(iStatusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("4");
+        when(iStatusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("5");
+
+        PatientMergeValidationResultDTO result = patientMergeService.validateMerge(validRequest);
+
+        assertTrue("Validation should succeed without FHIR pre-check when only one patient has a FHIR UUID",
+                result.isValid());
+        verify(fhirPatientLinkService, never()).validateFhirPatientResources(anyString(), anyString());
     }
 }
