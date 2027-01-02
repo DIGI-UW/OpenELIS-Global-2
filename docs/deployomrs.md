@@ -58,16 +58,16 @@ Start up the OpenELIS Update Task in `System Administration` →
 
 ![screen1](img/omrsoe3.png)
 
-## FHIR Based Intergration Between Openmrs 3.x and OPenELIS 2.6
+## FHIR-Based Integration Between OpenMRS 3.x and OpenELIS 2.6
 
 For OpenELIS 3.2 and later, follow the
 [OpenMRS and OpenELIS integration guide](https://uwdigi.atlassian.net/wiki/spaces/oeg/pages/1777467400)
 on the wiki instead. The steps below describe OpenELIS 2.6.
 
-### Openmrs 3.x
+### OpenMRS 3.x
 
-1.  Setup OpenRMS 3.x on top an instance of the Refference Application see
-    [more](https://openmrs.atlassian.net/wiki/spaces/projects/pages/26936930/O3+Implementer+Documentation+Set+Up+Configure+Deploy)
+1.  Set up OpenMRS 3.x on top of the Reference Application. See
+    [setup instructions](https://openmrs.atlassian.net/wiki/spaces/projects/pages/26936930/O3+Implementer+Documentation+Set+Up+Configure+Deploy)
 
 2.  Load the Following Modules
     - [FHIR2 module](https://github.com/openmrs/openmrs-module-fhir2) version >=
@@ -90,10 +90,10 @@ on the wiki instead. The steps below describe OpenELIS 2.6.
     Configuring the above Modules.
 
     Note: The Lab test Concept should be of class `Test` ,and should be mapped
-    to a `Loinc code` that matches a the `Test Loinc Code` in OpenELIS
+    to a `Loinc code` that matches the `Test Loinc Code` in OpenELIS
 
-4.  Go to the Reff App (2.x) Patient Dashbord ,Go to `Prescribed Medication`
-    Widget. ![screen1](img/widget.png)
+4.  On the Ref App (2.x) patient dashboard, open the `Prescribed Medication`
+    widget. ![screen1](img/widget.png)
 
     See more on
     [Creating Orders](https://wiki.openmrs.org/display/projects/Order+Entry+UI+End+User+Guide+for+Creating+Drug+Orders)
@@ -125,7 +125,7 @@ The FHIR based Lab Workflow is supported in OpenELIS 2.6 .
    in the properties file.
 
    - `org.openelisglobal.fhirstore.uri=<localFhirServerUrl>` . This is the Fhir
-     Server that runs paralel with OPenELIS
+     Server that runs in parallel with OpenELIS
 
    - `org.openelisglobal.remote.source.uri=<remoreFhirServerUr>`. This is the
      Fhir server that the Lab on FHIR module points to ie via the
@@ -360,7 +360,7 @@ _Example Observation:_
 
 > [more info](https://wiki.openmrs.org/display/projects/Patient+Resource)
 
-The Patient resource contains vital information for OpenELIS to fullfill the lab
+The Patient resource contains vital information for OpenELIS to fulfill the lab
 order request, and is referenced by the Task.
 
 Example Patient:
