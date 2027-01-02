@@ -170,7 +170,8 @@ public class MicroReagentLotServiceImpl implements MicroReagentLotService {
         List<InventoryLot> lots = new ArrayList<>(inventoryLotService.getByInventoryItemId(link.getReagentId()));
         lots.sort(Comparator
                 .comparing(InventoryLot::getEffectiveExpirationDate, Comparator.nullsLast(Comparator.naturalOrder()))
-                .thenComparing(InventoryLot::getId));
+                .thenComparing(InventoryLot::getReceiptDate, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(InventoryLot::getLotNumber));
         boolean recommendedAssigned = false;
         for (InventoryLot lot : lots) {
             MicroReagentLotForm lotForm = toLotForm(lot, quantityFor(link));
