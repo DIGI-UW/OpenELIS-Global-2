@@ -821,6 +821,10 @@ export default function CaseTestingWorkspace({
                     onEntryComplete={() => onScopeChange?.("CRITICAL")}
                     caseId={detail.id}
                     sampleItemId={detail.sampleItemId}
+                    specimens={(detail.samples || []).map((s) => ({
+                      id: s.sampleItemId,
+                      label: s.label,
+                    }))}
                     isolates={auxiliaryIsolates}
                     projectedResults={tests.flatMap((test) =>
                       test.components
