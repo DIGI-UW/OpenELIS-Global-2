@@ -82,6 +82,7 @@ public class TestAlertAbnormalNumericTest {
         SampleItem item = new SampleItem();
         item.setSample(new Sample());
         analysis = new Analysis();
+        analysis.setId("1");
         analysis.setTest(test);
         analysis.setSampleItem(item);
 

@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.text.StringEscapeUtils;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.alert.service.AlertService;
 import org.openelisglobal.alert.valueholder.Alert;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
@@ -620,7 +621,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
      * A result like >1000 is a range; it counts only if the whole range is past the
      * limit.
      */
-    private record ComparatorValue(boolean above, double bound, double nearest) {
+    private record ComparatorValue(boolean above, double nearest) {
 
         private static final Pattern FORMAT = Pattern.compile("^\\s*(<=|>=|<|>)(.+)$");
 
@@ -641,7 +642,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             String operator = matcher.group(1);
             boolean above = operator.startsWith(">");
             double strict = above ? Math.nextUp(bound) : Math.nextDown(bound);
-            return new ComparatorValue(above, bound, operator.endsWith("=") ? bound : strict);
+            return new ComparatorValue(above, operator.endsWith("=") ? bound : strict);
         }
 
         boolean isCritical(ResultLimit limit) {
@@ -649,7 +650,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         }
 
         boolean isAbnormal(ResultLimit limit) {
-            if (limit == null || limit.getId() == null) {
+            if (limit == null || GenericValidator.isBlankOrNull(limit.getId())) {
                 return false;
             }
             return isCritical(limit) || isBeyond(limit.getLowNormal(), limit.getHighNormal());
