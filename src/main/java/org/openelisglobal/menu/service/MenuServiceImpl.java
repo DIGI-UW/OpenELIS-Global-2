@@ -39,6 +39,11 @@ public class MenuServiceImpl extends AuditableBaseObjectServiceImpl<Menu, String
     // The interceptor's admin bypass; some contexts grant only ROLE_ADMIN.
     private static final Set<String> ADMIN_AUTHORITIES = Set.of("ROLE_GLOBAL_ADMIN", "ROLE_ADMIN");
 
+    // Switching either of these off removes the only way back into Admin, or the
+    // Home link, with no on-screen way to undo it (issue #5901). Checked here so
+    // all three save endpoints in MenuController are covered, not just the UI.
+    private static final Set<String> PROTECTED_ELEMENT_IDS = Set.of("menu_administration", "menu_home");
+
     @Autowired
     protected MenuDAO baseObjectDAO;
 
@@ -112,6 +117,10 @@ public class MenuServiceImpl extends AuditableBaseObjectServiceImpl<Menu, String
 
     private MenuItem saveMenuItem(MenuItem menuItem) {
         Menu menu = menuItem.getMenu();
+        if (PROTECTED_ELEMENT_IDS.contains(menu.getElementId()) && !menu.getIsActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "menu entry " + menu.getElementId()
+                    + " must stay switched on; turning it off would remove the only way into it");
+        }
         Menu oldMenu;
         if (GenericValidator.isBlankOrNull(menu.getId())) {
             oldMenu = getMatch("elementId", menu.getElementId()).orElse(null);
