@@ -13,7 +13,6 @@
  */
 package org.openelisglobal.common.services;
 
-import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +21,7 @@ import java.util.Map.Entry;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.config.CacheConfig;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
 import org.openelisglobal.observationhistory.service.ObservationHistoryService;
@@ -38,7 +38,10 @@ import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.statusofsample.service.StatusOfSampleService;
 import org.openelisglobal.statusofsample.valueholder.StatusOfSample;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.DependsOn;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,20 +76,32 @@ public class StatusService implements IStatusService {
         Entered, Cancelled, Realized, NonConforming, AwaitingSpecimen
     }
 
-    private Map<String, OrderStatus> idToOrderStatusMap = null;
-    private Map<String, SampleStatus> idToSampleStatusMap = null;
-    private Map<String, AnalysisStatus> idToAnalysisStatusMap = null;
-    private Map<String, RecordStatus> idToRecordStatusMap = null;
-    private Map<String, ExternalOrderStatus> idToExternalOrderStatusMap = null;
+    /**
+     * The status lookup tables, built once by {@link #loadStatusMaps()} and held in
+     * the {@link CacheConfig#STATUSES} cache. Not modified after it is built.
+     */
+    static final class StatusMaps {
+        final Map<String, OrderStatus> idToOrderStatusMap = new HashMap<>();
+        final Map<String, SampleStatus> idToSampleStatusMap = new HashMap<>();
+        final Map<String, AnalysisStatus> idToAnalysisStatusMap = new HashMap<>();
+        final Map<String, RecordStatus> idToRecordStatusMap = new HashMap<>();
+        final Map<String, ExternalOrderStatus> idToExternalOrderStatusMap = new HashMap<>();
 
-    private Map<OrderStatus, StatusOfSample> orderStatusToObjectMap = null;
-    private Map<SampleStatus, StatusOfSample> sampleStatusToObjectMap = null;
-    private Map<AnalysisStatus, StatusOfSample> analysisStatusToObjectMap = null;
-    private Map<RecordStatus, Dictionary> recordStatusToObjectMap = null;
-    private Map<ExternalOrderStatus, StatusOfSample> externalOrderStatusToObjectMap = null;
+        final Map<OrderStatus, StatusOfSample> orderStatusToObjectMap = new HashMap<>();
+        final Map<SampleStatus, StatusOfSample> sampleStatusToObjectMap = new HashMap<>();
+        final Map<AnalysisStatus, StatusOfSample> analysisStatusToObjectMap = new HashMap<>();
+        final Map<RecordStatus, Dictionary> recordStatusToObjectMap = new HashMap<>();
+        final Map<ExternalOrderStatus, StatusOfSample> externalOrderStatusToObjectMap = new HashMap<>();
 
-    private String orderRecordStatusID;
-    private String patientRecordStatusID;
+        String orderRecordStatusID;
+        String patientRecordStatusID;
+    }
+
+    // Calls to the cached loader must go through the Spring proxy; a call on
+    // "this" would skip the cache.
+    @Autowired
+    @Lazy
+    private StatusService self;
 
     @Autowired
     ObservationHistoryService observationHistoryService;
@@ -103,25 +118,27 @@ public class StatusService implements IStatusService {
     @Autowired
     SampleHumanService sampleHumanService;
 
-    @PostConstruct
-    private void buildMaps() {
-        orderStatusToObjectMap = new HashMap<>();
-        sampleStatusToObjectMap = new HashMap<>();
-        analysisStatusToObjectMap = new HashMap<>();
-        recordStatusToObjectMap = new HashMap<>();
-        externalOrderStatusToObjectMap = new HashMap<>();
-        idToOrderStatusMap = new HashMap<>();
-        idToSampleStatusMap = new HashMap<>();
-        idToAnalysisStatusMap = new HashMap<>();
-        idToRecordStatusMap = new HashMap<>();
-        idToExternalOrderStatusMap = new HashMap<>();
+    /**
+     * Loads the status lookup tables on first use, in a read-only transaction. Not
+     * for callers outside this class: use the lookup methods.
+     */
+    @Cacheable(CacheConfig.STATUSES)
+    @Transactional(readOnly = true)
+    public StatusMaps loadStatusMaps() {
+        StatusMaps maps = new StatusMaps();
 
-        buildStatusToIdMaps();
+        buildStatusToIdMaps(maps);
 
         // now put everything in the reverse map
-        buildIdToStatusMapsFromStatusToIdMaps();
+        buildIdToStatusMapsFromStatusToIdMaps(maps);
 
-        getObservationHistoryTypeIDs();
+        getObservationHistoryTypeIDs(maps);
+
+        return maps;
+    }
+
+    private StatusMaps statusMaps() {
+        return self.loadStatusMaps();
     }
 
     public static IStatusService getInstance() {
@@ -150,87 +167,87 @@ public class StatusService implements IStatusService {
 
     @Override
     public String getStatusID(OrderStatus statusType) {
-        StatusOfSample status = orderStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().orderStatusToObjectMap.get(statusType);
         return status == null ? "-1" : status.getId();
     }
 
     @Override
     public String getStatusID(SampleStatus statusType) {
-        StatusOfSample status = sampleStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().sampleStatusToObjectMap.get(statusType);
         return status == null ? "-1" : status.getId();
     }
 
     @Override
     public String getStatusID(AnalysisStatus statusType) {
-        StatusOfSample status = analysisStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().analysisStatusToObjectMap.get(statusType);
         return status == null ? "-1" : status.getId();
     }
 
     @Override
     public String getStatusID(ExternalOrderStatus statusType) {
-        StatusOfSample status = externalOrderStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().externalOrderStatusToObjectMap.get(statusType);
         return status == null ? "-1" : status.getId();
     }
 
     @Override
     public String getStatusName(RecordStatus statusType) {
-        Dictionary dictionary = recordStatusToObjectMap.get(statusType);
+        Dictionary dictionary = statusMaps().recordStatusToObjectMap.get(statusType);
         return dictionary == null ? "unknown" : dictionary.getLocalizedName();
     }
 
     @Override
     public String getStatusName(OrderStatus statusType) {
-        StatusOfSample status = orderStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().orderStatusToObjectMap.get(statusType);
         return status == null ? "unknown" : status.getLocalizedName();
     }
 
     @Override
     public String getStatusName(SampleStatus statusType) {
-        StatusOfSample status = sampleStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().sampleStatusToObjectMap.get(statusType);
         return status == null ? "unknown" : status.getLocalizedName();
     }
 
     @Override
     public String getStatusName(AnalysisStatus statusType) {
-        StatusOfSample status = analysisStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().analysisStatusToObjectMap.get(statusType);
         return status == null ? "unknown" : status.getLocalizedName();
     }
 
     @Override
     public String getStatusName(ExternalOrderStatus statusType) {
-        StatusOfSample status = externalOrderStatusToObjectMap.get(statusType);
+        StatusOfSample status = statusMaps().externalOrderStatusToObjectMap.get(statusType);
         return status == null ? "unknown" : status.getLocalizedName();
     }
 
     @Override
     public String getDictionaryID(RecordStatus statusType) {
-        Dictionary dictionary = recordStatusToObjectMap.get(statusType);
+        Dictionary dictionary = statusMaps().recordStatusToObjectMap.get(statusType);
         return dictionary == null ? "-1" : dictionary.getId();
     }
 
     @Override
     public OrderStatus getOrderStatusForID(String id) {
-        return idToOrderStatusMap.get(id);
+        return statusMaps().idToOrderStatusMap.get(id);
     }
 
     @Override
     public SampleStatus getSampleStatusForID(String id) {
-        return idToSampleStatusMap.get(id);
+        return statusMaps().idToSampleStatusMap.get(id);
     }
 
     @Override
     public AnalysisStatus getAnalysisStatusForID(String id) {
-        return idToAnalysisStatusMap.get(id);
+        return statusMaps().idToAnalysisStatusMap.get(id);
     }
 
     @Override
     public ExternalOrderStatus getExternalOrderStatusForID(String id) {
-        return idToExternalOrderStatusMap.get(id);
+        return statusMaps().idToExternalOrderStatusMap.get(id);
     }
 
     @Override
     public RecordStatus getRecordStatusForID(String id) {
-        return idToRecordStatusMap.get(id);
+        return statusMaps().idToRecordStatusMap.get(id);
     }
 
     @Override
@@ -277,25 +294,26 @@ public class StatusService implements IStatusService {
             return;
         }
 
+        StatusMaps maps = statusMaps();
         List<ObservationHistory> observationList = observationHistoryService.getAll(patient, sample);
 
         ObservationHistory sampleRecord = null;
         ObservationHistory patientRecord = null;
 
         for (ObservationHistory currentHistory : observationList) {
-            if (currentHistory.getObservationHistoryTypeId().equals(orderRecordStatusID)) {
+            if (currentHistory.getObservationHistoryTypeId().equals(maps.orderRecordStatusID)) {
                 sampleRecord = currentHistory;
-            } else if (currentHistory.getObservationHistoryTypeId().equals(patientRecordStatusID)) {
+            } else if (currentHistory.getObservationHistoryTypeId().equals(maps.patientRecordStatusID)) {
                 patientRecord = currentHistory;
             }
         }
 
         if (recordStatus != null) {
-            insertOrUpdateStatus(sample, patient, recordStatus, sysUserId, sampleRecord, orderRecordStatusID);
+            insertOrUpdateStatus(sample, patient, recordStatus, sysUserId, sampleRecord, maps.orderRecordStatusID);
         }
 
         if (patientStatus != null) {
-            insertOrUpdateStatus(sample, patient, patientStatus, sysUserId, patientRecord, patientRecordStatusID);
+            insertOrUpdateStatus(sample, patient, patientStatus, sysUserId, patientRecord, maps.patientRecordStatusID);
         }
     }
 
@@ -326,13 +344,14 @@ public class StatusService implements IStatusService {
             return;
         }
 
+        StatusMaps maps = statusMaps();
         List<ObservationHistory> observations = observationHistoryService.getAll(patient, sample);
 
         List<ObservationHistory> records = new ArrayList<>();
 
         for (ObservationHistory observation : observations) {
-            if (observation.getObservationHistoryTypeId().equals(orderRecordStatusID)
-                    || observation.getObservationHistoryTypeId().equals(patientRecordStatusID)) {
+            if (observation.getObservationHistoryTypeId().equals(maps.orderRecordStatusID)
+                    || observation.getObservationHistoryTypeId().equals(maps.patientRecordStatusID)) {
                 observation.setSysUserId(sysUserId);
                 records.add(observation);
             }
@@ -343,26 +362,28 @@ public class StatusService implements IStatusService {
 
     @Override
     public String getStatusNameFromId(String id) {
-        if (idToAnalysisStatusMap.get(id) != null) {
-            return getStatusName(idToAnalysisStatusMap.get(id));
-        } else if (idToOrderStatusMap.get(id) != null) {
-            return getStatusName(idToOrderStatusMap.get(id));
-        } else if (idToSampleStatusMap.get(id) != null) {
-            return getStatusName(idToSampleStatusMap.get(id));
-        } else if (idToRecordStatusMap.get(id) != null) {
-            return getStatusName(idToRecordStatusMap.get(id));
-        } else if (idToExternalOrderStatusMap.get(id) != null) {
-            return getStatusName(idToExternalOrderStatusMap.get(id));
+        StatusMaps maps = statusMaps();
+        if (maps.idToAnalysisStatusMap.get(id) != null) {
+            return getStatusName(maps.idToAnalysisStatusMap.get(id));
+        } else if (maps.idToOrderStatusMap.get(id) != null) {
+            return getStatusName(maps.idToOrderStatusMap.get(id));
+        } else if (maps.idToSampleStatusMap.get(id) != null) {
+            return getStatusName(maps.idToSampleStatusMap.get(id));
+        } else if (maps.idToRecordStatusMap.get(id) != null) {
+            return getStatusName(maps.idToRecordStatusMap.get(id));
+        } else if (maps.idToExternalOrderStatusMap.get(id) != null) {
+            return getStatusName(maps.idToExternalOrderStatusMap.get(id));
         }
         return null;
     }
 
     @Override
+    @CacheEvict(cacheNames = CacheConfig.STATUSES, allEntries = true)
     public void refreshCache() {
-        buildMaps();
+        // the statuses are loaded again on next use
     }
 
-    private void buildStatusToIdMaps() {
+    private void buildStatusToIdMaps(StatusMaps maps) {
 
         List<StatusOfSample> statusList = statusOfSampleService.getAllStatusOfSamples();
 
@@ -370,13 +391,13 @@ public class StatusService implements IStatusService {
         // use if..else
         for (StatusOfSample status : statusList) {
             if (status.getStatusType().equals("ORDER")) {
-                addToOrderMap(status);
+                addToOrderMap(maps, status);
             } else if (status.getStatusType().equals("ANALYSIS")) {
-                addToAnalysisMap(status);
+                addToAnalysisMap(maps, status);
             } else if (status.getStatusType().equals("SAMPLE")) {
-                addToSampleMap(status);
+                addToSampleMap(maps, status);
             } else if (status.getStatusType().equals("EXTERNAL_ORDER")) {
-                addToExternalOrderMap(status);
+                addToExternalOrderMap(maps, status);
             }
         }
 
@@ -384,118 +405,118 @@ public class StatusService implements IStatusService {
                 .getDictionaryEntrysByCategoryNameLocalizedSort("REC_STATUS");
 
         for (Dictionary dictionary : dictionaryList) {
-            addToRecordMap(dictionary);
+            addToRecordMap(maps, dictionary);
         }
     }
 
-    private void addToOrderMap(StatusOfSample status) {
+    private void addToOrderMap(StatusMaps maps, StatusOfSample status) {
         String name = status.getStatusOfSampleName();
 
         if (name.equals("Test Entered")) {
-            orderStatusToObjectMap.put(OrderStatus.Entered, status);
+            maps.orderStatusToObjectMap.put(OrderStatus.Entered, status);
         } else if (name.equals("Testing Started")) {
-            orderStatusToObjectMap.put(OrderStatus.Started, status);
+            maps.orderStatusToObjectMap.put(OrderStatus.Started, status);
         } else if (name.equals("Testing finished")) {
-            orderStatusToObjectMap.put(OrderStatus.Finished, status);
+            maps.orderStatusToObjectMap.put(OrderStatus.Finished, status);
         } else if (name.equals("NonConforming")) {
-            orderStatusToObjectMap.put(OrderStatus.NonConforming_depricated, status);
+            maps.orderStatusToObjectMap.put(OrderStatus.NonConforming_depricated, status);
         }
     }
 
-    private void addToAnalysisMap(StatusOfSample status) {
+    private void addToAnalysisMap(StatusMaps maps, StatusOfSample status) {
         String name = status.getStatusOfSampleName();
 
         if (name.equals("Not Tested")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.NotStarted, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.NotStarted, status);
         } else if (name.equals("Test Canceled")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.Canceled, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.Canceled, status);
         } else if (name.equals("Technical Acceptance")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.TechnicalAcceptance, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.TechnicalAcceptance, status);
         } else if (name.equals("Technical Rejected")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.TechnicalRejected, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.TechnicalRejected, status);
         } else if (name.equals("Biologist Rejection")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.BiologistRejected, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.BiologistRejected, status);
         } else if (name.equals("Finalized")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.Finalized, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.Finalized, status);
         } else if (name.equals("NonConforming")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.NonConforming_depricated, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.NonConforming_depricated, status);
         } else if (name.equals("Sample Rejected")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.SampleRejected, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.SampleRejected, status);
         } else if (name.equals("RejectedByReferenceLab")) {
-            analysisStatusToObjectMap.put(AnalysisStatus.RejectedByReferenceLab, status);
+            maps.analysisStatusToObjectMap.put(AnalysisStatus.RejectedByReferenceLab, status);
         }
     }
 
-    private void addToExternalOrderMap(StatusOfSample status) {
+    private void addToExternalOrderMap(StatusMaps maps, StatusOfSample status) {
         String name = status.getStatusOfSampleName();
 
         if (name.equals("Entered")) {
-            externalOrderStatusToObjectMap.put(ExternalOrderStatus.Entered, status);
+            maps.externalOrderStatusToObjectMap.put(ExternalOrderStatus.Entered, status);
         } else if (name.equals("Cancelled")) {
-            externalOrderStatusToObjectMap.put(ExternalOrderStatus.Cancelled, status);
+            maps.externalOrderStatusToObjectMap.put(ExternalOrderStatus.Cancelled, status);
         } else if (name.equals("Realized")) {
-            externalOrderStatusToObjectMap.put(ExternalOrderStatus.Realized, status);
+            maps.externalOrderStatusToObjectMap.put(ExternalOrderStatus.Realized, status);
         } else if (name.equals("NonConforming")) {
-            externalOrderStatusToObjectMap.put(ExternalOrderStatus.NonConforming, status);
+            maps.externalOrderStatusToObjectMap.put(ExternalOrderStatus.NonConforming, status);
         } else if (name.equals("AwaitingSpecimen")) {
-            externalOrderStatusToObjectMap.put(ExternalOrderStatus.AwaitingSpecimen, status);
+            maps.externalOrderStatusToObjectMap.put(ExternalOrderStatus.AwaitingSpecimen, status);
         }
     }
 
-    private void addToSampleMap(StatusOfSample status) {
+    private void addToSampleMap(StatusMaps maps, StatusOfSample status) {
         String name = status.getStatusOfSampleName();
 
         if (name.equals("SampleEntered")) {
-            sampleStatusToObjectMap.put(SampleStatus.Entered, status);
+            maps.sampleStatusToObjectMap.put(SampleStatus.Entered, status);
         } else if (name.equals("SampleCanceled")) {
-            sampleStatusToObjectMap.put(SampleStatus.Canceled, status);
+            maps.sampleStatusToObjectMap.put(SampleStatus.Canceled, status);
         } else if (name.equals("Sample Rejected")) {
-            sampleStatusToObjectMap.put(SampleStatus.SampleRejected, status);
+            maps.sampleStatusToObjectMap.put(SampleStatus.SampleRejected, status);
         } else if (name.equals("SampleDisposed")) {
-            sampleStatusToObjectMap.put(SampleStatus.Disposed, status);
+            maps.sampleStatusToObjectMap.put(SampleStatus.Disposed, status);
         }
     }
 
-    private void addToRecordMap(Dictionary dictionary) {
+    private void addToRecordMap(StatusMaps maps, Dictionary dictionary) {
         String name = dictionary.getLocalAbbreviation();
 
         if (name.equals("Not Start")) {
-            recordStatusToObjectMap.put(RecordStatus.NotRegistered, dictionary);
+            maps.recordStatusToObjectMap.put(RecordStatus.NotRegistered, dictionary);
         } else if (name.equals("Init Ent")) {
-            recordStatusToObjectMap.put(RecordStatus.InitialRegistration, dictionary);
+            maps.recordStatusToObjectMap.put(RecordStatus.InitialRegistration, dictionary);
         } else if (name.equals("Valid Ent")) {
-            recordStatusToObjectMap.put(RecordStatus.ValidationRegistration, dictionary);
+            maps.recordStatusToObjectMap.put(RecordStatus.ValidationRegistration, dictionary);
         }
     }
 
-    private void buildIdToStatusMapsFromStatusToIdMaps() {
-        for (Entry<OrderStatus, StatusOfSample> status : orderStatusToObjectMap.entrySet()) {
-            idToOrderStatusMap.put(status.getValue().getId(), status.getKey());
+    private void buildIdToStatusMapsFromStatusToIdMaps(StatusMaps maps) {
+        for (Entry<OrderStatus, StatusOfSample> status : maps.orderStatusToObjectMap.entrySet()) {
+            maps.idToOrderStatusMap.put(status.getValue().getId(), status.getKey());
         }
-        for (Entry<SampleStatus, StatusOfSample> status : sampleStatusToObjectMap.entrySet()) {
-            idToSampleStatusMap.put(status.getValue().getId(), status.getKey());
+        for (Entry<SampleStatus, StatusOfSample> status : maps.sampleStatusToObjectMap.entrySet()) {
+            maps.idToSampleStatusMap.put(status.getValue().getId(), status.getKey());
         }
 
-        for (Entry<AnalysisStatus, StatusOfSample> status : analysisStatusToObjectMap.entrySet()) {
-            idToAnalysisStatusMap.put(status.getValue().getId(), status.getKey());
+        for (Entry<AnalysisStatus, StatusOfSample> status : maps.analysisStatusToObjectMap.entrySet()) {
+            maps.idToAnalysisStatusMap.put(status.getValue().getId(), status.getKey());
         }
-        for (Entry<RecordStatus, Dictionary> status : recordStatusToObjectMap.entrySet()) {
-            idToRecordStatusMap.put(status.getValue().getId(), status.getKey());
+        for (Entry<RecordStatus, Dictionary> status : maps.recordStatusToObjectMap.entrySet()) {
+            maps.idToRecordStatusMap.put(status.getValue().getId(), status.getKey());
         }
-        for (Entry<ExternalOrderStatus, StatusOfSample> status : externalOrderStatusToObjectMap.entrySet()) {
-            idToExternalOrderStatusMap.put(status.getValue().getId(), status.getKey());
+        for (Entry<ExternalOrderStatus, StatusOfSample> status : maps.externalOrderStatusToObjectMap.entrySet()) {
+            maps.idToExternalOrderStatusMap.put(status.getValue().getId(), status.getKey());
         }
     }
 
     @Transactional(readOnly = true)
-    private void getObservationHistoryTypeIDs() {
+    private void getObservationHistoryTypeIDs(StatusMaps maps) {
         List<ObservationHistoryType> obsrvationTypeList = observationTypeService.getAll();
 
         for (ObservationHistoryType observationType : obsrvationTypeList) {
             if ("SampleRecordStatus".equals(observationType.getTypeName())) {
-                orderRecordStatusID = observationType.getId();
+                maps.orderRecordStatusID = observationType.getId();
             } else if ("PatientRecordStatus".equals(observationType.getTypeName())) {
-                patientRecordStatusID = observationType.getId();
+                maps.patientRecordStatusID = observationType.getId();
             }
         }
     }
@@ -546,12 +567,13 @@ public class StatusService implements IStatusService {
                 Patient patient = new Patient();
                 patient.setId(patientId);
 
+                StatusMaps maps = statusMaps();
                 List<ObservationHistory> observations = observationHistoryService.getAll(patient, sample);
 
                 for (ObservationHistory observation : observations) {
-                    if (observation.getObservationHistoryTypeId().equals(orderRecordStatusID)) {
+                    if (observation.getObservationHistoryTypeId().equals(maps.orderRecordStatusID)) {
                         statusSet.setSampleRecordStatus(getRecordStatusForID(observation.getValue()));
-                    } else if (observation.getObservationHistoryTypeId().equals(patientRecordStatusID)) {
+                    } else if (observation.getObservationHistoryTypeId().equals(maps.patientRecordStatusID)) {
                         statusSet.setPatientRecordStatus(getRecordStatusForID(observation.getValue()));
                     }
                 }

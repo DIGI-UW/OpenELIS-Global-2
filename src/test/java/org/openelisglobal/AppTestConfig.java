@@ -82,7 +82,8 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
-@Import(org.openelisglobal.common.rest.provider.SampleEntryTestsForTypeProviderRestController.class)
+@Import({ org.openelisglobal.common.rest.provider.SampleEntryTestsForTypeProviderRestController.class,
+        org.openelisglobal.config.CacheConfig.class })
 @ComponentScan(basePackages = { "org.openelisglobal.spring", "org.openelisglobal.common.services",
         // Exclude test classes that end with 'Test' to avoid classpath scanning errors
         // Regex matches any class name ending with 'Test' in any package.

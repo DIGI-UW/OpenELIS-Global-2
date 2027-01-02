@@ -136,6 +136,27 @@ public class AnalysisSettledListenerTest extends BaseWebContextSensitiveTest {
         verify(testNotificationService).notifyOrdersSettled(List.of(UREA));
     }
 
+    /**
+     * The statuses are read on first use. Reading them while Hibernate writes the
+     * save broke the save with a ConcurrentModificationException.
+     */
+    @Test
+    public void aCancelIsSavedAndHandedOverWhenTheStatusesAreNotLoadedYet() {
+        String canceled = statusService.getStatusID(AnalysisStatus.Canceled);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            Analysis urea = analysisService.get(UREA);
+            urea.setStatusId(canceled);
+            urea.setSysUserId(ADMIN);
+            statusService.refreshCache();
+            analysisService.update(urea);
+        });
+
+        assertEquals("the cancel was written", canceled, String.valueOf(
+                jdbcTemplate.queryForObject("SELECT status_id FROM clinlims.analysis WHERE id = 9302", Integer.class)));
+        verify(testNotificationService, times(1)).notifyOrdersSettled(List.of(UREA));
+    }
+
     @Test
     public void aRejectedSpecimenHandsItsOpenTestOver() {
         sampleItemRejectionService.reject("9302", "Specimen lost", ADMIN);

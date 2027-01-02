@@ -41,6 +41,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * result before it checks the order, so the ready notice can count that result
  * as sent (OGC-1506 FR-F3). Checking the order from here as well raced that
  * send and could queue the notice first.
+ *
+ * <p>
+ * Hibernate calls this listener in the middle of a flush, where a query would
+ * flush again and break the save. So the save only notes which test got which
+ * status, and the statuses, which may still have to be read from the database,
+ * are looked up after the commit.
  */
 @Component
 public class AnalysisSettledListener implements PostUpdateEventListener {
@@ -75,8 +81,8 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
     @Override
     public void onPostUpdate(PostUpdateEvent event) {
         try {
-            if (event.getEntity() instanceof Analysis && movedToSettled(event)) {
-                settledOnCommit(String.valueOf(event.getId()));
+            if (event.getEntity() instanceof Analysis) {
+                noteStatusChange(event);
             }
         } catch (RuntimeException e) {
             LogEvent.logError(this.getClass().getSimpleName(), "onPostUpdate",
@@ -90,14 +96,26 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
         return false;
     }
 
-    private boolean movedToSettled(PostUpdateEvent event) {
+    /**
+     * Adds the test to this transaction's list, which goes out in one call after
+     * the commit. With no transaction to wait for, it goes out at once.
+     */
+    private void noteStatusChange(PostUpdateEvent event) {
         int index = statusIndex(event.getPersister());
         if (index < 0) {
-            return false;
+            return;
         }
         Object now = event.getState()[index];
         Object before = event.getOldState() == null ? null : event.getOldState()[index];
-        return now != null && !now.equals(before) && settledStatusIds().contains(String.valueOf(now));
+        if (now == null || now.equals(before)) {
+            return;
+        }
+        StatusChange change = new StatusChange(String.valueOf(event.getId()), String.valueOf(now));
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            settledTests().changes.add(change);
+        } else if (settledStatusIds().contains(change.statusId())) {
+            testNotificationService.notifyOrdersSettled(List.of(change.analysisId()));
+        }
     }
 
     private static int statusIndex(EntityPersister persister) {
@@ -122,18 +140,6 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
         }
         ids.remove(UNKNOWN_STATUS_ID);
         return ids;
-    }
-
-    /**
-     * Adds the test to this transaction's list, which goes out in one call after
-     * the commit. With no transaction to wait for, it goes out at once.
-     */
-    private void settledOnCommit(String analysisId) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            testNotificationService.notifyOrdersSettled(List.of(analysisId));
-            return;
-        }
-        settledTests().analysisIds.add(analysisId);
     }
 
     /**
@@ -163,6 +169,9 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
         return settled;
     }
 
+    private record StatusChange(String analysisId, String statusId) {
+    }
+
     /**
      * The tests one transaction settled, less those its result validation released.
      * A failure to hand them over is logged and never reaches the save, which has
@@ -170,21 +179,22 @@ public class AnalysisSettledListener implements PostUpdateEventListener {
      */
     private final class SettledTests implements TransactionSynchronization {
 
-        private final Set<String> analysisIds = new LinkedHashSet<>();
+        private final Set<StatusChange> changes = new LinkedHashSet<>();
 
         private final Set<String> validatedIds = new HashSet<>();
 
         @Override
         public void afterCommit() {
-            List<String> handedOver = analysisIds.stream().filter(id -> !validatedIds.contains(id)).toList();
-            if (handedOver.isEmpty()) {
-                return;
-            }
             try {
-                testNotificationService.notifyOrdersSettled(handedOver);
+                Set<String> settledIds = settledStatusIds();
+                List<String> handedOver = changes.stream().filter(change -> settledIds.contains(change.statusId()))
+                        .map(StatusChange::analysisId).filter(id -> !validatedIds.contains(id)).distinct().toList();
+                if (!handedOver.isEmpty()) {
+                    testNotificationService.notifyOrdersSettled(handedOver);
+                }
             } catch (RuntimeException e) {
                 LogEvent.logError(AnalysisSettledListener.class.getSimpleName(), "afterCommit",
-                        "could not hand analyses " + analysisIds + " to the ready notice");
+                        "could not hand analyses " + changes + " to the ready notice");
                 LogEvent.logError(e);
             }
         }
