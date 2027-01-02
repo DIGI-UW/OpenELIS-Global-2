@@ -58,6 +58,20 @@ export const newSampleRow = (index, sampleTypeId = "") => ({
   qcMetadata: null,
 });
 
+/**
+ * The length of the longest label, kept between `floor` and `cap`. A manifest
+ * column is that many characters wide, so its longest choice shows whole; a
+ * label past the cap shows whole in the box's tooltip.
+ */
+export const manifestColumnChars = (labels, floor, cap) =>
+  Math.min(
+    cap,
+    Math.max(floor, ...labels.map((label) => String(label ?? "").length)),
+  );
+
+/** A sampling site as the manifest lists it. */
+const siteLabel = (site) => `${site.name} (${site.code})`;
+
 const SampleTestSection = ({
   samples,
   setSamples,
@@ -91,7 +105,6 @@ const SampleTestSection = ({
   const [testSearchTerms, setTestSearchTerms] = useState({});
   const [panelSearchTerms, setPanelSearchTerms] = useState({});
   const [lifecycleStagesPerSample, setLifecycleStagesPerSample] = useState({});
-  const [trapTypesPerSample, setTrapTypesPerSample] = useState({});
   const [, setIsLoading] = useState(true);
   const [loadingPerSample, setLoadingPerSample] = useState({});
   const [loadFailedPerSample, setLoadFailedPerSample] = useState({});
@@ -171,7 +184,6 @@ const SampleTestSection = ({
     if (!sampleTypeId) {
       setTestsPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       setPanelsPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
-      setTrapTypesPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       setLifecycleStagesPerSample((prev) => ({ ...prev, [sampleIndex]: [] }));
       return;
     }
@@ -208,18 +220,6 @@ const SampleTestSection = ({
       request.signal,
     );
     if (workflowType === "vector") {
-      getFromOpenElisServer(
-        `/rest/admin/vector/trap-types?sampleTypeId=${sampleTypeId}`,
-        (response) => {
-          if (isCurrent()) {
-            setTrapTypesPerSample((prev) => ({
-              ...prev,
-              [sampleIndex]: Array.isArray(response) ? response : [],
-            }));
-          }
-        },
-        request.signal,
-      );
       getFromOpenElisServer(
         `/rest/vector/dictionary/lifecycle-stages?sampleTypeId=${sampleTypeId}`,
         (response) => {
@@ -964,6 +964,40 @@ const SampleTestSection = ({
 
   // Environmental manifest table layout
   if (workflowType === "environmental") {
+    const orderSiteLabel = intl.formatMessage(
+      { id: "env.sample.useOrderSite" },
+      {
+        site:
+          orderData?.sampleOrderItems?.environmentalFields?.samplingSiteName ||
+          "",
+      },
+    );
+    const siteTitle = (locationId) => {
+      if (!locationId) {
+        return orderSiteLabel;
+      }
+      const chosen = samplingSites.find(
+        (site) => String(site.id) === String(locationId),
+      );
+      return chosen ? siteLabel(chosen) : undefined;
+    };
+    const manifestWidths = {
+      "--env-sample-type-chars": manifestColumnChars(
+        sampleTypes.map((type) => type.value),
+        16,
+        40,
+      ),
+      "--env-container-chars": manifestColumnChars(
+        containerTypes.map((container) => container.dictEntry),
+        12,
+        40,
+      ),
+      "--env-site-chars": manifestColumnChars(
+        [orderSiteLabel, ...samplingSites.map(siteLabel)],
+        20,
+        56,
+      ),
+    };
     return (
       <Tile className="order-section sample-test-section">
         <div className="env-manifest-header">
@@ -982,7 +1016,7 @@ const SampleTestSection = ({
         </div>
 
         <div className="env-manifest-table-wrap">
-          <table className="env-manifest-table">
+          <table className="env-manifest-table" style={manifestWidths}>
             <thead>
               <tr>
                 <th>#</th>
@@ -1061,10 +1095,11 @@ const SampleTestSection = ({
                       <td className="env-manifest-cell env-manifest-cell--num">
                         {sampleIndex + 1}
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--sample-type">
                         <SearchableSelect
                           id={`sampleType-${sampleIndex}`}
                           hideLabel
+                          autoAlign
                           labelText={intl.formatMessage({
                             id: "sample.type",
                             defaultMessage: "Sample Type",
@@ -1077,11 +1112,12 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--container">
                         <Select
                           id={`container-${sampleIndex}`}
                           labelText=""
                           hideLabel
+                          title={sample.container || undefined}
                           value={sample.container || ""}
                           onChange={(e) =>
                             handleEnvFieldChange(
@@ -1102,7 +1138,7 @@ const SampleTestSection = ({
                           ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLat-${sampleIndex}`}
                           labelText=""
@@ -1122,7 +1158,7 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--gps">
                         <TextInput
                           id={`gpsLng-${sampleIndex}`}
                           labelText=""
@@ -1142,13 +1178,14 @@ const SampleTestSection = ({
                           disabled={isReadOnly}
                         />
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--site">
                         <Select
                           id={`sample-site-${sampleIndex}`}
                           labelText={intl.formatMessage({
                             id: "env.sample.samplingSite",
                           })}
                           hideLabel
+                          title={siteTitle(sample.collectionLocationId)}
                           value={sample.collectionLocationId || ""}
                           onChange={(event) =>
                             handleEnvFieldChange(
@@ -1159,18 +1196,7 @@ const SampleTestSection = ({
                           }
                           disabled={isReadOnly}
                         >
-                          <SelectItem
-                            value=""
-                            text={intl.formatMessage(
-                              { id: "env.sample.useOrderSite" },
-                              {
-                                site:
-                                  orderData?.sampleOrderItems
-                                    ?.environmentalFields?.samplingSiteName ||
-                                  "",
-                              },
-                            )}
-                          />
+                          <SelectItem value="" text={orderSiteLabel} />
                           {samplingSites
                             .filter(
                               (site) =>
@@ -1181,12 +1207,12 @@ const SampleTestSection = ({
                               <SelectItem
                                 key={site.id}
                                 value={String(site.id)}
-                                text={`${site.name} (${site.code})`}
+                                text={siteLabel(site)}
                               />
                             ))}
                         </Select>
                       </td>
-                      <td className="env-manifest-cell">
+                      <td className="env-manifest-cell env-manifest-cell--location">
                         <TextInput
                           id={`locationDetails-${sampleIndex}`}
                           labelText=""
@@ -1735,38 +1761,6 @@ const SampleTestSection = ({
                     </Select>
                   </Column>
                   <Column lg={8} md={4} sm={4}>
-                    <Select
-                      id={`trapType-${sampleIndex}`}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapType",
-                        defaultMessage: "Trap Type",
-                      })}
-                      value={sample.vectorFields?.vecTrapTypeId || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapTypeId",
-                          e.target.value,
-                        )
-                      }
-                      helperText={intl.formatMessage({
-                        id: "vector.trapType.helper",
-                        defaultMessage:
-                          "Capture method or device used — select a sample type first.",
-                      })}
-                      disabled={isReadOnly || !sample.sampleTypeId}
-                    >
-                      <SelectItem value="" text="" />
-                      {(trapTypesPerSample[sampleIndex] || []).map((tt) => (
-                        <SelectItem
-                          key={tt.id}
-                          value={String(tt.id)}
-                          text={tt.name}
-                        />
-                      ))}
-                    </Select>
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
                     <TextInput
                       id={`collectedVolume-${sampleIndex}`}
                       type="number"
@@ -1784,58 +1778,6 @@ const SampleTestSection = ({
                         handleVectorFieldChange(
                           sampleIndex,
                           "collectionVolume",
-                          e.target.value,
-                        )
-                      }
-                      disabled={isReadOnly}
-                    />
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <TextInput
-                      id={`trapCount-${sampleIndex}`}
-                      type="number"
-                      min={1}
-                      step={1}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapCount",
-                        defaultMessage: "Traps Deployed",
-                      })}
-                      helperText={intl.formatMessage({
-                        id: "vector.trapCount.helper",
-                        defaultMessage:
-                          "Number of traps deployed — used with nights to compute density per trap-night.",
-                      })}
-                      value={sample.vectorFields?.vecTrapCount || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapCount",
-                          e.target.value,
-                        )
-                      }
-                      disabled={isReadOnly}
-                    />
-                  </Column>
-                  <Column lg={8} md={4} sm={4}>
-                    <TextInput
-                      id={`trapNights-${sampleIndex}`}
-                      type="number"
-                      min={1}
-                      step={1}
-                      labelText={intl.formatMessage({
-                        id: "vector.trapNights",
-                        defaultMessage: "Nights Deployed",
-                      })}
-                      helperText={intl.formatMessage({
-                        id: "vector.trapNights.helper",
-                        defaultMessage:
-                          "Number of nights the traps were active. Leave blank if effort was not recorded.",
-                      })}
-                      value={sample.vectorFields?.vecTrapNights || ""}
-                      onChange={(e) =>
-                        handleVectorFieldChange(
-                          sampleIndex,
-                          "vecTrapNights",
                           e.target.value,
                         )
                       }

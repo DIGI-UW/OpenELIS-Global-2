@@ -2,11 +2,7 @@ import { randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Page, TestInfo } from "@playwright/test";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
-import {
-  SiteInformationPage,
-  isSettingOn,
-  setSetting,
-} from "../../../fixtures/esig-admin";
+import { isSettingOn, setSetting } from "../../../fixtures/esig-admin";
 import { API_PREFIX } from "../../../helpers/admin-ui";
 import { seedNumericTests } from "../../../helpers/analyzer-catalog-api";
 import { psql, SCHEMA } from "../../../helpers/db-container";
@@ -22,8 +18,8 @@ import {
 /**
  * OGC-1757: one environmental test results report for every site. An order
  * with released results prints its order information and only the collection
- * conditions that were filled in. The site picks, in Admin > Printed Report
- * Configuration, whether the results print as a Table (boxed grids, the
+ * conditions that were filled in. The site picks, in Admin > Report
+ * Management, whether the results print as a Table (boxed grids, the
  * default) or a List (ruled headings, no boxes); a report reissued as an
  * amendment in the List heads its amendment notice like every other section.
  */
@@ -322,13 +318,41 @@ async function saveDownload(
 }
 
 async function setLayout(page: Page, layout: "Table" | "List") {
-  const settings = new SiteInformationPage(
-    page,
-    "PrintedReportsConfigurationMenu",
+  await page.goto("/MasterListsPage/reportManagement", {
+    waitUntil: "domcontentloaded",
+    timeout: NAV_TIMEOUT,
+  });
+  const defaults = page.getByTestId("print-defaults");
+  const radio = defaults.getByRole("radio", { name: layout, exact: true });
+  await expect(radio).toBeAttached({ timeout: NAV_TIMEOUT });
+  if (await radio.isChecked()) {
+    return;
+  }
+  await defaults
+    .locator(`label[for="${await radio.getAttribute("id")}"]`)
+    .click();
+  await expect(radio).toBeChecked();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes("/rest/PrintedReportsConfiguration?ID=") &&
+      response.request().method() === "POST",
   );
-  await settings.goto();
-  await settings.setDictionarySetting(LAYOUT, layout);
-  expect((await settings.getSettingValue(LAYOUT)).trim()).toBe(layout);
+  await defaults.getByRole("button", { name: "Save", exact: true }).click();
+  await saved;
+  await expect(
+    defaults.getByText(
+      "Print defaults saved. New reports use them from now on.",
+    ),
+  ).toBeVisible({ timeout: NAV_TIMEOUT });
+  await expect(radio).toBeChecked();
+  const stored = await page.request.get(
+    `${API_PREFIX}/rest/PrintedReportsConfigurationMenu`,
+  );
+  const rows = (await stored.json()).menuList as {
+    name: string;
+    value: string;
+  }[];
+  expect(rows.find((row) => row.name === LAYOUT)?.value.trim()).toBe(layout);
 }
 
 /** Prints a released order as a Table, then reissues it as an amendment in the List. */

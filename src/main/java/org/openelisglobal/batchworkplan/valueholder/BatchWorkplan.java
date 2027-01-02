@@ -81,6 +81,10 @@ public class BatchWorkplan extends BaseObject<Long> {
     @Column(name = "generated_by_user_id")
     private Integer generatedByUserId;
 
+    /** OGC-1200 FR-I6: the QC layout chosen when the batch was created, or null. */
+    @Column(name = "qc_layout_id")
+    private Long qcLayoutId;
+
     @OneToMany(mappedBy = "batchWorkplan", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("sortOrder ASC")
     private List<BatchWorkplanItem> items = new ArrayList<>();
@@ -214,6 +218,14 @@ public class BatchWorkplan extends BaseObject<Long> {
 
     public void setGeneratedByUserId(Integer generatedByUserId) {
         this.generatedByUserId = generatedByUserId;
+    }
+
+    public Long getQcLayoutId() {
+        return qcLayoutId;
+    }
+
+    public void setQcLayoutId(Long qcLayoutId) {
+        this.qcLayoutId = qcLayoutId;
     }
 
     public List<BatchWorkplanItem> getItems() {

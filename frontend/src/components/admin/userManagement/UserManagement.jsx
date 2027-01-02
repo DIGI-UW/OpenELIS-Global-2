@@ -165,12 +165,8 @@ function UserManagement() {
   // cache key: a write invalidates USER_LIST_KEY and the list is read again,
   // which is what reloading the document used to accomplish.
   const userListEndpoint = panelSearchTerm
-    ? `/rest/SearchUnifiedSystemUserMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}&filter=${filters.join(
-        ",",
-      )}&roleFilter=${roleFilter}`
-    : `/rest/SearchUnifiedSystemUserMenu?search=N&startingRecNo=${startingRecNo}&filter=${filters.join(
-        ",",
-      )}&roleFilter=${roleFilter}`;
+    ? `/rest/SearchUnifiedSystemUserMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}&filter=${encodeURIComponent(filters.join(","))}&roleFilter=${encodeURIComponent(roleFilter)}`
+    : `/rest/SearchUnifiedSystemUserMenu?search=N&startingRecNo=${startingRecNo}&filter=${encodeURIComponent(filters.join(","))}&roleFilter=${encodeURIComponent(roleFilter)}`;
 
   const {
     data: fetchedUserList,

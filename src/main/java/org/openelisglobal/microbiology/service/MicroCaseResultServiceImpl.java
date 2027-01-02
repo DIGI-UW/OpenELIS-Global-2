@@ -441,6 +441,12 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
             }
         }
         var link = links.getByCaseAndAnalysis(caseId, analysisId);
+        boolean marked = Boolean.TRUE.equals(link.getTestedElsewhere());
+        if (!marked && !request.testedElsewhere || marked && request.testedElsewhere
+                && Objects.equals(link.getPerformingLabId(), request.performingLabId)
+                && Objects.equals(link.getPerformingUserId(), request.performingUserId)
+                && Objects.equals(link.getPerformedAt(), when))
+            return getTests(caseId, actor);
         var change = JSON.createObjectNode().put("analysisId", analysisId).put("before", link.getPerformingLabId());
         link.setTestedElsewhere(request.testedElsewhere);
         link.setPerformingLabId(request.testedElsewhere ? request.performingLabId : null);
@@ -450,7 +456,8 @@ public class MicroCaseResultServiceImpl implements MicroCaseResultService {
         links.update(link);
         a.setSysUserId(actor);
         analyses.update(a);
-        record(caseId, "TESTED_ELSEWHERE", change.put("after", link.getPerformingLabId()), actor);
+        record(caseId, request.testedElsewhere ? "TESTED_ELSEWHERE" : "TESTED_ELSEWHERE_CLEARED",
+                change.put("after", link.getPerformingLabId()), actor);
         return getTests(caseId, actor);
     }
 

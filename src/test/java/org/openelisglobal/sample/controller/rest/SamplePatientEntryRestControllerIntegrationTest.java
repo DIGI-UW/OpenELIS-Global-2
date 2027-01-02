@@ -70,6 +70,15 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
     @Autowired
     private org.openelisglobal.common.services.IStatusService statusService;
 
+    @Autowired
+    private org.openelisglobal.test.service.TestService testService;
+
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleItemService sampleItemService;
+
+    @Autowired
+    private org.openelisglobal.sampleitem.service.SampleManagementService sampleManagementService;
+
     private static final AtomicInteger PATIENT_SEQUENCE = new AtomicInteger();
 
     private JdbcTemplate jdbc;
@@ -396,6 +405,160 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         assertNull(siteLink(labNo).get("contact_email"));
         assertTrue(siteLinkHistory(labNo).contains("<contactEmail>second@example.org</contactEmail>"));
         assertNull(jdbc.queryForObject("SELECT email FROM clinlims.organization WHERE id = 1", String.class));
+    }
+
+    /**
+     * A later save that lists the order's only microbiology test on its sample, as
+     * Prepare Samples does, keeps that test. The manifest's tests carry only their
+     * id, so the save must not take the kept test for a removed one and ask for a
+     * reason to cancel it (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveListingTheOrdersMicrobiologyTestOnItsSample_asksForNoCancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String sampleItemId = jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric", String.class, sampleId);
+        org.openelisglobal.test.valueholder.Test orderedTest = testService.get("1");
+        boolean opened = orderedTest.isOpensMicrobiologyCase();
+        orderedTest.setOpensMicrobiologyCase(true);
+        orderedTest.setSysUserId("1");
+        testService.update(orderedTest);
+        try {
+            save(laterSaveOfTheTube(order, labNo, sampleId, sampleItemId, "1"), 200);
+
+            assertEquals("the microbiology test stays ordered on its sample", Integer.valueOf(1),
+                    jdbc.queryForObject(
+                            "SELECT count(*) FROM clinlims.analysis WHERE sampitem_id = ?::numeric AND test_id = 1"
+                                    + " AND status_id <> ?::numeric",
+                            Integer.class, sampleItemId, statusService.getStatusID(
+                                    org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled)));
+        } finally {
+            org.openelisglobal.test.valueholder.Test restored = testService.get("1");
+            restored.setOpensMicrobiologyCase(opened);
+            restored.setSysUserId("1");
+            testService.update(restored);
+        }
+    }
+
+    /**
+     * Prepare Samples lists the tube, not the aliquots taken from it. A later save
+     * that keeps the tube's test leaves the aliquot's microbiology test alone, so
+     * it asks for no reason to cancel it (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveThatLeavesAnAliquotsMicrobiologyTestAlone_asksForNoCancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String tubeId = jdbc.queryForObject("SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric",
+                String.class, sampleId);
+        String aliquotAnalysisId = aliquotWithAMicrobiologyTest(tubeId);
+
+        save(laterSaveOfTheTube(order, labNo, sampleId, tubeId, "1"), 200);
+
+        assertFalse("the aliquot's microbiology test is not cancelled",
+                statusService.matches(analysisStatus(aliquotAnalysisId),
+                        org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled));
+    }
+
+    /**
+     * A later save that takes off the order's only microbiology test still asks for
+     * a reason, and with one it cancels that test (OGC-1200 review).
+     */
+    @Test
+    public void post_aLaterSaveTakingOffTheOrdersOnlyMicrobiologyTest_asksForACancelReason() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = clinicalOrder(labNo);
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+        String tubeId = jdbc.queryForObject("SELECT id::text FROM clinlims.sample_item WHERE samp_id = ?::numeric",
+                String.class, sampleId);
+        String microAnalysisId = jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.analysis WHERE sampitem_id = ?::numeric AND test_id = 1", String.class,
+                tubeId);
+        org.openelisglobal.test.valueholder.Test orderedTest = testService.get("1");
+        boolean opened = orderedTest.isOpensMicrobiologyCase();
+        orderedTest.setOpensMicrobiologyCase(true);
+        orderedTest.setSysUserId("1");
+        testService.update(orderedTest);
+        try {
+            ObjectNode resave = laterSaveOfTheTube(order, labNo, sampleId, tubeId, catalogTest(false).getId());
+
+            save(resave, 400).andExpect(jsonPath("$.fieldErrors[*].field").value(hasItem("cancelReason")));
+
+            resave.put("cancelReason", "Ordered in error");
+            save(resave, 200);
+            assertTrue("with a reason the microbiology test is cancelled",
+                    statusService.matches(analysisStatus(microAnalysisId),
+                            org.openelisglobal.common.services.StatusService.AnalysisStatus.Canceled));
+        } finally {
+            org.openelisglobal.test.valueholder.Test restored = testService.get("1");
+            restored.setOpensMicrobiologyCase(opened);
+            restored.setSysUserId("1");
+            testService.update(restored);
+        }
+    }
+
+    /**
+     * A later save of the order that lists its tube with the given tests, as
+     * Prepare Samples sends it.
+     */
+    private ObjectNode laterSaveOfTheTube(ObjectNode order, String labNo, String sampleId, String tubeId,
+            String tests) {
+        ObjectNode resave = clinicalOrder(labNo);
+        resave.put("sampleXML", sampleManifest(tests).replace("sampleItemId=''", "sampleItemId='" + tubeId + "'"));
+        resave.set("patientProperties", order.get("patientProperties"));
+        ((ObjectNode) resave.get("sampleOrderItems")).put("sampleId", sampleId);
+        return resave;
+    }
+
+    /**
+     * Takes an aliquot from the tube and orders a test on it, which the catalogue
+     * then marks as opening a microbiology case; returns that analysis's id. The
+     * flag is set after the order, so adding the test does not open a case.
+     */
+    private String aliquotWithAMicrobiologyTest(String tubeId) {
+        org.openelisglobal.sampleitem.valueholder.SampleItem tube = sampleItemService.get(tubeId);
+        tube.setQuantity(2.0);
+        tube.setSysUserId("1");
+        sampleItemService.update(tube);
+        org.openelisglobal.sampleitem.valueholder.SampleItem aliquot = sampleManagementService.createQcAliquot(tubeId,
+                new java.math.BigDecimal("0.5"), "1");
+        org.openelisglobal.test.valueholder.Test test = catalogTest(false);
+        sampleManagementService.addTestsToSamples(
+                new org.openelisglobal.sampleitem.form.AddTestsForm(List.of(aliquot.getId()), List.of(test.getId())),
+                "1");
+        test.setOpensMicrobiologyCase(true);
+        test.setSysUserId("1");
+        testService.update(test);
+        return jdbc.queryForObject(
+                "SELECT id::text FROM clinlims.analysis WHERE sampitem_id = ?::numeric AND test_id = ?::numeric",
+                String.class, aliquot.getId(), test.getId());
+    }
+
+    private org.openelisglobal.test.valueholder.Test catalogTest(boolean opensMicrobiologyCase) {
+        String suffix = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setName("OrderSaveIT " + suffix);
+        test.setDescription("OrderSaveIT " + suffix);
+        test.setIsActive("Y");
+        test.setGuid(java.util.UUID.randomUUID().toString());
+        test.setDomain("CLINICAL");
+        test.setOrderable(true);
+        test.setOpensMicrobiologyCase(opensMicrobiologyCase);
+        test.setTestSection(testService.get("1").getTestSection());
+        test.setSysUserId("1");
+        testService.insert(test);
+        return test;
+    }
+
+    private String analysisStatus(String analysisId) {
+        return jdbc.queryForObject("SELECT status_id::text FROM clinlims.analysis WHERE id = ?::numeric", String.class,
+                analysisId);
     }
 
     /**
@@ -858,6 +1021,97 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         assertEquals("A rejected environmental order must not create a sample", Integer.valueOf(0), sampleCount());
     }
 
+    /**
+     * OGC-777: the trap's lure, deployment window and storage temperature are kept
+     * with the vector order and come back when the order is opened again. A
+     * deployment end may be a date alone, and one before the start is kept as
+     * typed; only the form warns.
+     */
+    @Test
+    public void post_vectorOrderWithTrapDetails_keepsThemAndReturnsThemWithTheOrder() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecLure", "  BG-Lure + CO2 ")
+                .put("vecDeploymentStart", "2026-01-15T06:00").put("vecDeploymentEnd", "2026-01-13")
+                .put("vecStorageTemperatureC", "-20.5");
+
+        save(order, 200);
+
+        String sampleId = sampleIdFor(labNo);
+        assertEquals("BG-Lure + CO2", trapDetail(sampleId, "vecLure"));
+        assertEquals("2026-01-15T06:00", trapDetail(sampleId, "vecDeploymentStart"));
+        assertEquals("2026-01-13", trapDetail(sampleId, "vecDeploymentEnd"));
+        assertEquals("-20.5", trapDetail(sampleId, "vecStorageTemperatureC"));
+        mockMvc.perform(
+                get("/rest/order/search").param("labNumber", labNo).session(session).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecLure").value("BG-Lure + CO2"))
+                .andExpect(
+                        jsonPath("$.sampleOrderItems.environmentalFields.vecDeploymentStart").value("2026-01-15T06:00"))
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecDeploymentEnd").value("2026-01-13"))
+                .andExpect(jsonPath("$.sampleOrderItems.environmentalFields.vecStorageTemperatureC").value("-20.5"));
+    }
+
+    /**
+     * OGC-777: the trap is one optional section of the vector order, so a later
+     * save that blanks its trap type, traps or nights clears them, as it clears the
+     * lure, and the effort they gave no longer counts. A save that leaves them out
+     * keeps them.
+     */
+    @Test
+    public void post_aLaterSaveOfAVectorOrder_clearsTheTrapFieldsItBlanks() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecTrapTypeId", "9")
+                .put("vecTrapCount", "4").put("vecTrapNights", "2").put("vecLure", "CO2");
+        save(order, 200);
+        String sampleId = sampleIdFor(labNo);
+
+        ObjectNode resave = vectorOrder(labNo);
+        resave.put("orderEntryOnly", true);
+        resave.put("sampleXML", emptySampleManifest());
+        resave.set("patientProperties", order.get("patientProperties"));
+        ObjectNode resaveItems = (ObjectNode) resave.get("sampleOrderItems");
+        resaveItems.put("sampleId", sampleId);
+        save(resave, 200);
+        assertEquals("9", trapDetail(sampleId, "vecTrapTypeId"));
+        assertEquals("4", trapDetail(sampleId, "vecTrapCount"));
+        assertEquals("2", trapDetail(sampleId, "vecTrapNights"));
+        assertEquals("CO2", trapDetail(sampleId, "vecLure"));
+
+        ((ObjectNode) resaveItems.get("environmentalFields")).put("vecTrapTypeId", "").put("vecTrapCount", "")
+                .put("vecTrapNights", "").put("vecLure", "");
+        save(resave, 200);
+        assertEquals(0, trapDetailCount(sampleId, "vecLure"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapTypeId"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapCount"));
+        assertEquals(0, trapDetailCount(sampleId, "vecTrapNights"));
+    }
+
+    /**
+     * OGC-777: a lure longer than 200 characters, a deployment time that is not a
+     * date and time, and a temperature that is not a number are refused before
+     * anything is stored, each with its own message.
+     */
+    @Test
+    public void post_vectorOrderWithTrapDetailsItCannotKeep_isRefusedNamingEach() throws Exception {
+        String labNo = nextAccessionNumber();
+        ObjectNode order = vectorOrder(labNo);
+        ((ObjectNode) order.get("sampleOrderItems").get("environmentalFields")).put("vecLure", "x".repeat(201))
+                .put("vecDeploymentStart", "15/01/2026 06:00").put("vecStorageTemperatureC", "cold");
+
+        save(order, 400)
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("A lure can be at most 200 characters.")))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("The deployment time 15/01/2026 06:00 is not a date, or a date and time.")))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field == 'sampleOrderItems')].defaultMessage")
+                        .value(hasItem("The storage temperature cold is not a number.")));
+
+        assertEquals("a refused order must not be stored", Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.sample WHERE accession_number = ?", Integer.class, labNo));
+    }
+
     @Test
     public void post_withoutRememberSiteAndRequester_stillSaves() throws Exception {
         String labNo = nextAccessionNumber();
@@ -1075,6 +1329,27 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
         return form;
     }
 
+    /** The environmental order, tagged as a vector collection. */
+    private ObjectNode vectorOrder(String labNo) {
+        ObjectNode form = environmentalOrder(labNo);
+        ((ObjectNode) form.get("sampleOrderItems").get("environmentalFields")).put("workflowType", "vector");
+        return form;
+    }
+
+    /** The value the order keeps for one of its trap details. */
+    private String trapDetail(String sampleId, String typeName) {
+        return jdbc.queryForObject("SELECT oh.value FROM clinlims.observation_history oh"
+                + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", String.class, sampleId, typeName);
+    }
+
+    /** How many values the order keeps for one of its trap details. */
+    private int trapDetailCount(String sampleId, String typeName) {
+        return jdbc.queryForObject("SELECT count(*) FROM clinlims.observation_history oh"
+                + " JOIN clinlims.observation_history_type t ON t.id = oh.observation_history_type_id"
+                + " WHERE oh.sample_id = ?::numeric AND t.type_name = ?", Integer.class, sampleId, typeName);
+    }
+
     /** The clinical order with its patient left out and the decision declared. */
     private ObjectNode noPatientOrder(String labNo) {
         ObjectNode form = clinicalOrder(labNo);
@@ -1187,7 +1462,8 @@ public class SamplePatientEntryRestControllerIntegrationTest extends BaseWebCont
 
     private void ensureOrderStatuses() {
         String[][] statuses = { { "Test Entered", "ORDER" }, { "SampleEntered", "SAMPLE" },
-                { "Sample Rejected", "SAMPLE" }, { "Not Tested", "ANALYSIS" }, { "Sample Rejected", "ANALYSIS" } };
+                { "Sample Rejected", "SAMPLE" }, { "Not Tested", "ANALYSIS" }, { "Sample Rejected", "ANALYSIS" },
+                { "Test Canceled", "ANALYSIS" } };
 
         int counter = 1;
         for (String[] status : statuses) {

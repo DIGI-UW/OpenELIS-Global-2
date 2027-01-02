@@ -211,6 +211,7 @@ public class AnalysisDAOImpl extends BaseDAOImpl<Analysis, String> implements An
                     + "LEFT JOIN FETCH si.sample s " + "LEFT JOIN FETCH si.typeOfSample " + "LEFT JOIN FETCH a.test t "
                     + "LEFT JOIN FETCH a.testSection ts " + "LEFT JOIN FETCH a.method m "
                     + "WHERE a.statusId IN (:statusIdList) " + "AND t.id IN (:testIdList) "
+                    + "AND (a.referredOut IS NULL OR a.referredOut = false) "
                     + (hasExclusions ? "AND a.id NOT IN (:excludedAnalysisIds) " : "")
                     + "ORDER BY s.accessionNumber, t.description";
             Query<Analysis> query = entityManager.unwrap(Session.class).createQuery(hql, Analysis.class);

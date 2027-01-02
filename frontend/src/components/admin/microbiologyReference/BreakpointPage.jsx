@@ -421,7 +421,7 @@ const BreakpointPage = ({ standardId, basePath, query, setQuery }) => {
       rule.resistantValue == null
         ? "—"
         : rule.resistantInclusive === false
-          ? `${rule.method === "MIC" ? ">" : "<"} ${intl.formatNumber(rule.resistantValue, { maximumFractionDigits: 4 })}`
+          ? `${rule.breakpointType === "MIC" ? ">" : "<"} ${intl.formatNumber(rule.resistantValue, { maximumFractionDigits: 4 })}`
           : rule.resistantValue,
     source: rule.locallyCustomized
       ? "LOCAL"
@@ -577,42 +577,37 @@ const BreakpointPage = ({ standardId, basePath, query, setQuery }) => {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {rows.map((row) => {
-                    const source = standards.rows.find(
-                      (standard) => standard.id === row.id,
-                    );
-                    return (
-                      <TableRow key={row.id}>
-                        {row.cells.map((cell) => (
-                          <TableCell key={cell.id}>
-                            {cell.info.header === "lifecycleStatus" ? (
-                              <Tag type={tagType(source.lifecycleStatus)}>
-                                {intl.formatMessage({
-                                  id: lifecycleMessage(source.lifecycleStatus),
+                  {rows.map((row) => (
+                    <TableRow key={row.id}>
+                      {row.cells.map((cell) => (
+                        <TableCell key={cell.id}>
+                          {cell.info.header === "lifecycleStatus" ? (
+                            <Tag type={tagType(cell.value)}>
+                              {intl.formatMessage({
+                                id: lifecycleMessage(cell.value),
+                              })}
+                            </Tag>
+                          ) : cell.info.header === "actions" ? (
+                            <OverflowMenu
+                              flipped
+                              aria-label={intl.formatMessage({
+                                id: "microbiology.admin.actions",
+                              })}
+                            >
+                              <OverflowMenuItem
+                                itemText={intl.formatMessage({
+                                  id: "microbiology.admin.breakpoints.view",
                                 })}
-                              </Tag>
-                            ) : cell.info.header === "actions" ? (
-                              <OverflowMenu
-                                flipped
-                                aria-label={intl.formatMessage({
-                                  id: "microbiology.admin.actions",
-                                })}
-                              >
-                                <OverflowMenuItem
-                                  itemText={intl.formatMessage({
-                                    id: "microbiology.admin.breakpoints.view",
-                                  })}
-                                  onClick={() => openDetail(source.id)}
-                                />
-                              </OverflowMenu>
-                            ) : (
-                              cell.value
-                            )}
-                          </TableCell>
-                        ))}
-                      </TableRow>
-                    );
-                  })}
+                                onClick={() => openDetail(row.id)}
+                              />
+                            </OverflowMenu>
+                          ) : (
+                            cell.value
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
               <Pagination

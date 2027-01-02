@@ -73,6 +73,12 @@ public class MicroPatientReportServiceTest {
         assertFalse(MicroPatientReportService.includedNoteTarget(report, "CULTURE", "unfinished"));
     }
 
+    @Test
+    public void aLaboratoryWithoutAgentsIsStoredWithoutAnAgentsField() {
+        assertEquals("{\"name\":\"QMRL\",\"number\":null}", service
+                .encode(new org.openelisglobal.microbiology.form.MicroPatientReportForm.Lab("QMRL", null, null)));
+    }
+
     @Before
     public void setup() {
         MockitoAnnotations.initMocks(this);
@@ -147,7 +153,7 @@ public class MicroPatientReportServiceTest {
         when(results.formatSimpleResultForDisplay(storedNotReportable)).thenReturn("2+");
         var noDst = new MicroDstForm();
         noDst.classification = "NOT_APPLICABLE";
-        when(dst.evaluate("c")).thenReturn(noDst);
+        when(dst.evaluate("c", true)).thenReturn(noDst);
         var report = service.preview("c");
         assertEquals(1, report.validatedResults);
         assertEquals(1, report.initial.get(0).values().size());

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270101T1701-OGC-1015-maintenance-due-alert-type"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <!-- qa/045-alert-type-union.xml redeclares chk_alert_type from a fixed list and
+      is included after 3.6.x.x, so on a fresh install it would drop a type added
+      here. runOrder="last" runs this after every other changeset, and it adds the
+      type to whatever list the constraint holds instead of rewriting the list. -->
+ <changeSet id="20270101T1701-OGC-1015-maintenance-due-alert-type" author="mozzy11" runOrder="last">
+  <comment>OGC-1015 FR-C4: allow the EQUIPMENT_MAINTENANCE_DUE alert beside every existing type</comment>
+  <sql splitStatements="false">
+DO $$
+DECLARE
+  definition text;
+  allowed text;
+BEGIN
+  SELECT pg_get_constraintdef(c.oid) INTO definition FROM pg_constraint c
+   WHERE c.conname = 'chk_alert_type' AND c.conrelid = 'clinlims.alert'::regclass;
+  IF definition IS NULL OR definition LIKE '%''EQUIPMENT_MAINTENANCE_DUE''%' THEN
+    RETURN;
+  END IF;
+  SELECT string_agg(quote_literal(t.value), ', ' ORDER BY t.value) INTO allowed
+    FROM (SELECT DISTINCT (regexp_matches(definition, '''([A-Z0-9_]+)''', 'g'))[1] AS value) t;
+  ALTER TABLE clinlims.alert DROP CONSTRAINT chk_alert_type;
+  EXECUTE 'ALTER TABLE clinlims.alert ADD CONSTRAINT chk_alert_type CHECK (alert_type IN ('
+    || allowed || ', ' || quote_literal('EQUIPMENT_MAINTENANCE_DUE') || '))';
+END
+$$;
+  </sql>
+  <rollback>
+   <sql splitStatements="false">
+DO $$
+DECLARE
+  definition text;
+  allowed text;
+BEGIN
+  SELECT pg_get_constraintdef(c.oid) INTO definition FROM pg_constraint c
+   WHERE c.conname = 'chk_alert_type' AND c.conrelid = 'clinlims.alert'::regclass;
+  IF definition IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT string_agg(quote_literal(t.value), ', ' ORDER BY t.value) INTO allowed
+    FROM (SELECT DISTINCT (regexp_matches(definition, '''([A-Z0-9_]+)''', 'g'))[1] AS value) t
+   WHERE t.value &lt;&gt; 'EQUIPMENT_MAINTENANCE_DUE';
+  ALTER TABLE clinlims.alert DROP CONSTRAINT chk_alert_type;
+  EXECUTE 'ALTER TABLE clinlims.alert ADD CONSTRAINT chk_alert_type CHECK (alert_type IN (' || allowed || '))';
+END
+$$;
+   </sql>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

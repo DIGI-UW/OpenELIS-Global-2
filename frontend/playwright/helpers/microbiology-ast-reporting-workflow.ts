@@ -4,9 +4,9 @@ import { seedMicrobiologyAstReporting } from "./seed-microbiology-data";
 import { readMicrobiologyPatientReport } from "./microbiology-patient-report";
 import { LONG_TIMEOUT } from "./timeouts";
 import {
-  caseBarButton,
   openMicrobiologyCaseScope,
   releaseFinalReport,
+  releasePartialReport,
 } from "./microbiology-ui";
 
 export async function startAstRun(
@@ -89,7 +89,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   );
   await enterAndValidateAstRun(page, firstRun, "4");
   await openMicrobiologyCaseScope(page, "REPORT");
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await expect(
     page.getByLabel("Report version", { exact: true }).locator("option"),
   ).toHaveCount(2, { timeout: LONG_TIMEOUT });
@@ -125,7 +125,7 @@ export async function runMicrobiologyAstReportingWorkflow(
   await expect(
     reportTable.getByRole("cell", { name: "Susceptible", exact: true }),
   ).toHaveCount(1);
-  await caseBarButton(page, "Release partial report").click();
+  await releasePartialReport(page);
   await checkpoint?.(
     3,
     "Select the repeat for one drug while retaining the other drug result",
@@ -143,7 +143,7 @@ export async function runMicrobiologyAstReportingWorkflow(
     "Verify that the earlier issued report remains unchanged",
   );
   await versions.selectOption("");
-  await releaseFinalReport(page, 1);
+  await releaseFinalReport(page, true);
   await expect(versions.locator("option")).toHaveCount(4, {
     timeout: LONG_TIMEOUT,
   });

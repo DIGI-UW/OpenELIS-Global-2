@@ -12,6 +12,7 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -28,11 +29,14 @@ public class CalculationRuleValidationIntegrationTest extends BaseWebContextSens
     private static final long AST = 95483L;
     private static final String SERUM = "95484";
     private static final String PLASMA = "95485";
+    private static final long OFF_MENU = 95486L;
 
     @Autowired
     private TestCalculationService calculationService;
     @Autowired
     private javax.sql.DataSource dataSource;
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
 
     private JdbcTemplate jdbc;
     private String ureaPrimary;
@@ -44,19 +48,25 @@ public class CalculationRuleValidationIntegrationTest extends BaseWebContextSens
         super.setUp();
         jdbc = new JdbcTemplate(dataSource);
         cleanup();
-        for (long test : new long[] { UREA, ALT, AST }) {
-            long name = jdbc.queryForObject("SELECT nextval('clinlims.localization_seq')", Long.class);
-            jdbc.update(
-                    "INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, 'RuleCheck', NOW())",
-                    name);
-            jdbc.update(
-                    "INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated)"
-                            + " VALUES (nextval('clinlims.localization_value_seq'), ?, 'en', ?, NOW())",
-                    name, "RuleCheck" + test);
+        for (String specimen : new String[] { SERUM, PLASMA }) {
+            long name = localization("RuleCheck specimen " + specimen);
+            jdbc.update("INSERT INTO clinlims.type_of_sample (id, description, domain, local_abbrev, is_active,"
+                    + " sort_order, name_localization_id, lastupdated) VALUES (?, ?, 'H', ?, true, 9548, ?, NOW())",
+                    Long.parseLong(specimen), "RuleCheck specimen " + specimen, "RC" + specimen.substring(3), name);
+        }
+        for (long test : new long[] { UREA, ALT, AST, OFF_MENU }) {
+            long name = localization("RuleCheck" + test);
             jdbc.update("INSERT INTO clinlims.test (id, name, description, is_active, guid, lastupdated,"
                     + " name_localization_id, reporting_name_localization_id) VALUES (?, ?, ?, 'Y', ?, NOW(), ?, ?)",
                     test, "RuleCheck" + test, "rule check " + test, UUID.randomUUID().toString(), name, name);
+            for (String specimen : test == OFF_MENU ? new String[0] : new String[] { SERUM, PLASMA }) {
+                jdbc.update(
+                        "INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
+                                + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)",
+                        Long.parseLong(specimen), test);
+            }
         }
+        typeOfSampleService.clearCache();
         ureaPrimary = UUID.randomUUID().toString();
         ureaSecond = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO clinlims.test_result_component (id, test_id, code, label, result_type, is_primary,"
@@ -74,10 +84,22 @@ public class CalculationRuleValidationIntegrationTest extends BaseWebContextSens
                 + " clinlims.calculation WHERE name LIKE 'RuleCheck%')");
         jdbc.update("DELETE FROM clinlims.calculation WHERE name LIKE 'RuleCheck%'");
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id IN (?, ?, ?)", UREA, ALT, AST);
-        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?)", UREA, ALT, AST);
+        jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id IN (?, ?, ?, ?)", UREA, ALT, AST, OFF_MENU);
+        jdbc.update("DELETE FROM clinlims.test WHERE id IN (?, ?, ?, ?)", UREA, ALT, AST, OFF_MENU);
+        jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id IN (?, ?)", Long.parseLong(SERUM),
+                Long.parseLong(PLASMA));
         jdbc.update("DELETE FROM clinlims.localization_value WHERE localization_id IN (SELECT id FROM"
                 + " clinlims.localization WHERE description = 'RuleCheck')");
         jdbc.update("DELETE FROM clinlims.localization WHERE description = 'RuleCheck'");
+    }
+
+    private long localization(String value) {
+        long id = jdbc.queryForObject("SELECT nextval('clinlims.localization_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.localization (id, description, lastupdated) VALUES (?, 'RuleCheck', NOW())",
+                id);
+        jdbc.update("INSERT INTO clinlims.localization_value (id, localization_id, locale, value, last_updated)"
+                + " VALUES (nextval('clinlims.localization_value_seq'), ?, 'en', ?, NOW())", id, value);
+        return id;
     }
 
     private Calculation rule(String name, long writes, String writesComponent, String writesSpecimen, long reads,
@@ -118,6 +140,67 @@ public class CalculationRuleValidationIntegrationTest extends BaseWebContextSens
     private String refusal(Calculation calculation, boolean willBeActive) {
         return assertThrows(CalculationRuleViolation.class,
                 () -> calculationService.validateRule(calculation, willBeActive)).getMessageKey();
+    }
+
+    /**
+     * OGC-1821: a rule whose final result test was cleared reached the database,
+     * which refused it, and the page read "Internal Server Error".
+     */
+    @Test
+    public void aRuleWithNoFinalResultTestIsRefusedActiveOrNot() {
+        Calculation noFinalTest = rule("no final test", UREA, null, SERUM, AST, null, SERUM);
+        noFinalTest.setTestId(null);
+
+        assertEquals(TestCalculationServiceImpl.FINAL_RESULT_REQUIRED, refusal(noFinalTest, true));
+        assertEquals(TestCalculationServiceImpl.FINAL_RESULT_REQUIRED, refusal(noFinalTest, false));
+    }
+
+    /**
+     * OGC-1821: a rule with no final sample type reached the database, which
+     * refused it, and the save answered with a bare server error.
+     */
+    @Test
+    public void aRuleWithNoFinalSampleTypeIsRefusedActiveOrNot() {
+        Calculation noFinalSpecimen = rule("no final specimen", UREA, null, null, AST, null, SERUM);
+
+        assertEquals(TestCalculationServiceImpl.FINAL_SAMPLE_TYPE_REQUIRED, refusal(noFinalSpecimen, true));
+        assertEquals(TestCalculationServiceImpl.FINAL_SAMPLE_TYPE_REQUIRED, refusal(noFinalSpecimen, false));
+    }
+
+    /**
+     * OGC-1821: a final result test its sample type does not offer was accepted,
+     * and the rule wrote its result to a specimen that does not offer the test.
+     */
+    @Test
+    public void aFinalTestItsSampleTypeDoesNotOfferIsRefusedNamingTheTest() {
+        Calculation offMenu = rule("off menu final", OFF_MENU, null, SERUM, AST, null, SERUM);
+
+        CalculationRuleViolation violation = assertThrows(CalculationRuleViolation.class,
+                () -> calculationService.validateRule(offMenu, false));
+
+        assertEquals(TestCalculationServiceImpl.TEST_NOT_ON_SAMPLE_TYPE, violation.getMessageKey());
+        assertEquals("RuleCheck" + OFF_MENU, violation.getMessageArgs().get("test"));
+    }
+
+    /**
+     * OGC-1821: an operand on a sample type that does not offer its test matched no
+     * result, so the rule looked configured and never ran.
+     */
+    @Test
+    public void anOperandTestItsSampleTypeDoesNotOfferIsRefusedNamingTheTest() {
+        Calculation offMenu = rule("off menu operand", UREA, null, SERUM, OFF_MENU, null, PLASMA);
+
+        CalculationRuleViolation violation = assertThrows(CalculationRuleViolation.class,
+                () -> calculationService.validateRule(offMenu, true));
+
+        assertEquals(TestCalculationServiceImpl.TEST_NOT_ON_SAMPLE_TYPE, violation.getMessageKey());
+        assertEquals("RuleCheck" + OFF_MENU, violation.getMessageArgs().get("test"));
+    }
+
+    /** An operand with no sample type reads every specimen and is not checked. */
+    @Test
+    public void anOperandWithNoSampleTypeIsNotChecked() {
+        calculationService.validateRule(rule("any specimen", UREA, null, SERUM, OFF_MENU, null, null), true);
     }
 
     @Test

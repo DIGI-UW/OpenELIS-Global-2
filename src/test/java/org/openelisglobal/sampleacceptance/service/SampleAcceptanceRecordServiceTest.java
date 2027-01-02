@@ -9,27 +9,40 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
+import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
+import org.openelisglobal.analysis.service.AnalysisService;
+import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.DisplayListService;
+import org.openelisglobal.common.services.IStatusService;
+import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.IdValuePair;
+import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
 import org.openelisglobal.qaevent.service.NCEventService;
 import org.openelisglobal.qaevent.service.NceSpecimenService;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.openelisglobal.qaevent.valueholder.NceSpecimen;
+import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
+import org.openelisglobal.sampleitem.form.AddTestsForm;
 import org.openelisglobal.sampleitem.service.SampleItemService;
+import org.openelisglobal.sampleitem.service.SampleManagementService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
+import org.openelisglobal.test.service.TestService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 
 /**
@@ -69,9 +82,31 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     @Autowired
     private DisplayListService displayListService;
 
+    @Autowired
+    private SampleManagementService sampleManagementService;
+
+    @Autowired
+    private AnalysisService analysisService;
+
+    @Autowired
+    private IStatusService statusService;
+
+    @Autowired
+    private TestService testService;
+
+    @Autowired
+    private MicrobiologyTestFixtures fixtures;
+
+    @Autowired
+    private SampleItemRejectionService sampleItemRejectionService;
+
+    @Autowired
+    private DataSource dataSource;
+
     @Before
     public void setup() throws Exception {
         executeDataSetWithStateManagement("testdata/sample-acceptance-record.xml");
+        ensureAnalysisStatuses();
     }
 
     @After
@@ -200,6 +235,65 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
         assertEquals(Set.of("2001", "2005"), ids);
         assertTrue("each evaluation resolves the parent order's domain",
                 evals.stream().allMatch(e -> "CLINICAL".equals(e.getDomain())));
+    }
+
+    /**
+     * OGC-1200: an aliquot taken from an accepted tube in the laboratory was never
+     * received, so the order's acceptance neither lists it nor waits on it. Under
+     * MANDATORY the order passes once its received specimens are accepted, though
+     * the aliquot on its own has no record.
+     */
+    @Test
+    public void anAliquotTakenFromATubeIsNotOneMoreSpecimenToAccept() {
+        ConfigurationProperties.getInstance()
+                .setPropertyValue(Property.SAMPLE_ACCEPTANCE_CHECKLIST_ENFORCEMENT_CLINICAL, "MANDATORY");
+        for (String tube : List.of(CLINICAL_ITEM, "2005")) {
+            service.recordAssessment(tube, answers(answer("containerIntact", "PASS", null),
+                    answer("labelLegible", "PASS", null), answer("volumeAdequate", "PASS", null)), 1);
+        }
+        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, null, "1");
+
+        Set<String> listed = service.evaluateOrder("1001").stream().map(SampleAcceptanceEvaluation::getSampleItemId)
+                .collect(Collectors.toSet());
+
+        assertTrue("fixture sanity: the aliquot alone has no record", service.evaluate(aliquot.getId()).isBlocked());
+        assertEquals(Set.of(CLINICAL_ITEM, "2005"), listed);
+        service.enforceAcceptanceGateForOrder("1001");
+    }
+
+    /**
+     * OGC-1200: rejecting a tube rejects the aliquots taken from it and their open
+     * tests. The order's acceptance leaves an aliquot to its tube's, so the aliquot
+     * of a rejected tube must not stay live for Results; a validated result stays
+     * on record.
+     */
+    @Test
+    public void rejectingATubeRejectsItsAliquotsAndTheirOpenTests() {
+        AliquotTests aliquot = aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest();
+
+        resampleService.reject(CLINICAL_ITEM, "container cracked", 1);
+
+        assertTrue("the aliquot is rejected with its tube", sampleItemService.get(aliquot.id).isRejected());
+        assertStatus("the aliquot's open test is rejected", AnalysisStatus.SampleRejected, aliquot.openTestId);
+        assertStatus("the aliquot's validated test stays on record", AnalysisStatus.Finalized, aliquot.validatedTestId);
+        assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
+    }
+
+    /**
+     * OGC-1200: a microbiology case's "Reject affected tests" rejects the tube
+     * through {@link SampleItemRejectionService}; its aliquots go with it, by that
+     * service's rule: open tests become sample-rejected, finalized ones stay.
+     */
+    @Test
+    public void aCaseRejectOfATubeRejectsItsAliquotsAndTheirOpenTests() {
+        AliquotTests aliquot = aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest();
+
+        sampleItemRejectionService.reject(CLINICAL_ITEM, "container cracked", "1");
+
+        assertTrue("the aliquot is rejected with its tube", sampleItemService.get(aliquot.id).isRejected());
+        assertStatus("the aliquot's open test is rejected", AnalysisStatus.SampleRejected, aliquot.openTestId);
+        assertStatus("the aliquot's validated test stays on record", AnalysisStatus.Finalized, aliquot.validatedTestId);
+        assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
     }
 
     // ---- FR-08 enforcement (blocked computation + the server-side gate)
@@ -387,6 +481,79 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
 
     // ---- helpers
     // --------------------------------------------------------------------
+
+    /**
+     * Puts back the analysis statuses these tests set, which another class's
+     * fixture can leave deleted, and reads the statuses afresh.
+     */
+    private void ensureAnalysisStatuses() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        for (String name : List.of("Not Tested", "Test Canceled", "Finalized", "Sample Rejected")) {
+            jdbc.update(
+                    "INSERT INTO clinlims.status_of_sample"
+                            + " (id, name, status_type, is_active, display_key, description, code, lastupdated)"
+                            + " SELECT nextval('clinlims.status_of_sample_seq'), ?, 'ANALYSIS', 'Y', ?, ?,"
+                            + " (SELECT COALESCE(MAX(code), 0) + 1 FROM clinlims.status_of_sample), now()"
+                            + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample"
+                            + " WHERE name = ? AND status_type = 'ANALYSIS')",
+                    name, "status." + name.replace(' ', '.'), name, name);
+        }
+        statusService.refreshCache();
+    }
+
+    /** An aliquot of the clinical tube and the analysis ids of its two tests. */
+    private record AliquotTests(String id, String openTestId, String validatedTestId) {
+    }
+
+    /**
+     * Gives the clinical tube a type and volume, takes an aliquot of it and orders
+     * two tests on the aliquot, the second of them validated.
+     */
+    private AliquotTests aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest() {
+        SampleItem tube = sampleItemService.get(CLINICAL_ITEM);
+        tube.setQuantity(2.0);
+        tube.setTypeOfSample(fixtures.createTypeOfSample());
+        tube.setSysUserId("1");
+        sampleItemService.update(tube);
+        SampleItem aliquot = sampleManagementService.createQcAliquot(CLINICAL_ITEM, new BigDecimal("0.5"), "1");
+        String open = orderableTest().getId();
+        String validated = orderableTest().getId();
+        sampleManagementService.addTestsToSamples(new AddTestsForm(List.of(aliquot.getId()), List.of(open, validated)),
+                "1");
+        String openTestId = null;
+        String validatedTestId = null;
+        for (Analysis analysis : analysisService.getAnalysesBySampleItem(aliquot)) {
+            if (validated.equals(analysis.getTest().getId())) {
+                analysis.setStatusId(statusService.getStatusID(AnalysisStatus.Finalized));
+                analysis.setSysUserId("1");
+                analysisService.update(analysis);
+                validatedTestId = analysis.getId();
+            } else {
+                openTestId = analysis.getId();
+            }
+        }
+        assertNotNull("fixture sanity: the open test was ordered", openTestId);
+        assertNotNull("fixture sanity: the validated test was ordered", validatedTestId);
+        return new AliquotTests(aliquot.getId(), openTestId, validatedTestId);
+    }
+
+    private void assertStatus(String message, AnalysisStatus expected, String analysisId) {
+        assertTrue(message, statusService.matches(analysisService.get(analysisId).getStatusId(), expected));
+    }
+
+    private org.openelisglobal.test.valueholder.Test orderableTest() {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        org.openelisglobal.test.valueholder.Test test = new org.openelisglobal.test.valueholder.Test();
+        test.setName("AcceptanceIT " + suffix);
+        test.setDescription("AcceptanceIT " + suffix);
+        test.setIsActive("Y");
+        test.setGuid(UUID.randomUUID().toString());
+        test.setDomain("CLINICAL");
+        test.setOrderable(true);
+        test.setSysUserId("1");
+        testService.insert(test);
+        return test;
+    }
 
     private List<Answer> answers(Answer... a) {
         List<Answer> list = new ArrayList<>();

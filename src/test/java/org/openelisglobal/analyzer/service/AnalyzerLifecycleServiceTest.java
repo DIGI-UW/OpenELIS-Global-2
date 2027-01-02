@@ -12,8 +12,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -45,13 +47,18 @@ public class AnalyzerLifecycleServiceTest {
     private BridgeAnalyzerConnectionClient bridgeClient;
     @Mock
     private BridgeProfileCatalogService profileCatalogService;
+    @Mock
+    private InstrumentRegisterService instrumentRegisterService;
+    @Mock
+    private InstrumentServiceStatusService serviceStatusService;
 
     private AnalyzerLifecycleService service;
 
     @Before
     public void setUp() {
         service = new AnalyzerLifecycleServiceImpl(analyzerService, mappingDAO, analyzerResultsService,
-                activationRecordService, auditTrailService, bridgeClient, profileCatalogService);
+                activationRecordService, auditTrailService, bridgeClient, profileCatalogService,
+                instrumentRegisterService, serviceStatusService);
     }
 
     @Test
@@ -67,6 +74,9 @@ public class AnalyzerLifecycleServiceTest {
         assertEquals(Analyzer.AnalyzerStatus.RETIRED, saved.getValue().getStatus());
         assertFalse(saved.getValue().isActive());
         assertEquals("17", saved.getValue().getSysUserId());
+        InOrder afterSave = inOrder(analyzerService, serviceStatusService);
+        afterSave.verify(analyzerService).update(any(Analyzer.class));
+        afterSave.verify(serviceStatusService).refresh(eq(Set.of("42")), any(LocalDate.class), eq("17"), eq("Retired"));
     }
 
     @Test
@@ -201,6 +211,24 @@ public class AnalyzerLifecycleServiceTest {
         ArgumentCaptor<Analyzer> saved = ArgumentCaptor.forClass(Analyzer.class);
         verify(analyzerService).update(saved.capture());
         assertEquals(Analyzer.AnalyzerStatus.INACTIVE, saved.getValue().getStatus());
+        InOrder order = inOrder(instrumentRegisterService, analyzerService);
+        order.verify(instrumentRegisterService).requireFreeInRegister(eq("42"), any(), any(), any());
+        order.verify(analyzerService).update(any(Analyzer.class));
+        verify(serviceStatusService).refresh(eq(Set.of("42")), any(LocalDate.class), eq("17"), eq("Restored"));
+    }
+
+    @Test
+    public void aRetiredAnalyzerWhoseNameIsNowTakenIsNotRestored() {
+        given(analyzer(Analyzer.AnalyzerStatus.RETIRED));
+        doThrow(new AnalyzerRequestException("analyzer.instrument.error.nameTaken", "Name taken"))
+                .when(instrumentRegisterService).requireFreeInRegister(eq("42"), any(), any(), any());
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.restore("42", "17"));
+
+        assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
+        verify(analyzerService, never()).update(any(Analyzer.class));
+        verify(serviceStatusService, never()).refresh(any(), any(), any(), any());
     }
 
     @Test
@@ -256,6 +284,20 @@ public class AnalyzerLifecycleServiceTest {
         AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
                 () -> service.delete("42", "17"));
         assertEquals("analyzer.lifecycle.error.inUse", refused.messageKey());
+        verify(mappingDAO, never()).deleteAnalyzerWithItsMappings(any());
+        verify(auditTrailService, never()).saveHistory(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    public void anInstrumentThatDoesNotSendResultsIsRetiredNeverDeleted() {
+        Analyzer balance = analyzer(Analyzer.AnalyzerStatus.INACTIVE);
+        balance.setSendsResults(false);
+        given(balance);
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.delete("42", "17"));
+
+        assertEquals("analyzer.instrument.error.neverDeleted", refused.messageKey());
         verify(mappingDAO, never()).deleteAnalyzerWithItsMappings(any());
         verify(auditTrailService, never()).saveHistory(any(), any(), any(), any(), any());
     }

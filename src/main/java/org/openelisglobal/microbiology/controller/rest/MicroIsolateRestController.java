@@ -48,7 +48,7 @@ public class MicroIsolateRestController extends MicrobiologyRestControllerSuppor
     }
 
     @PostMapping({ "/{isolateId}/identify", "/{isolateId}/sample-item", "/{isolateId}/received-origin",
-            "/{isolateId}/referral", "/{isolateId}/test" })
+            "/{isolateId}/referral", "/{isolateId}/test", "/{isolateId}/referring-ast" })
     public ResponseEntity<MicroIsolateWorkspaceForm> act(@PathVariable String caseId, @PathVariable String isolateId,
             @RequestBody MicroIsolateWorkspaceRequestForm body, HttpServletRequest r) {
         String action = r.getRequestURI().substring(r.getRequestURI().lastIndexOf('/') + 1);

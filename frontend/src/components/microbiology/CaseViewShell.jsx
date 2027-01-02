@@ -1,5 +1,6 @@
 import { labTimeZone } from "./MicrobiologyTime";
 import { useLabTimestamp } from "./MicrobiologyTime";
+import { useOnline } from "./OfflineNotice";
 import {
   MICROBIOLOGY_CASE_READY_MARK,
   markMicrobiologyReady,
@@ -54,6 +55,7 @@ import {
   MICROBIOLOGY_WORKLIST_PATH,
   routedScope,
 } from "./MicrobiologyRoutes";
+import { CASE_CURRENT_STEP } from "./returnFocus";
 
 export default function CaseViewShell({
   service = serviceDefault,
@@ -61,6 +63,7 @@ export default function CaseViewShell({
 }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
+  const online = useOnline();
   const { userSessionDetails } = useContext(UserSessionDetailsContext);
   const { configurationProperties } = useContext(ConfigurationContext) || {};
   const canCorrectSamples = hasRole(userSessionDetails, Roles.RECEPTION);
@@ -237,6 +240,10 @@ export default function CaseViewShell({
       })
       .catch(() => setError(true));
   const currentScope = routedScope(location.search);
+  const subject =
+    detail?.domain === "ENVIRONMENTAL"
+      ? [detail.siteName, detail.siteCode].filter(Boolean).join(" · ")
+      : detail?.patientName || t("not.available");
   const worklistLink = (
     <RouterLink
       to={`${MICROBIOLOGY_WORKLIST_PATH}${worklistSearch.toString() ? `?${worklistSearch}` : ""}`}
@@ -274,7 +281,7 @@ export default function CaseViewShell({
                   <span>
                     <strong>{detail.accessionNumber || detail.id}</strong>
                     {" · "}
-                    {detail.patientName || t("not.available")}
+                    {subject}
                   </span>
                   <div>
                     <CaseStatusTags
@@ -402,13 +409,7 @@ export default function CaseViewShell({
                           : "common.patient",
                       )}
                     </p>
-                    <p>
-                      {detail.domain === "ENVIRONMENTAL"
-                        ? [detail.siteName, detail.siteCode]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : detail.patientName || t("not.available")}
-                    </p>
+                    <p>{subject}</p>
                     {detail.domain === "ENVIRONMENTAL" ? (
                       <>
                         <p>{detail.siteLocation}</p>
@@ -500,7 +501,9 @@ export default function CaseViewShell({
                         statusTags={detail.statusTags}
                       />
                     </div>
-                    <p>{t(getMicrobiologyCurrentStep(detail).labelId)}</p>
+                    <p id={CASE_CURRENT_STEP} tabIndex={-1}>
+                      {t(getMicrobiologyCurrentStep(detail).labelId)}
+                    </p>
                     {!detail.canWrite && (
                       <p>
                         {t(
@@ -691,7 +694,7 @@ export default function CaseViewShell({
                           ))}
                         </Select>
                         <Button
-                          disabled={!destination || saving}
+                          disabled={!destination || saving || !online}
                           onClick={transfer}
                         >
                           {t("microbiology.case.transfer")}
@@ -717,6 +720,7 @@ export default function CaseViewShell({
                 scanSearch={location.search}
                 key={id}
                 detail={detail}
+                readiness={readiness}
                 service={service}
                 onCaseChanged={reloadCase}
               />

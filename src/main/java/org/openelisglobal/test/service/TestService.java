@@ -52,6 +52,18 @@ public interface TestService extends BaseObjectService<Test, String> {
 
     List<Test> getActiveTestsByLoinc(String loincCode);
 
+    /**
+     * Active tests an order can name with this LOINC: by the test's own code or by
+     * a code set for one of its sample types. Each test appears once.
+     */
+    List<Test> getActiveTestsByAnyLoinc(String loincCode);
+
+    /**
+     * The sample types this LOINC stands for on the test: all of them for the
+     * test's own code, otherwise only those the code was set for.
+     */
+    List<TypeOfSample> getTypeOfSamplesForLoinc(Test test, String loincCode);
+
     List<Test> getAllActiveOrderableTests();
 
     Test getTestByDescription(String description);

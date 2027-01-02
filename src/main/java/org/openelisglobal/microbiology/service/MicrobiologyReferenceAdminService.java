@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Map;
 import org.openelisglobal.microbiology.form.MicroAntibioticAdminForm;
 import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
+import org.openelisglobal.microbiology.form.MicroCulturePurposeAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
 import org.openelisglobal.microbiology.form.MicroPanelCoverageForm;
 import org.openelisglobal.microbiology.form.MicroPatientOriginAdminForm;
@@ -48,6 +49,14 @@ public interface MicrobiologyReferenceAdminService {
     Map<String, String> getClaimedPanelDefaults();
 
     MicroReferenceAdminPageForm<MicroPatientOriginAdminForm> getPatientOrigins(MicroReferenceAdminQueryForm query);
+
+    MicroReferenceAdminPageForm<MicroCulturePurposeAdminForm> getCulturePurposes(MicroReferenceAdminQueryForm query);
+
+    MicroCulturePurposeAdminForm getCulturePurpose(String id);
+
+    MicroCulturePurposeAdminForm saveCulturePurpose(String id, MicroCulturePurposeAdminForm request, String actorId);
+
+    MicroCulturePurposeAdminForm setCulturePurposeActive(String id, boolean active, String actorId);
 
     List<MicroReferenceOptionForm> getOptions(String resource);
 }

@@ -14,4 +14,5 @@ public class MicroAstOverrideEventForm {
     public String performedBy;
     public String performedByDisplay;
     public String ruleId;
+    public Integer ruleVersion;
 }

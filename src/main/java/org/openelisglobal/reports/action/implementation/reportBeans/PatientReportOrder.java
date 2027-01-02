@@ -24,6 +24,8 @@ public final class PatientReportOrder {
     private Integer version;
     private String issueTime;
     private String changeSummary;
+    private List<ReportCoverageLine> coverage = new ArrayList<>();
+    private List<ReportCallbackAttempt> callbackAttempts = new ArrayList<>();
 
     /** Every non-cancelled, non-rejected result on the order is released. */
     public boolean isComplete() {
@@ -158,5 +160,30 @@ public final class PatientReportOrder {
 
     public void setChangeSummary(String changeSummary) {
         this.changeSummary = changeSummary;
+    }
+
+    /**
+     * Per accrediting body named on the order, the order's tests within its scope;
+     * empty when no body is named (FRS OGC-1111 FR-A35).
+     */
+    public List<ReportCoverageLine> getCoverage() {
+        return coverage;
+    }
+
+    public void setCoverage(List<ReportCoverageLine> coverage) {
+        this.coverage = coverage;
+    }
+
+    /**
+     * Every callback attempt, oldest first, for each critical result that needed
+     * more than one; empty when every critical result was called once (FRS OGC-1111
+     * FR-A34).
+     */
+    public List<ReportCallbackAttempt> getCallbackAttempts() {
+        return callbackAttempts;
+    }
+
+    public void setCallbackAttempts(List<ReportCallbackAttempt> callbackAttempts) {
+        this.callbackAttempts = callbackAttempts;
     }
 }

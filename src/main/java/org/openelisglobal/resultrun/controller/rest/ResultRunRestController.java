@@ -22,13 +22,17 @@ import org.openelisglobal.resultrun.form.ResultRunListResponse;
 import org.openelisglobal.resultrun.form.ResultRunRowsPage;
 import org.openelisglobal.resultrun.form.ResultRunSelection;
 import org.openelisglobal.resultrun.form.ResultRunSelectionSummary;
+import org.openelisglobal.resultrun.form.RunAliquotForm;
 import org.openelisglobal.resultrun.form.RunLotOptions;
 import org.openelisglobal.resultrun.form.RunOrderMatch;
+import org.openelisglobal.resultrun.form.RunPositionForm;
+import org.openelisglobal.resultrun.form.RunPositionLine;
 import org.openelisglobal.resultrun.form.RunQcItemForm;
 import org.openelisglobal.resultrun.form.RunViewer;
 import org.openelisglobal.resultrun.form.WaitingRun;
 import org.openelisglobal.resultrun.service.ResultRunService;
 import org.openelisglobal.resultrun.service.RunExceptionService;
+import org.openelisglobal.resultrun.service.RunPositionService;
 import org.openelisglobal.resultrun.service.RunQcService;
 import org.openelisglobal.resultrun.valueholder.RunTestAction;
 import org.openelisglobal.role.service.RoleService;
@@ -38,6 +42,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -63,14 +68,17 @@ public class ResultRunRestController extends BaseRestController {
     private final RunExceptionService runExceptionService;
     private final UserService userService;
     private final RoleService roleService;
+    private final RunPositionService runPositionService;
 
     public ResultRunRestController(ResultRunService resultRunService, RunQcService runQcService,
-            RunExceptionService runExceptionService, UserService userService, RoleService roleService) {
+            RunExceptionService runExceptionService, UserService userService, RoleService roleService,
+            RunPositionService runPositionService) {
         this.resultRunService = resultRunService;
         this.runQcService = runQcService;
         this.runExceptionService = runExceptionService;
         this.userService = userService;
         this.roleService = roleService;
+        this.runPositionService = runPositionService;
     }
 
     @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
@@ -181,6 +189,111 @@ public class ResultRunRestController extends BaseRestController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.ok(runQcService.qcOutcomes(testId));
+    }
+
+    /** The run's planned positions in order (FR-I2); empty when it has none. */
+    @GetMapping(value = "/{id}/positions", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<RunPositionLine>> positions(HttpServletRequest request, @PathVariable Long id) {
+        if (resultRunService.getHeader(id, viewer(request)).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(runPositionService.positionsOf(id));
+    }
+
+    /**
+     * Adds a blank, control or duplicate position by hand (FR-I2) and answers with
+     * the positions as they now stand. Its test must be one the user holds Results
+     * rights for.
+     */
+    @PostMapping(value = "/{id}/positions", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> addPosition(HttpServletRequest request, @PathVariable Long id,
+            @RequestBody RunPositionForm form) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (form == null || form.testId() == null || !viewer.testIds().contains(form.testId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        try {
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(runPositionService.add(id, form, getSysUserId(request)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
+        }
+    }
+
+    /** Moves a position to the place the body names (FR-I2). */
+    @PutMapping(value = "/{id}/positions/{positionId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> movePosition(HttpServletRequest request, @PathVariable Long id,
+            @PathVariable Long positionId, @RequestBody RunPositionForm form) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayWorkPosition(viewer, id, positionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        if (form == null || form.position() == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Give the new place of the position"));
+        }
+        try {
+            return ResponseEntity.ok(runPositionService.move(id, positionId, form.position(), getSysUserId(request)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
+        }
+    }
+
+    /** Removes a planned blank, control or duplicate position (FR-I2). */
+    @DeleteMapping(value = "/{id}/positions/{positionId}", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> removePosition(HttpServletRequest request, @PathVariable Long id,
+            @PathVariable Long positionId) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayWorkPosition(viewer, id, positionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        try {
+            return ResponseEntity.ok(runPositionService.remove(id, positionId, getSysUserId(request)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
+        }
+    }
+
+    /**
+     * Makes the aliquot of a planned duplicate so the bench can tube and label it
+     * (FR-I3).
+     */
+    @PostMapping(value = "/{id}/positions/{positionId}/aliquot", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> makeAliquot(HttpServletRequest request, @PathVariable Long id,
+            @PathVariable Long positionId, @RequestBody(required = false) RunAliquotForm form) {
+        RunViewer viewer = viewer(request);
+        if (resultRunService.getHeader(id, viewer).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!mayWorkPosition(viewer, id, positionId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        try {
+            return ResponseEntity.ok(runPositionService.makeAliquot(id, positionId, form, getSysUserId(request)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("message", messageOf(e, "Invalid position")));
+        }
+    }
+
+    /**
+     * Whether the user holds Results rights for the test of the position; a
+     * position no longer on the run is left to the service to refuse.
+     */
+    private boolean mayWorkPosition(RunViewer viewer, Long runId, Long positionId) {
+        return runPositionService.positionsOf(runId).stream().filter(line -> line.id().equals(positionId)).findFirst()
+                .map(line -> viewer.testIds().contains(line.testId())).orElse(true);
+    }
+
+    private static String messageOf(IllegalArgumentException e, String fallback) {
+        return e.getMessage() == null ? fallback : e.getMessage();
     }
 
     /** What the page sends to decide a held test (FR-C5). */

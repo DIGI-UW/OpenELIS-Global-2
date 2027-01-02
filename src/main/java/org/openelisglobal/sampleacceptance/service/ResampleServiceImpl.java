@@ -491,12 +491,29 @@ public class ResampleServiceImpl implements ResampleService {
                         userId == null ? null : Long.valueOf(userId)));
     }
 
+    /**
+     * Aliquots are rejected with their tube: the order's acceptance leaves an
+     * aliquot to its tube's (OGC-1200).
+     */
     private void rejectSampleItem(SampleItem item, SampleItem storedState, List<Analysis> analyses,
             AnalysisStatus analysisStatus, String sysUserId) {
         closeAnalyses(analyses, analysisStatus, sysUserId);
         item.setRejected(true);
         item.setSysUserId(sysUserId);
         sampleItemService.updateAgainst(item, storedState);
+        for (SampleItem aliquot : sampleItemService.getLiveAliquotsOf(item)) {
+            rejectSampleItem(aliquot, sampleItemService.getStoredCopy(aliquot.getId()),
+                    notValidated(analysisService.getAnalysesBySampleItem(aliquot)), analysisStatus, sysUserId);
+        }
+    }
+
+    /**
+     * An aliquot's tests that are not yet validated: a validated result stays on
+     * record when its tube is rejected later.
+     */
+    private List<Analysis> notValidated(List<Analysis> analyses) {
+        return analyses.stream()
+                .filter(analysis -> !statusService.matches(analysis.getStatusId(), AnalysisStatus.Finalized)).toList();
     }
 
     private void closeAnalyses(List<Analysis> analyses, AnalysisStatus status, String sysUserId) {

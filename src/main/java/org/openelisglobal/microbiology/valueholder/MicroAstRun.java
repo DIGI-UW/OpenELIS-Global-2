@@ -460,4 +460,14 @@ public class MicroAstRun extends BaseObject<String> {
     public void setSourceEventId(String sourceEventId) {
         this.sourceEventId = sourceEventId;
     }
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "performing_lab_id")
+    private String performingLabId;
+
+    @lombok.Getter
+    @lombok.Setter
+    @Column(name = "reference_lab_number")
+    private String referenceLabNumber;
 }

@@ -14,9 +14,9 @@ public interface TextMacroDAO extends BaseDAO<TextMacro, String> {
     List<TextMacro> findActiveForContext(TextMacroContext context);
 
     List<TextMacro> search(String query, TextMacroContext context, TextMacroCategory category, String status,
-            String sort, int offset, int limit);
+            String source, String sort, int offset, int limit);
 
-    long countSearch(String query, TextMacroContext context, TextMacroCategory category, String status);
+    long countSearch(String query, TextMacroContext context, TextMacroCategory category, String status, String source);
 
     List<TextMacro> findAllWithContexts();
 

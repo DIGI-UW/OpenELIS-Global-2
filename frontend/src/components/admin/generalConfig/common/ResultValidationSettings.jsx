@@ -3,7 +3,7 @@ import { Button, Stack, TextInput, Tile, Toggle } from "@carbon/react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
-  postToOpenElisServer,
+  postToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
 import { NotificationContext } from "../../../layout/Layout";
 import { NotificationKinds } from "../../../common/CustomNotification";
@@ -12,6 +12,18 @@ import { SETTING_DEPENDS_ON, groupResultSettings } from "./resultSettingGroups";
 
 const SETTING_API = "/rest/ResultConfiguration";
 
+/** The message for a failed setting, alone and after others were saved. */
+const FAILURE_MESSAGES = {
+  stale: ["resultSettings.stale", "resultSettings.stalePartial"],
+  refused: ["resultSettings.refused", "resultSettings.refusedPartial"],
+  failed: ["resultSettings.saveFailed", "resultSettings.savePartial"],
+};
+
+/**
+ * Saves one setting with the version the page loaded. Rejects with stale set
+ * when someone else changed it since (409), and with the server's reason when
+ * it refused the value (400).
+ */
 const saveSetting = (setting, value) =>
   new Promise((resolve, reject) => {
     getFromOpenElisServer(`${SETTING_API}?ID=${setting.id}`, (stored) => {
@@ -19,21 +31,32 @@ const saveSetting = (setting, value) =>
         reject(new Error(setting.name));
         return;
       }
-      postToOpenElisServer(
+      postToOpenElisServerFullResponse(
         `${SETTING_API}?ID=${setting.id}`,
         JSON.stringify({
           ...stored,
           value,
           lastupdated: setting.lastupdated ?? stored.lastupdated,
         }),
-        (status) => {
+        (response) => {
+          const status = response?.status ?? 0;
           if (status === 200) {
             resolve();
             return;
           }
           const error = new Error(setting.name);
           error.stale = status === 409;
-          reject(error);
+          if (status !== 400) {
+            reject(error);
+            return;
+          }
+          response
+            .json()
+            .then((answer) => {
+              error.reason = answer?.error;
+            })
+            .catch(() => undefined)
+            .finally(() => reject(error));
         },
       );
     });
@@ -107,16 +130,15 @@ export default function ResultValidationSettings({
           const values = {
             saved: saved.join(", "),
             setting: settingName(intl, setting.name),
+            reason: error.reason,
           };
+          const [alone, partial] =
+            FAILURE_MESSAGES[
+              error.stale ? "stale" : error.reason ? "refused" : "failed"
+            ];
           notify(
             NotificationKinds.error,
-            error.stale
-              ? saved.length > 0
-                ? "resultSettings.stalePartial"
-                : "resultSettings.stale"
-              : saved.length > 0
-                ? "resultSettings.savePartial"
-                : "resultSettings.saveFailed",
+            saved.length > 0 ? partial : alone,
             values,
           );
           if (error.stale) {

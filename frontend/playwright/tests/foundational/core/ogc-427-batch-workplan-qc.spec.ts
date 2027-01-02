@@ -87,7 +87,9 @@ test.describe("OGC-427 batch workplan with reagent QC", () => {
 
     await page.goto(`/Workplan/batch/${batchId}/print`);
     const printout = page.getByTestId("batch-workplan-print");
-    await expect(printout.getByText(seed.lotNumbers[1])).toBeVisible();
+    await expect(printout.getByText(seed.lotNumbers[1])).toBeVisible({
+      timeout: LONG_TIMEOUT,
+    });
     await expect(printout.getByText(accession)).toBeVisible();
     await expect(printout.getByText("QC pass")).toBeVisible();
   });

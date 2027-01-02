@@ -55,7 +55,9 @@ public interface SampleAcceptanceRecordService extends BaseObjectService<SampleA
     /**
      * Per-specimen evaluations for every non-voided {@code sample_item} of an
      * order, in specimen sort order — backs the QA-step intake-acceptance table
-     * (one row per specimen with its eligibility status).
+     * (one row per specimen with its eligibility status). An aliquot taken from a
+     * tube in the laboratory was never received: the tube's acceptance covers it,
+     * so it has no row.
      */
     List<SampleAcceptanceEvaluation> evaluateOrder(String sampleId);
 
@@ -74,7 +76,8 @@ public interface SampleAcceptanceRecordService extends BaseObjectService<SampleA
      * {@code sample_item} of the sample is blocked. This is the server-side
      * backstop the Collect → Label &amp; Store transition calls so the mandatory
      * gate cannot be bypassed client-side. Voided/rejected specimens are resolved
-     * (rejected, resampled away, or removed) and do not block.
+     * (rejected, resampled away, or removed) and do not block, and neither does an
+     * aliquot taken from a tube, which the tube's acceptance covers.
      */
     void enforceAcceptanceGateForOrder(String sampleId);
 

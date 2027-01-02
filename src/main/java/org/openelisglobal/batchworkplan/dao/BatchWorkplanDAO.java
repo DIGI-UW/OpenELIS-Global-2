@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.openelisglobal.batchworkplan.form.PendingTestsQuery;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplan;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplanStatus;
@@ -25,6 +26,26 @@ public interface BatchWorkplanDAO extends BaseDAO<BatchWorkplan, Long> {
      * for the whole pending list rather than one per row.
      */
     Map<String, String> getPatientNamesBySampleIds(Collection<String> sampleIds);
+
+    /**
+     * The samples among {@code sampleIds} that carry a sample QA event, in one
+     * query, so a page of rows checks the nonconformity rule only where it can
+     * apply (OGC-1807).
+     */
+    Set<String> getSampleIdsWithQaEvents(Collection<String> sampleIds);
+
+    /**
+     * The sample items among {@code sampleItemIds} named on a nonconformity event,
+     * in one query (OGC-1807).
+     */
+    Set<String> getSampleItemIdsWithNce(Collection<String> sampleItemIds);
+
+    /**
+     * The EQA orders among {@code sampleIds}, each with its EQA priority name
+     * (blank when none is set), in one query; an order whose EQA row says it is not
+     * an EQA sample is left out (OGC-1807).
+     */
+    Map<String, String> getEqaPrioritiesBySampleIds(Collection<String> sampleIds);
 
     /**
      * The ids of one page of pending analyses: in the given statuses, of a test the

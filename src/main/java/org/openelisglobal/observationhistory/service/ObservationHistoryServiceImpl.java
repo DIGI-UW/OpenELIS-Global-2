@@ -57,7 +57,8 @@ public class ObservationHistoryServiceImpl extends AuditableBaseObjectServiceImp
         VS_COLLECTION_SITE_ID("vecCollectionSiteId"), VS_COLLECTION_SITE_NAME("vecCollectionSiteName"),
         VS_GPS_LATITUDE("vecGpsLatitude"), VS_GPS_LONGITUDE("vecGpsLongitude"), VS_TIME_OF_DAY("vecTimeOfDay"),
         VS_RESTING_CONTEXT("vecRestingContext"), VS_HUMAN_BITING_CATCH("vecHumanBitingCatch"),
-        VS_COLLECTION_NOTES("vecCollectionNotes");
+        VS_COLLECTION_NOTES("vecCollectionNotes"), VS_LURE("vecLure"), VS_DEPLOYMENT_START("vecDeploymentStart"),
+        VS_DEPLOYMENT_END("vecDeploymentEnd"), VS_STORAGE_TEMPERATURE_C("vecStorageTemperatureC");
 
         private String dbName;
 
