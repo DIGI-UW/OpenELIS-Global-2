@@ -14,12 +14,16 @@ vi.mock("../../common/PageBreadCrumb", () => ({
   },
 }));
 
+const { addNotificationMock } = vi.hoisted(() => ({
+  addNotificationMock: vi.fn(),
+}));
+
 vi.mock("../../layout/contexts", async () => {
   const { createContext } = await import("react");
   return {
     NotificationContext: createContext({
       notifications: [],
-      addNotification: () => {},
+      addNotification: addNotificationMock,
       removeNotification: () => {},
     }),
   };
@@ -277,5 +281,94 @@ describe("Add to Box hands the sample to Create Box", () => {
     expect(destinationField()).toHaveTextContent("Alpha Lab");
     expect(summaryValue("Destination")).toBe("Alpha Lab");
     expectNoLinkMessages();
+  });
+});
+
+describe("Save and mark box ready", () => {
+  beforeEach(() => {
+    addNotificationMock.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("shows an error notification when marking the box ready returns 500", async () => {
+    const fetchMock = serve({
+      "/rest/shipping-box": () => jsonResponse({ id: 55 }),
+      "/rest/box-sample/items": () => jsonResponse({ id: 1 }),
+      "/rest/shipping-box/55/state?newState=READY_TO_SEND": () =>
+        jsonResponse({}, 500),
+    });
+
+    renderAt("/SampleShipment/create-box?facilityId=11&sampleItemId=101");
+    await settled(fetchMock);
+
+    await waitFor(() => {
+      expect(summaryValue("Samples Added")).toBe("1");
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Save & Mark Ready to Send/,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(addNotificationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message: messages["shipment.error.markReady"],
+        }),
+      );
+
+      expect(addNotificationMock).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "success",
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("BOX-0007")).toBeNull();
+    });
+  });
+
+  test("shows a success notification when marking the box ready returns 200", async () => {
+    const fetchMock = serve({
+      "/rest/shipping-box": () => jsonResponse({ id: 55 }),
+      "/rest/box-sample/items": () => jsonResponse({ id: 1 }),
+      "/rest/shipping-box/55/state?newState=READY_TO_SEND": () =>
+        jsonResponse({}, 200),
+    });
+
+    renderAt("/SampleShipment/create-box?facilityId=11&sampleItemId=101");
+    await settled(fetchMock);
+
+    await waitFor(() => {
+      expect(summaryValue("Samples Added")).toBe("1");
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Save & Mark Ready to Send/,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(addNotificationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "success",
+          message: messages["shipment.notification.boxReadyToSend"],
+        }),
+      );
+    });
+
+    expect(addNotificationMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "error",
+      }),
+    );
   });
 });
