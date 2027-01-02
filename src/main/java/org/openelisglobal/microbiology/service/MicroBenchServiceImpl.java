@@ -95,11 +95,9 @@ public class MicroBenchServiceImpl implements MicroBenchService {
                     : null;
             var row = row(shell, culture, base, actor,
                     "AWAITING_INOCULATION".equals(query.cultureFilter) ? cultureRows : null);
-            if (!cultureGrain)
+            if (!cultureGrain && !"AWAITING_INOCULATION".equals(query.cultureFilter))
                 for (var item : cultureRows)
-                    if (!"AWAITING_INOCULATION".equals(query.cultureFilter)
-                            || Objects.equals(item.sourceSampleItemId, row.sampleItemId))
-                        attention(row, item);
+                    attention(row, item);
             rows.add(row);
         }
         result.rows = rows;
