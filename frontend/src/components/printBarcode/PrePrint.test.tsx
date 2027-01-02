@@ -4,7 +4,7 @@ import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import messages from "../../languages/en.json";
 
 vi.mock("../utils/Utils", () => ({
@@ -14,20 +14,20 @@ vi.mock("../utils/Utils", () => ({
 import { getFromOpenElisServer } from "../utils/Utils";
 import PrePrint from "./PrePrint";
 
-const listed = (container, prefix) =>
-  [...container.querySelectorAll(`input[id^="${prefix}"]`)].map(
-    (box) => box.labels[0].textContent,
-  );
+const listed = (container: HTMLElement, prefix: string) =>
+  [
+    ...container.querySelectorAll<HTMLInputElement>(`input[id^="${prefix}"]`),
+  ].map((box) => box.labels![0].textContent);
 
-const labelTestIds = (container) =>
+const labelTestIds = (container: HTMLElement) =>
   new URL(
-    container.querySelector("iframe").getAttribute("src"),
+    container.querySelector("iframe")!.getAttribute("src")!,
     "https://placeholder.invalid/",
-  ).searchParams.get("testIds");
+  ).searchParams.get("testIds")!;
 
 describe("PrePrint", () => {
   beforeEach(() => {
-    getFromOpenElisServer.mockImplementation((url, callback) => {
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
       if (url === "/rest/user-sample-types") {
         callback([
           { id: "2", value: "Serum" },
@@ -64,7 +64,7 @@ describe("PrePrint", () => {
       </IntlProvider>,
     );
 
-  const chooseSampleType = async (name) => {
+  const chooseSampleType = async (name: string) => {
     const box = screen.getByRole("combobox", { name: "Sample Type" });
     await userEvent.clear(box);
     await userEvent.type(box, name.slice(0, 3));
@@ -88,7 +88,7 @@ describe("PrePrint", () => {
     await waitFor(() =>
       expect(container.querySelector("iframe")).toBeInTheDocument(),
     );
-    const source = container.querySelector("iframe").getAttribute("src");
+    const source = container.querySelector("iframe")!.getAttribute("src");
     expect(source).toMatch(/^\/api\/OpenELIS-Global\/LabelMakerServlet\?/);
     expect(source).toContain("prePrinting=true");
     expect(labelTestIds(container)).toBe("4");

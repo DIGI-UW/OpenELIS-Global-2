@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, useContext } from "react";
-import { FormattedMessage, useIntl, injectIntl } from "react-intl";
+import {
+  FormattedMessage,
+  useIntl,
+  injectIntl,
+  type IntlShape,
+} from "react-intl";
 import {
   Grid,
   Column,
@@ -20,20 +25,127 @@ import {
 import { Printer } from "@carbon/icons-react";
 import CustomLabNumberInput from "../common/CustomLabNumberInput";
 import NoPatientTag from "../common/NoPatientTag";
-import { ConfigurationContext, NotificationContext } from "../layout/Layout";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import { AlertDialog, NotificationKinds } from "../common/CustomNotification";
 import { getFromOpenElisServer } from "../utils/Utils";
 import config from "../../config.json";
 
+/** A tube of the order, as `/rest/SampleEdit` lists it under existingTests. */
+interface ExistingTest {
+  accessionNumber?: string | null;
+  sampleItemId?: string | null;
+  sampleType?: string | null;
+}
+
+type LabelledTest = ExistingTest & { accessionNumber: string };
+
+/** A label preset, as `/api/labelPresets` sends it. */
+interface LabelPreset {
+  id: number;
+  name: string;
+  heightMm?: number | null;
+  widthMm?: number | null;
+  maxPerOrder?: number | null;
+  maxPerSample?: number | null;
+}
+
+/** The preset as it was when the order was saved. */
+interface SnapshotPreset {
+  name?: string;
+  height_mm?: number;
+  heightMm?: number;
+  width_mm?: number;
+  widthMm?: number;
+}
+
+interface PresetSnapshot {
+  preset?: SnapshotPreset;
+}
+
+/** A label request saved with the order, in either spelling of its keys. */
+interface SavedLabel {
+  id?: number;
+  parent_sample_id?: string | null;
+  parentSampleId?: string | null;
+  sample_item_id?: string | null;
+  sampleItemId?: string | null;
+  preset_id?: number | null;
+  presetId?: number | null;
+  preset_snapshot?: PresetSnapshot | null;
+  presetSnapshot?: PresetSnapshot | null;
+  qty?: number | null;
+  max_qty?: number | null;
+  maxQty?: number | null;
+}
+
+interface LabelRow {
+  key: string;
+  name: string;
+  accession: string;
+  info: string;
+  scope: "order" | "sample";
+  qty: number;
+  max: number;
+  /** The maximum counts earlier prints of the label too. */
+  cumulative?: boolean;
+  printUrl: (quantity: number) => string;
+}
+
+interface LabelRows {
+  rows: LabelRow[];
+  printAllUrl: string;
+  printAllText: string;
+}
+
+interface BuildLabelRowsOptions {
+  intl: IntlShape;
+  accessionNumber: string;
+  existingTests: ExistingTest[] | null;
+  savedRows: SavedLabel[] | null;
+  presets: LabelPreset[];
+  /** The site's configuration properties */
+  settings?: Record<string, unknown>;
+}
+
+interface PatientResult {
+  firstName?: string;
+  lastName?: string;
+  birthdate?: string;
+  gender?: string;
+  nationalId?: string;
+}
+
+interface PatientSearchResponse {
+  patientSearchResults?: PatientResult[];
+}
+
+interface SampleEditResponse {
+  existingTests?: ExistingTest[] | null;
+  sampleOrderItems?: {
+    noPatientOverride?: boolean;
+    noPatientReasonCode?: string | null;
+    noPatientReason?: string | null;
+  } | null;
+}
+
+interface NoPatientDecision {
+  reasonCode?: string | null;
+  reason?: string | null;
+}
+
 const FALLBACK_MAX = 10;
 
-const positiveInt = (value, fallback) => {
-  const parsed = parseInt(value, 10);
+const positiveInt = (value: unknown, fallback: number) => {
+  const parsed = parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 };
 
-const clampQuantity = (value, max) => {
-  const parsed = parseInt(value, 10);
+const clampQuantity = (value: unknown, max: number) => {
+  const parsed = parseInt(String(value), 10);
   if (!Number.isFinite(parsed) || parsed < 1) {
     return 1;
   }
@@ -56,17 +168,20 @@ export function buildLabelRows({
   savedRows,
   presets,
   settings,
-}) {
-  const tests = (existingTests || []).filter((t) => t && t.accessionNumber);
+}: BuildLabelRowsOptions): LabelRows {
+  const tests = (existingTests || []).filter((t): t is LabelledTest =>
+    Boolean(t && t.accessionNumber),
+  );
   const saved = Array.isArray(savedRows) ? savedRows : [];
   if (saved.length > 0) {
     const orderId = saved[0].parent_sample_id ?? saved[0].parentSampleId;
-    const base = `${config.serverBaseUrl}/api/orders/${encodeURIComponent(orderId)}/labels/pdf`;
-    const rows = saved.map((row, index) => {
+    const base = `${config.serverBaseUrl}/api/orders/${encodeURIComponent(String(orderId))}/labels/pdf`;
+    const rows = saved.map((row, index): LabelRow => {
       const presetId = row.preset_id ?? row.presetId;
       const sampleItemId = row.sample_item_id ?? row.sampleItemId;
-      const snapshot = row.preset_snapshot ?? row.presetSnapshot ?? {};
-      const snapPreset = snapshot.preset || {};
+      const snapshot: PresetSnapshot =
+        row.preset_snapshot ?? row.presetSnapshot ?? {};
+      const snapPreset: SnapshotPreset = snapshot.preset || {};
       const preset = (presets || []).find(
         (p) => String(p.id) === String(presetId),
       );
@@ -98,7 +213,7 @@ export function buildLabelRows({
         qty: clampQuantity(row.qty, max),
         max,
         printUrl: (quantity) =>
-          `${base}?presetId=${encodeURIComponent(presetId)}&scope=${scope}` +
+          `${base}?presetId=${encodeURIComponent(String(presetId))}&scope=${scope}` +
           (sampleItemId
             ? `&sampleItemId=${encodeURIComponent(sampleItemId)}`
             : "") +
@@ -122,7 +237,7 @@ export function buildLabelRows({
     settings?.MAX_SPECIMEN_LABEL_PRINTED,
     FALLBACK_MAX,
   );
-  const rows = [
+  const rows: LabelRow[] = [
     {
       key: "order",
       name: intl.formatMessage({ id: "barcode.label.order" }),
@@ -135,18 +250,20 @@ export function buildLabelRows({
       printUrl: (quantity) =>
         `/LabelMakerServlet?labNo=${encodeURIComponent(accessionNumber)}&type=order&quantity=${quantity}`,
     },
-    ...tests.map((test, index) => ({
-      key: `specimen-${test.sampleItemId || index}`,
-      name: intl.formatMessage({ id: "barcode.label.specimen" }),
-      accession: test.accessionNumber,
-      info: test.sampleType || "",
-      scope: "sample",
-      qty: clampQuantity(specimenDefault, specimenMax),
-      max: specimenMax,
-      cumulative: true,
-      printUrl: (quantity) =>
-        `/LabelMakerServlet?labNo=${encodeURIComponent(test.accessionNumber)}&type=specimen&quantity=${quantity}`,
-    })),
+    ...tests.map(
+      (test, index): LabelRow => ({
+        key: `specimen-${test.sampleItemId || index}`,
+        name: intl.formatMessage({ id: "barcode.label.specimen" }),
+        accession: test.accessionNumber,
+        info: test.sampleType || "",
+        scope: "sample",
+        qty: clampQuantity(specimenDefault, specimenMax),
+        max: specimenMax,
+        cumulative: true,
+        printUrl: (quantity) =>
+          `/LabelMakerServlet?labNo=${encodeURIComponent(test.accessionNumber)}&type=specimen&quantity=${quantity}`,
+      }),
+    ),
   ];
   return {
     rows,
@@ -169,33 +286,40 @@ const ExistingOrder = () => {
   const intl = useIntl();
   const componentMounted = useRef(false);
   const [accessionNumber, setAccessionNumber] = useState("");
-  const [patientSearchResults, setPatientSearchResults] = useState(null);
+  const [patientSearchResults, setPatientSearchResults] =
+    useState<PatientResult | null>(null);
   const [patientSearched, setPatientSearched] = useState(false);
-  const [noPatient, setNoPatient] = useState(null);
-  const [orderResults, setOrderResults] = useState(null);
-  const [savedRows, setSavedRows] = useState(null);
-  const [presets, setPresets] = useState([]);
-  const [quantities, setQuantities] = useState({});
-  const [inputVersions, setInputVersions] = useState({});
+  const [noPatient, setNoPatient] = useState<NoPatientDecision | null>(null);
+  const [orderResults, setOrderResults] = useState<ExistingTest[] | null>(null);
+  const [savedRows, setSavedRows] = useState<SavedLabel[] | null>(null);
+  const [presets, setPresets] = useState<LabelPreset[]>([]);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [inputVersions, setInputVersions] = useState<Record<string, number>>(
+    {},
+  );
   const [source, setSource] = useState("about:blank");
   const [renderBarcode, setRenderBarcode] = useState(false);
   const { notificationVisible, setNotificationVisible, addNotification } =
-    useContext(NotificationContext);
-  const { configurationProperties } = useContext(ConfigurationContext) || {};
+    useContext(NotificationContext) as NotificationContextValue;
+  const configurationProperties =
+    useContext(ConfigurationContext)?.configurationProperties;
 
   useEffect(() => {
     componentMounted.current = true;
-    getFromOpenElisServer("/api/labelPresets", (data) => {
-      if (componentMounted.current) {
-        setPresets(Array.isArray(data) ? data : (data && data.content) || []);
-      }
-    });
+    getFromOpenElisServer<LabelPreset[] | { content?: LabelPreset[] }>(
+      "/api/labelPresets",
+      (data) => {
+        if (componentMounted.current) {
+          setPresets(Array.isArray(data) ? data : (data && data.content) || []);
+        }
+      },
+    );
     return () => {
       componentMounted.current = false;
     };
   }, []);
 
-  const fetchPatientData = (res) => {
+  const fetchPatientData = (res: PatientSearchResponse | undefined) => {
     if (componentMounted.current) {
       const patientsResults = (res && res.patientSearchResults) || [];
       setPatientSearchResults(
@@ -223,7 +347,10 @@ const ExistingOrder = () => {
 
   // The saved labels are asked for only once the order is known to exist, so
   // an unknown accession raises the patient warning alone and no 404.
-  const fetchOrderData = (res, searched) => {
+  const fetchOrderData = (
+    res: SampleEditResponse | undefined,
+    searched: string,
+  ) => {
     if (!componentMounted.current) {
       return;
     }
@@ -248,13 +375,13 @@ const ExistingOrder = () => {
     }
   };
 
-  const fetchSavedLabels = (res) => {
+  const fetchSavedLabels = (res: SavedLabel[] | undefined) => {
     if (componentMounted.current) {
       setSavedRows(Array.isArray(res) ? res : []);
     }
   };
 
-  const handleSearch = (e) => {
+  const handleSearch = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSavedRows(null);
     setOrderResults(null);
@@ -267,7 +394,7 @@ const ExistingOrder = () => {
       fetchPatientData,
     );
     const searched = accessionNumber;
-    getFromOpenElisServer(
+    getFromOpenElisServer<SampleEditResponse>(
       `/rest/SampleEdit?accessionNumber=${encodeURIComponent(searched)}`,
       (res) => fetchOrderData(res, searched),
     );
@@ -313,7 +440,7 @@ const ExistingOrder = () => {
       return;
     }
     setQuantities((previous) => {
-      const next = {};
+      const next: Record<string, number> = {};
       labels.rows.forEach((row) => {
         next[row.key] =
           previous[row.key] === undefined ? row.qty : previous[row.key];
@@ -323,10 +450,10 @@ const ExistingOrder = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowSignature]);
 
-  const quantityFor = (row) =>
+  const quantityFor = (row: LabelRow) =>
     quantities[row.key] === undefined ? row.qty : quantities[row.key];
 
-  const print = (url) => {
+  const print = (url: string) => {
     setSource(url);
     setRenderBarcode(true);
   };
@@ -381,7 +508,7 @@ const ExistingOrder = () => {
               const typed =
                 state && state.value !== undefined
                   ? state.value
-                  : _event?.target?.value;
+                  : (_event?.target as HTMLInputElement)?.value;
               const clamped = clampQuantity(typed, row.max);
               setQuantities((prev) => ({ ...prev, [row.key]: clamped }));
               if (String(clamped) !== String(typed).trim()) {
@@ -429,7 +556,10 @@ const ExistingOrder = () => {
                 id="labNumber"
                 name="labNumber"
                 value={accessionNumber}
-                onChange={(e, rawVal) => {
+                onChange={(
+                  e: React.ChangeEvent<HTMLInputElement>,
+                  rawVal?: string,
+                ) => {
                   setOrderResults(null);
                   setSavedRows(null);
                   setAccessionNumber(rawVal ? rawVal : e?.target?.value);
@@ -515,8 +645,8 @@ const ExistingOrder = () => {
                     <TableRow>
                       {headers.map((header) => (
                         <TableHeader
-                          key={header.key}
                           {...getHeaderProps({ header })}
+                          key={header.key}
                         >
                           {header.header}
                         </TableHeader>

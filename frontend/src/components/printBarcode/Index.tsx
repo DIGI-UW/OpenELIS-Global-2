@@ -3,9 +3,9 @@ import { FormattedMessage } from "react-intl";
 import { Column, Grid, Heading, Section } from "@carbon/react";
 import ExistingOrder from "./ExistingOrder";
 import PrePrint from "./PrePrint";
-import PageBreadCrumb from "../common/PageBreadCrumb";
+import PageBreadCrumb, { type BreadcrumbEntry } from "../common/PageBreadCrumb";
 
-let breadcrumbs = [
+const breadcrumbs: BreadcrumbEntry[] = [
   { label: "home.label", link: "/" },
   { label: "barcode.print.title", link: "/PrintBarcode" },
 ];

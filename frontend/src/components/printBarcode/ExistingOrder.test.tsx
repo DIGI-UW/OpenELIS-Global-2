@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { vi } from "vitest";
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import messages from "../../languages/en.json";
 
 vi.mock("../utils/Utils", () => ({
@@ -23,7 +23,11 @@ vi.mock("../layout/contexts", async () => {
 });
 
 import { getFromOpenElisServer } from "../utils/Utils";
-import { ConfigurationContext, NotificationContext } from "../layout/contexts";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import ExistingOrder from "./ExistingOrder";
 
 const LAB = "DEV01260000000000050";
@@ -98,8 +102,15 @@ const SETTINGS = {
   MAX_SPECIMEN_LABEL_PRINTED: "3",
 };
 
-const serve = (saved, presets = PRESETS) =>
-  getFromOpenElisServer.mockImplementation((url, callback) => {
+const configured = (configurationProperties: Record<string, unknown>) => ({
+  configurationProperties,
+  reloadConfiguration: vi.fn(),
+  supportedLocales: [],
+  enabledLanguages: {},
+});
+
+const serve = (saved: unknown[], presets: unknown = PRESETS) =>
+  vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
     if (url.startsWith("/rest/patient-search-results")) callback(PATIENT);
     else if (url.startsWith("/rest/SampleEdit")) callback(TESTS);
     else if (url.startsWith("/api/orders/by-accession/")) callback(saved);
@@ -109,9 +120,7 @@ const serve = (saved, presets = PRESETS) =>
 const renderPage = () =>
   render(
     <IntlProvider locale="en" messages={messages}>
-      <ConfigurationContext.Provider
-        value={{ configurationProperties: SETTINGS }}
-      >
+      <ConfigurationContext.Provider value={configured(SETTINGS)}>
         <ExistingOrder />
       </ConfigurationContext.Provider>
     </IntlProvider>,
@@ -193,7 +202,7 @@ describe("ExistingOrder labels (OGC-1169)", () => {
       return (
         <IntlProvider locale="en" messages={messages}>
           <ConfigurationContext.Provider
-            value={{ configurationProperties: { ...SETTINGS, tick } }}
+            value={configured({ ...SETTINGS, tick })}
           >
             <button type="button" onClick={() => setTick(tick + 1)}>
               rerender
@@ -328,15 +337,15 @@ describe("ExistingOrder labels (OGC-1169)", () => {
  * of a patient and warns only about a lab number with no order (OGC-1239).
  */
 describe("ExistingOrder for an order without a patient (OGC-1239)", () => {
-  let addNotification;
+  let addNotification: Mock<NotificationContextValue["addNotification"]>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     addNotification = vi.fn();
   });
 
-  const serveWithoutPatient = (order) =>
-    getFromOpenElisServer.mockImplementation((url, callback) => {
+  const serveWithoutPatient = (order: Record<string, unknown>) =>
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
       if (url.startsWith("/rest/patient-search-results"))
         callback({ patientSearchResults: [] });
       else if (url.startsWith("/rest/SampleEdit")) callback(order);
@@ -351,12 +360,12 @@ describe("ExistingOrder for an order without a patient (OGC-1239)", () => {
           value={{
             notificationVisible: false,
             setNotificationVisible: vi.fn(),
+            notifications: [],
             addNotification,
+            removeNotification: vi.fn(),
           }}
         >
-          <ConfigurationContext.Provider
-            value={{ configurationProperties: SETTINGS }}
-          >
+          <ConfigurationContext.Provider value={configured(SETTINGS)}>
             <ExistingOrder />
           </ConfigurationContext.Provider>
         </NotificationContext.Provider>
