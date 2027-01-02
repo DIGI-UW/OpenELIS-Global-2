@@ -38,6 +38,11 @@ import RunExceptions, {
   RunExceptionRecord,
 } from "./RunExceptions";
 import UnifiedResults from "../UnifiedResults";
+import InstrumentStatusNotice, {
+  statusesById,
+} from "../InstrumentStatusNotice";
+import type { InstrumentStatus } from "../InstrumentStatusNotice";
+import ServiceStatusTag from "../../../analyzers/ServiceStatusTag";
 import useSiteDateFormat from "../../../common/useSiteDateFormat";
 import {
   formatRunTime,
@@ -212,6 +217,23 @@ const RunView: React.FC<RunViewProps> = ({
     );
     return () => controller.abort();
   }, [runId]);
+
+  const runAnalyzerId = header?.analyzerId;
+  const [analyzerStatus, setAnalyzerStatus] = useState<InstrumentStatus>();
+  useEffect(() => {
+    setAnalyzerStatus(undefined);
+    if (!runAnalyzerId) {
+      return;
+    }
+    const controller = new AbortController();
+    getFromOpenElisServer(
+      "/rest/analyzer/service-status",
+      (list: unknown) =>
+        setAnalyzerStatus(statusesById(list)[String(runAnalyzerId)]),
+      controller.signal,
+    );
+    return () => controller.abort();
+  }, [runAnalyzerId, reload]);
 
   useEffect(() => {
     if (!reload) {
@@ -582,6 +604,15 @@ const RunView: React.FC<RunViewProps> = ({
             />
           </Column>
         )}
+        {header && analyzerStatus?.status === "OUT_OF_SERVICE" && (
+          <Column lg={16} md={8} sm={4}>
+            <InstrumentStatusNotice
+              status={analyzerStatus}
+              showTag={false}
+              testId="run-analyzer-status"
+            />
+          </Column>
+        )}
         {header && (
           <Column lg={16} md={8} sm={4}>
             <Tile className="runHeaderTile" data-testid="run-settings">
@@ -593,7 +624,19 @@ const RunView: React.FC<RunViewProps> = ({
                   "run.label.source",
                   intl.formatMessage({ id: runSourceKey(header.source) }),
                 )}
-                {setting("label.results.analyzer", header.analyzerName)}
+                {setting(
+                  "label.results.analyzer",
+                  header.analyzerName && (
+                    <>
+                      {header.analyzerName}{" "}
+                      <ServiceStatusTag
+                        status={analyzerStatus?.status}
+                        size="sm"
+                        testId="run-analyzer-status-tag"
+                      />
+                    </>
+                  ),
+                )}
                 {!planned && setting("label.results.method", header.method)}
                 {planned && setting("run.label.reagentLot", header.reagentLot)}
                 {header.batchWorkplanId &&

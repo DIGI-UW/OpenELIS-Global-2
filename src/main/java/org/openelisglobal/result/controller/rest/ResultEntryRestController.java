@@ -83,6 +83,7 @@ import org.openelisglobal.test.service.TestSectionService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.test.valueholder.TestSection;
 import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
+import org.openelisglobal.testcatalog.service.TestQcPolicyService;
 import org.openelisglobal.testreagentlink.service.TestReagentLinkService;
 import org.openelisglobal.testreagentlink.valueholder.TestReagentLink;
 import org.openelisglobal.testresultcomponent.service.TestResultComponentService;
@@ -140,6 +141,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private ResultRunService resultRunService;
     @Autowired
     private RunQcService runQcService;
+    @Autowired
+    private TestQcPolicyService testQcPolicyService;
     @Lazy
     @Autowired
     private AnalyzerResultsService analyzerResultsService;
@@ -434,6 +437,11 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
                 body.put("error", MessageUtil.getMessage("eqa.result.providerSampleCodeRequired"));
                 return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
             }
+        }
+
+        if (isAnswered(item) && noInstrumentNamed(item, analysis, runValue)) {
+            body.put("error", MessageUtil.getMessage("analyzer.picker.instrumentRequired"));
+            return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(body);
         }
 
         List<ResultEntryAlert> alerts = acknowledgementService.alertsForItems(Collections.singletonList(item));
@@ -759,6 +767,22 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private static boolean isAnswered(TestResultItem item) {
         return !GenericValidator.isBlankOrNull(item.getResultValue())
                 || !GenericValidator.isBlankOrNull(item.getMultiSelectResultValues());
+    }
+
+    /**
+     * OGC-1015 FR-F3: the test requires the instrument used to be named, and
+     * neither the save, the analysis nor the run value it accepts names one. A save
+     * that leaves the analyzer out keeps the analysis's own; a blank one clears it.
+     */
+    private boolean noInstrumentNamed(TestResultItem item, Analysis analysis, Optional<AnalyzerResults> runValue) {
+        if (analysis.getTest() == null
+                || !testQcPolicyService.policyOf(analysis.getTest().getId()).isInstrumentRequired()) {
+            return false;
+        }
+        if (runValue.isPresent() && StringUtils.isNotBlank(runValue.get().getAnalyzerId())) {
+            return false;
+        }
+        return StringUtils.isBlank(item.getAnalyzerId() == null ? analysis.getAnalyzerId() : item.getAnalyzerId());
     }
 
     private boolean capturesAnalyst(Analysis analysis) {

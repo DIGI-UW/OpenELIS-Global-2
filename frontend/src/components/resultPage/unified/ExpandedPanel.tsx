@@ -61,6 +61,10 @@ import {
 import { labNow } from "../../utils/labClock";
 import { ConfigurationContext } from "../../layout/Layout";
 import { methodOptions, useTestMethodChoices } from "./methodChoices";
+import InstrumentStatusNotice, {
+  instrumentOption,
+} from "./InstrumentStatusNotice";
+import type { InstrumentStatus } from "./InstrumentStatusNotice";
 
 /**
  * OGC-1021 (R2 of OGC-811) — the expanded row panel.
@@ -94,6 +98,8 @@ export interface PanelRow extends ResultCellRow {
   technician?: string;
   testMethod?: string;
   analyzerId?: string;
+  /** OGC-1015 FR-F3: the test needs the instrument used named before a save. */
+  instrumentRequired?: boolean;
   referredOut?: boolean;
   /** QC kind of the sample (BLANK, CONTROL, DUPLICATE); a client sample has none. */
   qcType?: string;
@@ -151,6 +157,8 @@ interface ExpandedPanelProps {
   loadedAnalyzerId?: string;
   methods: IdValue[];
   analyzers: IdValue[];
+  /** OGC-1015 FR-F2: each instrument's service status, by analyzer id. */
+  analyzerStatuses?: Record<string, InstrumentStatus>;
   noteDraft: NoteDraft;
   dilutionDraft: DilutionDraft;
   sectionLayout: SectionLayout;
@@ -254,6 +262,7 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
   loadedAnalyzerId,
   methods,
   analyzers,
+  analyzerStatuses = {},
   noteDraft,
   dilutionDraft,
   sectionLayout,
@@ -487,12 +496,22 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
 
             <div className="cds--label unifiedFieldSpacer">
               <FormattedMessage id="label.results.analyzer" />
+              {row.instrumentRequired && (
+                <span data-testid={`analyzer-required-${rowKey}`}>
+                  {" "}
+                  <FormattedMessage id="analyzer.picker.required" />
+                </span>
+              )}
             </div>
             {editable ? (
               <Select
                 id={`analyzer-${rowKey}`}
                 noLabel
                 value={row.analyzerId || ""}
+                invalid={Boolean(row.instrumentRequired && !row.analyzerId)}
+                invalidText={intl.formatMessage({
+                  id: "analyzer.picker.instrumentRequired",
+                })}
                 onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
                   onFieldChange("analyzerId", e.target.value)
                 }
@@ -504,7 +523,15 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                   value=""
                 />
                 {analyzers.map((a) => (
-                  <SelectItem text={a.value} value={a.id} key={a.id} />
+                  <SelectItem
+                    text={instrumentOption(
+                      intl,
+                      a.value,
+                      analyzerStatuses[String(a.id)],
+                    )}
+                    value={a.id}
+                    key={a.id}
+                  />
                 ))}
               </Select>
             ) : (
@@ -513,6 +540,12 @@ const ExpandedPanel: React.FC<ExpandedPanelProps> = ({
                   <FormattedMessage id="label.results.analyzer.none" />
                 )}
               </span>
+            )}
+            {row.analyzerId && (
+              <InstrumentStatusNotice
+                status={analyzerStatuses[String(row.analyzerId)]}
+                testId={`analyzer-status-${rowKey}`}
+              />
             )}
             <div className="unifiedFieldHint">
               <FormattedMessage id="label.results.methodAnalyzerHint" />

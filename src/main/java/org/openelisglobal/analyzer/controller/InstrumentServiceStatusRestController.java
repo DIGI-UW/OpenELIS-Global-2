@@ -3,11 +3,13 @@ package org.openelisglobal.analyzer.controller;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import org.openelisglobal.analyzer.form.RequiredCheckRequest;
 import org.openelisglobal.analyzer.form.ServiceStatusNoteRequest;
 import org.openelisglobal.analyzer.service.AnalyzerRequestException;
 import org.openelisglobal.analyzer.service.InstrumentServiceStatusService;
+import org.openelisglobal.analyzer.service.InstrumentStatusSummary;
 import org.openelisglobal.analyzer.service.ServiceStatusView;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,7 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
  * returning it to service. Readable wherever the Maintenance page is. Until the
  * FRS privileges exist, Validation rights or a Global Administrator take an
  * instrument out of service and return it (analyzer:set_service_status), and a
- * Global Administrator edits the required checks (analyzer:manage).
+ * Global Administrator edits the required checks (analyzer:manage). The list of
+ * every instrument's summary feeds the instrument field of Results Entry
+ * (FR-F2).
  */
 @RestController
 @RequestMapping("/rest/analyzer/service-status")
@@ -45,6 +49,11 @@ public class InstrumentServiceStatusRestController extends BaseRestController {
     @Autowired
     public InstrumentServiceStatusRestController(InstrumentServiceStatusService serviceStatusService) {
         this.serviceStatusService = serviceStatusService;
+    }
+
+    @GetMapping
+    public ResponseEntity<List<InstrumentStatusSummary>> summaries() {
+        return ResponseEntity.ok(List.copyOf(serviceStatusService.summaries(LocalDate.now()).values()));
     }
 
     @GetMapping("/{analyzerId}")

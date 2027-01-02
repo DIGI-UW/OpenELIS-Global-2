@@ -333,6 +333,27 @@ public class InstrumentServiceStatusIntegrationTest extends BaseWebContextSensit
     }
 
     @Test
+    public void everyInstrumentsStatusIsListedForTheResultsEntryInstrumentField() throws Exception {
+        mockMvc.perform(as(post(BASE + "/{id}/take-out", PIPETTE), VALIDATOR, "VALIDATION").content(note("Leaking")))
+                .andExpect(status().isOk());
+
+        JsonNode list = json(
+                mockMvc.perform(get(BASE).with(user("u").roles("RESULTS"))).andExpect(status().isOk()).andReturn());
+        JsonNode balance = summaryOf(list, BALANCE);
+        assertEquals("IN_SERVICE", balance.path("status").asText());
+        assertEquals(0, balance.path("reasonCount").asInt());
+        JsonNode pipette = summaryOf(list, PIPETTE);
+        assertEquals("OUT_OF_SERVICE", pipette.path("status").asText());
+        assertEquals(1, pipette.path("reasonCount").asInt());
+        assertEquals("manual", pipette.path("firstReason").path("code").asText());
+        assertEquals("Leaking", pipette.path("firstReason").path("note").asText());
+        assertTrue(absent(summaryOf(list, RETIRED).path("status")));
+
+        mockMvc.perform(get(BASE).with(user("v").roles("VALIDATION"))).andExpect(status().isOk());
+        mockMvc.perform(get(BASE).with(user("clerk").roles("RECEPTION"))).andExpect(status().isForbidden());
+    }
+
+    @Test
     public void takenOutByHandWithANoteAndReturnedWhileAChecksKeepsItOut() throws Exception {
         mockMvc.perform(as(post(BASE + "/{id}/take-out", BALANCE), TECH, "RESULTS").content(note("Display cracked")))
                 .andExpect(status().isForbidden());
@@ -712,6 +733,15 @@ public class InstrumentServiceStatusIntegrationTest extends BaseWebContextSensit
         List<String> ids = new ArrayList<>();
         rows.forEach(row -> ids.add(row.path("id").asText()));
         return ids;
+    }
+
+    private static JsonNode summaryOf(JsonNode summaries, String analyzerId) {
+        for (JsonNode summary : summaries) {
+            if (analyzerId.equals(summary.path("analyzerId").asText())) {
+                return summary;
+            }
+        }
+        throw new AssertionError("No summary for " + analyzerId + " in " + summaries);
     }
 
     private static JsonNode byId(JsonNode rows, String id) {

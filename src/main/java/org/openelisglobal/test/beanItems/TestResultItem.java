@@ -449,6 +449,13 @@ public class TestResultItem implements ResultItem, Serializable {
      */
     private boolean eqaPerAnalyst = false;
 
+    /**
+     * OGC-1015 FR-F3: the row's test requires the instrument used to be named
+     * before its result is saved. Server-populated for rendering; the save checks
+     * the test's policy itself.
+     */
+    private boolean instrumentRequired = false;
+
     /** The scheme the Analyst picker reads its eligible-analyst list from. */
     private String eqaSchemeId;
 
@@ -1323,6 +1330,14 @@ public class TestResultItem implements ResultItem, Serializable {
 
     public void setEqaPerAnalyst(boolean eqaPerAnalyst) {
         this.eqaPerAnalyst = eqaPerAnalyst;
+    }
+
+    public boolean getInstrumentRequired() {
+        return instrumentRequired;
+    }
+
+    public void setInstrumentRequired(boolean instrumentRequired) {
+        this.instrumentRequired = instrumentRequired;
     }
 
     public String getEqaSchemeId() {

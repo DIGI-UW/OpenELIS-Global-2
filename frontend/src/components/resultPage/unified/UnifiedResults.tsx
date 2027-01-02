@@ -111,6 +111,8 @@ import "./unified-results.scss";
 import RunsChip from "./runs/RunsChip";
 import { clearMethodChoices, getDefaultMethodId } from "./methodChoices";
 import WaitingTag, { WaitingRun } from "./runs/WaitingTag";
+import { statusesById } from "./InstrumentStatusNotice";
+import type { InstrumentStatus } from "./InstrumentStatusNotice";
 import BatchTheseBar, { BatchPick } from "./runs/BatchTheseBar";
 import { displayRange, rangeNotAppliedKey } from "../../common/rangeNotApplied";
 
@@ -405,6 +407,9 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
   const [expandedRowKey, setExpandedRowKey] = useState<string | null>(null);
   const [methods, setMethods] = useState<IdValue[]>([]);
   const [analyzers, setAnalyzers] = useState<IdValue[]>([]);
+  const [analyzerStatuses, setAnalyzerStatuses] = useState<
+    Record<string, InstrumentStatus>
+  >({});
   const [noteDrafts, setNoteDrafts] = useState<Record<string, NoteDraft>>({});
   const [dilutionDrafts, setDilutionDrafts] = useState<
     Record<string, DilutionDraft>
@@ -554,6 +559,10 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     getFromOpenElisServer(
       "/rest/displayList/ANALYZER_LIST",
       (list: IdValue[]) => setAnalyzers(list || []),
+    );
+    // OGC-1015 FR-F2: each instrument's service status for the Analyzer field
+    getFromOpenElisServer("/rest/analyzer/service-status", (list: unknown) =>
+      setAnalyzerStatuses(statusesById(list)),
     );
     // R4 (FR-F2/E3): referral target + reason lists, rejection reasons
     getFromOpenElisServer(
@@ -2047,9 +2056,11 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
 
   /**
    * The checks a row's save makes before anything is signed for it. A row its
-   * save would refuse (an EQA result with no analyst, an incomplete referral)
-   * is refused here, so no signature is recorded for a save that cannot
-   * happen. Then (OGC-1417) a critical value is acknowledged, and a value
+   * save would refuse (an EQA result with no analyst, a result of a test that
+   * records its instrument with none named, an incomplete referral) is refused
+   * here, so no signature is recorded for a save that cannot happen. A value
+   * accepted from a run names the run's instrument already. Then (OGC-1417) a
+   * critical value is acknowledged, and a value
    * outside the valid range confirmed: the pop-up comes first and the
    * signature only once the user has answered it. Quiet refusals leave the
    * message to the caller (Save all shows it on the row).
@@ -2058,12 +2069,17 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
     (row: WorklistRow, quiet = false) =>
       new Promise<void>((resolve, reject) => {
         const key = worklistRowKey(row);
+        const answered = Boolean(
+          row.resultValue || row.multiSelectResultValues,
+        );
         const refusal =
-          row.eqaPerAnalyst &&
-          !row.eqaAnalystId &&
-          (row.resultValue || row.multiSelectResultValues)
+          row.eqaPerAnalyst && !row.eqaAnalystId && answered
             ? intl.formatMessage({ id: "eqa.result.analystRequired" })
-            : incompleteReferral(key);
+            : row.instrumentRequired && !row.analyzerId && answered
+              ? intl.formatMessage({
+                  id: "analyzer.picker.instrumentRequired",
+                })
+              : incompleteReferral(key);
         if (refusal) {
           if (!quiet) {
             addNotification({
@@ -3040,6 +3056,7 @@ const UnifiedResults: React.FC<UnifiedResultsProps> = ({
                               loadedAnalyzerId={loadedAnalyzers[key]}
                               methods={methods}
                               analyzers={analyzers}
+                              analyzerStatuses={analyzerStatuses}
                               noteDraft={
                                 noteDrafts[key] || {
                                   text: "",
