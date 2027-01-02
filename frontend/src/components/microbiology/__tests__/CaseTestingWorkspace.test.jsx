@@ -1264,6 +1264,49 @@ test("a critical call on the specimen targets the case's own specimen, not the f
   );
 });
 
+test("a result offered for a critical call names its specimen when the case has more than one", async () => {
+  const api = service();
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  const placed = (analysisId, sampleItemId, resultId) => ({
+    ...assay,
+    analysisId,
+    sampleItemId,
+    components: [{ ...component("primary", "MTB"), analysisId, resultId }],
+  });
+  api.getTests.mockResolvedValue([
+    placed("20", "sample-1", "result-1"),
+    placed("21", "sample-2", "result-2"),
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace
+        detail={{
+          ...detail,
+          samples: [
+            detail.samples[0],
+            {
+              ...detail.samples[0],
+              sampleItemId: "sample-2",
+              label: "Sputum sample 2",
+            },
+          ],
+        }}
+        service={api}
+        scanSearch="?scope=CRITICAL"
+      />
+    </IntlProvider>,
+  );
+  await screen.findByRole("option", { name: "Result" });
+  fireEvent.change(screen.getByLabelText("Critical result target"), {
+    target: { value: "RESULT" },
+  });
+  expect(
+    within(screen.getByLabelText("Target record"))
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["MTB (Sputum sample 1)", "MTB (Sputum sample 2)"]);
+});
+
 test("consumes a critical communication target after saving and unlocks the next entry", async () => {
   const api = service();
   api.getCriticalCommunications = vi.fn().mockResolvedValue([]);

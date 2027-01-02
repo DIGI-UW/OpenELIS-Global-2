@@ -110,6 +110,8 @@ public class MicroAstServiceImpl implements MicroAstService {
     private MicroInterpretationRuleDAO interpretationRuleDAO;
     @org.springframework.beans.factory.annotation.Autowired
     private OrganizationService organizationService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.analyzer.service.AnalyzerService analyzers;
 
     public MicroAstServiceImpl(MicroAstRunDAO runDAO, MicroAstReadingDAO readingDAO, MicroIsolateDAO isolateDAO,
             MicroCaseDAO caseDAO, MicroCaseActivityDAO activityDAO, MicroBreakpointService breakpointService,
@@ -200,8 +202,12 @@ public class MicroAstServiceImpl implements MicroAstService {
             MicroCaseServiceImpl.requireText(command.analyzerCardId(), "analyzerCardId");
         }
         var lab = MicroPerformingLab.of(organizations, command.performingLabId(), command.referenceLabNumber());
-        if (command.awaitAnalyzerResults() && lab.performingLabId() != null)
+        if (lab.performingLabId() != null && (command.awaitAnalyzerResults()
+                || trimToNull(command.analyzerInstrumentId()) != null || trimToNull(command.analyzerCardId()) != null))
             throw new IllegalArgumentException("AST_REFERRED_RUN_ANALYZER");
+        if (trimToNull(command.analyzerInstrumentId()) != null
+                && analyzers.getMatch("id", command.analyzerInstrumentId().trim()).isEmpty())
+            throw new IllegalArgumentException("AST_ANALYZER_NOT_FOUND");
         MicroIsolate isolate = isolateDAO.get(command.isolateId())
                 .orElseThrow(() -> new IllegalArgumentException("Isolate not found"));
         if (!MicroIsolateIdentificationStatus.CONFIRMED.name().equals(isolate.getIdentificationStatus())

@@ -477,6 +477,82 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
     }
 
     @Test
+    public void aRunAtAReferenceLaboratoryCannotNameThisLaboratorysAnalyzer() {
+        String id = pick();
+        var lab = laboratory("QMRL");
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String instrument = analyzer();
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, false, instrument, "CARD-1", null,
+                        lab.getId(), "QM-1"), writer));
+
+        assertEquals("AST_REFERRED_RUN_ANALYZER", refused.getMessage());
+        assertTrue(ast.getRunsForIsolate(id).isEmpty());
+    }
+
+    @Test
+    public void anAstEntryWithoutATechniqueAsksForOne() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+
+        for (String action : List.of("start", "repeat", "retest")) {
+            var request = new MicroAstWorkspaceForm.Action();
+            request.isolateId = id;
+            request.action = action;
+            request.runId = run.getId();
+            request.panelId = ref.panel().getId();
+            request.reason = "Subculture grew";
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> astWorkspace.act(c.getId(), request, writer, false));
+            assertEquals("AST_TECHNIQUE_REQUIRED", refused.getMessage());
+        }
+    }
+
+    @Test
+    public void aRepeatAttemptWithoutAnAttemptTypeIsABadRequest() throws Exception {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+        var session = new org.openelisglobal.login.valueholder.UserSessionData();
+        session.setSytemUserId(Integer.parseInt(writer));
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/rest/microbiology/ast/runs/{runId}/attempts", run.getId())
+                .requestAttr(org.openelisglobal.common.action.IActionConstants.USER_SESSION_DATA, session)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"reason\":\"Subculture grew\",\"technique\":\"BROTH_MICRODILUTION\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.message")
+                        .value("attemptType is required"));
+    }
+
+    @Test
+    public void anAstRunCannotNameAnAnalyzerThatDoesNotExist() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        String missing = String.valueOf(Integer.parseInt(analyzer()) + 1000);
+
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, missing, "CARD-1", null, null,
+                        null), writer));
+
+        assertEquals("AST_ANALYZER_NOT_FOUND", refused.getMessage());
+        assertTrue(ast.getRunsForIsolate(id).isEmpty());
+    }
+
+    @Test
     public void aRetestFromANonconformanceDoneAtAReferenceLaboratoryRecordsThatLaboratory() {
         String id = pick();
         var lab = laboratory("QMRL");

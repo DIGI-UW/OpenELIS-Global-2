@@ -16,7 +16,14 @@ vi.mock("../../../UserSessionDetailsContext", async () => {
   };
 });
 import React from "react";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  act,
+  within,
+  cleanup,
+} from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
@@ -272,6 +279,44 @@ describe("MVP microbiology case workspace", () => {
     expect(screen.queryByText("Active")).not.toBeInTheDocument();
     expect(screen.queryByText(/Work stage/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Release state/)).not.toBeInTheDocument();
+  });
+  test("a case whose specimen is lost says so in its bar and worklist row", async () => {
+    renderPage(
+      <CaseViewShell
+        service={{
+          getCase: vi.fn().mockResolvedValue({
+            ...shell,
+            caseStatus: "LOST_SPECIMEN",
+            stage: "LOST_SPECIMEN",
+          }),
+        }}
+        caseId="case-1"
+      />,
+    );
+    const status = within(
+      (await screen.findByText("Status", { selector: "p.cds--label" }))
+        .parentElement,
+    );
+    expect(status.getByText("Lost Specimen")).toBeVisible();
+    cleanup();
+    renderPage(
+      <CaseWorklist
+        service={{
+          searchCases: vi.fn().mockResolvedValue({
+            rows: [
+              { ...row, caseStatus: "LOST_SPECIMEN_POSITIVE", statusTags: [] },
+            ],
+            page: 1,
+            pageSize: 20,
+            total: 1,
+            labUnits: [],
+          }),
+        }}
+      />,
+    );
+    expect(
+      (await screen.findByRole("link", { name: "M2-001" })).closest("td"),
+    ).toHaveTextContent("Lost Specimen - Positive Culture");
   });
   test("shows patient, collected and pending samples and related links", async () => {
     const service = { getCase: vi.fn().mockResolvedValue(shell) };

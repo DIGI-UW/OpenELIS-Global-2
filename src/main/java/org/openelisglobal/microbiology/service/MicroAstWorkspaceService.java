@@ -125,7 +125,7 @@ public class MicroAstWorkspaceService {
             switch (request.action) {
             case "assign" -> assignments.assign(isolate.getId(), request.panelId, actor);
             case "start" -> ast.startRun(new MicroAstRunSetupCommand(isolate.getId(), request.panelId,
-                    request.breakpointStandardId, request.reason, technique(request.technique),
+                    request.breakpointStandardId, request.reason, MicroAstTechnique.required(request.technique),
                     request.lotSelections == null ? List.of()
                             : request.lotSelections.stream()
                                     .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
@@ -136,7 +136,7 @@ public class MicroAstWorkspaceService {
             case "reading" -> ast.recordReading(request.runId, request.antibioticId, request.rawValue, actor);
             case "repeat", "retest" -> ast.startRepeatRun(request.runId,
                     MicroAstAttemptType.valueOf(request.action.toUpperCase(Locale.ROOT)), request.reason,
-                    technique(request.technique),
+                    MicroAstTechnique.required(request.technique),
                     request.lotSelections == null ? List.of()
                             : request.lotSelections.stream()
                                     .map(lot -> new MicroLotSelection(lot.analysisId, lot.testReagentLinkId, lot.lotId))
@@ -153,12 +153,5 @@ public class MicroAstWorkspaceService {
             default -> throw new IllegalArgumentException("Unknown AST action");
             }
         return get(caseId, actor);
-    }
-
-    private MicroAstTechnique technique(String value) {
-        var t = MicroAstTechnique.valueOf(value);
-        if (t.isLegacyUnspecified())
-            throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
-        return t;
     }
 }

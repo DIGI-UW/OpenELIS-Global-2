@@ -1021,6 +1021,10 @@ public class MicroAstServiceTest {
     @Test
     public void analyzerRunWaitsForResultsAndSnapshotsRoutingIdentity() {
         when(isolateDAO.get("iso-1")).thenReturn(Optional.of(identifiedIsolate()));
+        var analyzers = org.mockito.Mockito.mock(org.openelisglobal.analyzer.service.AnalyzerService.class);
+        when(analyzers.getMatch("id", "7"))
+                .thenReturn(Optional.of(new org.openelisglobal.analyzer.valueholder.Analyzer()));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "analyzers", analyzers);
 
         MicroAstRun run = service.startRun(new MicroAstRunSetupCommand("iso-1", "panel-1", "eucast-std", null,
                 MicroAstTechnique.VITEK_2, List.of(), null, true, "7", "card-42"), "1");

@@ -416,7 +416,9 @@ export default function CultureWorklist({ service }) {
                         <TableCell>
                           {item.culture?.containerIdentifier ||
                             item.specimenType}
-                          {item.specimenLabel && <p>{item.specimenLabel}</p>}
+                          {item.specimenLabel && (
+                            <div>{item.specimenLabel}</div>
+                          )}
                         </TableCell>
                         <TableCell>
                           {item.attention.map((a) => (
@@ -468,7 +470,9 @@ export default function CultureWorklist({ service }) {
             <>
               {selection.some((item) => item.specimenLabel) && (
                 <div>
-                  <p>{t("microbiology.culture.sourceSampleItemId")}</p>
+                  <p className="cds--label">
+                    {t("microbiology.culture.sourceSampleItemId")}
+                  </p>
                   {selection
                     .filter((item) => item.specimenLabel)
                     .map((item) => (

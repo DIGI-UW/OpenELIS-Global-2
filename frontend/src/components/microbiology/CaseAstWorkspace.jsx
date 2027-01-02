@@ -125,6 +125,22 @@ export default function CaseAstWorkspace({
       live = false;
     };
   }, [draft?.action, draft?.adjustPanel, service]);
+  const [panelAgentIds, setPanelAgentIds] = useState(null);
+  useEffect(() => {
+    setPanelAgentIds(null);
+    if (draft?.action !== "start" || !draft.adjustPanel || !draft.panelId)
+      return;
+    let live = true;
+    service
+      .getAstPanelAntibiotics(draft.panelId)
+      .then((rows) => {
+        if (live) setPanelAgentIds((rows || []).map((row) => row.antibioticId));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [draft?.action, draft?.adjustPanel, draft?.panelId, service]);
   useEffect(() => {
     setDraft(null);
   }, [detail.id, readOnly]);
@@ -282,6 +298,7 @@ export default function CaseAstWorkspace({
             detail.id,
             {
               ...request,
+              ...(samePanelAgents ? { orderedAntibioticIds: null } : {}),
               clinicalContext:
                 draft.clinicalContext === "NOT_STATED"
                   ? ""
@@ -347,9 +364,14 @@ export default function CaseAstWorkspace({
     (reading) => reading.id === draft?.readingId,
   );
   const takenPanels = panelsWithRuns(activeIsolate);
+  const samePanelAgents =
+    draft?.adjustPanel &&
+    !!panelAgentIds &&
+    panelAgentIds.length === draft.orderedAntibioticIds?.length &&
+    panelAgentIds.every((id) => draft.orderedAntibioticIds.includes(id));
   const panelChanged =
     draft?.action === "start" &&
-    (draft.adjustPanel ||
+    ((draft.adjustPanel && !samePanelAgents) ||
       (!!draft.panelId && draft.panelId !== activeIsolate?.defaultPanelId));
   const needsReason = draft && (reasons.includes(draft.action) || panelChanged);
   const invalid =

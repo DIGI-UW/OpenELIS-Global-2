@@ -304,6 +304,27 @@ public class EnvironmentalReportPdfLayoutTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aCultureIdentificationAndSusceptibilityFromAReferenceLaboratoryNameThatLaboratory() throws Exception {
+        ComplianceReportOrderDTO order = microbiologyOnly();
+        MicroPatientReportForm report = order.getMicrobiology().get(0);
+        report.cultures.add(new MicroPatientReportForm.Culture("c2", "W1757-REFERRED", "NO_GROWTH", null, null, null,
+                null, new MicroPatientReportForm.Lab("QMRL", "C-1", null)));
+        report.isolates.add(new MicroPatientReportForm.Isolate("i1", "ISO-1", "Escherichia coli", List.of(), 0,
+                new MicroPatientReportForm.Lab("QMRL", "ID-1", null),
+                List.of(new MicroPatientReportForm.Lab("QMRL", null, List.of("Ciprofloxacin")))));
+
+        for (Layout layout : Layout.values()) {
+            String text = PdfText.of(render(order, settings(layout, null))).replaceAll("\\s+", " ");
+
+            for (String line : List.of("Performed at QMRL, lab number C-1", "Performed at QMRL, lab number ID-1",
+                    "Ciprofloxacin: Performed at QMRL")) {
+                assertTrue(layout + ": '" + line + "' in " + text, text.contains(line));
+            }
+            assertEquals(layout + ": " + text, 3, count(Pattern.compile("Performed at"), text));
+        }
+    }
+
+    @Test
     public void microbiologyResultsReadInTheReadersLanguage() throws Exception {
         LocaleContextHolder.setLocale(Locale.FRENCH);
         try {
