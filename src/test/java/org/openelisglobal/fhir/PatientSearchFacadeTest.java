@@ -19,10 +19,12 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletConfig;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Patient search answered from the OpenELIS database (facade-patient.xml).
  */
+@Transactional
 public class PatientSearchFacadeTest extends BaseWebContextSensitiveTest {
 
     private static final String JOHN_DOE_UUID = "b479ab79-5f53-4d1f-bc9b-10f19ce04635";

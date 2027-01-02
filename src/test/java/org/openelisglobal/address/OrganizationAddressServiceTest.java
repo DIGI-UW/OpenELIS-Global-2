@@ -1,6 +1,8 @@
 
 package org.openelisglobal.address;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -15,12 +17,14 @@ import org.openelisglobal.organization.service.OrganizationService;
 import org.openelisglobal.organization.valueholder.Organization;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /*
  * this test class depends on the preloaded dummy data from the database for both AddressPart and Organisation
  * check; schema:Clinlims User:Clinlims Password: Clinlims table:address_part
  * check; schema:Clinlims User:Clinlims Password: Clinlims table:organisation
  */
+@Transactional
 public class OrganizationAddressServiceTest extends BaseWebContextSensitiveTest {
 
     @Autowired
@@ -31,6 +35,9 @@ public class OrganizationAddressServiceTest extends BaseWebContextSensitiveTest 
 
     @Autowired
     private DataSource dataSource;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     @Before
     public void init() throws Exception {
@@ -82,6 +89,8 @@ public class OrganizationAddressServiceTest extends BaseWebContextSensitiveTest 
         address.setType("v");
         address.setValue("Kampala Road");
         addressService.save(address);
+        entityManager.flush();
+        entityManager.clear();
 
         AddressPK key = new AddressPK();
         key.setTargetId(orgId);

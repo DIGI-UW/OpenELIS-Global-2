@@ -457,6 +457,7 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
             } else {
                 conn.commit();
             }
+            ensureReferenceSeedRows();
             refreshFixtureCaches();
         } catch (SQLException e) {
             if (!participatesInTestTransaction) {
@@ -593,6 +594,32 @@ public abstract class BaseWebContextSensitiveTest extends AbstractTransactionalJ
             st.execute("INSERT INTO clinlims.observation_history_type (id, type_name, description, lastupdated)"
                     + " VALUES (15, 'SampleRecordStatus', 'Sample Record Status', now()),"
                     + " (16, 'PatientRecordStatus', 'Patient Record Status', now())" + " ON CONFLICT (id) DO NOTHING");
+            // External-order lifecycle statuses resolved by name in StatusService;
+            // fixtures declaring <status_of_sample> truncate the table and omit them.
+            // Preserves fixture rows such as status_service.xml ids 401-405.
+            synchronizeSequence(conn, "clinlims.status_of_sample_seq", "clinlims.status_of_sample");
+            try (java.sql.PreparedStatement ps = conn.prepareStatement("INSERT INTO clinlims.status_of_sample"
+                    + " (id, name, status_type, code, description, display_key, is_active, lastupdated)"
+                    + " SELECT nextval('clinlims.status_of_sample_seq'), ?, 'EXTERNAL_ORDER', 1, ?, ?, 'Y', now()"
+                    + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.status_of_sample"
+                    + " WHERE status_type = 'EXTERNAL_ORDER' AND name = ?)")) {
+                String[][] externalOrderStatuses = {
+                        { "Entered", "The electronic order has been entered into OE", "status.sample.entered" },
+                        { "Cancelled", "The electronic order has been cancelled", "status.sample.cancelled" },
+                        { "Realized", "The patient associated with the electronic order has appeared at the lab",
+                                "status.sample.realized" },
+                        { "NonConforming", "The electronic order is non-conforming", "status.sample.nonConforming" },
+                        { "AwaitingSpecimen", "The electronic order is awaiting specimen",
+                                "status.sample.awaitingSpecimen" } };
+                for (String[] row : externalOrderStatuses) {
+                    ps.setString(1, row[0]);
+                    ps.setString(2, row[1]);
+                    ps.setString(3, row[2]);
+                    ps.setString(4, row[0]);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
         } finally {
             DataSourceUtils.releaseConnection(conn, dataSource);
         }
