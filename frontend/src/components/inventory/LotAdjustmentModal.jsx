@@ -48,6 +48,11 @@ const LotAdjustmentModal = ({ open, onClose, onSave, lot }) => {
   };
 
   const validate = () => {
+    if (formData.newQuantity === "") {
+      setError(intl.formatMessage({ id: "error.field.required" }));
+      return false;
+    }
+
     if (formData.newQuantity < 0) {
       setError(intl.formatMessage({ id: "adjustment.error.negativeQuantity" }));
       return false;
@@ -109,7 +114,10 @@ const LotAdjustmentModal = ({ open, onClose, onSave, lot }) => {
 
   if (!lot) return null;
 
-  const quantityDifference = formData.newQuantity - (lot.currentQuantity || 0);
+  const quantityDifference =
+    formData.newQuantity === ""
+      ? 0
+      : formData.newQuantity - (lot.currentQuantity || 0);
 
   return (
     <Modal
@@ -150,6 +158,7 @@ const LotAdjustmentModal = ({ open, onClose, onSave, lot }) => {
           label={intl.formatMessage({ id: "adjustment.newQuantity" })}
           min={0}
           max={999999999}
+          allowEmpty
           value={formData.newQuantity}
           onChange={(e, { value }) => handleChange("newQuantity", value)}
           invalidText={error}
