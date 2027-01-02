@@ -14679,6 +14679,8 @@
   "microbiology.m6.error.AST_INSTRUMENT_INTERPRETATION_MISMATCH": "The instrument interpretation differs from the calculated interpretation. Review the affected agent and record an override reason.",
   "microbiology.m6.error.MICROBIOLOGY_ACCESS_DENIED": "You do not have permission to perform this action in this lab unit.",
   "microbiology.m6.error.MICROBIOLOGY_CASE_LOCKED": "This case is locked. Open an amendment before changing released results.",
+  "microbiology.m6.error.FINAL_CASE_LOCKED": "This case has a released final report. Open an amendment before changing it.",
+  "microbiology.m6.error.TERMINAL_CASE_LOCKED": "This case was rejected, cancelled or its specimen was lost, so it is closed.",
   "microbiology.m6.error.AST_RUN_CANNOT_BE_CANCELLED": "Only a run that is still in progress or awaiting results can be cancelled. Reload the case to see its current state.",
   "microbiology.m6.error.AST_READING_ENTERED_IN_ERROR": "This reading is already marked as entered in error. Reload the case to see its current state.",
   "microbiology.m6.error.AST_AGENT_HAS_READING": "This agent already has a reading. Mark the reading as entered in error before marking the agent as not tested.",
