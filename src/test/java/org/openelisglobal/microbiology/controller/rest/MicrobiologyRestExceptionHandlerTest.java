@@ -23,8 +23,19 @@ public class MicrobiologyRestExceptionHandlerTest {
     }
 
     @Test
+    public void modifyResultsRoleDenialKeepsItsCode() {
+        ResponseEntity<Map<String, Object>> response = handler
+                .handleAccessDenied(new AccessDeniedException("MICROBIOLOGY_MODIFY_RESULTS_ROLE_REQUIRED"));
+
+        assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
+        assertEquals("MICROBIOLOGY_MODIFY_RESULTS_ROLE_REQUIRED", response.getBody().get("error"));
+        assertEquals("MICROBIOLOGY_MODIFY_RESULTS_ROLE_REQUIRED", response.getBody().get("message"));
+    }
+
+    @Test
     public void everyOtherDenialStaysGeneric() {
-        ResponseEntity<Map<String, Object>> response = handler.handleAccessDenied(new AccessDeniedException("Access Denied"));
+        ResponseEntity<Map<String, Object>> response = handler
+                .handleAccessDenied(new AccessDeniedException("Access Denied"));
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals("MICROBIOLOGY_ACCESS_DENIED", response.getBody().get("error"));
