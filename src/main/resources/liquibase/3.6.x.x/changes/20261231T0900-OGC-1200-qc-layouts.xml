@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261231T0900-OGC-1200-qc-layouts"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20261231T0900-OGC-1200-qc-layouts-tables" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="qc_layout"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1200 FR-I5: named QC layouts of a lab unit. A layout has a capacity of positions; the slots it lists are blanks, controls of a level or duplicates (of the sample in another slot, or of the next sample), and every other slot holds a sample. It applies to tests, and may be a test's default. Layouts are deactivated, never deleted.</comment>
+  <createSequence schemaName="clinlims" sequenceName="qc_layout_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="qc_layout">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" primaryKeyName="qc_layout_pk" nullable="false"/>
+   </column>
+   <column name="name" type="varchar(100)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="test_section_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="qc_layout_test_section_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="test_section" referencedColumnNames="id"/>
+   </column>
+   <column name="capacity" type="integer">
+    <constraints nullable="false"/>
+   </column>
+   <column name="is_active" type="boolean" defaultValueBoolean="true">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <sql>ALTER TABLE clinlims.qc_layout ADD CONSTRAINT qc_layout_capacity_ck CHECK (capacity BETWEEN 1 AND 384)</sql>
+
+  <createSequence schemaName="clinlims" sequenceName="qc_layout_slot_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="qc_layout_slot">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" primaryKeyName="qc_layout_slot_pk" nullable="false"/>
+   </column>
+   <column name="layout_id" type="BIGINT">
+    <constraints nullable="false" foreignKeyName="qc_layout_slot_layout_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="qc_layout" referencedColumnNames="id" deleteCascade="true"/>
+   </column>
+   <column name="slot" type="integer">
+    <constraints nullable="false"/>
+   </column>
+   <column name="kind" type="varchar(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="control_level" type="varchar(10)"/>
+   <column name="duplicate_of_slot" type="integer"/>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <addUniqueConstraint schemaName="clinlims" tableName="qc_layout_slot" columnNames="layout_id, slot"
+   constraintName="qc_layout_slot_uk"/>
+  <sql>ALTER TABLE clinlims.qc_layout_slot ADD CONSTRAINT qc_layout_slot_kind_ck CHECK (slot &gt;= 1 AND kind IN ('BLANK', 'CONTROL', 'DUPLICATE') AND (kind &lt;&gt; 'CONTROL' OR control_level IN ('LOW', 'NORMAL', 'HIGH')) AND (kind = 'CONTROL' OR control_level IS NULL) AND (kind = 'DUPLICATE' OR duplicate_of_slot IS NULL))</sql>
+
+  <createSequence schemaName="clinlims" sequenceName="qc_layout_test_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="qc_layout_test">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" primaryKeyName="qc_layout_test_pk" nullable="false"/>
+   </column>
+   <column name="layout_id" type="BIGINT">
+    <constraints nullable="false" foreignKeyName="qc_layout_test_layout_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="qc_layout" referencedColumnNames="id" deleteCascade="true"/>
+   </column>
+   <column name="test_id" type="numeric(10)">
+    <constraints nullable="false" foreignKeyName="qc_layout_test_test_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="test" referencedColumnNames="id"/>
+   </column>
+   <column name="is_default" type="boolean" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <addUniqueConstraint schemaName="clinlims" tableName="qc_layout_test" columnNames="layout_id, test_id"
+   constraintName="qc_layout_test_uk"/>
+  <createIndex schemaName="clinlims" tableName="qc_layout_test" indexName="qc_layout_test_test_idx">
+   <column name="test_id"/>
+  </createIndex>
+ </changeSet>
+
+ <changeSet id="20261231T0900-OGC-1200-qc-layouts-batch-layout" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <columnExists schemaName="clinlims" tableName="batch_workplan" columnName="qc_layout_id"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1200 FR-I6: the QC layout chosen when the batch was created. Empty lays the batch's run out by the tests' placement rules.</comment>
+  <addColumn schemaName="clinlims" tableName="batch_workplan">
+   <column name="qc_layout_id" type="BIGINT">
+    <constraints foreignKeyName="batch_workplan_qc_layout_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="qc_layout" referencedColumnNames="id"/>
+   </column>
+  </addColumn>
+ </changeSet>
+</databaseChangeLog>

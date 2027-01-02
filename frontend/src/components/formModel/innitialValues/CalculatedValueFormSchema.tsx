@@ -8,6 +8,7 @@ export interface CalculatedValueFormModel {
   note: string;
   toggled: boolean;
   active: boolean;
+  lastupdated?: number;
 }
 export type OperationType =
   | "TEST_RESULT"

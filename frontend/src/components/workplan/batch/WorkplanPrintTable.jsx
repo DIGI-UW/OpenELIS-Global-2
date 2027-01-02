@@ -12,6 +12,7 @@ import { FormattedMessage, useIntl } from "react-intl";
 import config from "../../../config.json";
 import { ConfigurationContext } from "../../layout/Layout";
 import { convertAlphaNumLabNumForDisplay } from "../../utils/Utils";
+import EQABadge from "../../eqa/EQABadge";
 
 export const NONCONFORMING_ICON = `${config.serverBaseUrl}/images/nonconforming.gif`;
 
@@ -35,12 +36,18 @@ export const workplanPrintSettings = (configurationProperties = {}) => ({
  * The tests of a printed workplan, shared by the printed list and the batch
  * printout (OGC-1807). A removable table offers a Remove box per row; a removed
  * row is greyed on screen and left off the paper.
+ *
+ * With showPlace, the batch printout's planned run (OGC-1200 FR-I2) leads each
+ * row with its place: a test row carries `place`, and a blank, control or
+ * duplicate place is a row with `qc` (the position line) and `qcLabel`, printed
+ * as its own marked line.
  */
 export default function WorkplanPrintTable({
   rows,
   removable = false,
   removed = new Set(),
   onRemoveChange,
+  showPlace = false,
 }) {
   const intl = useIntl();
   const { configurationProperties = {} } =
@@ -57,6 +64,11 @@ export default function WorkplanPrintTable({
           {removable && (
             <TableHeader className="workplan-print__screen-only">
               <FormattedMessage id="label.button.remove" />
+            </TableHeader>
+          )}
+          {showPlace && (
+            <TableHeader>
+              <FormattedMessage id="run.positions.column.position" />
             </TableHeader>
           )}
           <TableHeader className="workplan-print__marker">
@@ -95,11 +107,40 @@ export default function WorkplanPrintTable({
       </TableHead>
       <TableBody>
         {rows.map((row) => {
+          if (row.qc) {
+            return (
+              <TableRow
+                key={row.rowKey}
+                className="batch-workplan-print__qc"
+                data-testid={`bench-row-${row.place}`}
+              >
+                {removable && (
+                  <TableCell className="workplan-print__screen-only" />
+                )}
+                {showPlace && <TableCell>{row.place}</TableCell>}
+                <TableCell className="workplan-print__marker" />
+                <TableCell colSpan={settings.nextVisit ? 3 : 2}>
+                  <strong>{row.qcLabel}</strong>
+                </TableCell>
+                <TableCell>{row.qc.testName}</TableCell>
+                <TableCell />
+                <TableCell />
+                {settings.results && (
+                  <TableCell className="batch-workplan-print__blank" />
+                )}
+              </TableRow>
+            );
+          }
           const isRemoved = removable && removed.has(row.analysisId);
+          const placed = row.place !== undefined && row.place !== null;
           return (
             <TableRow
-              key={row.analysisId}
-              data-testid={`workplan-print-row-${row.analysisId}`}
+              key={row.rowKey ?? row.analysisId}
+              data-testid={
+                placed
+                  ? `bench-row-${row.place}`
+                  : `workplan-print-row-${row.analysisId}`
+              }
               className={isRemoved ? "workplan-print__removed" : undefined}
             >
               {removable && (
@@ -123,6 +164,7 @@ export default function WorkplanPrintTable({
                   />
                 </TableCell>
               )}
+              {showPlace && <TableCell>{placed ? row.place : ""}</TableCell>}
               <TableCell className="workplan-print__marker">
                 {row.nonconforming && (
                   <img src={NONCONFORMING_ICON} alt={nonconformingLabel} />
@@ -130,6 +172,7 @@ export default function WorkplanPrintTable({
               </TableCell>
               <TableCell className={NO_WRAP}>
                 {convertAlphaNumLabNumForDisplay(row.accessionNumber)}
+                {row.eqaSample && <EQABadge priority={row.eqaPriority} />}
               </TableCell>
               <TableCell>
                 {settings.subjectNumber ? row.subjectNumber : row.patientName}

@@ -23,6 +23,9 @@ public class SiteInformationFormValidator implements Validator {
                     "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:\\d{1,5})?$"),
             UrlValidator.ALLOW_LOCAL_URLS);
 
+    /** The length of site_information.value: a longer value cannot be stored. */
+    public static final int MAX_VALUE_LENGTH = 200;
+
     @Override
     public boolean supports(Class<?> clazz) {
         return clazz != null && SiteInformationForm.class.isAssignableFrom(clazz);
@@ -60,6 +63,11 @@ public class SiteInformationFormValidator implements Validator {
         String value = form.getValue();
         if (GenericValidator.isBlankOrNull(value)) {
             return;
+        }
+
+        if (value.length() > MAX_VALUE_LENGTH) {
+            errors.rejectValue("value", "error.SiteInformation.tooLong", new Object[] { MAX_VALUE_LENGTH },
+                    "A setting holds at most " + MAX_VALUE_LENGTH + " characters");
         }
 
         if ("boolean".equals(form.getValueType())) {

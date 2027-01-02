@@ -1,10 +1,13 @@
 package org.openelisglobal.resultrun.controller.rest;
 
 import static org.hamcrest.CoreMatchers.hasItem;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -81,6 +84,9 @@ public class ResultRunRestControllerTest extends BaseWebContextSensitiveTest {
 
     @After
     public void removeRunData() {
+        jdbc.update("DELETE FROM clinlims.result_run_position WHERE run_id = ?", runId);
+        jdbc.update("DELETE FROM clinlims.sample_item WHERE parent_sample_item_id = 601");
+        jdbc.update("DELETE FROM clinlims.result_run_event WHERE run_id = ?", runId);
         jdbc.update("DELETE FROM clinlims.analyzer_results WHERE run_id = ?", runId);
         jdbc.update("DELETE FROM clinlims.result_run WHERE id = ?", runId);
         jdbc.update("DELETE FROM clinlims.analyzer_delivery_receipt WHERE id = 'receipt-run-endpoint'");
@@ -222,5 +228,110 @@ public class ResultRunRestControllerTest extends BaseWebContextSensitiveTest {
     public void aRunThatDoesNotExistIsNotFound() throws Exception {
         mockMvc.perform(get("/rest/result-runs/999999999").session(session)).andExpect(status().isNotFound());
         mockMvc.perform(get("/rest/result-runs/999999999/raw").session(session)).andExpect(status().isNotFound());
+    }
+
+    private long position(int place, String kind, String level) {
+        long id = jdbc.queryForObject("SELECT nextval('clinlims.result_run_position_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run_position (id, run_id, position, kind, test_id, control_level,"
+                + " last_updated) VALUES (?, ?, ?, ?, 1, ?, NOW())", id, runId, place, kind, level);
+        return id;
+    }
+
+    /**
+     * OGC-1200 FR-I2: the run's positions are listed, added to, moved and removed
+     * through the endpoints, each answering with the positions as they now stand.
+     */
+    @Test
+    public void aRunsPositionsAreListedAddedMovedAndRemoved() throws Exception {
+        long blank = position(1, "BLANK", null);
+        long control = position(2, "CONTROL", "NORMAL");
+
+        mockMvc.perform(get("/rest/result-runs/" + runId + "/positions").session(session)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].kind").value("BLANK"))
+                .andExpect(jsonPath("$[1].controlLevel").value("NORMAL")).andExpect(jsonPath("$[1].position").value(2));
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\":\"DUPLICATE\",\"testId\":\"1\",\"position\":1}")).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.length()").value(3)).andExpect(jsonPath("$[0].kind").value("DUPLICATE"))
+                .andExpect(jsonPath("$[1].kind").value("BLANK"));
+        mockMvc.perform(put("/rest/result-runs/" + runId + "/positions/" + blank).session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"position\":3}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[2].kind").value("BLANK"));
+        mockMvc.perform(delete("/rest/result-runs/" + runId + "/positions/" + control).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].kind").value("DUPLICATE")).andExpect(jsonPath("$[1].kind").value("BLANK"));
+    }
+
+    /**
+     * A position change on an unknown run is not found, one for a test outside the
+     * user's rights is forbidden, and one the run cannot take is refused with its
+     * reason in words.
+     */
+    @Test
+    public void positionChangesAreRefusedWithTheRightStatusAndAReason() throws Exception {
+        position(1, "BLANK", null);
+
+        mockMvc.perform(get("/rest/result-runs/999999999/positions").session(session)).andExpect(status().isNotFound());
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"BLANK\",\"testId\":\"98765\"}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions").session(session)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"kind\":\"CONTROL\",\"testId\":\"1\",\"controlLevel\":\"L3\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(
+                        org.openelisglobal.internationalization.MessageUtil.getMessage("run.refusal.positionLevel")));
+        mockMvc.perform(delete("/rest/result-runs/" + runId + "/positions/-1").session(session))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.openelisglobal.internationalization.MessageUtil
+                        .getMessage("run.refusal.positionNotFound")));
+        jdbc.update("UPDATE clinlims.result_run SET state = 'COMPLETE' WHERE id = ?", runId);
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"kind\":\"BLANK\",\"testId\":\"1\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(
+                        org.openelisglobal.internationalization.MessageUtil.getMessage("run.refusal.positionClosed")));
+    }
+
+    /**
+     * OGC-1200 FR-I3: a planned duplicate's aliquot is made through the endpoint,
+     * which answers with the positions carrying the aliquot's number and label
+     * address; a second request is refused with the reason, and an unknown run is
+     * not found.
+     */
+    @Test
+    public void aPlannedDuplicatesAliquotIsMadeOnceThroughTheEndpoint() throws Exception {
+        jdbc.update("UPDATE clinlims.sample_item SET external_id = '12345-1' WHERE id = 601");
+        jdbc.update("INSERT INTO clinlims.result_run_position (id, run_id, position, kind, test_id, analysis_id,"
+                + " last_updated) VALUES (nextval('clinlims.result_run_position_seq'), ?, 1, 'SAMPLE', 1, 1, NOW())",
+                runId);
+        long duplicate = position(2, "DUPLICATE", null);
+        jdbc.update("UPDATE clinlims.result_run_position SET parent_analysis_id = 1 WHERE id = ?", duplicate);
+
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions/" + duplicate + "/aliquot").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[1].aliquotNumber").value("12345-1.1"))
+                .andExpect(jsonPath("$[1].aliquotLabel").value("12345.1.1"));
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions/" + duplicate + "/aliquot").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(
+                        org.openelisglobal.internationalization.MessageUtil.getMessage("run.refusal.aliquotMade")));
+        mockMvc.perform(post("/rest/result-runs/999999999/positions/" + duplicate + "/aliquot").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isNotFound());
+    }
+
+    /**
+     * A duplicate of a test outside the user's Results rights takes no aliquot, and
+     * nothing is made.
+     */
+    @Test
+    public void anAliquotOfADuplicateOutsideTheUsersRightsIsForbidden() throws Exception {
+        long duplicate = jdbc.queryForObject("SELECT nextval('clinlims.result_run_position_seq')", Long.class);
+        jdbc.update("INSERT INTO clinlims.result_run_position (id, run_id, position, kind, test_id, parent_analysis_id,"
+                + " last_updated) VALUES (?, ?, 1, 'DUPLICATE', 98765, 1, NOW())", duplicate, runId);
+
+        mockMvc.perform(post("/rest/result-runs/" + runId + "/positions/" + duplicate + "/aliquot").session(session)
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject(
+                "SELECT count(*) FROM clinlims.sample_item WHERE parent_sample_item_id = 601", Integer.class));
     }
 }

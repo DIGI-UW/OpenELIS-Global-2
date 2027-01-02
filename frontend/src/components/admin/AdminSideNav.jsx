@@ -855,12 +855,6 @@ export default function AdminSideNav({ isTrainingInstallation = false }) {
           <FormattedMessage id="sidenav.label.admin.formEntry.patientconfig" />
         </SideNavMenuItem>
         <SideNavMenuItem
-          data-cy="printedReportsConfigMenu"
-          {...navProps(`${path}/PrintedReportsConfigurationMenu`)}
-        >
-          <FormattedMessage id="sidenav.label.admin.formEntry.PrintedReportsconfig" />
-        </SideNavMenuItem>
-        <SideNavMenuItem
           data-cy="sampleEntryConfigMenu"
           {...navProps(`${path}/SampleEntryConfigurationMenu`)}
         >

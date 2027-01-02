@@ -69,6 +69,9 @@ const AnalyzersPage = lazyWithRetry(() => import("./pages/AnalyzersPage"));
 const AnalyzerTypesPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypesPage"),
 );
+const AnalyzerMaintenancePage = lazyWithRetry(
+  () => import("./pages/AnalyzerMaintenancePage"),
+);
 const AnalyzerTypeDraftPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypeDraftPage"),
 );
@@ -1486,6 +1489,18 @@ export default function App() {
                     </RouteErrorBoundary>
                   )}
                   role={ANALYZER_SETUP_ROLES}
+                />
+                <SecureRoute
+                  path="/analyzers/maintenance"
+                  exact
+                  render={() => (
+                    <RouteErrorBoundary {...routeErrorAnalyzers}>
+                      <Suspense fallback={null}>
+                        <AnalyzerMaintenancePage />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  )}
+                  role={[Roles.GLOBAL_ADMIN, Roles.RESULTS, Roles.VALIDATION]}
                 />
                 <SecureRoute
                   path="/analyzers/types"

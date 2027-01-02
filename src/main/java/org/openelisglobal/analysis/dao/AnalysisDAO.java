@@ -308,6 +308,8 @@ public interface AnalysisDAO extends BaseDAO<Analysis, String> {
      * Pending analyses for the batch workplan, with every exclusion applied in the
      * query so {@code maxResults} caps rows the caller will actually show. Capping
      * first and filtering afterwards can return nothing while eligible rows exist.
+     * A test referred to a reference laboratory is that laboratory's work and is
+     * left out (OGC-1423).
      *
      * @param testIdList          tests the caller may see; empty means none
      * @param excludedAnalysisIds analyses already held by an open batch

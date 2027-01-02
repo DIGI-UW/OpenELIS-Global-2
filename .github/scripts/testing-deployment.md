@@ -48,6 +48,13 @@ default `/home/ubuntu/openelis-testing`) holds what belongs to the host:
   entrypoint grants its Tomcat group write access.
 - `.openelis-ci/`: the image override, `target.json` and the deployment lock.
 
+After the health check passes, the deploy also requires the site's `/` to return
+an HTML page within the same timeout. The health check reaches only the backend,
+so it passes even when the proxy cannot reach the frontend. A site that mounts
+its own proxy configuration should use Docker's `resolver` with a variable in
+each `proxy_pass`, as `volume/nginx/nginx.conf.template` does; otherwise nginx
+keeps the old address of a container that a deploy replaced.
+
 After the application reports ready, the deploy creates missing default
 analyzers (`seed-analyzers.sh --ensure-connections --no-mock-network`) and sets
 each new one up as an operator would: its shipped defaults confirmed, applied

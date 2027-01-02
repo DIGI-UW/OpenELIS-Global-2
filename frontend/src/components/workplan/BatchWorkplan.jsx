@@ -141,22 +141,35 @@ export default function BatchWorkplan() {
       return next;
     });
 
-  const createBatch = (name, analysisIds, onCreated) => {
+  const createBatch = (name, analysisIds, onCreated, qcLayoutId = null) => {
     setLoading(true);
     postToOpenElisServerFullResponse(
       `${BATCH_ENDPOINT}/batches`,
-      JSON.stringify({ name: name || null, analysisIds }),
+      JSON.stringify({
+        name: name || null,
+        analysisIds,
+        ...(qcLayoutId ? { qcLayoutId } : {}),
+      }),
       async (response) => {
         setLoading(false);
         const body = await parseJson(response);
         if (response?.ok) {
           onCreated();
+          const continued = body?.continuedIn || [];
           notify(
             "success",
-            intl.formatMessage(
-              { id: "workplan.batch.create.success.named" },
-              { name: body?.name || "" },
-            ),
+            continued.length > 0
+              ? intl.formatMessage(
+                  { id: "workplan.batch.qcLayout.continued" },
+                  {
+                    name: body?.name || "",
+                    names: continued.map((batch) => batch.name).join(", "),
+                  },
+                )
+              : intl.formatMessage(
+                  { id: "workplan.batch.create.success.named" },
+                  { name: body?.name || "" },
+                ),
           );
           if (body?.id) {
             setExpanded((current) => new Set(current).add(body.id));

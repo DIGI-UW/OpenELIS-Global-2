@@ -191,6 +191,26 @@ describe("SaveNavigationButtons on the environmental and vector lanes", () => {
     );
   });
 
+  // Save as Draft sat alone under the footer as the last button on Enter
+  // Order. The step's own save action now sits in the footer row, before Save.
+  it("shows the step's own save action in the footer row, before Save", () => {
+    location.pathname = "/order/environmental/enter";
+    renderButtons({
+      currentStep: 0,
+      onSave: vi.fn(),
+      secondaryAction: <button>Save as Draft</button>,
+    });
+    const draft = screen.getByRole("button", { name: "Save as Draft" });
+    const save = screen.getByRole("button", { name: "Save" });
+
+    expect(draft.closest(".save-buttons-group")).toBe(
+      save.closest(".save-buttons-group"),
+    );
+    expect(
+      draft.compareDocumentPosition(save) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("ends the environmental workflow with Submit", async () => {
     location.pathname = "/order/environmental/qa";
     const onSaveAndNext = vi.fn();

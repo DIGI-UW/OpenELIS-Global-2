@@ -30,12 +30,13 @@ class HttpsServer:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.requests = []
         self.response = (200, {"Content-Type": "application/json"}, b'{"status":"UP"}')
+        self.pages = {"/": (200, {"Content-Type": "text/html"}, b"<!doctype html>")}
         fixture = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 fixture.requests.append(dict(self.headers))
-                code, headers, body = fixture.response
+                code, headers, body = fixture.pages.get(self.path, fixture.response)
                 self.send_response(code)
                 for name, value in headers.items():
                     self.send_header(name, value)

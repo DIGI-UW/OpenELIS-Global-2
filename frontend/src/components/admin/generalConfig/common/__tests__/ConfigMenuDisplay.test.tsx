@@ -188,6 +188,36 @@ describe("ConfigMenuDisplay", () => {
     expect(await screen.findByText("Results only")).toBeInTheDocument();
   });
 
+  it("keeps the QC layouts on Workplan Configuration only (OGC-1200 FR-I5)", async () => {
+    (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
+      (url: string, callback: (r: unknown) => void) => {
+        if (
+          url === `/rest/${MENU}` ||
+          url === "/rest/WorkplanConfigurationMenu"
+        )
+          return callback({ menuList: [config("false")] });
+        if (url === "/rest/qc-layouts") return callback([]);
+        if (url === "/rest/displayList/TEST_SECTION_ACTIVE")
+          return callback([]);
+        return callback(undefined);
+      },
+    );
+    const { unmount } = renderScreen(
+      <ConfigMenuDisplay
+        id="sidenav.label.admin.formEntry.Workplanconfig"
+        menuType="WorkplanConfigurationMenu"
+      />,
+    );
+    expect(await screen.findByTestId("qc-layouts-empty")).toHaveTextContent(
+      "No QC layout yet.",
+    );
+    unmount();
+
+    renderScreen();
+    expect(await screen.findByText("Results only")).toBeInTheDocument();
+    expect(screen.queryByTestId("qc-layouts")).not.toBeInTheDocument();
+  });
+
   it("shows a stored setting key under its translated name and description (OGC-1547)", async () => {
     (getFromOpenElisServer as ReturnType<typeof vi.fn>).mockImplementation(
       (url: string, callback: (r: unknown) => void) =>

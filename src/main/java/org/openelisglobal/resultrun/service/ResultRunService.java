@@ -227,4 +227,10 @@ public interface ResultRunService extends BaseObjectService<ResultRun, Long> {
     static String waitingKey(String accessionNumber, String testId) {
         return accessionNumber + "|" + testId;
     }
+
+    /**
+     * How many runs with rows still to work (Open or Held) came from the analyzer,
+     * stated when it is retired (OGC-1015 FR-A5).
+     */
+    long countActiveRunsOfAnalyzer(String analyzerId);
 }

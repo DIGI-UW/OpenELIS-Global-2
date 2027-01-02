@@ -133,6 +133,32 @@ describe("OrderLabel print URLs", () => {
     expect(url).not.toContain("override=true");
   });
 
+  test("an aliquot's row shows and prints its own code, not its tube's", () => {
+    const samples = orderContextValue.samples;
+    orderContextValue.samples = [
+      ...samples,
+      {
+        sampleTypeName: "Blood",
+        sortOrder: 1,
+        sampleItemId: "3",
+        labelCode: "LAB-100.1.1",
+      },
+    ];
+    try {
+      renderWithIntl(<OrderLabel />);
+
+      expect(screen.getAllByText("LAB-100.1.1").length).toBeGreaterThan(0);
+      const printButtons = screen.getAllByRole("button", {
+        name: "Print Label",
+      });
+      fireEvent.click(printButtons[3]); // 0=order, 1..2=tubes, 3=aliquot
+
+      expect(lastOpenedUrl(openSpy)).toMatch(/[?&]labNo=LAB-100\.1\.1(&|$)/);
+    } finally {
+      orderContextValue.samples = samples;
+    }
+  });
+
   test("Print All carries quantity and respects the safety cap (no override flag)", () => {
     renderWithIntl(<OrderLabel />);
 

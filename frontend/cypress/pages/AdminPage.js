@@ -197,19 +197,6 @@ class AdminPage {
     return new GeneralConfigurationsPage();
   }
 
-  goToPrintedReportConfig() {
-    cy.contains("span", "General Configurations")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
-    cy.get("[data-cy='printedReportsConfigMenu']")
-      .scrollIntoView()
-      .should("exist")
-      .click({ force: true });
-
-    return new GeneralConfigurationsPage();
-  }
-
   goToOrderEntityConfig() {
     cy.contains("span", "General Configurations")
       .scrollIntoView()

@@ -50,6 +50,8 @@ public class MicroIdentificationHistoryServiceImpl implements MicroIdentificatio
         event.setPreviousIdentificationStatus(previous.getIdentificationStatus());
         event.setPreviousIdentificationMethod(previous.getIdentificationMethod());
         event.setPreviousIdentificationConfidence(previous.getIdentificationConfidence());
+        event.setPreviousIdentificationLabId(previous.getIdentificationLabId());
+        event.setPreviousIdentificationLabNumber(previous.getIdentificationLabNumber());
         event.setNewOrganismId(updated.getOrganismId());
         event.setNewOrganismText(updated.getPreliminaryOrganismText());
         event.setNewSignificance(updated.getSignificance());
@@ -87,6 +89,8 @@ public class MicroIdentificationHistoryServiceImpl implements MicroIdentificatio
             isolate.setIdentificationStatus(source.getPreviousIdentificationStatus());
             isolate.setIdentificationMethod(source.getPreviousIdentificationMethod());
             isolate.setIdentificationConfidence(source.getPreviousIdentificationConfidence());
+            isolate.setIdentificationLabId(source.getPreviousIdentificationLabId());
+            isolate.setIdentificationLabNumber(source.getPreviousIdentificationLabNumber());
             isolateDAO.update(isolate);
             appendRevertEvent(amendmentId, current, isolate, reason, performedBy);
         }
@@ -116,6 +120,8 @@ public class MicroIdentificationHistoryServiceImpl implements MicroIdentificatio
         snapshot.setIdentifiedAt(isolate.getIdentifiedAt());
         snapshot.setMismatchAcknowledgedBy(isolate.getMismatchAcknowledgedBy());
         snapshot.setMismatchAcknowledgedAt(isolate.getMismatchAcknowledgedAt());
+        snapshot.setIdentificationLabId(isolate.getIdentificationLabId());
+        snapshot.setIdentificationLabNumber(isolate.getIdentificationLabNumber());
         return snapshot;
     }
 
@@ -136,6 +142,8 @@ public class MicroIdentificationHistoryServiceImpl implements MicroIdentificatio
         event.setPreviousIdentificationStatus(previous.getIdentificationStatus());
         event.setPreviousIdentificationMethod(previous.getIdentificationMethod());
         event.setPreviousIdentificationConfidence(previous.getIdentificationConfidence());
+        event.setPreviousIdentificationLabId(previous.getIdentificationLabId());
+        event.setPreviousIdentificationLabNumber(previous.getIdentificationLabNumber());
         event.setNewOrganismId(updated.getOrganismId());
         event.setNewOrganismText(updated.getPreliminaryOrganismText());
         event.setNewSignificance(updated.getSignificance());

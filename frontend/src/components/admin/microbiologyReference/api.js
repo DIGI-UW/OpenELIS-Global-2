@@ -177,6 +177,10 @@ export const saveInterpretationRule = (value) =>
     method: "POST",
     body: JSON.stringify(value),
   });
+export const getInterpretationRuleHistory = (ruleId) =>
+  request(
+    `/rest/microbiology/admin/interpretation-rules/${encodeURIComponent(ruleId)}/history`,
+  );
 export const getReportingRuleHistory = (ruleId) =>
   request(
     `/rest/microbiology/admin/reporting-rules/${encodeURIComponent(ruleId)}/history`,

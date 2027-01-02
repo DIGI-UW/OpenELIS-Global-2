@@ -136,11 +136,19 @@ public class BatchWorkplanServiceImplTest {
     @Mock
     private WorkplanRowDetails rowDetails;
 
+    @Mock
+    private org.openelisglobal.resultrun.service.QcLayoutService qcLayoutService;
+
+    @Mock
+    private org.openelisglobal.test.service.TestService testService;
+
     @InjectMocks
     private BatchWorkplanServiceImpl service;
 
     @Before
     public void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "qcLayoutService", qcLayoutService);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "testService", testService);
         when(statusService.getStatusID(AnalysisStatus.NotStarted)).thenReturn("1");
         when(statusService.getStatusID(AnalysisStatus.BiologistRejected)).thenReturn("2");
         when(statusService.getStatusID(AnalysisStatus.TechnicalRejected)).thenReturn("3");
@@ -202,6 +210,118 @@ public class BatchWorkplanServiceImplTest {
         assertEquals(BatchWorkplanStatus.ACTIVE, inserted.getValue().getStatus());
         assertNotNull(inserted.getValue().getGeneratedAt());
         verify(resultRunService).openWorkplanRun(eq(7L), any(), any(), any(), any(), eq("42"));
+    }
+
+    /**
+     * OGC-1200 FR-I6: a batch laid out by a QC layout holds no more samples than
+     * the layout's sample places; the rest go, in order, to continuation batches
+     * named after the first, each laid out by the same layout.
+     */
+    @Test
+    public void createBatch_withALayoutSplitsTheSamplesPastItsPlacesIntoContinuationBatches() {
+        List<String> ids = Arrays.asList("11", "12", "13", "14", "15");
+        List<Analysis> requested = ids.stream().map(id -> analysis(id, "A-0" + id)).collect(Collectors.toList());
+        requested.forEach(each -> each.setTest(requested.get(0).getTest()));
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setName("Run");
+        request.setAnalysisIds(ids);
+        request.setQcLayoutId(4L);
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(ids)).thenReturn(requested);
+        when(userService.filterAnalysesByLabUnitRoles("42", requested, Constants.ROLE_RESULTS)).thenReturn(requested);
+        when(qcLayoutService.samplePlacesForBatch(4L, Collections.nCopies(5, "30011"), "40011")).thenReturn(2);
+        List<BatchWorkplan> inserted = new java.util.ArrayList<>();
+        when(batchWorkplanDAO.insert(any(BatchWorkplan.class))).thenAnswer(invocation -> {
+            BatchWorkplan batch = invocation.getArgument(0);
+            batch.setId(70L + inserted.size());
+            inserted.add(batch);
+            return batch.getId();
+        });
+        when(batchWorkplanDAO.getWithItems(any())).thenReturn(Optional.empty());
+
+        BatchWorkplanResponse response = service.createBatch(request, "42");
+
+        assertEquals(List.of("Run", "Run (2)", "Run (3)"),
+                inserted.stream().map(BatchWorkplan::getName).collect(Collectors.toList()));
+        assertEquals(List.of(List.of("11", "12"), List.of("13", "14"), List.of("15")), inserted.stream().map(
+                batch -> batch.getItems().stream().map(BatchWorkplanItem::getAnalysisId).collect(Collectors.toList()))
+                .collect(Collectors.toList()));
+        assertTrue(inserted.stream().allMatch(batch -> Long.valueOf(4L).equals(batch.getQcLayoutId())));
+        assertEquals(Integer.valueOf(1), inserted.get(1).getItems().get(0).getSortOrder());
+        assertEquals(Long.valueOf(70L), response.getId());
+        assertEquals(List.of("Run (2)", "Run (3)"),
+                response.getContinuedIn().stream().map(BatchWorkplanResponse::getName).collect(Collectors.toList()));
+    }
+
+    @Test
+    public void createBatch_withoutALayoutKeepsEverySampleInOneBatch() {
+        List<String> ids = Arrays.asList("11", "12", "13");
+        List<Analysis> requested = ids.stream().map(id -> analysis(id, "A-0" + id)).collect(Collectors.toList());
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(ids);
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(ids)).thenReturn(requested);
+        when(userService.filterAnalysesByLabUnitRoles("42", requested, Constants.ROLE_RESULTS)).thenReturn(requested);
+        when(batchWorkplanDAO.insert(any(BatchWorkplan.class))).thenReturn(7L);
+        when(batchWorkplanDAO.getWithItems(7L)).thenReturn(Optional.empty());
+
+        BatchWorkplanResponse response = service.createBatch(request, "42");
+
+        verify(batchWorkplanDAO).insert(any(BatchWorkplan.class));
+        verify(qcLayoutService, never()).samplePlacesForBatch(any(), anyList(), any());
+        assertTrue(response.getContinuedIn().isEmpty());
+        assertNull(response.getQcLayoutId());
+    }
+
+    @Test
+    public void createBatch_refusedByItsLayoutCreatesNothing() {
+        List<String> ids = Arrays.asList("11", "12");
+        List<Analysis> requested = ids.stream().map(id -> analysis(id, "A-0" + id)).collect(Collectors.toList());
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(ids);
+        request.setQcLayoutId(4L);
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(ids)).thenReturn(requested);
+        when(userService.filterAnalysesByLabUnitRoles("42", requested, Constants.ROLE_RESULTS)).thenReturn(requested);
+        when(qcLayoutService.samplePlacesForBatch(eq(4L), anyList(), eq("40011")))
+                .thenThrow(new IllegalArgumentException("A QC layout lays out a batch of one test."));
+
+        try {
+            service.createBatch(request, "42");
+            fail("Expected the layout to refuse a batch of two tests");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("A QC layout lays out a batch of one test.", expected.getMessage());
+        }
+        verify(batchWorkplanDAO, never()).insert(any(BatchWorkplan.class));
+    }
+
+    @Test
+    public void batchFromWorklist_releasesEachBatchOfALayoutAsItsOwnRun() {
+        List<String> ids = Arrays.asList("11", "12", "13");
+        List<Analysis> requested = ids.stream().map(id -> analysis(id, "A-0" + id)).collect(Collectors.toList());
+        requested.forEach(each -> each.setTest(requested.get(0).getTest()));
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(ids)).thenReturn(requested);
+        when(userService.filterAnalysesByLabUnitRoles("42", requested, Constants.ROLE_RESULTS)).thenReturn(requested);
+        when(qcLayoutService.samplePlacesForBatch(eq(4L), anyList(), eq("40011"))).thenReturn(2);
+        java.util.Map<Long, BatchWorkplan> inserted = new java.util.LinkedHashMap<>();
+        when(batchWorkplanDAO.insert(any(BatchWorkplan.class))).thenAnswer(invocation -> {
+            BatchWorkplan batch = invocation.getArgument(0);
+            batch.setId(80L + inserted.size());
+            inserted.put(batch.getId(), batch);
+            return batch.getId();
+        });
+        when(batchWorkplanDAO.getWithItems(any()))
+                .thenAnswer(invocation -> Optional.ofNullable(inserted.get(invocation.<Long>getArgument(0))));
+        when(batchWorkplanDAO.update(any(BatchWorkplan.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        BatchWorkplanResponse response = service.batchFromWorklist(ids, 4L, "42");
+
+        verify(resultRunService).openWorkplanRun(eq(80L), any(), any(), any(), any(), eq("42"));
+        verify(resultRunService).openWorkplanRun(eq(81L), any(), any(), any(), any(), eq("42"));
+        assertTrue(inserted.values().stream().allMatch(batch -> batch.getStatus() == BatchWorkplanStatus.ACTIVE));
+        assertEquals(1, response.getContinuedIn().size());
+        assertEquals(BatchWorkplanStatus.ACTIVE, response.getContinuedIn().get(0).getStatus());
     }
 
     @Test
@@ -693,6 +813,56 @@ public class BatchWorkplanServiceImplTest {
         } catch (IllegalArgumentException expected) {
             assertEquals("Already in an open batch: A-011 Hemoglobin", expected.getMessage());
         }
+    }
+
+    /**
+     * OGC-1807 (from OGC-1423): Pending Tests never offers a test referred to a
+     * reference laboratory, and a request naming one is refused, so it cannot be
+     * batched by hand either.
+     */
+    @Test
+    public void createBatch_refusesATestReferredToAReferenceLaboratory() {
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(List.of("11", "12"));
+        Analysis inHouse = analysis("11", "A-011");
+        Analysis referred = analysis("12", "A-012");
+        referred.setReferredOut(true);
+        List<Analysis> both = List.of(inHouse, referred);
+        when(batchWorkplanItemDAO.getExistingAnalysisIds(anyList(), anyList())).thenReturn(Collections.emptySet());
+        when(analysisService.getAnalysesByIdsWithDetails(List.of("11", "12"))).thenReturn(both);
+        when(userService.filterAnalysesByLabUnitRoles("42", both, Constants.ROLE_RESULTS)).thenReturn(both);
+
+        try {
+            service.createBatch(request, "42");
+            fail("Expected a referred-out test to be refused");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Referred to a reference laboratory: A-012 Hemoglobin", expected.getMessage());
+        }
+        verify(batchWorkplanDAO, never()).insert(any(BatchWorkplan.class));
+    }
+
+    @Test
+    public void updateBatch_refusesAddingATestReferredToAReferenceLaboratory() {
+        BatchWorkplan batch = batch(62L, BatchWorkplanStatus.DRAFT, 42, "11");
+        batch.setTestSectionId("40011");
+        when(batchWorkplanDAO.getWithItems(62L)).thenReturn(Optional.of(batch));
+        when(batchWorkplanItemDAO.getExistingAnalysisIdsOutsideBatch(eq(List.of("14")), anyList(), eq(62L)))
+                .thenReturn(Collections.emptySet());
+        Analysis referred = analysis("14", "A-014");
+        referred.setReferredOut(true);
+        List<Analysis> added = List.of(referred);
+        when(analysisService.getAnalysesByIdsWithDetails(List.of("14"))).thenReturn(added);
+        when(userService.filterAnalysesByLabUnitRoles("42", added, Constants.ROLE_RESULTS)).thenReturn(added);
+
+        BatchWorkplanRequest request = new BatchWorkplanRequest();
+        request.setAnalysisIds(List.of("11", "14"));
+        try {
+            service.updateBatch(62L, request, "42");
+            fail("Expected a referred-out test to be refused");
+        } catch (IllegalArgumentException expected) {
+            assertEquals("Referred to a reference laboratory: A-014 Hemoglobin", expected.getMessage());
+        }
+        verify(batchWorkplanDAO, never()).update(any(BatchWorkplan.class));
     }
 
     @Test

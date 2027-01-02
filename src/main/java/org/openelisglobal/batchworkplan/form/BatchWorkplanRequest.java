@@ -8,6 +8,11 @@ public class BatchWorkplanRequest {
     private String testSectionId;
     private String notes;
     private List<String> analysisIds;
+    /**
+     * OGC-1200 FR-I6: the QC layout to lay the batch out by; empty uses the
+     * placement rules.
+     */
+    private Long qcLayoutId;
 
     public String getName() {
         return name;
@@ -39,5 +44,13 @@ public class BatchWorkplanRequest {
 
     public void setAnalysisIds(List<String> analysisIds) {
         this.analysisIds = analysisIds;
+    }
+
+    public Long getQcLayoutId() {
+        return qcLayoutId;
+    }
+
+    public void setQcLayoutId(Long qcLayoutId) {
+        this.qcLayoutId = qcLayoutId;
     }
 }

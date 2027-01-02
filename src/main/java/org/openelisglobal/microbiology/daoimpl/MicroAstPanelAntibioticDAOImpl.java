@@ -22,7 +22,8 @@ public class MicroAstPanelAntibioticDAOImpl extends BaseDAOImpl<MicroAstPanelAnt
     @Transactional(readOnly = true)
     public List<MicroAstPanelAntibiotic> getByPanelId(String panelId) {
         Query<MicroAstPanelAntibiotic> query = entityManager.unwrap(Session.class).createQuery(
-                "from MicroAstPanelAntibiotic p where p.panelId = :panelId order by p.displayOrder, p.id",
+                "select p from MicroAstPanelAntibiotic p, MicroAntibiotic a where a.id = p.antibioticId"
+                        + " and p.panelId = :panelId order by p.displayOrder, a.displayName",
                 MicroAstPanelAntibiotic.class);
         query.setParameter("panelId", panelId);
         return query.list();

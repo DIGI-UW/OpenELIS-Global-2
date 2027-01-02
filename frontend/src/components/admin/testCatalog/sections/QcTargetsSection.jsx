@@ -26,6 +26,8 @@ import {
   putToOpenElisServerFullResponse,
 } from "../../../utils/Utils";
 import { NotificationContext } from "../../../layout/Layout";
+import QcPlacementRules from "./QcPlacementRules";
+import { placementFrom, placementProblem } from "./qcPlacement";
 
 /**
  * OGC-1148 — QC Targets section.
@@ -40,6 +42,10 @@ import { NotificationContext } from "../../../layout/Layout";
  * OGC-1200 FR-H1: the QC policy below the targets says whether every analyzer
  * run of the test must carry a control, and whether a missing one only warns
  * or holds the test's rows. It is saved with the targets.
+ *
+ * OGC-1200 FR-I1: the placement rules below the policy say where the next
+ * workplan batch of the test places its blanks, controls and duplicates.
+ * They are saved with the policy.
  */
 export const LEVELS = ["LOW", "NORMAL", "HIGH"];
 export const QC_LOT_MANAGEMENT_PATH = "/analyzers/qc/control-lots";
@@ -77,6 +83,7 @@ const QcTargetsSection = ({ testId }) => {
     duplicateWhenFails: "HOLD",
     blankCeiling: "",
     rpdLimit: "",
+    placement: placementFrom(null),
   });
   const [showDeactivated, setShowDeactivated] = useState(false);
   const [expanded, setExpanded] = useState(null);
@@ -122,6 +129,7 @@ const QcTargetsSection = ({ testId }) => {
           duplicateWhenFails: res.policy?.duplicateWhenFails || "HOLD",
           blankCeiling: res.policy?.blankCeiling ?? "",
           rpdLimit: res.policy?.rpdLimit ?? "",
+          placement: placementFrom(res.policy?.placement),
         });
       },
     );
@@ -228,7 +236,7 @@ const QcTargetsSection = ({ testId }) => {
         return "error.testCatalog.qcTargets.required";
       }
     }
-    return null;
+    return placementProblem(policy.placement);
   };
 
   /** A row never saved, switched off and left empty has nothing to store. */
@@ -1015,6 +1023,13 @@ const QcTargetsSection = ({ testId }) => {
           />
         </p>
       </Stack>
+
+      <QcPlacementRules
+        rules={policy.placement}
+        onChange={(placement) =>
+          setPolicy((current) => ({ ...current, placement }))
+        }
+      />
 
       <div>
         <Button

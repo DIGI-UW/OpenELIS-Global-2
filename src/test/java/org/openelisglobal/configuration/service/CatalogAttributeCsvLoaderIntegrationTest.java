@@ -7,8 +7,10 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.After;
 import org.junit.Before;
@@ -242,6 +244,93 @@ public class CatalogAttributeCsvLoaderIntegrationTest extends BaseWebContextSens
                 "SELECT value FROM clinlims.reflex_rule_condition WHERE reflex_rule_id = ?", String.class, ruleId));
     }
 
+    /**
+     * A condition dropped from the file stops firing (OGC-1821). The loader
+     * replaces the conditions on the rule it read, in the save's transaction, so
+     * the save could see only the conditions the file kept, and the dropped one's
+     * reflex row stayed. The kept condition goes on firing.
+     */
+    @Test
+    public void reflexRules_aConditionDroppedFromTheFileLeavesNoReflexRow() throws Exception {
+        load(componentHandler, "testName,code,label,resultType,isPrimary\n" + GLUCOSE + ",PRIMARY,Glucose,N,Y\n",
+                "components.csv");
+        String rule = PREFIX + "Two specimens";
+        String header = "ruleName,overall,active,conditionTest,conditionSampleType,conditionComponent,relation,value,"
+                + "reflexTest,reflexSampleType\n";
+        String serum = rule + ",ANY,Y," + GLUCOSE + "," + PREFIX + "Serum,PRIMARY,GREATER_THAN,11," + HBA1C + ","
+                + PREFIX + "Serum\n";
+        String plasma = rule + ",ANY,Y," + GLUCOSE + "," + PREFIX + "Plasma,PRIMARY,GREATER_THAN,12,,\n";
+        load(reflexHandler, header + serum + plasma, "reflex.csv");
+        List<String> both = reflexSpecimens(rule);
+        assertEquals(2, both.size());
+        assertEquals(Set.of(sampleTypeId(PREFIX + "Serum"), sampleTypeId(PREFIX + "Plasma")), new HashSet<>(both));
+        List<Integer> conditionsBefore = jdbc.queryForList(
+                "SELECT c.id FROM clinlims.reflex_rule_condition c"
+                        + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ?",
+                Integer.class, rule);
+        assertEquals(2, conditionsBefore.size());
+
+        load(reflexHandler, header + serum, "reflex.csv");
+
+        assertEquals(reasons(reflexHandler),
+                "SUMMARY file=reflex.csv domain=reflex-rules created=0 updated=1 skipped=0",
+                reflexHandler.getLastSummary().toLine());
+        assertEquals(List.of(sampleTypeId(PREFIX + "Serum")), reflexSpecimens(rule));
+        int leftOfNoRule = 0;
+        for (Integer condition : conditionsBefore) {
+            leftOfNoRule += jdbc.queryForObject(
+                    "SELECT count(*) FROM clinlims.reflex_rule_condition WHERE id = ? AND reflex_rule_id IS NULL",
+                    Integer.class, condition);
+        }
+        assertEquals("a condition dropped from the file is deleted, not kept as a row of no rule", 0, leftOfNoRule);
+    }
+
+    /**
+     * Two conditions on one test and specimen both survive a reload (OGC-1821). The
+     * loader matched a row to a stored condition by test and specimen alone, so
+     * both rows took the same stored condition and the other one was deleted while
+     * the load reported the rule as updated.
+     */
+    @Test
+    public void reflexRules_twoConditionsOnOneTestBothSurviveAReload() throws Exception {
+        load(componentHandler, "testName,code,label,resultType,isPrimary\n" + GLUCOSE + ",PRIMARY,Glucose,N,Y\n",
+                "components.csv");
+        String rule = PREFIX + "Out of range";
+        String csv = "ruleName,overall,active,conditionTest,conditionSampleType,conditionComponent,relation,value,"
+                + "reflexTest,reflexSampleType\n" + rule + ",ANY,Y," + GLUCOSE + "," + PREFIX
+                + "Serum,PRIMARY,GREATER_THAN,11," + HBA1C + "," + PREFIX + "Serum\n" + rule + ",ANY,Y," + GLUCOSE + ","
+                + PREFIX + "Serum,PRIMARY,LESS_THAN,3,,\n";
+        load(reflexHandler, csv, "reflex.csv");
+        String conditionsOfRule = "SELECT c.id FROM clinlims.reflex_rule_condition c"
+                + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ? ORDER BY c.id";
+        List<Integer> before = jdbc.queryForList(conditionsOfRule, Integer.class, rule);
+        assertEquals(2, before.size());
+        assertEquals(2, reflexSpecimens(rule).size());
+
+        load(reflexHandler, csv, "reflex.csv");
+
+        assertEquals(reasons(reflexHandler),
+                "SUMMARY file=reflex.csv domain=reflex-rules created=0 updated=2 skipped=0",
+                reflexHandler.getLastSummary().toLine());
+        assertEquals("each condition keeps its own stored row", before,
+                jdbc.queryForList(conditionsOfRule, Integer.class, rule));
+        assertEquals(Set.of("GREATER_THAN|11", "LESS_THAN|3"),
+                new HashSet<>(jdbc.queryForList(
+                        "SELECT c.relation || '|' || c.value FROM clinlims.reflex_rule_condition c"
+                                + " JOIN clinlims.reflex_rule r ON r.id = c.reflex_rule_id WHERE r.rule_name = ?",
+                        String.class, rule)));
+        assertEquals("both conditions still fire", 2, reflexSpecimens(rule).size());
+    }
+
+    /** The specimens the rule's reflex rows fire on, found through its analyte. */
+    private List<String> reflexSpecimens(String ruleName) {
+        return jdbc.queryForList(
+                "SELECT CAST(tr.sample_type_id AS varchar) FROM clinlims.test_reflex tr"
+                        + " JOIN clinlims.test_analyte ta ON ta.id = tr.test_analyte_id"
+                        + " JOIN clinlims.reflex_rule r ON r.analyte_id = ta.analyte_id WHERE r.rule_name = ?",
+                String.class, ruleName);
+    }
+
     @Test
     public void aPreviewComputesTheSameOutcomesAndKeepsNothing() throws Exception {
         String csv = "testName,code,label,resultType,reportingDecimalPlaces,isPrimary\n" + GLUCOSE
@@ -387,6 +476,8 @@ public class CatalogAttributeCsvLoaderIntegrationTest extends BaseWebContextSens
             jdbc.update("DELETE FROM clinlims.reflex_rule_action WHERE reflex_rule_id = ?", ruleId);
             jdbc.update("DELETE FROM clinlims.reflex_rule WHERE id = ?", ruleId);
         }
+        jdbc.update("DELETE FROM clinlims.reflex_rule_condition WHERE reflex_rule_id IS NULL AND test_id IN"
+                + " (SELECT CAST(id AS varchar) FROM clinlims.test WHERE description LIKE 'IT1194%')");
         List<Long> testLocalizations = jdbc.queryForList(
                 "SELECT name_localization_id FROM clinlims.test"
                         + " WHERE description LIKE 'IT1194%' AND name_localization_id IS NOT NULL"
