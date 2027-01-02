@@ -511,6 +511,11 @@ it("words a rule's history with the labels of the rules table", async () => {
   expect(screen.getByText("Active: Active → Inactive")).toBeInTheDocument();
 });
 
+it("handles null or malformed history JSON without crashing", async () => {
+  await openHistory("{inavlid-json", null);
+  expect(screen.getByText("Kila Lavu")).toBeInTheDocument();
+});
+
 it("shows a field or value the page has no label for as recorded", async () => {
   await openHistory(
     '{"reportBehavior":"ALWAYS"}',
