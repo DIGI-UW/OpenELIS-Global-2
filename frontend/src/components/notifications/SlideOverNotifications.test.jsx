@@ -1,9 +1,11 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../languages/en.json";
 import { NotificationContext } from "../layout/Layout";
+import { useNotificationList } from "../layout/notificationList";
+import { AlertDialog } from "../common/CustomNotification";
 import SlideOverNotifications from "./SlideOverNotifications";
 import { getFromOpenElisServerV2 } from "../utils/Utils";
 
@@ -60,6 +62,40 @@ const renderPanel = () =>
     </IntlProvider>,
   );
 
+const renderPanelWithPageToast = ({ pageDialog = true } = {}) => {
+  const Harness = () => {
+    const notificationList = useNotificationList();
+    const [notificationVisible, setNotificationVisible] = React.useState(false);
+
+    return (
+      <NotificationContext.Provider
+        value={{
+          ...notificationList,
+          notificationVisible,
+          setNotificationVisible,
+        }}
+      >
+        {pageDialog && notificationVisible && <AlertDialog />}
+        <SlideOverNotifications
+          loading={false}
+          notifications={[]}
+          showRead={false}
+          markNotificationAsRead={vi.fn()}
+          getNotifications={vi.fn()}
+          setShowRead={vi.fn()}
+          markAllNotificationsAsRead={vi.fn()}
+        />
+      </NotificationContext.Provider>
+    );
+  };
+
+  return render(
+    <IntlProvider locale="en" messages={messages}>
+      <Harness />
+    </IntlProvider>,
+  );
+};
+
 describe("SlideOverNotifications push subscription", () => {
   let log;
   let error;
@@ -84,6 +120,44 @@ describe("SlideOverNotifications push subscription", () => {
       screen.getByRole("button", { name: "Subscribe on this Device" }),
     ).toBeInTheDocument();
     expect(error).not.toHaveBeenCalled();
+  });
+
+  test("a failed subscription shows one toast alongside the page renderer", async () => {
+    getFromOpenElisServerV2.mockResolvedValue({});
+    browserSubscription(null);
+    navigator.serviceWorker.register = vi
+      .fn()
+      .mockRejectedValue(new Error("Service worker registration failed"));
+
+    renderPanelWithPageToast();
+
+    await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Subscribe on this Device" }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(await screen.findByText("Subscribe failed")).toBeInTheDocument();
+    expect(screen.getAllByText("Subscribe failed")).toHaveLength(1);
+  });
+
+  test("a failed subscription still shows its toast on a page without a renderer", async () => {
+    getFromOpenElisServerV2.mockResolvedValue({});
+    browserSubscription(null);
+    navigator.serviceWorker.register = vi
+      .fn()
+      .mockRejectedValue(new Error("Service worker registration failed"));
+
+    renderPanelWithPageToast({ pageDialog: false });
+
+    await waitFor(() => expect(log).toHaveBeenCalledWith("NotSubscribed"));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Subscribe on this Device" }),
+    );
+
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(await screen.findByText("Subscribe failed")).toBeInTheDocument();
+    expect(screen.getAllByText("Subscribe failed")).toHaveLength(1);
   });
 
   test("a subscription held by this browser offers to unsubscribe", async () => {

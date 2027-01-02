@@ -25,6 +25,28 @@ function Page() {
   );
 }
 
+let dialogs;
+
+// A page dialog and the notification panel's dialog under one queue (#2758).
+function PageWithPanel() {
+  const list = useNotificationList();
+  const [shown, setShown] = useState({ page: true, panel: true });
+  api = list;
+  dialogs = { setShown };
+  return (
+    <NotificationContext.Provider
+      value={{
+        ...list,
+        notificationVisible: true,
+        setNotificationVisible: () => {},
+      }}
+    >
+      {shown.page ? <AlertDialog /> : null}
+      {shown.panel ? <AlertDialog /> : null}
+    </NotificationContext.Provider>
+  );
+}
+
 const say = (message) =>
   act(() =>
     api.addNotification({
@@ -139,5 +161,21 @@ describe("AlertDialog", () => {
     act(() => api.removeNotification(id));
 
     expect(api.notifications.map((n) => n.message)).toEqual(["Stays."]);
+  });
+
+  it("shows a notification once when the page and the panel both mount a dialog", () => {
+    render(<PageWithPanel />);
+    say("Subscribe failed");
+
+    expect(screen.getAllByText("Subscribe failed")).toHaveLength(1);
+    expect(document.querySelectorAll(".toastDisplay")).toHaveLength(1);
+  });
+
+  it("hands the toasts to the dialog still mounted when the first one goes", () => {
+    render(<PageWithPanel />);
+    act(() => dialogs.setShown({ page: false, panel: true }));
+    say("Subscribe failed");
+
+    expect(screen.getAllByText("Subscribe failed")).toHaveLength(1);
   });
 });

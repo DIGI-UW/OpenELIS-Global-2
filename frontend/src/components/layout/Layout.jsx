@@ -72,6 +72,8 @@ export default function Layout(props) {
     addNotification,
     removeNotification,
     notificationShown,
+    toastOwner,
+    claimToastDisplay,
   } = useNotificationList();
   const [supportedLocales, setSupportedLocales] = useState([]);
   const [enabledLanguages, setEnabledLanguages] = useState(defaultLanguages);
@@ -201,6 +203,8 @@ export default function Layout(props) {
                 addNotification,
                 removeNotification,
                 notificationShown,
+                toastOwner,
+                claimToastDisplay,
               }}
             >
               {isStandaloneRoute ? (
