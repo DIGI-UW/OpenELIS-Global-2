@@ -126,10 +126,11 @@ public class ComplianceThresholdDAOImpl extends BaseDAOImpl<ComplianceThreshold,
     @Transactional(readOnly = true)
     public boolean standardHasThresholds(String standardId) throws LIMSRuntimeException {
         try {
-            String hql = "SELECT COUNT(ct) FROM ComplianceThreshold ct WHERE ct.group.standard.id = :standardId";
-            TypedQuery<Long> query = entityManager.createQuery(hql, Long.class);
+            String hql = "SELECT ct.id FROM ComplianceThreshold ct WHERE ct.group.standard.id = :standardId";
+            TypedQuery<Object> query = entityManager.createQuery(hql, Object.class);
             query.setParameter("standardId", standardId);
-            return query.getSingleResult() > 0;
+            query.setMaxResults(1);
+            return !query.getResultList().isEmpty();
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             throw new LIMSRuntimeException("Error in ComplianceThreshold standardHasThresholds()", e);

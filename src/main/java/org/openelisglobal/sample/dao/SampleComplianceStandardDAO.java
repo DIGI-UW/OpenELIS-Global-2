@@ -9,4 +9,6 @@ public interface SampleComplianceStandardDAO extends BaseDAO<SampleComplianceSta
     List<SampleComplianceStandard> getAllForSample(String sampleId);
 
     void deleteAllForSample(String sampleId);
+
+    boolean existsForStandard(String standardId);
 }

@@ -1,6 +1,7 @@
 package org.openelisglobal.compliance.daoimpl;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -43,6 +44,9 @@ public class ComplianceThresholdDAOImplTest {
 
     @Mock
     private TypedQuery<Object[]> objectArrayTypedQuery;
+
+    @Mock
+    private TypedQuery<Object> idTypedQuery;
 
     @InjectMocks
     private ComplianceThresholdDAOImpl complianceThresholdDAO;
@@ -177,13 +181,29 @@ public class ComplianceThresholdDAOImplTest {
     public void testStandardHasThresholds_shouldReturnTrueWhenAtLeastOne() throws LIMSRuntimeException {
         String standardId = "STD_001";
         when(entityManager.createQuery(
-                "SELECT COUNT(ct) FROM ComplianceThreshold ct WHERE ct.group.standard.id = :standardId", Long.class))
-                .thenReturn(longTypedQuery);
-        when(longTypedQuery.setParameter("standardId", standardId)).thenReturn(longTypedQuery);
-        when(longTypedQuery.getSingleResult()).thenReturn(7L);
+                "SELECT ct.id FROM ComplianceThreshold ct WHERE ct.group.standard.id = :standardId", Object.class))
+                .thenReturn(idTypedQuery);
+        when(idTypedQuery.setParameter("standardId", standardId)).thenReturn(idTypedQuery);
+        when(idTypedQuery.getResultList()).thenReturn(Arrays.<Object>asList(7L));
 
         assertTrue("Standard with thresholds should report true",
                 complianceThresholdDAO.standardHasThresholds(standardId));
+        // existence check only needs the first row, not a count of all of them
+        verify(idTypedQuery).setMaxResults(1);
+    }
+
+    @Test
+    public void testStandardHasThresholds_shouldReturnFalseWhenNone() throws LIMSRuntimeException {
+        String standardId = "STD_002";
+        when(entityManager.createQuery(
+                "SELECT ct.id FROM ComplianceThreshold ct WHERE ct.group.standard.id = :standardId", Object.class))
+                .thenReturn(idTypedQuery);
+        when(idTypedQuery.setParameter("standardId", standardId)).thenReturn(idTypedQuery);
+        when(idTypedQuery.getResultList()).thenReturn(Arrays.<Object>asList());
+
+        assertFalse("Standard without thresholds should report false",
+                complianceThresholdDAO.standardHasThresholds(standardId));
+        verify(idTypedQuery).setMaxResults(1);
     }
 
     @Test

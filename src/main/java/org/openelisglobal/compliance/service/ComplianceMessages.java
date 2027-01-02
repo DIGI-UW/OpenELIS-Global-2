@@ -86,6 +86,11 @@ public final class ComplianceMessages {
                 "Standard has linked thresholds and cannot be deleted");
     }
 
+    public static String standardCannotDeleteInUse() {
+        return resolve("error.compliance.standard.cannotDeleteInUse", null,
+                "Standard is used by existing orders and cannot be deleted. Archive it instead");
+    }
+
     public static String standardSupersededRequiresReplacement() {
         return resolve("error.compliance.standard.supersededRequiresReplacement", null,
                 "A SUPERSEDED standard must reference its replacement via supersededByStandard");
