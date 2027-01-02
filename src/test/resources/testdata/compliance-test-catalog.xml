@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<dataset>
+
+    <!-- Compliance test catalog: one test per result type, thresholds spread
+        over one and two standards, an inactive test, and a repeated sample type
+        name. -->
+    <localization id="9801" description="Lead" />
+    <localization_value id="9801" localization_id="9801"
+        locale="en" value="Lead" />
+    <test id="9801" name_localization_id="9801" name="Lead"
+        description="Lead in water" reporting_description="Lead"
+        loinc="9801-0" local_code="CAT9801" is_active="Y" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="1"
+        guid="98000000-0000-0000-0000-000000009801"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9802" description="Coliform" />
+    <localization_value id="9802" localization_id="9802"
+        locale="en" value="Coliform" />
+    <test id="9802" name_localization_id="9802" name="Coliform"
+        description="Coliform in water" reporting_description="Coliform"
+        loinc="9802-0" local_code="CAT9802" is_active="Y" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="2"
+        guid="98000000-0000-0000-0000-000000009802"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9803" description="Colour" />
+    <localization_value id="9803" localization_id="9803"
+        locale="en" value="Colour" />
+    <test id="9803" name_localization_id="9803" name="Colour"
+        description="Colour in water" reporting_description="Colour"
+        loinc="9803-0" local_code="CAT9803" is_active="Y" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="3"
+        guid="98000000-0000-0000-0000-000000009803"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9804" description="Odour" />
+    <localization_value id="9804" localization_id="9804"
+        locale="en" value="Odour" />
+    <test id="9804" name_localization_id="9804" name="Odour"
+        description="Odour in water" reporting_description="Odour"
+        loinc="9804-0" local_code="CAT9804" is_active="Y" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="4"
+        guid="98000000-0000-0000-0000-000000009804"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9805" description="Turbidity" />
+    <localization_value id="9805" localization_id="9805"
+        locale="en" value="Turbidity" />
+    <test id="9805" name_localization_id="9805" name="Turbidity"
+        description="Turbidity in water" reporting_description="Turbidity"
+        loinc="9805-0" local_code="CAT9805" is_active="Y" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="5"
+        guid="98000000-0000-0000-0000-000000009805"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9806" description="Nitrate" />
+    <localization_value id="9806" localization_id="9806"
+        locale="en" value="Nitrate" />
+    <test id="9806" name_localization_id="9806" name="Nitrate"
+        description="Nitrate in water" reporting_description="Nitrate"
+        loinc="9806-0" local_code="CAT9806" is_active="N" is_reportable="Y"
+        orderable="true" antimicrobial_resistance="false" sort_order="6"
+        guid="98000000-0000-0000-0000-000000009806"
+        lastupdated="2024-01-01 00:00:00" />
+
+    <localization id="9811" description="Water" />
+    <type_of_sample id="9801" description="Water" domain="E"
+        name_localization_id="9811" lastupdated="2024-01-01 00:00:00" />
+    <localization id="9812" description="Wastewater" />
+    <type_of_sample id="9802" description="Wastewater"
+        domain="E" name_localization_id="9812"
+        lastupdated="2024-01-01 00:00:00" />
+    <localization id="9813" description="Water" />
+    <type_of_sample id="9803" description="Water" domain="H"
+        name_localization_id="9813" lastupdated="2024-01-01 00:00:00" />
+    <sampletype_test id="9801" sample_type_id="9802"
+        test_id="9801" />
+    <sampletype_test id="9802" sample_type_id="9801"
+        test_id="9801" />
+    <sampletype_test id="9803" sample_type_id="9801"
+        test_id="9802" />
+
+    <dictionary_category id="9801"
+        description="Catalog options" local_abbrev="CATOPT"
+        name="complianceCatalogOptions" lastupdated="2024-01-01 00:00:00" />
+    <dictionary id="9801" is_active="Y" dict_entry="Absent"
+        dictionary_category_id="9801" lastupdated="2024-01-01 00:00:00" />
+    <dictionary id="9802" is_active="Y" dict_entry="Present"
+        dictionary_category_id="9801" lastupdated="2024-01-01 00:00:00" />
+    <dictionary id="9803" is_active="Y"
+        dict_entry="Retired option" dictionary_category_id="9801"
+        lastupdated="2024-01-01 00:00:00" />
+    <dictionary id="9804" is_active="Y" dict_entry="Clear"
+        dictionary_category_id="9801" lastupdated="2024-01-01 00:00:00" />
+    <dictionary id="9805" is_active="Y" dict_entry="Cloudy"
+        dictionary_category_id="9801" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9801" test_id="9801" tst_rslt_type="N"
+        is_active="true" sort_order="10" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9802" test_id="9802" tst_rslt_type="D"
+        value="9801" is_active="true" sort_order="20" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9803" test_id="9802" tst_rslt_type="D"
+        value="9802" is_active="true" sort_order="30" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9804" test_id="9802" tst_rslt_type="D"
+        value="9802" is_active="true" sort_order="40" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9805" test_id="9802" tst_rslt_type="D"
+        value="9803" is_active="false" sort_order="50" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9806" test_id="9803" tst_rslt_type="M"
+        value="9804" is_active="true" sort_order="60" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9807" test_id="9804" tst_rslt_type="C"
+        value="9805" is_active="true" sort_order="70" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+    <test_result id="9808" test_id="9805" tst_rslt_type="N"
+        is_active="true" sort_order="80" is_quantifiable="false"
+        is_normal="false" lastupdated="2024-01-01 00:00:00" />
+
+    <compliance_standard id="9801"
+        fhir_uuid="98000000-0000-0000-0000-000000000101" name="Standard 9801"
+        version="1" issuing_body="Ministry of Health"
+        regulation_number="REG-9801" status="ACTIVE"
+        effective_date="2024-01-01" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <parameter_group id="9801"
+        fhir_uuid="98000000-0000-0000-0000-000000000201" standard_id="9801"
+        name="Physical" sort_order="1" is_mandatory="true" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <parameter_group id="9803"
+        fhir_uuid="98000000-0000-0000-0000-000000000203" standard_id="9801"
+        name="Chemical" sort_order="2" is_mandatory="true" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_standard id="9802"
+        fhir_uuid="98000000-0000-0000-0000-000000000102" name="Standard 9802"
+        version="1" issuing_body="Ministry of Health"
+        regulation_number="REG-9802" status="ACTIVE"
+        effective_date="2024-01-01" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <parameter_group id="9802"
+        fhir_uuid="98000000-0000-0000-0000-000000000202" standard_id="9802"
+        name="Physical" sort_order="1" is_mandatory="true" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9801"
+        fhir_uuid="98000000-0000-0000-0000-000000000301" group_id="9801"
+        test_id="9801" parameter_code="P9801" display_name="Parameter 9801"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="1" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9802"
+        fhir_uuid="98000000-0000-0000-0000-000000000302" group_id="9803"
+        test_id="9801" parameter_code="P9802" display_name="Parameter 9802"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="2" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9803"
+        fhir_uuid="98000000-0000-0000-0000-000000000303" group_id="9801"
+        test_id="9802" parameter_code="P9803" display_name="Parameter 9803"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="3" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9804"
+        fhir_uuid="98000000-0000-0000-0000-000000000304" group_id="9802"
+        test_id="9802" parameter_code="P9804" display_name="Parameter 9804"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="4" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9805"
+        fhir_uuid="98000000-0000-0000-0000-000000000305" group_id="9801"
+        test_id="9803" parameter_code="P9805" display_name="Parameter 9805"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="5" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9806"
+        fhir_uuid="98000000-0000-0000-0000-000000000306" group_id="9801"
+        test_id="9804" parameter_code="P9806" display_name="Parameter 9806"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="6" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+    <compliance_threshold id="9807"
+        fhir_uuid="98000000-0000-0000-0000-000000000307" group_id="9801"
+        test_id="9806" parameter_code="P9807" display_name="Parameter 9807"
+        threshold_type="MAXIMUM" max_value="1" is_mandatory="true"
+        is_active="true" sort_order="7" sys_user_id="1"
+        last_updated="2024-01-01 00:00:00" />
+
+</dataset>
