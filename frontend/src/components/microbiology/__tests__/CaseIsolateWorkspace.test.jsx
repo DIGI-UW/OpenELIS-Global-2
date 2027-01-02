@@ -5,6 +5,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseIsolateWorkspace from "../CaseIsolateWorkspace";
+import { CASE_CURRENT_STEP } from "../returnFocus";
 
 vi.mock("../OrganismSearch", () => ({
   searchOrganisms: vi
@@ -861,6 +862,37 @@ it("moves keyboard focus into the pick dialog and back to Pick isolate after sav
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Pick isolate" })).toHaveFocus(),
   );
+});
+it("lands focus on the case's current step after a pick opened from the Culture card", async () => {
+  const step = document.createElement("p");
+  step.id = CASE_CURRENT_STEP;
+  step.tabIndex = -1;
+  document.body.append(step);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", labUnitId: "unit1", canWrite: true }}
+        service={api([])}
+        initialCultureId="r1"
+        onClosePick={vi.fn()}
+      />
+    </IntlProvider>,
+  );
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Source culture row"), {
+    target: { value: "r1" },
+  });
+  const save = within(dialog).getByRole("button", {
+    name: "Save",
+    exact: true,
+  });
+  save.focus();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  await waitFor(() => expect(step).toHaveFocus());
+  step.remove();
 });
 it("lets keyboard users focus and scroll the referrals table", async () => {
   show(api());
