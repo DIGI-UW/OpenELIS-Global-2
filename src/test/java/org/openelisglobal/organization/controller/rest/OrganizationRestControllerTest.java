@@ -32,6 +32,7 @@ public class OrganizationRestControllerTest extends BaseWebContextSensitiveTest 
     private static final String ORG_ID = "9981";
     private static final String SEEDED_LASTUPDATED = "2026-08-19 13:30:13.405194";
     private static final long TYPE_ID = 99810L;
+    private static final String NEW_ORG_NAME = "Address parts lab";
 
     @Autowired
     private DataSource dataSource;
@@ -68,6 +69,9 @@ public class OrganizationRestControllerTest extends BaseWebContextSensitiveTest 
 
     @After
     public void removeOrganization() {
+        jdbc.update("DELETE FROM clinlims.organization_address WHERE organization_id IN"
+                + " (SELECT id FROM clinlims.organization WHERE name = ?)", NEW_ORG_NAME);
+        jdbc.update("DELETE FROM clinlims.organization WHERE name = ?", NEW_ORG_NAME);
         jdbc.update("DELETE FROM clinlims.organization_organization_type WHERE org_id = ?", Long.valueOf(ORG_ID));
         jdbc.update("DELETE FROM clinlims.organization WHERE id = ?", Long.valueOf(ORG_ID));
         jdbc.update("DELETE FROM clinlims.organization_type WHERE id = ?", TYPE_ID);
@@ -129,6 +133,44 @@ public class OrganizationRestControllerTest extends BaseWebContextSensitiveTest 
 
         assertNotEquals(2, status / 100);
         assertNull(storedStreetAddress());
+    }
+
+    @Test
+    public void aNewOrganizationStoresItsCommuneAndVillageUnderItsOwnId() throws Exception {
+        saveNew("Delmas", "Tabarre").andExpect(status().isOk());
+
+        assertEquals(Map.of("commune", "Delmas", "village", "Tabarre"), storedAddressParts());
+    }
+
+    @Test
+    public void aNewOrganizationWithBlankAddressPartsStoresNone() throws Exception {
+        saveNew("", "   ").andExpect(status().isOk());
+
+        assertEquals(Map.of(), storedAddressParts());
+    }
+
+    private Map<String, String> storedAddressParts() {
+        Map<String, String> parts = new LinkedHashMap<>();
+        jdbc.query("SELECT p.part_name, a.value FROM clinlims.organization_address a"
+                + " JOIN clinlims.address_part p ON p.id = a.address_part_id"
+                + " JOIN clinlims.organization o ON o.id = a.organization_id WHERE o.name = ?", row -> {
+                    parts.put(row.getString("part_name"), row.getString("value"));
+                }, NEW_ORG_NAME);
+        return parts;
+    }
+
+    private org.springframework.test.web.servlet.ResultActions saveNew(String commune, String village)
+            throws Exception {
+        Map<String, Object> form = new LinkedHashMap<>();
+        form.put("id", "0");
+        form.put("organizationName", NEW_ORG_NAME);
+        form.put("isActive", "Y");
+        form.put("mlsSentinelLabFlag", "N");
+        form.put("commune", commune);
+        form.put("village", village);
+        form.put("selectedTypes", List.of());
+        return organizationMvc.perform(post("/rest/Organization").param("ID", "0")
+                .contentType(MediaType.APPLICATION_JSON).content(mapToJson(form)));
     }
 
     private String storedStreetAddress() {

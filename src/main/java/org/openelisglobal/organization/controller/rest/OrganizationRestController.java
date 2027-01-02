@@ -492,15 +492,18 @@ public class OrganizationRestController extends BaseController {
     private void persistAddressParts(Organization organization, Map<String, OrganizationAddress> addressParts) {
         OrganizationAddress departmentAddress = addressParts.get(DEPARTMENT_ADDRESS_KEY);
         if (departmentAddress != null) {
+            departmentAddress.setOrganizationId(organization.getId());
             organizationAddressService.save(departmentAddress);
         }
 
         OrganizationAddress communeAddress = addressParts.get(COMMUNE_ADDRESS_KEY);
         if (communeAddress != null) {
+            communeAddress.setOrganizationId(organization.getId());
             organizationAddressService.save(communeAddress);
         }
         OrganizationAddress villageAddress = addressParts.get(VILLAGE_ADDRESS_KEY);
         if (villageAddress != null) {
+            villageAddress.setOrganizationId(organization.getId());
             organizationAddressService.save(villageAddress);
         }
     }
@@ -526,7 +529,7 @@ public class OrganizationRestController extends BaseController {
                 }
             }
 
-            if (useDepartment) {
+            if (useDepartment && (departmentAddress != null || !GenericValidator.isBlankOrNull(form.getDepartment()))) {
                 if (departmentAddress == null) {
                     departmentAddress = new OrganizationAddress();
                     departmentAddress.setAddressPartId(DEPARTMENT_ID);
@@ -539,7 +542,7 @@ public class OrganizationRestController extends BaseController {
                 addressParts.put(DEPARTMENT_ADDRESS_KEY, departmentAddress);
             }
 
-            if (useCommune) {
+            if (useCommune && (communeAddress != null || !GenericValidator.isBlankOrNull(form.getCommune()))) {
                 if (communeAddress == null) {
                     communeAddress = new OrganizationAddress();
                     communeAddress.setAddressPartId(COMMUNE_ID);
@@ -549,9 +552,10 @@ public class OrganizationRestController extends BaseController {
 
                 communeAddress.setValue(form.getCommune());
                 communeAddress.setSysUserId(getSysUserId(request));
+                addressParts.put(COMMUNE_ADDRESS_KEY, communeAddress);
             }
 
-            if (useVillage) {
+            if (useVillage && (villageAddress != null || !GenericValidator.isBlankOrNull(form.getVillage()))) {
                 if (villageAddress == null) {
                     villageAddress = new OrganizationAddress();
                     villageAddress.setAddressPartId(VILLAGE_ID);
@@ -561,6 +565,7 @@ public class OrganizationRestController extends BaseController {
 
                 villageAddress.setValue(form.getVillage());
                 villageAddress.setSysUserId(getSysUserId(request));
+                addressParts.put(VILLAGE_ADDRESS_KEY, villageAddress);
             }
         }
         return addressParts;
