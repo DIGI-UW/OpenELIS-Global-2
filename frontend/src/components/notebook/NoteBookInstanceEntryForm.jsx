@@ -73,6 +73,8 @@ import GenericSampleOrderEdit from "../genericSample/GenericSampleOrderEdit";
 import GenericSampleOrderImport from "../genericSample/GenericSampleOrderImport";
 import { xmlAttribute } from "../utils/xmlAttribute";
 
+const ACCEPTED_FILE_TYPES = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
+
 const NoteBookInstanceEntryForm = () => {
   const sampleTypeNames = useSampleTypeNames();
   let breadcrumbs = [
@@ -119,7 +121,6 @@ const NoteBookInstanceEntryForm = () => {
   const [noteBookForm] = useState(NoteBookFormValues);
   const [sampleList, setSampleList] = useState([]);
   const [analyzerList, setAnalyzerList] = useState([]);
-  const [uploadedFiles, setUploadedFiles] = useState([]);
   const [, setAddedSampleIds] = useState([]);
   const [accession, setAccesiion] = useState("");
   const [initialMount, setInitialMount] = useState(false);
@@ -394,8 +395,20 @@ const NoteBookInstanceEntryForm = () => {
     }));
   };
 
-  const handleAddFiles = async (event) => {
-    const newFiles = Array.from(event.target.files);
+  const handleAddFiles = async (_event, { addedFiles }) => {
+    // A drop, unlike the file picker, can bring in types that are not accepted.
+    if (addedFiles.some((file) => file.invalidFileType)) {
+      setNotificationVisible(true);
+      addNotification({
+        kind: NotificationKinds.error,
+        title: intl.formatMessage({ id: "notification.title" }),
+        message: intl.formatMessage(
+          { id: "order.attachment.error.type" },
+          { types: ACCEPTED_FILE_TYPES.join(", ") },
+        ),
+      });
+    }
+    const newFiles = addedFiles.filter((file) => !file.invalidFileType);
 
     // convert files to base64
     const fileForms = await Promise.all(
@@ -413,12 +426,6 @@ const NoteBookInstanceEntryForm = () => {
       ...prev,
       files: [...prev.files, ...fileForms],
     }));
-
-    // update UI list (and mark them as complete)
-    setUploadedFiles((prev) => [
-      ...prev,
-      ...newFiles.map((f) => ({ file: f, status: "complete" })),
-    ]);
   };
 
   const handleRemoveFile = (index) => {
@@ -426,7 +433,6 @@ const NoteBookInstanceEntryForm = () => {
       ...prev,
       files: prev.files.filter((_, i) => i !== index),
     }));
-    setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleAddComment = () => {
@@ -2056,17 +2062,18 @@ const NoteBookInstanceEntryForm = () => {
                     })}
                     multiple
                     onAddFiles={handleAddFiles}
-                    accept={[".pdf", ".png", ".jpg", ".txt"]}
+                    accept={ACCEPTED_FILE_TYPES}
                   />
                 )}
-                {uploadedFiles.map((fileObj, index) => (
-                  <FileUploaderItem
-                    key={index}
-                    name={fileObj.file.name}
-                    status={fileObj.status}
-                    onDelete={() => handleRemoveFile(index)}
-                  />
-                ))}
+                {noteBookData.files
+                  ?.filter((file) => file.base64File)
+                  .map((file, index) => (
+                    <FileUploaderItem
+                      key={index}
+                      name={file.fileName}
+                      status="complete"
+                    />
+                  ))}
               </Column>
               <Column lg={16} md={8} sm={4}>
                 {noteBookData.files && noteBookData.files.length > 0 && (
