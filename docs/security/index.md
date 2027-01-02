@@ -9,6 +9,8 @@ reference quickly.
 - [Security policy](https://github.com/DIGI-UW/OpenELIS-Global-2/blob/develop/SECURITY.md) -
   vulnerability reporting process, supported versions, and disclosure
   expectations.
+- [Security architecture](architecture.md) - how users and systems are
+  authenticated and authorized.
 - [Module authentication interceptor fail-closed rollout](module-auth-interceptor-fail-closed-rollout.md) -
   implementation notes and rollout plan for hardening authentication behavior.
 
