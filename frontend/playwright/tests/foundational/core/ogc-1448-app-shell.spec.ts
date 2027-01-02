@@ -1,5 +1,5 @@
 import { test, expect } from "../../../helpers/test-base";
-import { NAV_TIMEOUT } from "../../../helpers/timeouts";
+import { NAV_TIMEOUT, SHORT_TIMEOUT } from "../../../helpers/timeouts";
 
 /**
  * OGC-1448, three app-shell defects:
@@ -67,7 +67,7 @@ test.describe("App shell (OGC-1448)", () => {
       await page.getByRole("button", { name: "User", exact: true }).click();
       const outageNoticeShown = page
         .getByTestId("server-reconnect")
-        .waitFor({ state: "visible", timeout: 5000 })
+        .waitFor({ state: "visible", timeout: SHORT_TIMEOUT })
         .then(
           () => true,
           () => false,

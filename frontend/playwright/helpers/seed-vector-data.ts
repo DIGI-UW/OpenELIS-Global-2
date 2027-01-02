@@ -1,5 +1,6 @@
 import { Page, expect } from "@playwright/test";
 import { chooseCarbonOption } from "./carbon-select";
+import { UI_TIMEOUT } from "./timeouts";
 
 /** API context path — the JSESSIONID is scoped to the /api/OpenELIS-Global webapp. */
 const API_PREFIX = "/api/OpenELIS-Global";
@@ -71,7 +72,7 @@ export async function addRequestingOrganization(
   const possibleMatches = page.locator(".cds--modal.is-visible", {
     hasText: "Possible matches",
   });
-  await expect(card.or(possibleMatches)).toBeVisible({ timeout: 10_000 });
+  await expect(card.or(possibleMatches)).toBeVisible({ timeout: UI_TIMEOUT });
   if (await possibleMatches.isVisible()) {
     await possibleMatches
       .getByRole("button", { name: "Create new anyway" })
@@ -80,7 +81,7 @@ export async function addRequestingOrganization(
       .getByRole("button", { name: "Create new record" })
       .click();
   }
-  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card).toBeVisible({ timeout: UI_TIMEOUT });
 }
 
 /** GET a JSON endpoint (session cookie carries auth); throws on non-2xx. */

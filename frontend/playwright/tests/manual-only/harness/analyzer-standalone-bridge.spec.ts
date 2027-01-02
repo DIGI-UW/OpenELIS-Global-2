@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "../../../helpers/test-base";
+import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 import { AnalyzerListPage } from "../../../fixtures/analyzer-list";
 import { AnalyzerSetupPage } from "../../../fixtures/analyzer-setup";
 import {
@@ -31,7 +32,7 @@ const name = "Standalone test Bridge";
 async function checkPairing(page: Page, offline = false) {
   await expect(page.getByTestId("bridge-pairing-paired")).toHaveText(
     /Paired with the Analyzer Bridge/,
-    { timeout: 30000 },
+    { timeout: LONG_TIMEOUT },
   );
   const remote = page
     .locator(".bridge-pairing__remote")
@@ -41,7 +42,7 @@ async function checkPairing(page: Page, offline = false) {
     offline
       ? "OpenELIS could not reach the Analyzer Bridge."
       : "Paired with the Analyzer Bridge",
-    { timeout: 30000 },
+    { timeout: LONG_TIMEOUT },
   );
 }
 
@@ -66,7 +67,7 @@ test("pair a second Bridge without replacing the bundled one", async ({
   const list = new AnalyzerListPage(page);
   await list.goto();
   const bundled = page.getByTestId("bridge-pairing-paired");
-  await expect(bundled).toBeVisible({ timeout: 30000 });
+  await expect(bundled).toBeVisible({ timeout: LONG_TIMEOUT });
   const original = await bundled.locator("code").innerText();
   await page.getByRole("button", { name: "Add Bridge" }).click();
   const dialog = page.getByRole("dialog", { name: "Add Bridge" });

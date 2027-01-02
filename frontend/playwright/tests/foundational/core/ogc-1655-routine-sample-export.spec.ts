@@ -1,4 +1,5 @@
 import { test, expect } from "../../../helpers/test-base";
+import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 import type { Page } from "@playwright/test";
 
 /**
@@ -57,7 +58,7 @@ async function download(page: Page) {
   await page.getByRole("button", { name: "Generate CSV", exact: true }).click();
   const current = page.getByRole("region", { name: "Your current report" });
   const link = current.getByRole("link", { name: "Download CSV" });
-  await expect(link).toBeVisible({ timeout: 30_000 });
+  await expect(link).toBeVisible({ timeout: LONG_TIMEOUT });
   const completed = page.waitForEvent("download");
   await link.click();
   const file = await completed;

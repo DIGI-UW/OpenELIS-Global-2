@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { csrfToken } from "./api-session";
+import { UI_TIMEOUT } from "./timeouts";
 
 /**
  * Seed an order placed under a program (Histopathology, Immunohistochemistry,
@@ -362,7 +363,7 @@ export async function programCaseIdOf(
       {
         message: `The ${bench} dashboard never listed a case for ${labNo}`,
         intervals: [500],
-        timeout: 10_000,
+        timeout: UI_TIMEOUT,
       },
     )
     .not.toBe("");

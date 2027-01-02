@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "../../../helpers/test-base";
+import { UI_TIMEOUT } from "../../../helpers/timeouts";
 import {
   activateShippedAnalyzer,
   activateShippedGeneXpert,
@@ -265,8 +266,10 @@ test("lot choices distinguish shared numbers and preserve the test across contro
     await expect(chart.getByTestId("lj-chart")).toBeVisible();
     // Carbon's point is evidence of a rendered measurement, not merely an empty chart frame.
     await expect(chart.locator("circle.dot")).toHaveCount(1);
-    await chart.locator("circle.dot").hover({ timeout: 10_000 });
-    await expect(page.locator(".lj-tooltip")).toBeVisible({ timeout: 10_000 });
+    await chart.locator("circle.dot").hover({ timeout: UI_TIMEOUT });
+    await expect(page.locator(".lj-tooltip")).toBeVisible({
+      timeout: UI_TIMEOUT,
+    });
     await expect(page.locator(".lj-tooltip")).toContainText("1009.64");
     await page.screenshot({
       path: testInfo.outputPath("shared-lot-custom-control.png"),
