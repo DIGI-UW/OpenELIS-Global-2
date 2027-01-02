@@ -2,6 +2,7 @@ package org.openelisglobal.result.controller.rest;
 
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.common.action.IActionConstants;
+import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.login.valueholder.UserSessionData;
 import org.openelisglobal.result.action.util.ResultsPaging;
 import org.openelisglobal.resultvalidation.action.util.ResultValidationPaging;
@@ -77,6 +79,26 @@ public class PagedResultsSaveRefusalTest extends BaseWebContextSensitiveTest {
         mockMvc.perform(post("/rest/LogbookResults").session(session).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"testResult\":[],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    public void aResultsSaveOfRowsAnotherUserAlreadySavedIsAConflictSayingSo() throws Exception {
+        loadOneEmptyPage();
+
+        mockMvc.perform(post("/rest/LogbookResults").session(session).contentType(MediaType.APPLICATION_JSON).content(
+                "{\"testResult\":[{\"isModified\":true,\"accessionNumber\":\"12345\",\"resultType\":\"N\",\"resultValue\":\"12.5\"}],"
+                        + "\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("error.results.staleSave")));
+    }
+
+    @Test
+    public void aResultsSaveWithAnInvalidFieldIsRefusedWithTheReason() throws Exception {
+        loadOneEmptyPage();
+
+        mockMvc.perform(post("/rest/LogbookResults").session(session).contentType(MediaType.APPLICATION_JSON).content(
+                "{\"testSectionId\":\"not an id\",\"testResult\":[],\"paging\":{\"currentPage\":\"1\",\"totalPages\":\"1\"}}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").isNotEmpty());
     }
 
     private void loadOneEmptyPage() {
