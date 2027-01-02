@@ -1,6 +1,9 @@
 package org.openelisglobal.dataexchange.orderresult;
 
 import ca.uhn.hl7v2.HL7Exception;
+import ca.uhn.hl7v2.model.v251.group.ORU_R01_OBSERVATION;
+import ca.uhn.hl7v2.model.v251.group.ORU_R01_ORDER_OBSERVATION;
+import ca.uhn.hl7v2.model.v251.group.ORU_R01_PATIENT_RESULT;
 import ca.uhn.hl7v2.model.v251.message.OML_O21;
 import ca.uhn.hl7v2.model.v251.message.ORU_R01;
 import ca.uhn.hl7v2.model.v251.segment.NTE;
@@ -12,6 +15,7 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.openelisglobal.dataexchange.order.valueholder.ElectronicOrder;
 import org.openelisglobal.dataexchange.resultreporting.beans.ResultReportXmit;
 import org.openelisglobal.dataexchange.resultreporting.beans.ResultXmit;
@@ -36,7 +40,7 @@ public class OrderResponseWorker {
     private ElectronicOrder eOrder;
     private OML_O21 originalMessage = new OML_O21();
 
-    private static int sequenceNum = 0;
+    private static final AtomicInteger sequenceNum = new AtomicInteger(0);
 
     private ORU_R01 hl7Message;
 
@@ -52,21 +56,26 @@ public class OrderResponseWorker {
         hl7Message = new ORU_R01();
 
         createMSHSegment();
+        int patientResultIndex = 0;
         for (TestResultsXmit testResults : resultReport.getTestResults()) {
             event = testResults.getResultsEvent();
             List<ElectronicOrder> eOrders = eOrderService
                     .getElectronicOrdersByExternalId(testResults.getReferringOrderNumber());
-            eOrder = eOrders.size() > 0 ? eOrders.get(eOrders.size() - 1) : null;
-            if (eOrder != null)
+            eOrder = (eOrders != null && !eOrders.isEmpty()) ? eOrders.get(eOrders.size() - 1) : null;
+            originalMessage = new OML_O21();
+            if (eOrder != null) {
                 originalMessage.parse(eOrder.getData());
-            createPIDSegment(testResults);
-            createORCSegment(testResults);
-            createOBRSegment(testResults);
+            }
+            ORU_R01_PATIENT_RESULT patientResult = hl7Message.getPATIENT_RESULT(patientResultIndex++);
+            ORU_R01_ORDER_OBSERVATION orderObservation = patientResult.getORDER_OBSERVATION(0);
+            createPIDSegment(patientResult, testResults);
+            createORCSegment(orderObservation, testResults);
+            createOBRSegment(orderObservation, testResults);
             for (ResultXmit testResult : testResults.getResults()) {
                 if (event.equals(Event.FINAL_RESULT) || event.equals(Event.PRELIMINARY_RESULT)
                         || event.equals(Event.RESULT) || event.equals(Event.CORRECTION)) {
-                    createOBXSegment(testResults, testResult);
-                    createNTESegment(testResults, testResult);
+                    ORU_R01_OBSERVATION observation = createOBXSegment(orderObservation, testResults, testResult);
+                    createNTESegment(observation, testResults, testResult);
                 }
             }
         }
@@ -82,21 +91,28 @@ public class OrderResponseWorker {
         hl7Message.getMSH().getMsh10_MessageControlID().setValue(generateMessageId());
     }
 
-    private void createPIDSegment(TestResultsXmit testResult) throws HL7Exception {
-        PID originalPidSegment = originalMessage.getPATIENT().getPID();
-        PID pidSegment = hl7Message.getPATIENT_RESULT().getPATIENT().getPID();
-        pidSegment.parse(originalPidSegment.encode());
+    private void createPIDSegment(ORU_R01_PATIENT_RESULT patientResult, TestResultsXmit testResult)
+            throws HL7Exception {
+        if (eOrder != null) {
+            PID originalPidSegment = originalMessage.getPATIENT().getPID();
+            PID pidSegment = patientResult.getPATIENT().getPID();
+            pidSegment.parse(originalPidSegment.encode());
+        }
     }
 
-    private void createORCSegment(TestResultsXmit testResult) throws HL7Exception {
-        ORC originalOrcSegment = originalMessage.getORDER().getORC();
-        ORC orcSegment = hl7Message.getPATIENT_RESULT().getORDER_OBSERVATION().getORC();
-        orcSegment.parse(originalOrcSegment.encode());
+    private void createORCSegment(ORU_R01_ORDER_OBSERVATION orderObservation, TestResultsXmit testResult)
+            throws HL7Exception {
+        ORC orcSegment = orderObservation.getORC();
+        if (eOrder != null) {
+            ORC originalOrcSegment = originalMessage.getORDER().getORC();
+            orcSegment.parse(originalOrcSegment.encode());
+        }
         orcSegment.getOrc1_OrderControl().setValue("RE");
         orcSegment.getOrc3_FillerOrderNumber().getEi1_EntityIdentifier().setValue(testResult.getAccessionNumber());
     }
 
-    private void createOBRSegment(TestResultsXmit testResult) throws HL7Exception {
+    private void createOBRSegment(ORU_R01_ORDER_OBSERVATION orderObservation, TestResultsXmit testResult)
+            throws HL7Exception {
         String obr25 = "";
         switch (event) {
         case ORDER_RECEIVED_NO_SPEC:
@@ -120,15 +136,19 @@ public class OrderResponseWorker {
         case TESTING_NOT_DONE:
             obr25 = "X";
         }
-        OBR originalObrSegment = originalMessage.getORDER().getOBSERVATION_REQUEST().getOBR();
-        OBR obrSegment = hl7Message.getPATIENT_RESULT().getORDER_OBSERVATION().getOBR();
-        obrSegment.parse(originalObrSegment.encode());
+        OBR obrSegment = orderObservation.getOBR();
+        if (eOrder != null) {
+            OBR originalObrSegment = originalMessage.getORDER().getOBSERVATION_REQUEST().getOBR();
+            obrSegment.parse(originalObrSegment.encode());
+        }
         obrSegment.getObr25_ResultStatus().setValue(obr25);
     }
 
-    private void createOBXSegment(TestResultsXmit testResults, ResultXmit testResult) throws HL7Exception {
-        int obxNum = hl7Message.getPATIENT_RESULT().getORDER_OBSERVATION().getOBSERVATIONReps();
-        OBX obxSegment = hl7Message.getPATIENT_RESULT().getORDER_OBSERVATION().getOBSERVATION(obxNum).getOBX();
+    private ORU_R01_OBSERVATION createOBXSegment(ORU_R01_ORDER_OBSERVATION orderObservation,
+            TestResultsXmit testResults, ResultXmit testResult) throws HL7Exception {
+        int obxNum = orderObservation.getOBSERVATIONReps();
+        ORU_R01_OBSERVATION observation = orderObservation.getOBSERVATION(obxNum);
+        OBX obxSegment = observation.getOBX();
         obxSegment.getObx1_SetIDOBX().setValue(Integer.toString(obxNum + 1));
         obxSegment.getObx2_ValueType().setValue(testResult.getTypeResult());
         obxSegment.getObx3_ObservationIdentifier().getCe1_Identifier().setValue(testResult.getLoinc());
@@ -144,18 +164,18 @@ public class OrderResponseWorker {
         } else {
             obxSegment.getObx5_ObservationValue(0).getData().parse(testResult.getResult().getText());
         }
+        return observation;
     }
 
-    private void createNTESegment(TestResultsXmit testResults, ResultXmit testResult) throws HL7Exception {
-        NTE nteSegment = hl7Message.getPATIENT_RESULT().getORDER_OBSERVATION().getOBSERVATION().getNTE();
+    private void createNTESegment(ORU_R01_OBSERVATION observation, TestResultsXmit testResults, ResultXmit testResult)
+            throws HL7Exception {
+        NTE nteSegment = observation.getNTE();
         nteSegment.getComment(0).setValue(testResults.getTestNotes());
     }
 
     private String generateMessageId() {
         String timestamp = new SimpleDateFormat("yyyyMMddHHmmss").format(new Date());
-        if (sequenceNum != 0) {
-            sequenceNum = ((sequenceNum - 1) % 99999) + 1;
-        }
-        return timestamp + String.format("%05d", sequenceNum);
+        int nextSequence = Math.floorMod(sequenceNum.getAndIncrement(), 99999) + 1;
+        return timestamp + String.format("%05d", nextSequence);
     }
 }
