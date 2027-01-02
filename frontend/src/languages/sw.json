@@ -2367,7 +2367,6 @@
   "validation.ignore.all": "Ignore All Results",
   "validation.label.nonconform": "= Sample or Order is nonconforming or Test has been rejected",
   "validation.reject.all": "Retest All Tests",
-  "validation.save.error": "Results have been validated successfully",
   "validation.save.success": "Results have been validated successfully",
   "validation.search.noresult": "No Results found to be validated",
   "validation.search.noresult.analyser": "No Results found from : ",
