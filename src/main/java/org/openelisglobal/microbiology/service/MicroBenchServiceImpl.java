@@ -123,7 +123,8 @@ public class MicroBenchServiceImpl implements MicroBenchService {
             var shell = workspace.get(caseId, actor);
             if (!labUnitId.equals(shell.labUnitId))
                 throw new org.springframework.security.access.AccessDeniedException("Case lab unit access required");
-            if (MicroCaseFinalReleaseState.FINAL_RELEASED.name().equals(shell.finalReleaseState))
+            if (MicroCaseFinalReleaseState.FINAL_RELEASED.name().equals(shell.finalReleaseState)
+                    || "REJECTED".equals(shell.caseStatus))
                 continue;
             var cultureRows = cultures.getRows(caseId).stream().filter(row -> !row.receivedIsolate).toList();
             if (awaitingInoculation) {
