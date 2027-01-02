@@ -332,6 +332,7 @@ import CaseIsolateWorkspace from "./CaseIsolateWorkspace";
 
 export default function CaseTestingWorkspace({
   detail,
+  readiness,
   service,
   onCaseChanged,
   onScopeChange,
@@ -448,6 +449,10 @@ export default function CaseTestingWorkspace({
   const [note, setNote] = useState("");
   const [sendWithResult, setSendWithResult] = useState(false);
   const [noting, setNoting] = useState(false);
+  const severalSpecimens = detail.samples?.length > 1;
+  const specimenLabel = (test) =>
+    severalSpecimens &&
+    detail.samples.find((s) => s.sampleItemId === test.sampleItemId)?.label;
   useEffect(() => {
     let live = true;
     setSelection(
@@ -455,7 +460,12 @@ export default function CaseTestingWorkspace({
         sampleItemId: s.sampleItemId,
         sampleRejected: s.sampleRejected,
         sampleTypeId: s.sampleTypeId,
-        sampleTypeName: s.specimenType,
+        sampleTypeName: severalSpecimens
+          ? t("microbiology.testing.specimenWithLabel", {
+              type: s.specimenType,
+              label: s.label,
+            })
+          : s.specimenType,
         tests: [],
         panels: [],
       })),
@@ -601,6 +611,7 @@ export default function CaseTestingWorkspace({
           <TableRow>
             {[
               "test",
+              ...(severalSpecimens ? ["specimen"] : []),
               "result",
               "flag",
               "performedBy",
@@ -609,7 +620,11 @@ export default function CaseTestingWorkspace({
               "notes",
             ].map((key) => (
               <TableHeader key={key}>
-                {t(`microbiology.testing.${key}`)}
+                {t(
+                  key === "specimen"
+                    ? "microbiology.worklist.column.specimen"
+                    : `microbiology.testing.${key}`,
+                )}
               </TableHeader>
             ))}
           </TableRow>
@@ -632,6 +647,11 @@ export default function CaseTestingWorkspace({
                       </Tag>
                     )}
                   </TableCell>
+                  {severalSpecimens && (
+                    <TableCell style={{ whiteSpace: "nowrap" }}>
+                      {specimenLabel(test)}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Stack gap={2}>
                       {test.components.map((row) => (
@@ -714,7 +734,7 @@ export default function CaseTestingWorkspace({
                   detail.canWrite &&
                   test.canEdit && (
                     <TableRow>
-                      <TableCell colSpan={7}>
+                      <TableCell colSpan={severalSpecimens ? 8 : 7}>
                         <ResultEditor
                           test={test}
                           caseId={detail.id}
@@ -786,8 +806,9 @@ export default function CaseTestingWorkspace({
                 {placement === "AMENDMENT" && (
                   <AmendmentHistoryPanel
                     caseId={detail.id}
-                    sampleItemId={detail.sampleItemId}
                     finalReleaseState={detail.finalReleaseState}
+                    detail={detail}
+                    readiness={readiness}
                     service={service}
                     canAmend={detail.canAmend}
                     onCaseUpdated={refreshTesting}
@@ -798,14 +819,23 @@ export default function CaseTestingWorkspace({
                     key={`${detail.id}-${scanParams.get("action")}-${scanParams.get("targetType")}-${scanParams.get("targetId")}`}
                     onEntryComplete={() => onScopeChange?.("CRITICAL")}
                     caseId={detail.id}
-                    sampleItemId={detail.samples?.[0]?.sampleItemId}
+                    sampleItemId={detail.sampleItemId}
+                    specimens={(detail.samples || []).map((s) => ({
+                      id: s.sampleItemId,
+                      label: s.label,
+                    }))}
                     isolates={auxiliaryIsolates}
                     projectedResults={tests.flatMap((test) =>
                       test.components
                         .filter((component) => component.resultId)
                         .map((component) => ({
                           id: component.resultId,
-                          label: component.testName,
+                          label: specimenLabel(test)
+                            ? t("microbiology.testing.specimenWithLabel", {
+                                type: component.testName,
+                                label: specimenLabel(test),
+                              })
+                            : component.testName,
                         })),
                     )}
                     entryTargetType={
@@ -991,12 +1021,22 @@ export default function CaseTestingWorkspace({
                                 (test.cultureId || "") ===
                                 (placement === "CULTURE" ? cultureId : ""),
                             )
-                            .reduce((bySample, test) => {
-                              (bySample[test.sampleItemId] ||= []).push(
-                                String(test.testId),
-                              );
-                              return bySample;
-                            }, {})}
+                            .reduce(
+                              (bySample, test) => {
+                                (bySample[test.sampleItemId] ||= []).push(
+                                  String(test.testId),
+                                );
+                                return bySample;
+                              },
+                              placement === "CULTURE"
+                                ? {}
+                                : Object.fromEntries(
+                                    (detail.samples || []).map((s) => [
+                                      s.sampleItemId,
+                                      [...(s.cultureOrderTestIds || [])],
+                                    ]),
+                                  ),
+                            )}
                         />
                         <Button
                           onClick={addTests}

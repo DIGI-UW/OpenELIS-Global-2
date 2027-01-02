@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.form;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.util.*;
@@ -20,7 +21,7 @@ public class MicroPatientReportForm {
     public record Value(String resultId, String componentId, String component, String value) {
     }
 
-    public record Lab(String name, String number) {
+    public record Lab(String name, String number, @JsonInclude(JsonInclude.Include.NON_NULL) List<String> agents) {
     }
 
     public record Culture(String id, String label, String outcome, Timestamp inoculatedAt, Timestamp outcomeAt,

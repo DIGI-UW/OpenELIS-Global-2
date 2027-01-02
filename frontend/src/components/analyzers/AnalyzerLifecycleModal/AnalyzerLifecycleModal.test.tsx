@@ -9,6 +9,7 @@ import {
   activateAnalyzer,
   changeAnalyzerUse,
   deactivateAnalyzer,
+  getInstrumentOpenRuns,
   reactivateAnalyzer,
 } from "../../../services/analyzerService";
 import AnalyzerLifecycleModal, {
@@ -19,6 +20,7 @@ vi.mock("../../../services/analyzerService", () => ({
   activateAnalyzer: vi.fn(),
   changeAnalyzerUse: vi.fn(),
   deactivateAnalyzer: vi.fn(),
+  getInstrumentOpenRuns: vi.fn(),
   reactivateAnalyzer: vi.fn(),
 }));
 
@@ -143,5 +145,36 @@ describe("AnalyzerLifecycleModal", () => {
     expect(
       await screen.findByText(messages["analyzer.lifecycle.error.inUse"]),
     ).toBeInTheDocument();
+  });
+
+  it("states how many runs still being worked come from the instrument before it is retired", async () => {
+    vi.mocked(getInstrumentOpenRuns).mockImplementation((_id, callback) =>
+      callback(3),
+    );
+    renderModal("retire");
+
+    expect(vi.mocked(getInstrumentOpenRuns).mock.calls[0][0]).toBe("501");
+    expect(
+      await screen.findByTestId("analyzer-lifecycle-open-runs"),
+    ).toHaveTextContent(
+      "Open runs that use this instrument: 3. They stay readable after it is retired.",
+    );
+    expect(
+      screen.getByRole("button", { name: /Retire instrument$/ }),
+    ).toBeEnabled();
+  });
+
+  it("says nothing of runs when none is open, and asks only when retiring", () => {
+    vi.mocked(getInstrumentOpenRuns).mockImplementation((_id, callback) =>
+      callback(0),
+    );
+    renderModal("retire");
+    expect(
+      screen.queryByTestId("analyzer-lifecycle-open-runs"),
+    ).not.toBeInTheDocument();
+
+    vi.mocked(getInstrumentOpenRuns).mockClear();
+    renderModal("restore");
+    expect(getInstrumentOpenRuns).not.toHaveBeenCalled();
   });
 });

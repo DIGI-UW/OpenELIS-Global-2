@@ -313,6 +313,122 @@ describe("CaseNonconformancePanel", () => {
     );
   });
 
+  it("stays open and says why when the server refuses a retest", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({
+      isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+    });
+    service.getAstRunsForIsolate = vi.fn().mockResolvedValue([
+      {
+        id: "run-1",
+        status: "REVIEWED",
+        technique: "VITEK_2",
+        orderedAntibiotics: [],
+        performingLabId: "9",
+      },
+    ]);
+    service.getAntibiotics = vi.fn().mockResolvedValue([]);
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 400,
+      error: "MICROBIOLOGY_VALIDATION_ERROR",
+      message: "MICROBIOLOGY_PERFORMING_LAB",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Inoculum low");
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await user.selectOptions(
+      await screen.findByLabelText("AST run to retest"),
+      "run-1",
+    );
+    await user.click(screen.getByRole("button", { name: "Report NCE" }));
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.error.MICROBIOLOGY_PERFORMING_LAB"],
+      ),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("stays open with the general message when the server refuses a specimen loss", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 409,
+      message: "SPECIMEN_ALREADY_REJECTED",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(
+      screen.getByLabelText(/^Description/),
+      "Specimen cannot be located",
+    );
+    await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+    expect(
+      await screen.findByText(messages["microbiology.nce.submitError"]),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "FINAL_CASE_LOCKED",
+      "This case has a released final report. Open an amendment before changing it.",
+    ],
+    [
+      "TERMINAL_CASE_LOCKED",
+      "This case was rejected, cancelled or its specimen was lost, so it is closed.",
+    ],
+  ])(
+    "says why a locked case cannot be marked lost (%s)",
+    async (message, text) => {
+      const user = userEvent.setup();
+      const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+      service.reportCaseNonconformance.mockResolvedValue({
+        status: 409,
+        message,
+      });
+
+      expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+      await chooseReportingUnit(user, "Microbiology");
+      await user.click(screen.getByRole("radio", { name: "Major" }));
+      await user.type(screen.getByLabelText(/^Description/), "Lost in transit");
+      await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says the specimen is not collected yet when it cannot be marked lost for that reason", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 400,
+      error: "MICROBIOLOGY_VALIDATION_ERROR",
+      message: "MICROBIOLOGY_SPECIMEN_NOT_COLLECTED",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Never arrived");
+    await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+    expect(
+      await screen.findByText(
+        "The specimen has not been collected yet. Record its collection first.",
+      ),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("offers the reviewed runs to retest when the laboratory list cannot be loaded", async () => {
     const user = userEvent.setup();
     const { service } = renderPanel({

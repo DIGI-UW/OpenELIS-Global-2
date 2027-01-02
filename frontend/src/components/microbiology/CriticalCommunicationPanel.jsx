@@ -30,6 +30,7 @@ const CriticalCommunicationPanel = ({
   caseId,
   isReadOnly = false,
   sampleItemId,
+  specimens = [],
   isolates = [],
   projectedResults = [],
   entryTargetType = "",
@@ -71,8 +72,17 @@ const CriticalCommunicationPanel = ({
     if (effectiveTargetType === "RESULT") {
       return projectedResults;
     }
+    if (effectiveTargetType === "SAMPLE_ITEM" && specimens.length > 1) {
+      return specimens;
+    }
     return [];
-  }, [effectiveTargetType, isolates, projectedResults]);
+  }, [effectiveTargetType, isolates, projectedResults, specimens]);
+  const targetLabel = (communication) =>
+    specimens.length > 1
+      ? { SAMPLE_ITEM: specimens, RESULT: projectedResults }[
+          communication.targetType
+        ]?.find((option) => option.id === communication.targetId)?.label
+      : undefined;
   const defaultTargetId =
     effectiveTargetType === "CASE"
       ? caseId
@@ -366,6 +376,7 @@ const CriticalCommunicationPanel = ({
                     </p>
                     <p className="microbiology-list__meta">
                       {formatMicrobiologyEnum(communication.targetType, intl)} ·{" "}
+                      {targetLabel(communication)?.concat(" · ")}
                       {formatMicrobiologyEnum(
                         communication.communicationMethod,
                         intl,

@@ -52,6 +52,8 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     @Autowired
     private MicroCaseSearchDAO benchSearch;
     @Autowired
+    private MicroCaseSampleDAO caseSamples;
+    @Autowired
     private MicroBenchService benchWorkspace;
     @Autowired
     private MicroBenchPrintService benchPrint;
@@ -85,6 +87,12 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private SystemUserService users;
     @Autowired
     private RoleService roles;
+    @Autowired
+    private org.openelisglobal.vector.service.VectorSamplingSiteService sites;
+    @Autowired
+    private MicroWorklistContextDAO worklistContext;
+    @Autowired
+    private MicroCaseWorkspaceService workspace;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -364,8 +372,29 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         pendingCulture(source, fixtures.createCatalogTest());
     }
 
+    private String environmental() {
+        var site = new org.openelisglobal.vector.valueholder.VectorSamplingSite();
+        site.setCode("M4-" + UUID.randomUUID().toString().substring(0, 8));
+        site.setName("M4 Riverside Intake");
+        site.setActive(true);
+        site.setSysUserId("1");
+        sites.insert(site);
+        specimen.getSample().setDomain("E");
+        em.merge(specimen.getSample());
+        var unit = units.get(microCase.getLabUnitId());
+        unit.setDomain("ENVIRONMENTAL");
+        units.update(unit);
+        microCase.setSiteId(site.getId().toString());
+        cases.update(microCase);
+        em.flush();
+        return site.getName() + " \u00b7 " + site.getCode();
+    }
+
     private void pendingCulture(SampleItem source, org.openelisglobal.test.valueholder.Test test) {
-        var analysis = fixtures.createAnalysis(source, test);
+        link(fixtures.createAnalysis(source, test));
+    }
+
+    private void link(org.openelisglobal.analysis.valueholder.Analysis analysis) {
         var link = new MicroCaseAnalysis();
         link.setCaseId(microCase.getId());
         link.setAnalysisId(analysis.getId());
@@ -392,6 +421,195 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         next.sourceSampleItemId = second.getId();
         service.inoculate(microCase.getId(), next, actor);
         assertEquals(0, benchWorkspace.search(query, actor).total);
+    }
+
+    @Test
+    public void anAwaitingSpecimenRowShowsOnlyTheTimesOfItsOwnCultures() {
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        pendingCulture(specimen);
+        pendingCulture(second);
+        create();
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+        assertNotNull(benchWorkspace.search(query, actor).rows.getFirst().dueAt);
+        query.cultureFilter = "AWAITING_INOCULATION";
+
+        var row = benchWorkspace.search(query, actor).rows.getFirst();
+
+        assertEquals(second.getId(), row.sampleItemId);
+        assertNull(row.dueAt);
+    }
+
+    @Test
+    public void anAwaitingSpecimenDoesNotNeedAttentionForAnotherSpecimensCulture() {
+        var program = new org.openelisglobal.program.valueholder.Program();
+        program.setCode("BENCH_" + UUID.randomUUID().toString().substring(0, 8));
+        program.setProgramName("Bench shown fixture");
+        program.setManuallyChanged(true);
+        program.setShowOnMicroCase(true);
+        em.persist(program);
+        microCase.setProgramId(program.getId());
+        cases.update(microCase);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        pendingCulture(specimen);
+        pendingCulture(second);
+        var row = create();
+        var query = new MicroBenchQueryForm();
+        query.needsAttention = true;
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        var overdue = Timestamp.from(Instant.now().plusSeconds(30L * 24 * 3600));
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), overdue));
+        query.cultureFilter = "AWAITING_INOCULATION";
+
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), overdue));
+        var signal = new MicroCultureRequestForm();
+        signal.signal = "Instrument negative after cycle";
+        service.act(microCase.getId(), row.id, "negative-proposal", signal, actor);
+        em.flush();
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+    }
+
+    @Test
+    public void benchDefaultsToTheFirstSpecimenWhenALaterSpecimenWasOrderedFirst() {
+        var second = additionalSource(null, 2);
+        var tenth = additionalSource(null, 10);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        membership.addSample(microCase.getId(), tenth.getId(), actor);
+        pendingCulture(tenth);
+        pendingCulture(second);
+        pendingCulture(specimen);
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+
+        var rows = benchWorkspace.search(query, actor).rows;
+
+        assertEquals(1, rows.size());
+        assertEquals(specimen.getId(), rows.getFirst().sampleItemId);
+        assertEquals(List.of(specimen.getId(), second.getId(), tenth.getId()),
+                caseAnalyses.getAnalyses(microCase.getId()).stream().map(a -> a.getSampleItem().getId()).toList());
+    }
+
+    @Test
+    public void benchNamesTheSpecimenToInoculateOnlyWhenTheCaseHasMoreThanOne() {
+        pendingCulture(specimen);
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+        query.cultureFilter = "AWAITING_INOCULATION";
+        assertNull(benchWorkspace.search(query, actor).rows.getFirst().specimenLabel);
+
+        var second = additionalSource(null, 2);
+        second.setExternalId("M4-URINE-2");
+        em.merge(second);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        specimen.setExternalId("M4-URINE-1");
+        em.merge(specimen);
+        em.flush();
+
+        assertEquals("M4-URINE-1", benchWorkspace.search(query, actor).rows.getFirst().specimenLabel);
+        query.cultureFilter = null;
+        assertNull(benchWorkspace.search(query, actor).rows.getFirst().specimenLabel);
+    }
+
+    @Test
+    public void benchSheetNamesTheSpecimenWhenTheCaseHasMoreThanOne() throws Exception {
+        pendingCulture(specimen);
+        var second = additionalSource(null, 2);
+        second.setExternalId("M4-URINE-2");
+        em.merge(second);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        specimen.setExternalId("M4-URINE-1");
+        em.merge(specimen);
+        em.flush();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        request.awaitingInoculation = true;
+
+        var sheet = benchPrint.print(request, actor);
+
+        assertEquals("M4-URINE-1", printedRows(sheet).get(0).get("specimenLabel").asText());
+        String text;
+        try (var reader = new org.openpdf.text.pdf.PdfReader(benchPrint.open(sheet.id(), actor))) {
+            text = new org.openpdf.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1);
+        }
+        assertTrue(text, text.contains("M4-URINE-1"));
+    }
+
+    @Test
+    public void theBenchAndTheWorklistNameTheSiteOfAnEnvironmentalCase() throws Exception {
+        pendingCulture(specimen);
+        String site = environmental();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        request.awaitingInoculation = true;
+
+        var sheet = benchPrint.print(request, actor);
+
+        assertEquals(site, printedRows(sheet).get(0).get("patientName").asText());
+        assertEquals(site, worklistContext.getSpecimenContexts(List.of(specimen.getId())).get(0).patientDisplay());
+    }
+
+    @Test
+    public void eachSpecimenOfTheCaseListsTheCultureTestsOrderedOnIt() {
+        var cultureTest = fixtures.createCatalogTest();
+        pendingCulture(specimen, cultureTest);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        em.flush();
+
+        var samples = new com.fasterxml.jackson.databind.ObjectMapper()
+                .valueToTree(workspace.get(microCase.getId(), actor).samples);
+        var ordered = new java.util.HashMap<String, String>();
+        samples.forEach(s -> ordered.put(s.get("sampleItemId").asText(), String.valueOf(s.get("cultureOrderTestIds"))));
+
+        assertEquals("[\"" + cultureTest.getId() + "\"]", ordered.get(specimen.getId()));
+        assertEquals("[]", ordered.get(second.getId()));
+    }
+
+    @Test
+    public void caseAnalysesOfOneSpecimenFollowTestOrderThenStartTime() {
+        var lastTest = fixtures.createCatalogTest();
+        lastTest.setSortOrder("10");
+        var firstTest = fixtures.createCatalogTest();
+        firstTest.setSortOrder("2");
+        em.merge(lastTest);
+        em.merge(firstTest);
+        var last = fixtures.createAnalysis(specimen, lastTest);
+        var later = fixtures.createAnalysis(specimen, firstTest);
+        var earlier = fixtures.createAnalysis(specimen, firstTest);
+        later.setStartedDate(received);
+        earlier.setStartedDate(new Timestamp(received.getTime() - 60000));
+        for (var analysis : List.of(last, later, earlier)) {
+            em.merge(analysis);
+            link(analysis);
+        }
+        em.flush();
+
+        assertEquals(List.of(earlier.getId(), later.getId(), last.getId()),
+                caseAnalyses.getAnalyses(microCase.getId()).stream().map(a -> a.getId()).toList());
+    }
+
+    @Test
+    public void caseSpecimensFollowTheirSpecimenNumberWhateverOrderTheyJoinedIn() {
+        var third = additionalSource(null, 3);
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), third.getId(), actor);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        var members = caseSamples.getByCaseId(microCase.getId());
+        var thirdJoined = members.stream().filter(m -> m.getSampleItemId().equals(third.getId())).findFirst()
+                .orElseThrow().getJoinedAt();
+        var secondMember = members.stream().filter(m -> m.getSampleItemId().equals(second.getId())).findFirst()
+                .orElseThrow();
+        secondMember.setJoinedAt(new Timestamp(thirdJoined.getTime() + 1000));
+        em.merge(secondMember);
+        em.flush();
+
+        assertEquals(List.of(specimen.getId(), second.getId(), third.getId()),
+                benchSearch.getSamples(microCase.getId()).stream().map(SampleItem::getId).toList());
     }
 
     @Test
@@ -573,6 +791,42 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         cases.insert(released);
         em.flush();
         var sheet = benchWorkspace.selectedCases(microCase.getLabUnitId(), List.of(microCase.getId(), released.getId()),
+                actor);
+        assertEquals(List.of(microCase.getId() + ":" + row.id), sheet.stream().map(r -> r.id).toList());
+    }
+
+    @Test
+    public void benchLeavesOutARejectedCaseUnderEveryFilter() {
+        var query = new MicroBenchQueryForm();
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        microCase.setStage("REJECTED");
+        cases.update(microCase);
+        em.flush();
+        for (String filter : Arrays.asList(null, "AWAITING_INOCULATION", "CHECK_DUE", "FINAL_READ_DUE")) {
+            query.cultureFilter = filter;
+            assertEquals(filter, 0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        }
+        query.cultureFilter = null;
+        query.needsAttention = true;
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+    }
+
+    @Test
+    public void benchSheetLeavesOutARejectedCase() {
+        var row = create();
+        var otherSpecimen = fixtures.createSampleWithSampleItem("M4");
+        var rejected = new MicroCase();
+        rejected.setSampleId(otherSpecimen.getSample().getId());
+        rejected.setSampleItemId(otherSpecimen.getId());
+        rejected.setSampleTypeId(microCase.getSampleTypeId());
+        rejected.setLabUnitId(microCase.getLabUnitId());
+        rejected.setCreatedBy(actor);
+        rejected.setStage("REJECTED");
+        cases.insert(rejected);
+        em.flush();
+        var sheet = benchWorkspace.selectedCases(microCase.getLabUnitId(), List.of(microCase.getId(), rejected.getId()),
                 actor);
         assertEquals(List.of(microCase.getId() + ":" + row.id), sheet.stream().map(r -> r.id).toList());
     }

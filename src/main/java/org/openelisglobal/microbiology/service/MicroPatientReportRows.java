@@ -91,12 +91,17 @@ public final class MicroPatientReportRows {
     }
 
     private static void performedAt(List<MicroPatientReportRow> rows, MicroPatientReportForm.Lab lab) {
-        if (lab == null)
-            return;
-        text(rows,
-                lab.number() == null ? MessageUtil.getMessage("microbiology.m6.performedAt", lab.name())
-                        : MessageUtil.getMessage("microbiology.m6.performedAtNumber",
-                                new Object[] { lab.name(), lab.number() }));
+        if (lab != null)
+            text(rows, performedAt(lab));
+    }
+
+    static String performedAt(MicroPatientReportForm.Lab lab) {
+        String line = lab.number() == null ? MessageUtil.getMessage("microbiology.m6.performedAt", lab.name())
+                : MessageUtil.getMessage("microbiology.m6.performedAtNumber",
+                        new Object[] { lab.name(), lab.number() });
+        return lab.agents() == null ? line
+                : MessageUtil.getMessage("microbiology.m6.performedAtAgents",
+                        new Object[] { String.join(", ", lab.agents()), line });
     }
 
     private static void text(List<MicroPatientReportRow> rows, String text) {

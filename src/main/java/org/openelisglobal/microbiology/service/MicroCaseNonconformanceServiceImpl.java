@@ -40,6 +40,8 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
     private static final Set<MicroCaseStage> POSITIVE_STAGES = EnumSet.of(MicroCaseStage.POSITIVE_SIGNAL,
             MicroCaseStage.GROWTH_DETECTED, MicroCaseStage.IDENTIFICATION, MicroCaseStage.AST_READY,
             MicroCaseStage.AST_IN_PROGRESS, MicroCaseStage.REVIEW_READY, MicroCaseStage.PRELIM_RELEASED);
+    private static final Set<MicroCaseStage> CLOSED_STAGES = EnumSet.of(MicroCaseStage.REJECTED,
+            MicroCaseStage.LOST_SPECIMEN, MicroCaseStage.LOST_SPECIMEN_POSITIVE);
 
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
@@ -94,12 +96,18 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
             requireRetestSource(currentCase, request);
         }
 
+        if (currentCase.getSampleItemId() == null) {
+            throw new IllegalArgumentException("MICROBIOLOGY_SPECIMEN_NOT_COLLECTED");
+        }
         SampleItem item = sampleItemService.get(currentCase.getSampleItemId());
         if (item == null || item.getSample() == null) {
             throw new IllegalArgumentException("Case sample item is unavailable");
         }
         List<MicroCase> affectedCases = disposition == MicroCaseNonconformanceDisposition.REJECT_TEST
-                ? caseDAO.getBySampleItem(currentCase.getSampleItemId())
+                ? caseDAO.getBySampleItem(currentCase.getSampleItemId()).stream()
+                        .filter(c -> c.getId().equals(caseId)
+                                || !CLOSED_STAGES.contains(MicroCaseStage.valueOf(c.getStage())))
+                        .toList()
                 : List.of(currentCase);
         String createdAstRunId = null;
         if (disposition == MicroCaseNonconformanceDisposition.REJECT_TEST) {
@@ -122,7 +130,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
                 List<String> orderedAntibioticIds = request.orderedAntibioticIds == null ? List.of()
                         : request.orderedAntibioticIds;
                 MicroAstRun retest = astService.startRepeatRun(request.sourceAstRunId, MicroAstAttemptType.RETEST,
-                        request.description, MicroAstTechnique.valueOf(request.astTechnique), List.of(),
+                        request.description, MicroAstTechnique.named(request.astTechnique), List.of(),
                         orderedAntibioticIds, request.performingLabId, request.referenceLabNumber, authenticatedUserId);
                 createdAstRunId = retest.getId();
             }
@@ -135,7 +143,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
 
     private void requireRetestSource(MicroCase currentCase, MicroCaseNonconformanceRequestForm request) {
         requireText(request.sourceAstRunId, "sourceAstRunId");
-        requireText(request.astTechnique, "astTechnique");
+        MicroAstTechnique.named(request.astTechnique);
         MicroAstRun source = astRunDAO.get(request.sourceAstRunId)
                 .orElseThrow(() -> new IllegalArgumentException("AST source run not found"));
         MicroIsolate isolate = isolateDAO.get(source.getIsolateId())
@@ -209,7 +217,10 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
     private void requireRejectable(MicroCase microCase) {
         MicroCaseStage stage = MicroCaseStage.valueOf(microCase.getStage());
         if (stage == MicroCaseStage.FINAL_RELEASED || stage == MicroCaseStage.AMENDED) {
-            throw new IllegalStateException("Final microbiology work cannot be rejected");
+            throw new MicroCaseLockedException("FINAL_CASE_LOCKED");
+        }
+        if (CLOSED_STAGES.contains(stage)) {
+            throw new MicroCaseLockedException("TERMINAL_CASE_LOCKED");
         }
     }
 

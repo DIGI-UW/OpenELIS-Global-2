@@ -34,7 +34,7 @@ test.describe("OGC-1054 M1 Analyzer Types", () => {
         breadcrumb.getByRole("link", { name: "Home" }),
       ).toHaveAttribute("href", "/");
       await expect(
-        breadcrumb.getByRole("link", { name: "Analyzers", exact: true }),
+        breadcrumb.getByRole("link", { name: "Instruments", exact: true }),
       ).toHaveAttribute("href", "/analyzers");
       await expect(page.locator("h1")).toHaveCount(1);
       const views = page.getByTestId("analyzer-type-views");
@@ -195,7 +195,7 @@ test.describe("OGC-1054 M1 Analyzer Types", () => {
     const setup = new AnalyzerSetupPage(page);
     await page
       .getByRole("navigation", { name: "Breadcrumb" })
-      .getByRole("link", { name: "Analyzers", exact: true })
+      .getByRole("link", { name: "Instruments", exact: true })
       .click();
     await list.expectLoaded();
     await list.clickAdd();

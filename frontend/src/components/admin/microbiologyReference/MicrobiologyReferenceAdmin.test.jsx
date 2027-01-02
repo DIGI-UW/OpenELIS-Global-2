@@ -1279,6 +1279,86 @@ describe("microbiology reference administration", () => {
     expect(container.querySelector('input[type="file"]')).not.toBeNull();
   });
 
+  it("lists the refreshed standards when an import pushes one off the page", async () => {
+    const user = userEvent.setup();
+    const csv = "publisher,version\nCLSI,SYNTH-NEW";
+    const standard = (id, version) => ({
+      id,
+      authority: "CLSI",
+      version,
+      lifecycleStatus: "LOADED",
+      ruleCount: 0,
+    });
+    let imported = false;
+    getBreakpointStandards.mockImplementation(() =>
+      Promise.resolve(
+        imported
+          ? {
+              rows: [standard("new", "SYNTH-NEW"), standard("a", "SYNTH-A")],
+              total: 3,
+            }
+          : {
+              rows: [standard("a", "SYNTH-A"), standard("b", "SYNTH-B")],
+              total: 2,
+            },
+      ),
+    );
+    previewBreakpointImport.mockResolvedValue({
+      previewToken: "preview-1",
+      validRows: 1,
+      skippedRows: 0,
+      unchangedRows: 0,
+      errors: [],
+    });
+    applyBreakpointImport.mockImplementation(() => {
+      imported = true;
+      return Promise.resolve({
+        previewToken: "preview-1",
+        validRows: 1,
+        skippedRows: 0,
+        unchangedRows: 0,
+        importedRows: 1,
+        errors: [],
+      });
+    });
+
+    const Harness = () => {
+      const [currentQuery, setCurrentQuery] = React.useState(query);
+      const setQuery = (updates) =>
+        setCurrentQuery((current) => ({ ...current, ...updates }));
+      return (
+        <BreakpointPage
+          basePath="/MasterListsPage"
+          query={currentQuery}
+          setQuery={setQuery}
+        />
+      );
+    };
+
+    const { container } = renderPage(<Harness />);
+    expect(await screen.findByText("SYNTH-B")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: messages["microbiology.admin.breakpoints.import"],
+      }),
+    );
+    const file = new File([csv], "synthetic.csv", { type: "text/csv" });
+    if (!file.text) {
+      Object.defineProperty(file, "text", {
+        value: () => Promise.resolve(csv),
+      });
+    }
+    await user.upload(container.querySelector('input[type="file"]'), file);
+    await user.click(
+      await screen.findByRole("button", {
+        name: messages["microbiology.admin.breakpoints.applyValid"],
+      }),
+    );
+
+    expect(await screen.findByText("SYNTH-NEW")).toBeInTheDocument();
+    expect(screen.queryByText("SYNTH-B")).toBeNull();
+  });
+
   it("shows a strict MGIT critical concentration as above its cut-off", async () => {
     getBreakpointStandard.mockResolvedValue({
       id: "std-1",

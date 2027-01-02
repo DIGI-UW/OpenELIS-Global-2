@@ -8,6 +8,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -43,6 +44,9 @@ public class AnalyzerInstanceLocalStateServiceTest {
     @Mock
     private AnalyzerResultsService analyzerResultsService;
 
+    @Mock
+    private InstrumentRegisterService instrumentRegisterService;
+
     private AnalyzerInstanceLocalStateService service;
     private AnalyzerInstanceRequest request;
 
@@ -54,8 +58,10 @@ public class AnalyzerInstanceLocalStateServiceTest {
         request.setProfileRevision(3);
         request.setTestUnitIds(List.of("7", " 8 "));
         service = new AnalyzerInstanceLocalStateServiceImpl(analyzerService, mappingService, typeMappingService,
-                analyzerResultsService, org.mockito.Mockito
-                        .mock(org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportService.class));
+                analyzerResultsService,
+                org.mockito.Mockito
+                        .mock(org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportService.class),
+                instrumentRegisterService);
     }
 
     @Test
@@ -88,6 +94,20 @@ public class AnalyzerInstanceLocalStateServiceTest {
         assertEquals(Analyzer.AnalyzerStatus.SETUP, analyzer.getStatus());
         assertEquals("17", analyzer.getSysUserId());
         assertNull(analyzer.getBridgeConnectionId());
+        verify(instrumentRegisterService).requireFreeInRegister(isNull(), eq("Synthetic bench 1"), isNull(), isNull());
+    }
+
+    @Test
+    public void aNewAnalyzerNamedLikeAnInstrumentInUseIsRefusedBeforeItIsSaved() {
+        org.mockito.Mockito.doThrow(new AnalyzerRequestException("analyzer.instrument.error.nameTaken", "Name taken"))
+                .when(instrumentRegisterService)
+                .requireFreeInRegister(isNull(), eq("Synthetic bench 1"), isNull(), isNull());
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.create(request, "17"));
+
+        assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
+        verify(analyzerService, never()).insert(any(Analyzer.class));
     }
 
     @Test
@@ -225,6 +245,42 @@ public class AnalyzerInstanceLocalStateServiceTest {
         ArgumentCaptor<Analyzer> updated = ArgumentCaptor.forClass(Analyzer.class);
         verify(analyzerService).update(updated.capture());
         assertEquals("CPHL GeneXpert (retired)", updated.getValue().getName());
+        verify(instrumentRegisterService).requireFreeInRegister("42", "CPHL GeneXpert (retired)", null,
+                migrated.getKindId());
+    }
+
+    @Test
+    public void aNameTakenByAnotherInstrumentInUseIsRefusedBeforeTheRename() {
+        Analyzer migrated = analyzer("42");
+        migrated.setActive(false);
+        migrated.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(migrated));
+        org.mockito.Mockito.doThrow(new AnalyzerRequestException("analyzer.instrument.error.nameTaken", "Name taken"))
+                .when(instrumentRegisterService).requireFreeInRegister(eq("42"), eq("Balance B-03"), isNull(), any());
+        AnalyzerInstanceRequest rename = new AnalyzerInstanceRequest();
+        rename.setName("Balance B-03");
+        rename.setTestUnitIds(List.of("7"));
+
+        AnalyzerRequestException refused = assertThrows(AnalyzerRequestException.class,
+                () -> service.update("42", rename, "17"));
+
+        assertEquals("analyzer.instrument.error.nameTaken", refused.messageKey());
+        verify(analyzerService, never()).update(any());
+    }
+
+    @Test
+    public void keepingTheSameNameSkipsTheRegisterCheck() {
+        Analyzer migrated = analyzer("42");
+        migrated.setActive(false);
+        migrated.setStatus(Analyzer.AnalyzerStatus.INACTIVE);
+        when(analyzerService.getWithMapping("42")).thenReturn(Optional.of(migrated));
+        AnalyzerInstanceRequest same = new AnalyzerInstanceRequest();
+        same.setName(" " + migrated.getName().toUpperCase() + " ");
+        same.setTestUnitIds(List.of("7"));
+
+        service.update("42", same, "17");
+
+        verify(instrumentRegisterService, never()).requireFreeInRegister(any(), any(), any(), any());
     }
 
     @Test

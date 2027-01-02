@@ -41,6 +41,8 @@ export default function CaseReleaseActions({
   service,
   readiness,
   onReleased,
+  onBlocked = onReleased,
+  focusCurrentStep = true,
   partialReady,
 }) {
   const intl = useIntl();
@@ -62,6 +64,7 @@ export default function CaseReleaseActions({
   const [esigOn, setEsigOn] = useState(false);
   const [signing, setSigning] = useState(false);
   const releaseButton = useRef(null);
+  const failure = useRef(null);
   const finalType = detail.amendmentOpen ? "amended" : "final";
   const shown = preliminary ? {} : current || readiness;
   const unchanged = preliminary && current?.partialReportUnchanged;
@@ -172,7 +175,7 @@ export default function CaseReleaseActions({
       }
       await onReleased?.();
       setReleaseType(null);
-      if (type !== "preliminary")
+      if (type !== "preliminary" && focusCurrentStep)
         setTimeout(() => document.getElementById(CASE_CURRENT_STEP)?.focus());
     } catch (releaseError) {
       setError(releaseError);
@@ -209,7 +212,8 @@ export default function CaseReleaseActions({
       : null;
     if (fresh && !fresh.finalReleaseReady && !fresh.releasableWithReason) {
       setError({ response: { blockers: fresh.blockers || [] } });
-      onReleased?.();
+      onBlocked?.();
+      setTimeout(() => failure.current?.focus());
     } else if (fresh && !needsConfirm(fresh)) {
       setCurrent(fresh);
       setError(null);
@@ -260,14 +264,14 @@ export default function CaseReleaseActions({
         )}
       </div>
       {error && !open && (
-        <>
+        <div ref={failure} tabIndex={-1}>
           <InlineNotification
             kind="error"
             title={failureTitle}
             hideCloseButton
           />
           {blockerList}
-        </>
+        </div>
       )}
       {open && <ReturnFocus />}
       {open &&

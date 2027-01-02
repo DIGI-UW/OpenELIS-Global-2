@@ -353,15 +353,6 @@ export const cancelCaseAmendment = (caseId, payload) =>
     );
   });
 
-export const releaseAmendedReport = (caseId, signatureId = null) =>
-  new Promise((resolve) => {
-    postToOpenElisServerJsonResponse(
-      `/rest/microbiology/cases/${caseId}/release/amended`,
-      JSON.stringify({ signatureId }),
-      resolve,
-    );
-  });
-
 export const saveOrderDetail = (caseId, payload) =>
   new Promise((resolve) => {
     putToOpenElisServerFullResponse(
@@ -425,7 +416,6 @@ const MicrobiologyService = {
   getCaseReportVersions,
   openCaseAmendment,
   cancelCaseAmendment,
-  releaseAmendedReport,
   saveOrderDetail,
   getWhonetReadiness,
 };

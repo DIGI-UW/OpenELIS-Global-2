@@ -53,11 +53,18 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     private org.openelisglobal.sampleitem.service.SampleItemService sampleItems;
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroCaseOrderDetailDAO orderDetails;
+    @Autowired
+    private org.openelisglobal.microbiology.service.MicroCaseNonconformanceService nonconformances;
+    @Autowired
+    private org.openelisglobal.qaevent.service.NceCategoryService nceCategories;
+    @Autowired
+    private MicroCriticalCommunicationService criticalCalls;
     @PersistenceContext
     private EntityManager em;
     private String actor, viewer;
     private TestSection source, destination, other;
     private MicroCase own, hidden;
+    private org.openelisglobal.sampleitem.valueholder.SampleItem specimen;
 
     @Before
     @Override
@@ -78,11 +85,11 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         u.setSysUserId(actor);
         viewer = systemUsers.insert(u);
         grant(source.getId());
-        var sample = fixtures.createSampleWithSampleItem("M2-OWN");
-        sample.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
-        sampleItems.update(sample);
-        own = createCase(sample.getSample().getId(), sample.getTypeOfSample().getId(), source.getId());
-        hidden = createCase(sample.getSample().getId(), sample.getTypeOfSample().getId(), other.getId());
+        specimen = fixtures.createSampleWithSampleItem("M2-OWN");
+        specimen.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
+        sampleItems.update(specimen);
+        own = createCase(specimen.getSample().getId(), specimen.getTypeOfSample().getId(), source.getId());
+        hidden = createCase(specimen.getSample().getId(), specimen.getTypeOfSample().getId(), other.getId());
         var t = fixtures.createCatalogCultureTest(fixtures.createMethodId());
         t.setTestSection(destination);
         t.setOpensMicrobiologyCase(true);
@@ -296,6 +303,159 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         em.merge(destination);
         em.flush();
         assertThrows(IllegalArgumentException.class, () -> workspace.transfer(own.getId(), source.getId(), viewer));
+    }
+
+    private org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm nonconformance(String disposition,
+            String eventType) {
+        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
+        category.setName("Specimen handling " + UUID.randomUUID());
+        category.setActive(true);
+        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
+        request.categoryId = String.valueOf(nceCategories.insert(category));
+        request.reportingUnitId = Integer.valueOf(own.getLabUnitId());
+        request.severity = "MINOR";
+        request.description = "Container found empty";
+        request.disposition = disposition;
+        request.eventType = eventType;
+        return request;
+    }
+
+    @Test
+    public void aNonconformanceOnASpecimenNotYetCollectedSaysItIsNotCollected() {
+        for (var request : List.of(nonconformance("FLAG_ONLY", "NONCONFORMANCE"),
+                nonconformance("REJECT_TEST", "SPECIMEN_LOST"))) {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> nonconformances.report(own.getId(), request, actor));
+            assertEquals("MICROBIOLOGY_SPECIMEN_NOT_COLLECTED", refused.getMessage());
+        }
+    }
+
+    @Test
+    public void aCaseWhoseSpecimenIsLostSaysSoInItsBarAndWorklistRow() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        em.flush();
+        assertEquals("IN_PROGRESS", workspace.get(own.getId(), viewer).caseStatus);
+
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+
+        assertEquals("LOST_SPECIMEN", workspace.get(own.getId(), viewer).caseStatus);
+        assertEquals(List.of("LOST_SPECIMEN"), workspace.search(query(), viewer).rows.stream()
+                .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
+        var inProgress = query();
+        inProgress.caseStatus = "IN_PROGRESS";
+        assertTrue(workspace.search(inProgress, viewer).rows.stream().noneMatch(r -> own.getId().equals(r.id)));
+    }
+
+    @Test
+    public void aRejectedOrLostCaseIsFoundByItsStatusFilter() {
+        for (String stage : List.of("REJECTED", "LOST_SPECIMEN", "LOST_SPECIMEN_POSITIVE")) {
+            own.setStage(stage);
+            cases.update(own);
+            em.flush();
+            var q = query();
+            q.caseStatus = stage;
+            assertEquals(stage, List.of(stage), workspace.search(q, viewer).rows.stream()
+                    .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
+        }
+    }
+
+    @Test
+    public void aFinalCaseCannotHaveItsSpecimenMarkedLost() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        own.setStage("FINAL_RELEASED");
+        cases.update(own);
+        em.flush();
+
+        var refused = assertThrows(MicroCaseLockedException.class,
+                () -> nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor));
+        assertEquals("FINAL_CASE_LOCKED", refused.getMessage());
+    }
+
+    @Test
+    public void aLostSpecimenCannotBeMarkedLostAgain() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+
+        var refused = assertThrows(MicroCaseLockedException.class,
+                () -> nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor));
+        assertEquals("TERMINAL_CASE_LOCKED", refused.getMessage());
+    }
+
+    @Test
+    public void aSpecimenSharedWithARejectedCaseCanStillBeMarkedLostOnAnActiveCase() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        var shared = joinNewSpecimen(own);
+        membership.addSample(hidden.getId(), shared.getId(), actor);
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "NONCONFORMANCE"), actor);
+        em.flush();
+
+        nonconformances.report(hidden.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+        em.clear();
+
+        assertEquals("LOST_SPECIMEN", em.find(MicroCase.class, hidden.getId()).getStage());
+        assertEquals("REJECTED", em.find(MicroCase.class, own.getId()).getStage());
+    }
+
+    private org.openelisglobal.sampleitem.valueholder.SampleItem joinNewSpecimen(MicroCase microCase) {
+        var item = fixtures.createSampleWithSampleItem("M2-SECOND");
+        item.setSample(em.find(org.openelisglobal.sample.valueholder.Sample.class, microCase.getSampleId()));
+        item.setTypeOfSample(fixtures.getOrCreateActiveSampleType());
+        sampleItems.update(item);
+        membership.addSample(microCase.getId(), item.getId(), actor);
+        return item;
+    }
+
+    private String resultOn(org.openelisglobal.sampleitem.valueholder.SampleItem item) {
+        var result = new org.openelisglobal.result.valueholder.Result();
+        result.setAnalysis(fixtures.createAnalysis(item, fixtures.createCatalogTest()));
+        result.setSysUserId(actor);
+        result.setResultType("N");
+        result.setValue("1");
+        result.setIsReportable("Y");
+        em.persist(result);
+        em.flush();
+        return result.getId();
+    }
+
+    private MicroCriticalCommunication criticalCall(MicroCriticalCommunicationTargetType type, String targetId) {
+        return criticalCalls.logCommunication(own.getId(), type, targetId, "Provider on call", "555-0100", "PHONE",
+                "CONFIRMED", "Positive culture called", false, actor);
+    }
+
+    @Test
+    public void aCriticalCallCanNameTheCasesSecondSpecimenOrAResultOnIt() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        var second = joinNewSpecimen(own);
+        String result = resultOn(second);
+
+        assertEquals(result, criticalCall(MicroCriticalCommunicationTargetType.RESULT, result).getTargetId());
+        assertEquals(second.getId(),
+                criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, second.getId()).getTargetId());
+    }
+
+    @Test
+    public void aCriticalCallCannotNameAnotherCasesSpecimen() {
+        membership.addSample(hidden.getId(), specimen.getId(), actor);
+        joinNewSpecimen(own);
+        String result = resultOn(specimen);
+
+        assertEquals("Sample item target does not belong to the microbiology case",
+                assertThrows(IllegalArgumentException.class,
+                        () -> criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, specimen.getId()))
+                        .getMessage());
+        assertEquals("Result target does not belong to the microbiology case specimen",
+                assertThrows(IllegalArgumentException.class,
+                        () -> criticalCall(MicroCriticalCommunicationTargetType.RESULT, result)).getMessage());
+    }
+
+    @Test
+    public void aSpecimenCallOnACaseWithNoCollectedSpecimenIsRefused() {
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> criticalCall(MicroCriticalCommunicationTargetType.SAMPLE_ITEM, specimen.getId()));
+        assertEquals("Sample item target does not belong to the microbiology case", refused.getMessage());
     }
 
     @Test

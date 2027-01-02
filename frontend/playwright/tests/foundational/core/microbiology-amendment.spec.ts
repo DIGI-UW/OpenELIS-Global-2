@@ -140,6 +140,10 @@ test.describe("Microbiology final-report amendments", () => {
         .getByTestId("microbiology-amendment-card")
         .getByRole("button", { name: "Release amended report" })
         .click();
+      await page
+        .getByRole("dialog", { name: "Release amended report?" })
+        .getByRole("button", { name: "Release amended report" })
+        .click();
       await expect(
         page.getByText("Amended report released; the case is locked again"),
       ).toBeVisible({ timeout: LONG_TIMEOUT });

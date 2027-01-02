@@ -1336,3 +1336,51 @@ it("offers no non-viable report for a received isolate once another of its plate
     "TUBE-2 from Lae Provincial Lab did not grow when plated on receipt (PLATE-3).",
   );
 });
+it("names the source specimen on each culture card when the case has several specimens", async () => {
+  const second = { ...sources[0], sampleItemId: "s2", label: "SPEC-2" };
+  const service = {
+    ...api([
+      row,
+      {
+        ...row,
+        id: "r2",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-2",
+      },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: [...sources, second] }),
+  };
+  show(service, { detail: { ...detail, samples: [...sources, second] } });
+  const card = await screen.findByTestId("culture-row-r2");
+  expect(within(card).getByText("Source sample or aliquot")).toBeTruthy();
+  expect(within(card).getByText("SPEC-2")).toBeTruthy();
+});
+it("names a rejected source specimen on its culture card", async () => {
+  const rejected = {
+    ...sources[0],
+    sampleItemId: "s2",
+    label: "SPEC-2",
+    sampleRejected: true,
+  };
+  show(
+    api([
+      row,
+      {
+        ...row,
+        id: "r2",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-2",
+      },
+    ]),
+    { detail: { ...detail, samples: [...sources, rejected] } },
+  );
+  const card = await screen.findByTestId("culture-row-r2");
+  expect(within(card).getByText("SPEC-2")).toBeTruthy();
+});
+it("leaves the source specimen off the culture card when the case has one specimen", async () => {
+  show(api());
+  const card = await screen.findByTestId("culture-row-r1");
+  expect(within(card).queryByText("Source sample or aliquot")).toBeNull();
+});

@@ -184,10 +184,17 @@ public class MicroPatientReportService {
                 form.notes.add(new MicroPatientReportForm.Note(astNotPerformed.get(isolate.getId()).statement(), null,
                         null, "AST", isolate.getId(), true));
             form.validatedResults += rows.size();
-            var astLabs = rows.stream().map(MicroPatientReportForm.Susceptibility::runId).distinct()
-                    .map(runId -> runs.get(runId).orElseThrow())
-                    .map(run -> lab(run.getPerformingLabId(), run.getReferenceLabNumber())).filter(Objects::nonNull)
-                    .distinct().toList();
+            var agentsByLab = new LinkedHashMap<MicroPatientReportForm.Lab, List<String>>();
+            for (var row : rows) {
+                var run = runs.get(row.runId()).orElseThrow();
+                var lab = lab(run.getPerformingLabId(), run.getReferenceLabNumber());
+                if (lab != null)
+                    agentsByLab.computeIfAbsent(lab, key -> new ArrayList<>()).add(row.agent());
+            }
+            boolean oneLab = agentsByLab.size() == 1 && agentsByLab.values().iterator().next().size() == rows.size();
+            var astLabs = agentsByLab.entrySet().stream().map(entry -> oneLab ? entry.getKey()
+                    : new MicroPatientReportForm.Lab(entry.getKey().name(), entry.getKey().number(), entry.getValue()))
+                    .toList();
             form.isolates.add(new MicroPatientReportForm.Isolate(isolate.getId(), isolate.getIsolateLabel(),
                     organisms.get(isolate.getOrganismId()).orElseThrow().getDisplayName(), rows,
                     selectedReadings.size() + choices.getUnselectedValidatedAntibioticIds(isolate.getId()).size(),
@@ -336,7 +343,7 @@ public class MicroPatientReportService {
         if (labId == null)
             return null;
         var organization = organizations.getOrganizationById(labId);
-        return new MicroPatientReportForm.Lab(organization == null ? labId : organization.getOrganizationName(),
-                number);
+        return new MicroPatientReportForm.Lab(organization == null ? labId : organization.getOrganizationName(), number,
+                null);
     }
 }

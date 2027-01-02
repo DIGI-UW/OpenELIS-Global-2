@@ -49,6 +49,18 @@ function shownText(fp, index) {
   return date ? fp.formatDate(date, fp.config.dateFormat) : "";
 }
 
+/**
+ * Clears the date behind text the picker refuses. Carbon's close handler, when
+ * it finds the field emptied by that clear, writes back the last text typed and
+ * parses it again: after Tab had moved focus into the calendar, 2027-13-04 came
+ * back as 2028-01-04 and reached onChange while the field showed the refused
+ * text. A date selected again during the clear is cleared as well.
+ */
+function clearRefused(fp, emitted) {
+  if (emitted || fp.selectedDates.length > 0) fp.clear();
+  if (fp.selectedDates.length > 0) fp.clear();
+}
+
 function selectedText(fp) {
   return fp.selectedDates
     .map((date) => fp.formatDate(date, fp.config.dateFormat))
@@ -67,7 +79,12 @@ function selectedText(fp) {
  * is not a date stays in the field, marked invalid, while the date is cleared.
  * A typed start of a range is kept when the click that commits it lands outside:
  * flatpickr drops a one-date range there without telling onChange, so the page
- * held a date the field no longer showed.
+ * held a date the field no longer showed. The mark goes as soon as the text is
+ * edited and the text is checked again when the user leaves: a mark kept until
+ * then vanished on the press of the button below, which moved up out from under
+ * the click. A day picked in the calendar replaces text the picker refused:
+ * flatpickr closes before it reports the pick, so the close would otherwise
+ * refuse the old text again and clear the day just picked.
  */
 export default function useTypedDateCommit() {
   const intl = useIntl();
@@ -112,7 +129,7 @@ export default function useTypedDateCommit() {
           return false;
         }
         const refuse = (reason) => {
-          if (emitted || fp.selectedDates.length > 0) fp.clear();
+          clearRefused(fp, emitted);
           inputs.forEach((input, index) => {
             input.value = texts[index];
             pending.set(input, texts[index]);
@@ -165,6 +182,19 @@ export default function useTypedDateCommit() {
       fp.config.onClose.push(() => {
         reconcile();
       });
+      const picksDay = (event) => {
+        if (event.type === "keydown" && event.key !== "Enter") return;
+        const day = event.target?.closest?.(".flatpickr-day");
+        if (
+          day &&
+          !day.classList.contains("flatpickr-disabled") &&
+          !day.classList.contains("notAllowed")
+        ) {
+          pending.clear();
+        }
+      };
+      fp.calendarContainer?.addEventListener("click", picksDay, true);
+      fp.calendarContainer?.addEventListener("keydown", picksDay, true);
       const wrapper =
         fp.input.closest(".cds--date-picker") || fp.input.parentElement;
       const isOwnInput = (target) => inputs.includes(target);
@@ -195,6 +225,7 @@ export default function useTypedDateCommit() {
             return;
           }
           pending.set(input, input.value);
+          setInvalid(key, null);
         });
       });
     },
