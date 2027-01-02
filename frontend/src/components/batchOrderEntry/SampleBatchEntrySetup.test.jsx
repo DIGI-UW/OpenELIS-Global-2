@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { BrowserRouter } from "react-router-dom";
@@ -216,5 +216,112 @@ describe("SampleBatchEntrySetup viral load form", () => {
     await user.click(box("Dry Tube"));
 
     expect(next()).toBeDisabled();
+  });
+});
+
+describe("SampleBatchEntrySetup site", () => {
+  beforeEach(() => {
+    window.scrollTo = vi.fn();
+    getFromOpenElisServer.mockReset();
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint === "/rest/SamplePatientEntry") {
+        callback({
+          sampleOrderItems: {
+            referringSiteList: [{ id: "3", value: "Kampala Clinic" }],
+          },
+        });
+      } else if (endpoint.endsWith("refferingSiteId=3")) {
+        callback([{ id: "31", value: "Pediatrics" }]);
+      } else {
+        callback([]);
+      }
+    });
+    postToOpenElisServerFullResponse.mockReset();
+  });
+
+  const chooseSite = async (user) => {
+    renderSetup();
+    await chooseEidWithMethod(user);
+    await user.click(box("DNA PCR"));
+    await user.type(document.getElementById("siteName"), "kam");
+    await user.click(screen.getByText("Kampala Clinic"));
+    await user.selectOptions(
+      document.getElementById("requesterDepartmentId"),
+      "Pediatrics",
+    );
+  };
+
+  test("sends the site and department that were chosen", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+
+    expect(await postedForm(user)).toMatchObject({
+      facilityID: "3",
+      sampleOrderItems: {
+        referringSiteId: "3",
+        referringSiteName: "Kampala Clinic",
+        referringSiteDepartmentId: "31",
+      },
+    });
+  });
+
+  test("sends no site after the chosen one is cleared", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+    await user.clear(document.getElementById("siteName"));
+
+    expect(await postedForm(user)).toMatchObject({
+      facilityID: "",
+      sampleOrderItems: {
+        referringSiteId: "",
+        referringSiteName: "",
+        referringSiteDepartmentId: "",
+        referringSiteDepartmentName: "",
+      },
+    });
+  });
+
+  test("shows no department while the list for the cleared site loads", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+    getFromOpenElisServer.mockImplementation(() => {});
+    await user.clear(document.getElementById("siteName"));
+
+    expect(document.getElementById("requesterDepartmentId")).toHaveValue("");
+  });
+
+  const departmentNames = () =>
+    Array.from(document.getElementById("requesterDepartmentId").options).map(
+      (option) => option.textContent,
+    );
+
+  test("offers no department of the cleared site", async () => {
+    const user = userEvent.setup();
+    await chooseSite(user);
+    getFromOpenElisServer.mockImplementation(() => {});
+    await user.clear(document.getElementById("siteName"));
+
+    expect(departmentNames()).not.toContain("Pediatrics");
+  });
+
+  test("ignores the departments of a site that was cleared before they arrived", async () => {
+    const user = userEvent.setup();
+    const standard = getFromOpenElisServer.getMockImplementation();
+    let sendDepartments;
+    getFromOpenElisServer.mockImplementation((endpoint, callback) => {
+      if (endpoint.endsWith("refferingSiteId=3")) {
+        sendDepartments = () => callback([{ id: "31", value: "Pediatrics" }]);
+      } else {
+        standard(endpoint, callback);
+      }
+    });
+    renderSetup();
+    await chooseEidWithMethod(user);
+    await user.type(document.getElementById("siteName"), "kam");
+    await user.click(screen.getByText("Kampala Clinic"));
+    await user.clear(document.getElementById("siteName"));
+    act(() => sendDepartments());
+
+    expect(departmentNames()).not.toContain("Pediatrics");
   });
 });

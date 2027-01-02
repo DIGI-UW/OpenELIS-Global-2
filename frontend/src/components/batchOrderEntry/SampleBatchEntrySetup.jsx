@@ -173,11 +173,20 @@ const SampleBatchEntrySetup = () => {
   }, []);
 
   useEffect(() => {
+    let current = true;
     getFromOpenElisServer(
       "/rest/departments-for-site?refferingSiteId=" +
         (orderFormValues.sampleOrderItems.referringSiteId || ""),
-      loadDepartments,
+      (data) => {
+        // Skip the answer for a site that is no longer chosen.
+        if (current) {
+          loadDepartments(data);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [orderFormValues.sampleOrderItems.referringSiteId]);
 
   const getSampleEntryPreform = (response) => {
@@ -275,6 +284,23 @@ const SampleBatchEntrySetup = () => {
     setOrderFormValues({
       ...orderFormValues,
       currentTime: e.target.value,
+    });
+  }
+
+  // Typing in the box drops the site chosen before, with its department;
+  // choosing a site sets it again.
+  function handleSiteNameChange() {
+    setDepartments([]);
+    setOrderFormValues({
+      ...orderFormValues,
+      sampleOrderItems: {
+        ...orderFormValues.sampleOrderItems,
+        referringSiteId: "",
+        referringSiteName: "",
+        referringSiteDepartmentId: "",
+        referringSiteDepartmentName: "",
+      },
+      facilityID: "",
     });
   }
 
@@ -688,7 +714,7 @@ const SampleBatchEntrySetup = () => {
                           ? orderFormValues.sampleOrderItems.referringSiteId
                           : orderFormValues.sampleOrderItems.referringSiteName
                       }
-                      //onChange={handleSiteName}
+                      onChange={handleSiteNameChange}
                       onSelect={handleAutoCompleteSiteName}
                       label={<FormattedMessage id="order.legend.siteName" />}
                       style={{ width: "!important 100%" }}
@@ -700,6 +726,10 @@ const SampleBatchEntrySetup = () => {
                       id="requesterDepartmentId"
                       name="requesterDepartmentId"
                       labelText={<FormattedMessage id="sample.label.dept" />}
+                      value={
+                        orderFormValues.sampleOrderItems
+                          .referringSiteDepartmentId || ""
+                      }
                       onChange={handleRequesterDept}
                     >
                       <SelectItem value="" text="" />
