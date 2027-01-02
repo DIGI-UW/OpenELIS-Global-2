@@ -35,7 +35,7 @@ function SearchOrder() {
   const handleSearch = (e) => {
     e.preventDefault();
     var labNumber = labNumberForSearch(accessionNumber);
-    navigate("/ModifyOrder?accessionNumber=" + labNumber)();
+    navigate("/ModifyOrder?accessionNumber=" + encodeURIComponent(labNumber))();
   };
 
   return (

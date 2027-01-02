@@ -56,7 +56,7 @@ export const fetchPatientData = async (
   };
 
   const createEndpoint = (param: string, value: string) =>
-    `/rest/patient-search?${param}=${value}`;
+    `/rest/patient-search?${param}=${encodeURIComponent(value)}`;
 
   const endpoints = Object.entries(queryParams)
     .map(([param, value]) => value && createEndpoint(param, value))
@@ -64,7 +64,8 @@ export const fetchPatientData = async (
 
   if (firstName && lastName) {
     endpoints.push(
-      createEndpoint("firstName", firstName) + `&lastName=${lastName}`,
+      createEndpoint("firstName", firstName) +
+        `&lastName=${encodeURIComponent(lastName)}`,
     );
   }
 
