@@ -8,6 +8,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseAstWorkspace from "../CaseAstWorkspace";
+import { CASE_CURRENT_STEP } from "../returnFocus";
 import MicrobiologyService from "../MicrobiologyService";
 import { getFromOpenElisServer } from "../../utils/Utils";
 vi.mock("../../utils/Utils", async (importOriginal) => {
@@ -622,6 +623,27 @@ it("returns focus to Enter reading after the reading is saved", async () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   await waitFor(() => expect(opener).toHaveFocus());
+});
+it("lands focus on the case's current step when Validate run is gone after the save", async () => {
+  const step = document.createElement("p");
+  step.id = CASE_CURRENT_STEP;
+  step.tabIndex = -1;
+  document.body.append(step);
+  const service = show(workspace("IN_PROGRESS"));
+  service.astAction.mockResolvedValue(workspace("REVIEWED"));
+  const opener = await screen.findByRole("button", {
+    name: t("action.review"),
+  });
+  opener.focus();
+  fireEvent.click(opener);
+  const save = within(screen.getByRole("dialog")).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  save.focus();
+  fireEvent.click(save);
+  await waitFor(() => expect(step).toHaveFocus());
+  step.remove();
 });
 it("keeps focus inside the dialog when validation is refused", async () => {
   const service = show(workspace("IN_PROGRESS"));
