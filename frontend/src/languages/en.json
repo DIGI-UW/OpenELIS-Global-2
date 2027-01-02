@@ -1553,7 +1553,7 @@
   "banner.menu.aliquot": "Aliquot",
   "banner.menu.aliquot.tooltip": "Sample Aliquot",
   "banner.menu.billing": "Billing",
-  "banner.menu.billing.tooltip": "Billing",
+  "banner.menu.billing.tooltip": "Billing URL not set",
   "banner.menu.createDouble": "Double Entry",
   "banner.menu.createInitial": "Initial Entry",
   "banner.menu.eorders": "Incoming Orders",

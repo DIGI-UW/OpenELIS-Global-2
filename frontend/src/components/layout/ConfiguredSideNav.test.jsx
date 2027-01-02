@@ -324,7 +324,7 @@ describe("module menu entries", () => {
 });
 
 describe("an entry without a page (OGC-1738)", () => {
-  const renderUnavailable = (toolTipKey) =>
+  const renderUnavailable = (toolTipKey, entry = {}) =>
     render(
       <MemoryRouter initialEntries={["/"]}>
         <IntlProvider locale="en" messages={messages} onError={() => {}}>
@@ -336,6 +336,7 @@ describe("an entry without a page (OGC-1738)", () => {
                     elementId: "menu_report_microbiology_classic",
                     displayKey: "banner.menu.microbiology_classic",
                     toolTipKey,
+                    ...entry,
                   },
                 ])}
               />
@@ -352,6 +353,16 @@ describe("an entry without a page (OGC-1738)", () => {
     );
     expect(entry).toHaveAttribute("aria-disabled", "true");
     expect(entry).toHaveTextContent("Classic BacteriologyNot yet connected");
+  });
+
+  it("says that Billing has no URL instead of repeating its name (#6085)", () => {
+    renderUnavailable("banner.menu.billing.tooltip", {
+      elementId: "menu_billing",
+      displayKey: "banner.menu.billing",
+    });
+    const entry = document.getElementById("menu_billing_nav");
+    expect(entry).toHaveAttribute("aria-disabled", "true");
+    expect(entry).toHaveTextContent(/^BillingBilling URL not set$/);
   });
 
   it("never shows a hint key that has no text", () => {
