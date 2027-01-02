@@ -354,10 +354,28 @@ export default function AstRulesPage() {
       named[key]?.find((item) => item.id === id)?.label ?? id;
     return displayValue(Array.isArray(value) ? value.map(label) : label(value));
   };
-
+  const parseHistoryJson = (raw) => {
+    if (raw === null || raw === undefined || raw === "") {
+      return { ok: true, value: {} };
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { ok: true, value: parsed };
+      }
+      return { ok: false, value: {} };
+    } catch {
+      return { ok: false, value: {} };
+    }
+  };
   const changes = (entry) => {
-    const before = JSON.parse(entry.before || "{}");
-    const after = JSON.parse(entry.after);
+    const beforeResult = parseHistoryJson(entry?.before);
+    const afterResult = parseHistoryJson(entry?.after);
+    if (!beforeResult.ok || !afterResult.ok) {
+      return [{ key: "unreadable", message: "This change can't be displayed" }];
+    }
+    const before = beforeResult.value;
+    const after = afterResult.value;
     const keys = Array.from(
       new Set([...Object.keys(before), ...Object.keys(after)]),
     );
