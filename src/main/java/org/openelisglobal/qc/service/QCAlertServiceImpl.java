@@ -11,7 +11,9 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.qc.dao.QCAlertDAO;
+import org.openelisglobal.qc.dao.QCResultDAO;
 import org.openelisglobal.qc.valueholder.QCAlert;
+import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
 import org.openelisglobal.systemuser.service.SystemUserService;
 import org.openelisglobal.systemuser.valueholder.SystemUser;
@@ -41,6 +43,9 @@ public class QCAlertServiceImpl implements QCAlertService {
     private QCAlertDAO alertDAO;
 
     @Autowired
+    private QCResultDAO resultDAO;
+
+    @Autowired
     private NotificationDAO notificationDAO;
 
     @Autowired
@@ -62,7 +67,9 @@ public class QCAlertServiceImpl implements QCAlertService {
             return List.of();
         }
 
-        String subject = formatAlertSubject(violation);
+        String controlLabel = resultDAO.get(violation.getTriggeringResultId()).map(QCResult::getControlLabel)
+                .orElse(null);
+        String subject = QCResult.nameWithControlLabel(formatAlertSubject(violation), controlLabel);
         String body = formatAlertBody(violation);
         Timestamp now = Timestamp.from(Instant.now());
 

@@ -66,7 +66,7 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
 
         List<BenchQcSummaryRow> rows = dashboardService.getBenchQcSummary(WINDOW_START, WINDOW_END, null);
 
-        assertEquals("one row per lab unit + test + source", 2, rows.size());
+        assertEquals("one row per lab unit + test + source + control label", 2, rows.size());
 
         BenchQcSummaryRow manual = row(rows, TEST_ID);
         assertEquals(QCSource.MANUAL.name(), manual.source());
@@ -85,6 +85,19 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
         assertEquals(1L, rdt.failedRuns());
         assertTrue("an Invalid RDT control must be visible here — it appears on no other QC surface",
                 rdt.failedRuns() > 0);
+    }
+
+    @Test
+    public void namesTheAntibioticOfEachAstControlBesideTheLotsTest() {
+        recordAstControl("Aztreonam/Avibactam", QCQualitativeOutcome.FAIL);
+        recordAstControl("Ceftazidime", QCQualitativeOutcome.PASS);
+
+        List<String> failedByName = dashboardService.getBenchQcSummary(WINDOW_START, WINDOW_END, null).stream()
+                .map(r -> r.testName() + " failed " + r.failedRuns() + " of " + r.totalRuns()).sorted()
+                .collect(Collectors.toList());
+
+        assertEquals(List.of("Bench Haemoglobin (Aztreonam/Avibactam) failed 1 of 1",
+                "Bench Haemoglobin (Ceftazidime) failed 0 of 1"), failedByName);
     }
 
     @Test
@@ -197,6 +210,14 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
                 .withTestSectionId(LAB_UNIT).withControlLotId("bench-lot-a").withOutcome(outcome).withResultValue(value)
                 .withTarget(new BigDecimal("100.00000"), new BigDecimal("5.00000")).withRunDateTime(runAt).build(),
                 TECHNICIAN);
+    }
+
+    private void recordAstControl(String antibiotic, QCQualitativeOutcome outcome) {
+        qcResultService.createRangeJudgedBenchQCResult(BenchQCCaptureFormBuilder.create(QCSource.MANUAL)
+                .withTestId(TEST_ID).withTestSectionId(LAB_UNIT).withControlLotId("bench-lot-a")
+                .withControlLabel(antibiotic).withOutcome(outcome).withResultValue(new BigDecimal("20.00000"))
+                .withTarget(new BigDecimal("28.00000"), new BigDecimal("3.00000"))
+                .withRunDateTime("2025-06-10 08:00:00").build(), TECHNICIAN);
     }
 
     private void recordRdt(QCQualitativeOutcome outcome, String runAt) {

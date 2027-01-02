@@ -84,6 +84,9 @@ public class QcViolationNceServiceImpl implements QcViolationNceService {
         // can record a bench control from earlier in the shift, and anchoring its blast
         // radius to row-creation time would hold the wrong patients, or none at all.
         QCResult triggering = resolveTriggeringResult(violation.getTriggeringResultId());
+        if (triggering != null) {
+            testName = QCResult.nameWithControlLabel(testName, triggering.getControlLabel());
+        }
         String testSectionId = violation.getInstrumentId() == null && triggering != null ? triggering.getTestSectionId()
                 : null;
         Timestamp windowAnchor = triggering != null && triggering.getRunDateTime() != null ? triggering.getRunDateTime()

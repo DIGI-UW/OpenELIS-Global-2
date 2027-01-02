@@ -8,10 +8,10 @@ import java.sql.Timestamp;
  * for a test in a lab unit over the selected window.
  *
  * <p>
- * Grouped by lab unit and test rather than by analyzer, because that is how a
- * bench works. The dashboard's existing instrument tiles cannot represent this:
- * they are built from the distinct analyzers found on QC results, and a manual
- * or RDT control has none.
+ * Grouped by lab unit, test and control label rather than by analyzer, because
+ * that is how a bench works. The dashboard's existing instrument tiles cannot
+ * represent this: they are built from the distinct analyzers found on QC
+ * results, and a manual or RDT control has none.
  *
  * <p>
  * {@code lastRun} carries an explicit format because the shared ObjectMapper

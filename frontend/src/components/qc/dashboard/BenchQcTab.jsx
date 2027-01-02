@@ -8,8 +8,8 @@ import QAEmptyState from "../../qa/common/QAEmptyState";
 import QASimpleTable from "../../qa/common/QASimpleTable";
 
 /**
- * OGC-1147 — bench QC (manual quantitative and RDT controls), grouped by lab unit
- * and test.
+ * OGC-1147 — bench QC (manual quantitative and RDT controls), grouped by lab unit,
+ * test and control label.
  *
  * A separate tab rather than a source filter on the Instruments tab: that tab's rows are
  * analyzers, and a bench control has none, so filtering it by source could only ever

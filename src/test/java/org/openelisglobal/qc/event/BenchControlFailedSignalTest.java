@@ -21,8 +21,10 @@ import org.openelisglobal.qaevent.service.QcViolationNceServiceImpl;
 import org.openelisglobal.qaevent.valueholder.NcEvent;
 import org.openelisglobal.qaevent.valueholder.NceSpecimen;
 import org.openelisglobal.qc.builder.BenchQCCaptureFormBuilder;
+import org.openelisglobal.qc.dao.QCAlertDAO;
 import org.openelisglobal.qc.service.QCResultService;
 import org.openelisglobal.qc.service.QCRuleViolationService;
+import org.openelisglobal.qc.valueholder.QCAlert;
 import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
@@ -61,6 +63,8 @@ public class BenchControlFailedSignalTest extends BaseWebContextSensitiveTest {
     @Autowired
     private NCEventService ncEventService;
     @Autowired
+    private QCAlertDAO alertDAO;
+    @Autowired
     private NceSpecimenService nceSpecimenService;
     @Autowired
     private org.openelisglobal.analysis.service.AnalysisService analysisService;
@@ -84,6 +88,39 @@ public class BenchControlFailedSignalTest extends BaseWebContextSensitiveTest {
         // The reason qc_rule_violation.instrument_id had to become nullable, in schema
         // AND in the entity mapping — the schema alone silently was not enough.
         assertNull("a bench control has no analyzer", violation.getInstrumentId());
+    }
+
+    @Test
+    public void failedAstControl_violationNamesTheAntibiotic() {
+        assertEquals("Bench Haemoglobin (Aztreonam/Avibactam)",
+                violationService.toForm(violationOfFailedAstControl()).getTestName());
+    }
+
+    @Test
+    public void failedAstControl_alertsNameTheAntibiotic() {
+        List<QCAlert> alerts = alertDAO.findByViolation(violationOfFailedAstControl().getId());
+
+        assertFalse("the failure must alert someone", alerts.isEmpty());
+        for (QCAlert alert : alerts) {
+            assertEquals("URGENT: QC Rule MANUAL_FAIL Violation - Immediate Action Required (Aztreonam/Avibactam)",
+                    alert.getMessageSubject());
+        }
+    }
+
+    @Test
+    public void failedAstControl_nceNamesTheAntibiotic() {
+        violationOfFailedAstControl();
+
+        String description = onlyQcNce().getDescription();
+        assertTrue(description, description.contains("test Bench Haemoglobin (Aztreonam/Avibactam), at"));
+    }
+
+    @Test
+    public void unlabelledManualControl_violationKeepsThePlainTestName() {
+        persistBenchControl(QCSource.MANUAL, QCQualitativeOutcome.FAIL, TEST_ID, "bench-lot-a",
+                new BigDecimal("140.00000"), FAILURE_TIME);
+
+        assertEquals("Bench Haemoglobin", violationService.toForm(violationsForTest(TEST_ID).get(0)).getTestName());
     }
 
     @Test
@@ -180,6 +217,19 @@ public class BenchControlFailedSignalTest extends BaseWebContextSensitiveTest {
     }
 
     // ---------------- helpers ----------------
+
+    private QCRuleViolation violationOfFailedAstControl() {
+        qcResultService.createRangeJudgedBenchQCResult(
+                BenchQCCaptureFormBuilder.create(QCSource.MANUAL).withTestId(TEST_ID).withTestSectionId(LAB_UNIT)
+                        .withControlLotId("bench-lot-a").withControlLabel("Aztreonam/Avibactam")
+                        .withOutcome(QCQualitativeOutcome.FAIL).withResultValue(new BigDecimal("20.00000"))
+                        .withTarget(new BigDecimal("28.00000"), new BigDecimal("3.00000"))
+                        .withRunDateTime(FAILURE_TIME.toLocalDateTime()).build(),
+                TECHNICIAN);
+        List<QCRuleViolation> violations = violationsForTest(TEST_ID);
+        assertEquals(1, violations.size());
+        return violations.get(0);
+    }
 
     /**
      * Persist a bench control directly through the service, plus the in-control

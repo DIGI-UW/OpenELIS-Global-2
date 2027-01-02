@@ -162,17 +162,8 @@ public class QCResultDAOImpl extends BaseDAOImpl<QCResult, String> implements QC
     }
 
     /**
-     * Bench QC activity for a window, grouped the way a bench actually works: by
-     * lab unit and test, not by analyzer. The QC dashboard's existing aggregation
-     * is keyed on instrument (see QCDashboardServiceImpl), which a manual or RDT
-     * control can never occupy — hence a separate roll-up rather than a filter over
-     * that one.
-     *
-     * <p>
-     * Returns {testSectionId, testId, source, totalRuns, failedRuns, lastRun,
-     * lastRunId}, the last being the latest result run a control of the group was
-     * recorded on (OGC-1200 FR-G2). Aggregated in SQL: a busy lab unit runs
-     * controls all day and this must not pull every row into memory to count them.
+     * Aggregated in SQL: a busy lab unit's controls must not all be read into
+     * memory to count them.
      */
     @Override
     @Transactional(readOnly = true)
@@ -180,9 +171,9 @@ public class QCResultDAOImpl extends BaseDAOImpl<QCResult, String> implements QC
             throws LIMSRuntimeException {
         String hql = "SELECT r.testSectionId, r.testId, r.source, COUNT(r.id),"
                 + " SUM(CASE WHEN r.qualitativeOutcome IN (:failing) THEN 1 ELSE 0 END), MAX(r.runDateTime),"
-                + " MAX(r.runId)" + " FROM QCResult r WHERE r.source IN (:sources)"
+                + " MAX(r.runId), r.controlLabel" + " FROM QCResult r WHERE r.source IN (:sources)"
                 + " AND r.runDateTime >= :startDate AND r.runDateTime < :endDate"
-                + " GROUP BY r.testSectionId, r.testId, r.source ORDER BY MAX(r.runDateTime) DESC";
+                + " GROUP BY r.testSectionId, r.testId, r.source, r.controlLabel ORDER BY MAX(r.runDateTime) DESC";
         try {
             var query = entityManager.createQuery(hql, Object[].class);
             query.setParameter("sources", source == null ? QCSource.BENCH_SOURCES : List.of(source));

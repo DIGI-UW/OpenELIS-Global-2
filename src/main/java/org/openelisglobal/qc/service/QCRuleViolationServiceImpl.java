@@ -8,6 +8,7 @@ import org.openelisglobal.analyzer.service.AnalyzerService;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.qaevent.service.QcViolationNceService;
+import org.openelisglobal.qc.dao.QCResultDAO;
 import org.openelisglobal.qc.dao.QCRuleViolationDAO;
 import org.openelisglobal.qc.form.QCViolationForm;
 import org.openelisglobal.qc.service.evaluator.RuleEvaluationResult;
@@ -39,6 +40,9 @@ public class QCRuleViolationServiceImpl implements QCRuleViolationService {
 
     @Autowired
     private QCRuleViolationDAO violationDAO;
+
+    @Autowired
+    private QCResultDAO resultDAO;
 
     @Autowired
     private QCAlertService alertService;
@@ -259,7 +263,10 @@ public class QCRuleViolationServiceImpl implements QCRuleViolationService {
             }
         }
 
-        form.setTestName(testService.getLabelOrDefault(violation.getTestId(), Test::getName, null));
+        String controlLabel = resultDAO.get(violation.getTriggeringResultId()).map(QCResult::getControlLabel)
+                .orElse(null);
+        form.setTestName(QCResult.nameWithControlLabel(
+                testService.getLabelOrDefault(violation.getTestId(), Test::getName, null), controlLabel));
 
         if (violation.getResolvedByUserId() != null) {
             try {
