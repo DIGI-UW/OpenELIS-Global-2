@@ -188,24 +188,25 @@ function SearchPatientForm(props: SearchPatientFormProps) {
     setPatientSearchResults([]);
     setLoading(true);
     values.dateOfBirth = dob;
+    const encode = (value?: string) => encodeURIComponent(value ?? "");
     let searchEndPoint =
       "/rest/patient-search-results?" +
       "lastName=" +
-      values.lastName +
+      encode(values.lastName) +
       "&firstName=" +
-      values.firstName +
+      encode(values.firstName) +
       "&STNumber=" +
-      values.patientId +
+      encode(values.patientId) +
       "&subjectNumber=" +
-      values.patientId +
+      encode(values.patientId) +
       "&nationalID=" +
-      values.patientId +
+      encode(values.patientId) +
       "&labNumber=" +
-      values.labNumber +
+      encode(values.labNumber) +
       "&guid=" +
-      values.guid +
+      encode(values.guid) +
       "&dateOfBirth=" +
-      values.dateOfBirth +
+      encode(values.dateOfBirth) +
       "&gender=" +
       values.gender +
       "&suppressExternalSearch=" +

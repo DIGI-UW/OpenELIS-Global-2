@@ -403,3 +403,26 @@ describe("the loading spinner", () => {
     expect(screen.getByText("Cargando panel...")).toBeInTheDocument();
   });
 });
+
+it.each(["A&B", "A#B", "A%41", "A+B"])(
+  "searches for %s exactly as it was typed (#6145)",
+  async (term) => {
+    renderDashboard();
+    await screen.findByText("ACC9");
+
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: term },
+    });
+
+    await waitFor(() => {
+      const url = getFromOpenElisServer.mock.calls
+        .map(([endPoint]) => endPoint)
+        .filter((endPoint) => endPoint.startsWith("/rest/pathology/dashboard?"))
+        .at(-1);
+      // Read the way the server reads it, so a term cut short by # fails too.
+      expect(
+        new URL(url, "http://localhost").searchParams.get("searchTerm"),
+      ).toBe(term);
+    });
+  },
+);

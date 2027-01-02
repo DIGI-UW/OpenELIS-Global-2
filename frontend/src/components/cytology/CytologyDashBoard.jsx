@@ -222,7 +222,7 @@ function CytologyDashboard() {
         })
         .join(",") +
       "&searchTerm=" +
-      filters.searchTerm
+      encodeURIComponent(filters.searchTerm)
     );
   };
 
