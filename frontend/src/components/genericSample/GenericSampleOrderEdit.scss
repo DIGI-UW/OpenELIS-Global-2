@@ -1,0 +1,13 @@
+@use "@carbon/styles/scss/breakpoint";
+@use "@carbon/styles/scss/spacing";
+
+.generic-sample-edit__search-action {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+
+  @include breakpoint.breakpoint-down(md) {
+    height: auto;
+    margin-top: spacing.$spacing-05;
+  }
+}
