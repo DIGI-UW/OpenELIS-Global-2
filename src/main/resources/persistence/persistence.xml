@@ -180,6 +180,8 @@
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerBridgePairing</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerActivationRecord</class>
         <class>org.openelisglobal.analyzer.valueholder.AnalyzerDeliveryAction</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceEvent</class>
+        <class>org.openelisglobal.analyzer.valueholder.AnalyzerMaintenanceCertificate</class>
         <class>org.openelisglobal.analyzerresults.valueholder.AnalyzerResults</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRun</class>
         <class>org.openelisglobal.resultrun.valueholder.ResultRunEvent</class>

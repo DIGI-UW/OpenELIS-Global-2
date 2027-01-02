@@ -95,5 +95,14 @@ public enum AlertType {
      * communication remains authoritative; this type projects it into the shared
      * alert workflow.
      */
-    MICROBIOLOGY_CRITICAL
+    MICROBIOLOGY_CRITICAL,
+
+    /**
+     * An instrument's maintenance or calibration falls due: a warning 7 days before
+     * the next due date, critical on it, resolved when a later event moves or ends
+     * the due date (OGC-1015 FR-C4). One alert per instrument and event type: the
+     * entity type is AnalyzerMaintenanceDue and alert_entity_ref is
+     * {@code <analyzerId>/<eventTypeId>}.
+     */
+    EQUIPMENT_MAINTENANCE_DUE
 }
