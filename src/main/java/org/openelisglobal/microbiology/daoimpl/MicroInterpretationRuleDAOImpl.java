@@ -37,10 +37,16 @@ public class MicroInterpretationRuleDAOImpl extends BaseDAOImpl<MicroInterpretat
                 "from MicroInterpretationRule r where r.active = true and r.antibioticId = :antibioticId",
                 MicroInterpretationRule.class);
         query.setParameter("antibioticId", antibioticId);
-        Comparator<MicroInterpretationRule> best = Comparator.comparingInt(
-                (MicroInterpretationRule r) -> r.getOrganismId() != null && r.getOrganismId().equals(organismId) ? 0
-                        : r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup()) ? 1 : 2)
-                .thenComparing(MicroInterpretationRule::getId);
+        Comparator<MicroInterpretationRule> best = Comparator
+                .comparingInt(
+                        (MicroInterpretationRule r) -> r.getOrganismId() != null && r.getOrganismId().equals(organismId)
+                                ? 0
+                                : r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup()) ? 1 : 2)
+                .thenComparing(MicroInterpretationRule::getOrganismGroup,
+                        Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(MicroInterpretationRule::getInterpretation)
+                .thenComparing(MicroInterpretationRule::getSource, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingInt(MicroInterpretationRule::getVersion);
         return query.list().stream().filter(r -> r.getOrganismId() != null && r.getOrganismId().equals(organismId)
                 || r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup())).min(best);
     }

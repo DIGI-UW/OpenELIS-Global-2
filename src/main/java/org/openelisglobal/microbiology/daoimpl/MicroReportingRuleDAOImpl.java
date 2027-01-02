@@ -44,9 +44,14 @@ public class MicroReportingRuleDAOImpl extends BaseDAOImpl<MicroReportingRule, S
                         (MicroReportingRule r) -> r.getOrganismId() != null && r.getOrganismId().equals(organismId) ? 0
                                 : r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup()) ? 1 : 2)
                 .thenComparingInt(r -> r.getSampleTypeIds().isEmpty() ? 1 : 0)
-                .thenComparingInt(r -> r.getClinicalContext() == null ? 1 : 0).thenComparingInt(r -> r.getLocationIds()
-                        .stream().mapToInt(locationIds::indexOf).filter(i -> i >= 0).min().orElse(locationIds.size()))
-                .thenComparing(MicroReportingRule::getId);
+                .thenComparingInt(r -> r.getClinicalContext() == null ? 1 : 0)
+                .thenComparingInt(r -> r.getLocationIds().stream().mapToInt(locationIds::indexOf).filter(i -> i >= 0)
+                        .min().orElse(locationIds.size()))
+                .thenComparing(MicroReportingRule::getOrganismGroup, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(MicroReportingRule::getReportBehavior)
+                .thenComparing(MicroReportingRule::getCascadeCondition, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(MicroReportingRule::getNote, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(MicroReportingRule::getNoteWhen, Comparator.nullsLast(Comparator.naturalOrder()));
         return query.list().stream()
                 .filter(r -> r.getOrganismId() != null && r.getOrganismId().equals(organismId)
                         || r.getOrganismGroup() != null && organismGroups.contains(r.getOrganismGroup())

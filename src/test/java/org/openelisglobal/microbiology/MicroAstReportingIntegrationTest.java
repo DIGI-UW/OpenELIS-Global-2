@@ -1820,13 +1820,44 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
     }
 
     @Test
-    public void equallySpecificRulesResolveTheSameWayEveryTime() {
-        var later = ruleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "DONT_REPORT");
-        var earlier = ruleWithId("00000000-0000-0000-0000-000000000000", "ALWAYS");
+    public void equallySpecificReportingRulesResolveByWhatTheySayNotByTheirIds() {
+        ruleWithId("00000000-0000-0000-0000-000000000000", "DONT_REPORT");
+        var always = ruleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "ALWAYS");
         var run = start(isolate);
-        assertEquals(earlier.getId(), agent(run, drugB).getReportRuleId());
+        assertEquals(always.getId(), agent(run, drugB).getReportRuleId());
         assertTrue(agent(run, drugB).isReported());
-        assertNotEquals(later.getId(), agent(run, drugB).getReportRuleId());
+    }
+
+    @Test
+    public void reportingRulesForTwoGroupsOfTheOrganismResolveByGroupName() {
+        groupOrganism("Tie group A");
+        groupOrganism("Tie group B");
+        groupRuleWithId("00000000-0000-0000-0000-000000000000", "Tie group B", "ALWAYS");
+        var groupA = groupRuleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "Tie group A", "DONT_REPORT");
+        var run = start(isolate);
+        assertEquals(groupA.getId(), agent(run, drugB).getReportRuleId());
+        assertFalse(agent(run, drugB).isReported());
+    }
+
+    @Test
+    public void expertRulesForTwoGroupsOfTheOrganismResolveByGroupName() {
+        groupOrganism("Tie group A");
+        groupOrganism("Tie group B");
+        expertRuleWithId("00000000-0000-0000-0000-000000000000", "Tie group B", "CLSI", 1);
+        var groupA = expertRuleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "Tie group A", "EUCAST", 2);
+        var reading = readings.get(enter(start(isolate), "4").get(1).getId()).orElseThrow();
+        assertEquals(groupA.getId(), reading.getOverrideRuleId());
+        assertEquals(Integer.valueOf(2), reading.getOverrideRuleVersion());
+    }
+
+    @Test
+    public void expertRulesForTheSameGroupResolveBySource() {
+        groupOrganism("Tie group A");
+        expertRuleWithId("00000000-0000-0000-0000-000000000000", "Tie group A", "EUCAST", 1);
+        var clsi = expertRuleWithId("ffffffff-ffff-ffff-ffff-ffffffffffff", "Tie group A", "CLSI", 2);
+        var reading = readings.get(enter(start(isolate), "4").get(1).getId()).orElseThrow();
+        assertEquals(clsi.getId(), reading.getOverrideRuleId());
+        assertEquals(Integer.valueOf(2), reading.getOverrideRuleVersion());
     }
 
     @Test
@@ -1862,6 +1893,27 @@ public class MicroAstReportingIntegrationTest extends BaseWebContextSensitiveTes
         rule.setAntibioticId(drugB);
         rule.setOrganismId(reference.organism().getId());
         rule.setReportBehavior(reportBehavior);
+        em.persist(rule);
+        em.flush();
+        return rule;
+    }
+
+    private MicroReportingRule groupRuleWithId(String id, String group, String reportBehavior) {
+        var rule = ruleWithId(id, reportBehavior);
+        rule.setOrganismId(null);
+        rule.setOrganismGroup(group);
+        em.flush();
+        return rule;
+    }
+
+    private MicroInterpretationRule expertRuleWithId(String id, String group, String source, int version) {
+        var rule = new MicroInterpretationRule();
+        rule.setId(id);
+        rule.setAntibioticId(drugB);
+        rule.setOrganismGroup(group);
+        rule.setInterpretation("RESISTANT");
+        rule.setSource(source);
+        rule.setVersion(version);
         em.persist(rule);
         em.flush();
         return rule;
