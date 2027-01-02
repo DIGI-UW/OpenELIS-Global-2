@@ -176,7 +176,7 @@ public class ResultsValidation {
         }
     }
 
-    private void validateRequiredNote(TestResultItem item, Errors errors) {
+    void validateRequiredNote(TestResultItem item, Errors errors) {
         if (GenericValidator.isBlankOrNull(item.getNote()) && !GenericValidator.isBlankOrNull(item.getResultId())) {
 
             if (resultHasChanged(item)) {
@@ -185,7 +185,7 @@ public class ResultsValidation {
         }
     }
 
-    private boolean resultHasChanged(TestResultItem item) {
+    boolean resultHasChanged(TestResultItem item) {
 
         if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(item.getResultType())) {
 
@@ -193,26 +193,37 @@ public class ResultsValidation {
             List<Result> resultList = analysisService.getResults(analysis);
             ArrayList<String> dictionaryIds = new ArrayList<>(resultList.size());
             for (Result result : resultList) {
-                dictionaryIds.add(result.getValue());
+                if (!GenericValidator.isBlankOrNull(result.getValue())
+                        && belongsToComponent(result, item.getTestResultComponentId())) {
+                    dictionaryIds.add(result.getValue().trim());
+                }
+            }
+            if (dictionaryIds.isEmpty()) {
+                return false;
             }
             if (!GenericValidator.isBlankOrNull(item.getMultiSelectResultValues())
                     && !"{}".equals(item.getMultiSelectResultValues())) {
                 JSONParser parser = new JSONParser();
                 try {
-                    int matchCount = 0;
                     JSONObject jsonResult = (JSONObject) parser.parse(item.getMultiSelectResultValues());
                     for (Object key : jsonResult.keySet()) {
-                        String[] ids = ((String) jsonResult.get(key)).trim().split(",");
+                        Object rawValue = jsonResult.get(key);
+                        if (rawValue == null) {
+                            continue;
+                        }
+                        String[] ids = rawValue.toString().trim().split(",");
 
                         for (String id : ids) {
-                            if (dictionaryIds.contains(id)) {
-                                matchCount++;
-                            } else {
-                                return false;
+                            String trimmedId = id.trim();
+                            if (trimmedId.isEmpty()) {
+                                continue;
+                            }
+                            if (!dictionaryIds.remove(trimmedId)) {
+                                return true;
                             }
                         }
                     }
-                    return matchCount != dictionaryIds.size();
+                    return !dictionaryIds.isEmpty();
                 } catch (ParseException e) {
                     LogEvent.logDebug(e);
                     return false;
@@ -228,6 +239,16 @@ public class ResultsValidation {
         }
 
         return false;
+    }
+
+    /**
+     * A multi-component test submits one component at a time, so the stored values
+     * of its other components are not part of the comparison. Without a component
+     * id every stored value of the analysis is compared.
+     */
+    private static boolean belongsToComponent(Result result, String componentId) {
+        return GenericValidator.isBlankOrNull(componentId)
+                || (result.getTestResult() != null && componentId.equals(result.getTestResult().getComponentId()));
     }
 
     private void validateTesterSignature(TestResultItem item, Errors errors) {
