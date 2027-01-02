@@ -179,6 +179,7 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         ensureStatus(9901, "ANALYSIS", "Finalized");
         ensureStatus(9902, "ANALYSIS", "Not Tested");
         ensureStatus(9903, "ANALYSIS", "Test Canceled");
+        ensureStatus(9904, "ANALYSIS", "Sample Rejected");
         statusService.refreshCache();
         assertResolves(AnalysisStatus.Finalized);
         assertResolves(AnalysisStatus.NotStarted);
@@ -914,6 +915,22 @@ public class EQAAutoSubmissionIntegrationTest extends EQASpineTestBase {
         eqaOrder(cycle, roundId);
         finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75");
         analysis(SEROLOGY_TEST, SEROLOGY_ANALYTE, null, AnalysisStatus.Canceled, true);
+        when(fhirStub.submitCycleViaFhir(anyLong(), anyLong())).thenReturn(true);
+        windowElapsed();
+
+        cycleSubmissionService.advanceCycle(cycle.getId());
+
+        assertEquals(EQACycleStatus.SUBMITTED, readBack(cycle.getId()).getStatus());
+    }
+
+    @Test
+    public void aRejectedSpecimen_doesNotCountAgainstCompleteness() {
+        EQAProgram scheme = externalScheme(false);
+        EQACycle cycle = readBack(insertCycle(scheme, 8));
+        Long roundId = insertRound(cycle, 1, "OPEN");
+        eqaOrder(cycle, roundId);
+        finalizedAnalysis(VL_TEST, VL_ANALYTE, "4.75");
+        analysis(SEROLOGY_TEST, SEROLOGY_ANALYTE, null, AnalysisStatus.SampleRejected, true);
         when(fhirStub.submitCycleViaFhir(anyLong(), anyLong())).thenReturn(true);
         windowElapsed();
 

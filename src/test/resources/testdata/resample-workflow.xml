@@ -86,6 +86,9 @@
     <status_of_sample id="6" name="Test Entered" code="6"
         status_type="ORDER" description="Order entered for testing"
         is_active="Y" lastupdated="2023-11-01 12:00:00" />
+    <status_of_sample id="7" name="Sample Rejected"
+        code="7" status_type="ANALYSIS" description="Sample was rejected"
+        is_active="Y" lastupdated="2023-11-01 12:00:00" />
 
     <!-- Original order. Carries the order-context fields a resample must preserve
         (FR-10.3 "site, compliance standard(s)... default conditions"): collection

@@ -66,7 +66,8 @@ public class SampleEQAOrderStatusIntegrationTest extends BaseWebContextSensitive
                 + " VALUES (1, 1, 'ANALYSIS', 'Fixture sentinel', 'restored by SampleEQAOrderStatusIntegrationTest')"
                 + " ON CONFLICT (id) DO NOTHING");
         String[][] canonical = { { "9604", "Not Tested" }, { "9615", "Technical Acceptance" },
-                { "9616", "Technical Rejected" }, { "9606", "Finalized" }, { "9614", "Test Canceled" } };
+                { "9616", "Technical Rejected" }, { "9606", "Finalized" }, { "9614", "Test Canceled" },
+                { "9617", "Sample Rejected" } };
         for (String[] row : canonical) {
             jdbc.update("INSERT INTO clinlims.status_of_sample (id, code, status_type, name, description)"
                     + " SELECT ?::numeric, 1, 'ANALYSIS', ?, 'restored by SampleEQAOrderStatusIntegrationTest'"
@@ -148,6 +149,13 @@ public class SampleEQAOrderStatusIntegrationTest extends BaseWebContextSensitive
     @Test
     public void deriveOrderStatus_cancelledAnalysisExcludedFromCompletion() {
         setAnalysisStatuses(SAMPLE_WITH_TWO_ANALYSES, AnalysisStatus.Finalized, AnalysisStatus.Canceled);
+        SampleEQA order = eqaOrder(SAMPLE_WITH_TWO_ANALYSES, inDays(7));
+        assertEquals("COMPLETED", sampleEQAService.deriveOrderStatus(order));
+    }
+
+    @Test
+    public void deriveOrderStatus_rejectedSpecimenExcludedFromCompletion() {
+        setAnalysisStatuses(SAMPLE_WITH_TWO_ANALYSES, AnalysisStatus.Finalized, AnalysisStatus.SampleRejected);
         SampleEQA order = eqaOrder(SAMPLE_WITH_TWO_ANALYSES, inDays(7));
         assertEquals("COMPLETED", sampleEQAService.deriveOrderStatus(order));
     }

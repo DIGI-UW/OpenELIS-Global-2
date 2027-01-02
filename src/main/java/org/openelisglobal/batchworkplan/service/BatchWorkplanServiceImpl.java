@@ -648,8 +648,9 @@ public class BatchWorkplanServiceImpl implements BatchWorkplanService {
         if (ownerId == null) {
             return 0;
         }
-        Set<String> doneStatuses = Set.of(statusService.getStatusID(AnalysisStatus.Finalized),
-                statusService.getStatusID(AnalysisStatus.Canceled));
+        List<String> doneStatuses = List.of(statusService.getStatusID(AnalysisStatus.Finalized),
+                statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected));
         Instant now = Instant.now();
         Instant retentionCutoff = now.minus(COMPLETED_RETENTION_DAYS, ChronoUnit.DAYS);
         int changed = 0;

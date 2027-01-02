@@ -46,9 +46,10 @@ public class TestRejectionNceServiceImpl implements TestRejectionNceService {
             return null;
         }
         String testName = analysis.getTest() != null ? analysis.getTest().getName() : "Unknown test";
-        String labNumber = analysis.getSampleItem() != null && analysis.getSampleItem().getSample() != null
+        String accessionNumber = analysis.getSampleItem() != null && analysis.getSampleItem().getSample() != null
                 ? analysis.getSampleItem().getSample().getAccessionNumber()
-                : "unknown";
+                : null;
+        String labNumber = accessionNumber != null ? accessionNumber : "unknown";
         String reason = rejectionNote.getText();
         String techUserId = rejectionNote.getSysUserId();
 
@@ -57,6 +58,7 @@ public class TestRejectionNceServiceImpl implements TestRejectionNceService {
         nce.setSeverity(NCE_SEVERITY);
         nce.setTriggerSourceType(TRIGGER_SOURCE_TEST_REJECTION);
         nce.setTriggerSourceId(analysisId);
+        nce.setLabOrderNumber(accessionNumber);
         nce.setTitle("Test rejection — " + testName + " (" + labNumber + ")");
         nce.setDescription("Auto-created from a test rejection at results entry. Reason: " + reason + ".");
         nce.setImmediateAction("Follow up with the ordering site; recollect the specimen if required");

@@ -136,7 +136,7 @@ public class OrderProgressServiceImpl implements OrderProgressService {
         }
         boolean anyActive = false;
         for (Analysis analysis : analyses) {
-            if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+            if (isClosed(analysis)) {
                 continue;
             }
             anyActive = true;
@@ -145,6 +145,11 @@ public class OrderProgressServiceImpl implements OrderProgressService {
             }
         }
         return anyActive;
+    }
+
+    private boolean isClosed(Analysis analysis) {
+        return statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)
+                || statusService.matches(analysis.getStatusId(), AnalysisStatus.SampleRejected);
     }
 
     @Override
@@ -221,14 +226,13 @@ public class OrderProgressServiceImpl implements OrderProgressService {
         }
         List<Analysis> analyses = analysisService.getAnalysesBySampleId(sampleId);
         for (Analysis analysis : analyses) {
-            if (!statusService.matches(analysis.getStatusId(), AnalysisStatus.NotStarted)
-                    && !statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+            if (!statusService.matches(analysis.getStatusId(), AnalysisStatus.NotStarted) && !isClosed(analysis)) {
                 throw new IllegalStateException("order.cancel.inProgress");
             }
         }
         String cancelledStatusId = statusService.getStatusID(AnalysisStatus.Canceled);
         for (Analysis analysis : analyses) {
-            if (statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)) {
+            if (isClosed(analysis)) {
                 continue;
             }
             Analysis storedAnalysis = analysisService.getStoredCopy(analysis.getId());

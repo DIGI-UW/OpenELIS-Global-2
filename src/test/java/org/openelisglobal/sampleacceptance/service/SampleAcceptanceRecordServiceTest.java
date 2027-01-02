@@ -6,6 +6,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -20,11 +22,17 @@ import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
+import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.qaevent.service.NCEventService;
+import org.openelisglobal.qaevent.service.NceSpecimenService;
+import org.openelisglobal.qaevent.valueholder.NcEvent;
+import org.openelisglobal.qaevent.valueholder.NceSpecimen;
 import org.openelisglobal.sample.service.SampleItemRejectionService;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord;
 import org.openelisglobal.sampleacceptance.valueholder.SampleAcceptanceRecord.Answer;
@@ -66,6 +74,15 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     private SampleItemService sampleItemService;
 
     @Autowired
+    private NCEventService ncEventService;
+
+    @Autowired
+    private NceSpecimenService nceSpecimenService;
+
+    @Autowired
+    private DisplayListService displayListService;
+
+    @Autowired
     private SampleManagementService sampleManagementService;
 
     @Autowired
@@ -90,6 +107,12 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     public void setup() throws Exception {
         executeDataSetWithStateManagement("testdata/sample-acceptance-record.xml");
         ensureAnalysisStatuses();
+    }
+
+    @After
+    public void removeRejectionNces() {
+        ResampleServiceTest.removeNces(jdbcTemplate, "SAR-%");
+        reset(displayListService);
     }
 
     @After
@@ -239,19 +262,19 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
     }
 
     /**
-     * OGC-1200: rejecting a tube rejects the aliquots taken from it and cancels
-     * their open tests. The order's acceptance leaves an aliquot to its tube's, so
-     * the aliquot of a rejected tube must not stay live for Results; a validated
-     * result stays on record.
+     * OGC-1200: rejecting a tube rejects the aliquots taken from it and their open
+     * tests. The order's acceptance leaves an aliquot to its tube's, so the aliquot
+     * of a rejected tube must not stay live for Results; a validated result stays
+     * on record.
      */
     @Test
-    public void rejectingATubeRejectsItsAliquotsAndCancelsTheirOpenTests() {
+    public void rejectingATubeRejectsItsAliquotsAndTheirOpenTests() {
         AliquotTests aliquot = aliquotOfTheClinicalTubeWithAnOpenAndAValidatedTest();
 
         resampleService.reject(CLINICAL_ITEM, "container cracked", 1);
 
         assertTrue("the aliquot is rejected with its tube", sampleItemService.get(aliquot.id).isRejected());
-        assertStatus("the aliquot's open test is cancelled", AnalysisStatus.Canceled, aliquot.openTestId);
+        assertStatus("the aliquot's open test is rejected", AnalysisStatus.SampleRejected, aliquot.openTestId);
         assertStatus("the aliquot's validated test stays on record", AnalysisStatus.Finalized, aliquot.validatedTestId);
         assertFalse("the order's other tube is untouched", sampleItemService.get("2005").isRejected());
     }
@@ -403,6 +426,32 @@ public class SampleAcceptanceRecordServiceTest extends BaseWebContextSensitiveTe
         }
         assertTrue("no open acceptance rows remain for the rejected pool order",
                 service.evaluateOrder("1005").isEmpty());
+    }
+
+    @Test
+    public void rejectPool_recordsAPendingNceForEachMemberUnderItsLabNumber() {
+        resampleService.rejectPool(VECTOR_POOL_ID, "container arrived leaking", 1);
+
+        for (String memberId : POOL_MEMBERS) {
+            List<NceSpecimen> specimens = nceSpecimenService.getSpecimenBySampleItemId(Integer.valueOf(memberId));
+            assertEquals("member " + memberId + " is named by an NCE", 1, specimens.size());
+            NcEvent nce = ncEventService.get(specimens.get(0).getNceId());
+            assertEquals("SAR-VEC-POOL-001", nce.getLabOrderNumber());
+            assertEquals("Pending", nce.getStatus());
+        }
+    }
+
+    @Test
+    public void rejectingAPoolMemberForAReasonNamesTheReasonOnEveryMembersNce() {
+        when(displayListService.getList(DisplayListService.ListType.REJECTION_REASONS))
+                .thenReturn(List.of(new IdValuePair("9501", "Specimen leaked")));
+
+        resampleService.reject(POOL_MEMBERS.get(0), "9501", null, 1);
+
+        for (String memberId : POOL_MEMBERS) {
+            List<NceSpecimen> specimens = nceSpecimenService.getSpecimenBySampleItemId(Integer.valueOf(memberId));
+            assertEquals("Specimen leaked", ncEventService.get(specimens.get(0).getNceId()).getDescription());
+        }
     }
 
     @Test

@@ -13,8 +13,8 @@ public interface ResultRunPositionDAO extends BaseDAO<ResultRunPosition, Long> {
     void deletePositions(Long runId);
 
     /**
-     * The analyses of a workplan run's batch that are not cancelled, in batch
-     * order, each as its analysis id and test id.
+     * The analyses of a workplan run's batch that are not closed, in batch order,
+     * each as its analysis id and test id.
      */
-    List<String[]> getBatchSamples(Long runId, String cancelledStatusId);
+    List<String[]> getBatchSamples(Long runId, List<String> closedStatusIds);
 }

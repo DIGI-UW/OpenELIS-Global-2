@@ -27,6 +27,7 @@ import org.openelisglobal.batchworkplan.valueholder.BatchQcStatus;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplan;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplanItem;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplanStatus;
+import org.openelisglobal.common.services.IStatusService;
 import org.openelisglobal.inventory.service.InventoryItemService;
 import org.openelisglobal.inventory.service.InventoryLotService;
 import org.openelisglobal.inventory.valueholder.InventoryEnums.LotStatus;
@@ -43,8 +44,11 @@ import org.openelisglobal.qc.valueholder.QCQualitativeOutcome;
 import org.openelisglobal.qc.valueholder.QCResult;
 import org.openelisglobal.qc.valueholder.QCRuleViolation;
 import org.openelisglobal.qc.valueholder.QCSource;
+import org.openelisglobal.resultrun.form.RunOrderState;
+import org.openelisglobal.resultrun.service.ResultRunRowClassifier;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
+import org.openelisglobal.sampleacceptance.service.ResampleService;
 import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.test.service.TestService;
@@ -90,6 +94,12 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
     private SampleService sampleService;
     @Autowired
     private SampleItemService sampleItemService;
+    @Autowired
+    private ResampleService resampleService;
+    @Autowired
+    private ResultRunRowClassifier rowClassifier;
+    @Autowired
+    private IStatusService statusService;
     @Autowired
     private org.openelisglobal.inventory.service.InventoryManagementService inventoryManagementService;
     @Autowired
@@ -596,6 +606,95 @@ public class BatchWorkplanReleaseIntegrationTest extends BaseWebContextSensitive
         assertEquals("the lot chosen afterwards is used for the recorded result", List.of(0.5),
                 usesOf(analysisId, freshLotId));
         assertEquals(Double.valueOf(4.5), lotQuantity(freshLotId));
+    }
+
+    @Test
+    public void aBatchCompletesWhenItsOnlySpecimenIsRejectedAtSampleCheck() {
+        Long runId = releaseIntoRun();
+
+        rejectAtSampleCheck(batchAnalysisId());
+
+        assertEquals("the run lists no row for the rejected specimen", 0,
+                resultRunService
+                        .getRows(runId, unitViewer(), org.openelisglobal.resultrun.form.ResultRunChip.ALL, 1, 25)
+                        .orElseThrow().totalRows());
+        batchWorkplanService.refreshLifecycle(ACTOR);
+        assertEquals("COMPLETED", batchStatus());
+        assertEquals("COMPLETE", runState(runId));
+    }
+
+    @Test
+    public void aSpecimenRejectedAtSampleCheckGetsNoPlaceWhenItsBatchIsReleasedAgain() {
+        addSecondSpecimenToTheBatch();
+        jdbcTemplate.update("INSERT INTO clinlims.test_qc_policy (test_id, control_required, control_when_missing,"
+                + " blank_required, place_blanks_start, last_updated) VALUES (CAST(? AS numeric), true, 'WARN', true,"
+                + " 1, now())", testId);
+        try {
+            Long runId = releaseIntoRun();
+            assertEquals(batchAnalysisIds(), placedAnalysisIds(runId));
+
+            rejectAtSampleCheck(batchAnalysisIds().get(1));
+            batchWorkplanService.transitionBatch(batchId, BatchWorkplanStatus.DRAFT, ACTOR);
+            Long laterRunId = batchWorkplanService.generate(batchId, false, null, false, ACTOR).getRunId();
+
+            assertEquals(List.of(batchAnalysisIds().get(0)), placedAnalysisIds(laterRunId));
+        } finally {
+            jdbcTemplate.update("DELETE FROM clinlims.test_qc_policy WHERE test_id = CAST(? AS numeric)", testId);
+        }
+    }
+
+    private List<String> placedAnalysisIds(Long runId) {
+        return jdbcTemplate.queryForList("SELECT CAST(analysis_id AS VARCHAR) FROM clinlims.result_run_position"
+                + " WHERE run_id = ? AND kind = 'SAMPLE' ORDER BY position", String.class, runId);
+    }
+
+    private void addSecondSpecimenToTheBatch() {
+        jdbcTemplate.update(
+                "INSERT INTO clinlims.batch_workplan_item (id, batch_workplan_id, analysis_id, sort_order)"
+                        + " VALUES (nextval('clinlims.batch_workplan_item_seq'), ?, CAST(? AS numeric), 2)",
+                batchId, createAnalysis());
+    }
+
+    @Test
+    public void aBatchRunCompletesOnItsLastResultWhenTheOtherSpecimenIsRejectedAtSampleCheck() {
+        addSecondSpecimenToTheBatch();
+        Long runId = releaseIntoRun();
+        rejectAtSampleCheck(batchAnalysisIds().get(1));
+
+        recordInRun(batchAnalysisIds().get(0));
+
+        assertEquals("COMPLETE", runState(runId));
+    }
+
+    @Test
+    public void anAnalyzerValueForASpecimenRejectedAtSampleCheckHasNoOrderToFill() {
+        String analysisId = batchAnalysisId();
+        String accession = jdbcTemplate.queryForObject("SELECT s.accession_number FROM clinlims.analysis a"
+                + " JOIN clinlims.sample_item si ON si.id = a.sampitem_id JOIN clinlims.sample s ON s.id = si.samp_id"
+                + " WHERE a.id = CAST(? AS numeric)", String.class, analysisId);
+        Sample order = sampleService.getSampleByAccessionNumber(accession);
+        assertEquals(RunOrderState.AWAITING, rowClassifier.orderStateOf(order, testId, null));
+
+        rejectAtSampleCheck(analysisId);
+
+        assertEquals(RunOrderState.NOT_ORDERED, rowClassifier.orderStateOf(order, testId, null));
+    }
+
+    private void rejectAtSampleCheck(String analysisId) {
+        jdbcTemplate
+                .update("INSERT INTO clinlims.status_of_sample (id, description, code, status_type, name, is_active,"
+                        + " lastupdated) SELECT (SELECT MAX(id) + 1 FROM clinlims.status_of_sample), 'Sample Rejected', '1',"
+                        + " 'ANALYSIS', 'Sample Rejected', 'Y', now() WHERE NOT EXISTS (SELECT 1 FROM"
+                        + " clinlims.status_of_sample WHERE status_type = 'ANALYSIS' AND name = 'Sample Rejected')");
+        statusService.refreshCache();
+        String sampleItemId = jdbcTemplate.queryForObject(
+                "SELECT CAST(sampitem_id AS VARCHAR) FROM clinlims.analysis WHERE id = CAST(? AS numeric)",
+                String.class, analysisId);
+        resampleService.reject(sampleItemId, "Tube cracked in transit", Integer.valueOf(ACTOR));
+    }
+
+    private String runState(Long runId) {
+        return jdbcTemplate.queryForObject("SELECT state FROM clinlims.result_run WHERE id = ?", String.class, runId);
     }
 
     private void recordInRun(String analysisId) {

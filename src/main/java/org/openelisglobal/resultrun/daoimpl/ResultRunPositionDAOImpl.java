@@ -36,7 +36,7 @@ public class ResultRunPositionDAOImpl extends BaseDAOImpl<ResultRunPosition, Lon
     @Override
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
-    public List<String[]> getBatchSamples(Long runId, String cancelledStatusId) {
+    public List<String[]> getBatchSamples(Long runId, List<String> closedStatusIds) {
         if (runId == null) {
             return List.of();
         }
@@ -46,10 +46,9 @@ public class ResultRunPositionDAOImpl extends BaseDAOImpl<ResultRunPosition, Lon
                             + " FROM clinlims.batch_workplan_item item"
                             + " JOIN clinlims.result_run run ON run.batch_workplan_id = item.batch_workplan_id"
                             + " JOIN clinlims.analysis a ON a.id = item.analysis_id"
-                            + " WHERE run.id = :run AND CAST(a.status_id AS VARCHAR) <> :cancelled"
+                            + " WHERE run.id = :run AND CAST(a.status_id AS VARCHAR) NOT IN (:closed)"
                             + " ORDER BY item.sort_order, item.id")
-                    .setParameter("run", runId).setParameter("cancelled", String.valueOf(cancelledStatusId))
-                    .getResultList();
+                    .setParameter("run", runId).setParameterList("closed", closedStatusIds).getResultList();
             return rows.stream().map(row -> new String[] { String.valueOf(row[0]), String.valueOf(row[1]) }).toList();
         } catch (RuntimeException e) {
             throw new LIMSRuntimeException("Error getting the samples of a workplan run's batch", e);

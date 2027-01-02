@@ -108,7 +108,7 @@ public class ResultRunRowClassifier {
         private final Map<String, List<Analysis>> analyses = new HashMap<>();
         private final Map<String, List<Result>> results = new HashMap<>();
         private final Map<String, String> primaryByTest = new HashMap<>();
-        private String cancelled;
+        private List<String> closed;
     }
 
     public List<ClassifiedRow> classify(ResultRun run, List<AnalyzerResults> rows) {
@@ -211,23 +211,29 @@ public class ResultRunRowClassifier {
         return name != null ? name : StringUtils.trimToEmpty(test.getName());
     }
 
+    /** The statuses that end an analysis without a result. */
+    static List<String> closedStatusIds(IStatusService statusService) {
+        return List.of(statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected));
+    }
+
     /**
-     * Where the order stands for the test: a cancelled analysis does not count, and
-     * an analysis waits for the value only while it has no result for the value's
-     * part ({@link #partOf}), the rule the run's Results Entry panel applies before
-     * it offers the value (it never overwrites a result).
+     * Where the order stands for the test: a closed analysis does not count, and an
+     * analysis waits for the value only while it has no result for the value's part
+     * ({@link #partOf}), the rule the run's Results Entry panel applies before it
+     * offers the value (it never overwrites a result).
      */
     public RunOrderState orderStateOf(Sample sample, String testId, String componentId) {
         return orderStateOf(sample, testId, componentId, new Lookups());
     }
 
     private RunOrderState orderStateOf(Sample sample, String testId, String componentId, Lookups lookups) {
-        if (lookups.cancelled == null) {
-            lookups.cancelled = statusService.getStatusID(AnalysisStatus.Canceled);
+        if (lookups.closed == null) {
+            lookups.closed = closedStatusIds(statusService);
         }
         List<Analysis> active = lookups.analyses.computeIfAbsent(sample.getId() + "|" + testId,
                 key -> analysisService.getAnalysisBySampleAndTestIds(sample.getId(), List.of(testId)).stream()
-                        .filter(analysis -> !lookups.cancelled.equals(analysis.getStatusId())).toList());
+                        .filter(analysis -> !lookups.closed.contains(analysis.getStatusId())).toList());
         if (active.isEmpty()) {
             return RunOrderState.NOT_ORDERED;
         }

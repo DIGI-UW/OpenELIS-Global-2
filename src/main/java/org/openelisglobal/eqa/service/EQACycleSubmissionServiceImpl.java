@@ -332,7 +332,8 @@ public class EQACycleSubmissionServiceImpl implements EQACycleSubmissionService 
     private Tally bridgeResults(EQACycle cycle, String sysUserId) {
         Tally tally = new Tally();
         String finalizedId = statusService.getStatusID(AnalysisStatus.Finalized);
-        String canceledId = statusService.getStatusID(AnalysisStatus.Canceled);
+        Set<String> closedIds = Set.of(statusService.getStatusID(AnalysisStatus.Canceled),
+                statusService.getStatusID(AnalysisStatus.SampleRejected));
         List<EQARound> rounds = roundDAO.getAllMatching("cycle.id", cycle.getId());
 
         for (SampleEQA sample : sampleEQADAO.getAllMatching("cycleId", cycle.getId())) {
@@ -353,7 +354,7 @@ public class EQACycleSubmissionServiceImpl implements EQACycleSubmissionService 
 
             Map<Long, Long> schemeAnalytes = analyteByTest(enrollmentId);
             for (Analysis analysis : analysisService.getAnalysesBySampleId(String.valueOf(sample.getSampleId()))) {
-                if (canceledId.equals(analysis.getStatusId())) {
+                if (closedIds.contains(analysis.getStatusId())) {
                     continue;
                 }
                 tally.expected++;
