@@ -111,9 +111,12 @@ function PatientStatusReport(props) {
   }
 
   function handleSiteName(e) {
+    setDepartments([]);
     setReportFormValues((current) => ({
       ...current,
       referringSiteName: e.target.value,
+      referringSiteId: "",
+      referringSiteDepartmentId: "",
     }));
   }
 
@@ -131,10 +134,6 @@ function PatientStatusReport(props) {
       referringSiteName: "",
     }));
   }
-  const loadDepartments = (data) => {
-    setDepartments(data);
-  };
-
   const handleStartDatePickerChangeDate = (date) => {
     let startDate = encodeDate(date);
     setReportFormValues((current) => ({
@@ -158,11 +157,20 @@ function PatientStatusReport(props) {
   };
 
   useEffect(() => {
+    let current = true;
     getFromOpenElisServer(
       "/rest/departments-for-site?refferingSiteId=" +
         (reportFormValues.referringSiteId || ""),
-      loadDepartments,
+      (data) => {
+        // Skip the answer for a site that is no longer chosen.
+        if (current) {
+          setDepartments(data);
+        }
+      },
     );
+    return () => {
+      current = false;
+    };
   }, [reportFormValues.referringSiteId]);
 
   useEffect(() => {
@@ -400,6 +408,9 @@ function PatientStatusReport(props) {
                             id: "order.department.label",
                             defaultMessage: "ward/dept/unit",
                           })}
+                          value={
+                            reportFormValues.referringSiteDepartmentId || ""
+                          }
                           onChange={handleRequesterDept}
                         >
                           <SelectItem value="" text="" />

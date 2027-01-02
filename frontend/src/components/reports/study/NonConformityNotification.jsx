@@ -13,10 +13,9 @@ const NonConformityNotification = (props) => {
   const [accessionNumber, setAccessionNumber] = useState("");
   const [siteNames, setSiteNames] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState("");
-  const [, setSelectedSiteName] = useState("");
 
-  function handleSiteName(e) {
-    setSelectedSiteName(e.target.value);
+  function handleSiteName() {
+    setSelectedSiteId("");
   }
 
   function handleAutoCompleteSiteName(siteId) {
