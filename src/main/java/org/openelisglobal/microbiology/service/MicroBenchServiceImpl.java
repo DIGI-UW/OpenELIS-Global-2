@@ -97,7 +97,9 @@ public class MicroBenchServiceImpl implements MicroBenchService {
                     "AWAITING_INOCULATION".equals(query.cultureFilter) ? cultureRows : null);
             if (!cultureGrain)
                 for (var item : cultureRows)
-                    attention(row, item);
+                    if (!"AWAITING_INOCULATION".equals(query.cultureFilter)
+                            || Objects.equals(item.sourceSampleItemId, row.sampleItemId))
+                        attention(row, item);
             rows.add(row);
         }
         result.rows = rows;
