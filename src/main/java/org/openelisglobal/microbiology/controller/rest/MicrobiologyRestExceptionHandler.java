@@ -27,12 +27,23 @@ public class MicrobiologyRestExceptionHandler {
      */
     private static final String SELF_VALIDATION_BLOCKED = "MICROBIOLOGY_SELF_VALIDATION_BLOCKED";
 
+    /**
+     * A started test can only be changed by a role that holds the modify
+     * permission. The user can reach the case, so the role is what is missing and
+     * the generic denial would not say so; the specific code is passed through.
+     */
+    private static final String MODIFY_RESULTS_ROLE_REQUIRED = "MICROBIOLOGY_MODIFY_RESULTS_ROLE_REQUIRED";
+
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDenied(
             org.springframework.security.access.AccessDeniedException exception) {
         if (SELF_VALIDATION_BLOCKED.equals(exception.getMessage())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("status", 403, "error", SELF_VALIDATION_BLOCKED, "message", SELF_VALIDATION_BLOCKED));
+        }
+        if (MODIFY_RESULTS_ROLE_REQUIRED.equals(exception.getMessage())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("status", 403, "error",
-                    SELF_VALIDATION_BLOCKED, "message", SELF_VALIDATION_BLOCKED));
+                    MODIFY_RESULTS_ROLE_REQUIRED, "message", MODIFY_RESULTS_ROLE_REQUIRED));
         }
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(Map.of("status", 403, "error", "MICROBIOLOGY_ACCESS_DENIED"));
