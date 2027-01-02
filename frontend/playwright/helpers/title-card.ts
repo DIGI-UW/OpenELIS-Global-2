@@ -263,7 +263,7 @@ export async function showPointer(locator: Locator, testInfo?: TestInfo) {
     if (top >= 96 && bottom <= window.innerHeight - 150) return;
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     let last = NaN;
-    for (let settled = 0; settled < 5; ) {
+    for (let settled = 0; settled < 5;) {
       await new Promise(requestAnimationFrame);
       const now = el.getBoundingClientRect().top;
       settled = now === last ? settled + 1 : 0;

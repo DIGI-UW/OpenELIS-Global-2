@@ -54,12 +54,7 @@ interface FormEntryConfig {
   descriptionTranslated?: boolean;
   value: string;
   valueType:
-    | "boolean"
-    | "dictionary"
-    | "logoUpload"
-    | "text"
-    | "freeText"
-    | "int";
+    "boolean" | "dictionary" | "logoUpload" | "text" | "freeText" | "int";
   tag?: string;
   dictionaryValues?: string[];
   localization?: ConfigLocalization;
