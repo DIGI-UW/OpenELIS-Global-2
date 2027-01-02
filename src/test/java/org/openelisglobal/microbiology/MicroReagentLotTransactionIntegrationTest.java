@@ -9,6 +9,7 @@ import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import org.junit.Before;
@@ -139,6 +140,45 @@ public class MicroReagentLotTransactionIntegrationTest extends BaseWebContextSen
         assertEquals(transactionsBefore, inventoryTransactionService.getByLotId(fixture.lotId()).size());
         assertTrue(inventoryUsageService.getByAnalysisId(Long.valueOf(fixture.analysisId())).isEmpty());
         assertTrue(reagentLotService.getUsageHistory(fixture.caseId()).isEmpty());
+    }
+
+    @Test
+    public void lotsThatExpireTogetherAreOfferedByReceiptDateThenLotNumber() {
+        SelectedLot fixture = createSelectedLot("ties");
+        InventoryItem item = inventoryLotService.get(fixture.lotId()).getInventoryItem();
+        Timestamp expiration = daysFromNow(10);
+        Timestamp firstReceipt = daysFromNow(-20);
+        insertLot(item, "MEDIA-A", expiration, null, fixture.userId());
+        insertLot(item, "MEDIA-B", expiration, daysFromNow(-2), fixture.userId());
+        insertLot(item, "MEDIA-D", expiration, firstReceipt, fixture.userId());
+        insertLot(item, "MEDIA-C", expiration, firstReceipt, fixture.userId());
+
+        var lots = reagentLotService.getRequirements(fixture.caseId()).get(0).lots;
+
+        assertEquals(List.of("MEDIA-C", "MEDIA-D", "MEDIA-B", "MEDIA-A", fixture.lotNumber()),
+                lots.stream().map(lot -> lot.lotNumber).toList());
+        assertEquals(List.of("MEDIA-C"),
+                lots.stream().filter(lot -> lot.fefoRecommended).map(lot -> lot.lotNumber).toList());
+    }
+
+    private static Timestamp daysFromNow(int days) {
+        return Timestamp.from(Instant.now().plus(days, ChronoUnit.DAYS));
+    }
+
+    private void insertLot(InventoryItem item, String lotNumber, Timestamp expiration, Timestamp receipt,
+            String userId) {
+        InventoryLot lot = new InventoryLot();
+        lot.setFhirUuid(UUID.randomUUID());
+        lot.setInventoryItem(item);
+        lot.setLotNumber(lotNumber);
+        lot.setExpirationDate(expiration);
+        lot.setReceiptDate(receipt);
+        lot.setInitialQuantity(10.0);
+        lot.setCurrentQuantity(10.0);
+        lot.setQcStatus(QCStatus.PASSED);
+        lot.setStatus(LotStatus.ACTIVE);
+        lot.setSysUserId(userId);
+        inventoryLotService.insert(lot);
     }
 
     private SelectedLot createSelectedLot(String scenarioName) {
