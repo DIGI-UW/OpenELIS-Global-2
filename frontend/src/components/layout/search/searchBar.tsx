@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Button,
   Search,
@@ -21,6 +21,8 @@ const SearchBar: React.FC = () => {
   const [searchInput, setSearchInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [patientData, setPatientData] = useState<PatientSearchResult[]>([]);
+  /** Number of the newest search; an answer to an older one is ignored. */
+  const latestSearch = useRef(0);
   const intl = useIntl();
   const {
     textValue,
@@ -39,15 +41,19 @@ const SearchBar: React.FC = () => {
   });
 
   const handleClearSearch = () => {
+    latestSearch.current++;
     setSearchInput("");
     setTextValue("");
     setPatientData([]);
+    setLoading(false);
   };
 
   const handleSearch = () => {
     if (searchInput.trim()) {
+      const searchId = ++latestSearch.current;
       setLoading(true);
       fetchPatientData(searchInput.trim(), (results) => {
+        if (searchId !== latestSearch.current) return;
         const uniqueResults = results.filter(
           (result, index, self) =>
             result.patientID &&
@@ -62,6 +68,7 @@ const SearchBar: React.FC = () => {
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const searchId = ++latestSearch.current;
     const userInput = e?.target?.value || "";
     setSearchInput(userInput);
     handleAutocompleteChange(e);
@@ -69,6 +76,7 @@ const SearchBar: React.FC = () => {
 
     if (userInput.trim()) {
       fetchPatientData(userInput.trim(), (results) => {
+        if (searchId !== latestSearch.current) return;
         const uniqueResults = results.filter(
           (result, index, self) =>
             result.patientID &&
