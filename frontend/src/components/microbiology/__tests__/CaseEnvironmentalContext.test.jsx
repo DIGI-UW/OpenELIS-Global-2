@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import { MemoryRouter } from "react-router-dom";
@@ -51,6 +51,14 @@ test("environmental shell shows site and sampling point without patient labels",
   expect(screen.queryByText(/Date of birth/)).toBeNull();
   expect(screen.queryByText(/^Sex/)).toBeNull();
   expect(screen.queryByRole("option", { name: "Diagnostic" })).toBeNull();
+});
+test("the case bar names the site where a patient would be", async () => {
+  mount({
+    getCase: vi.fn().mockResolvedValue({ ...detail, patientName: null }),
+  });
+  const bar = await screen.findByRole("region", { name: "Case summary" });
+  expect(within(bar).getByText(/Water station · WATER-01/)).toBeTruthy();
+  expect(within(bar).queryByText(/Not available/)).toBeNull();
 });
 test("saves case purpose and order replicates and disables writes for read-only access", async () => {
   const service = {

@@ -87,6 +87,10 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     private SystemUserService users;
     @Autowired
     private RoleService roles;
+    @Autowired
+    private org.openelisglobal.vector.service.VectorSamplingSiteService sites;
+    @Autowired
+    private MicroWorklistContextDAO worklistContext;
     @PersistenceContext
     private EntityManager em;
     private MicroCase microCase;
@@ -366,6 +370,24 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
         pendingCulture(source, fixtures.createCatalogTest());
     }
 
+    private String environmental() {
+        var site = new org.openelisglobal.vector.valueholder.VectorSamplingSite();
+        site.setCode("M4-" + UUID.randomUUID().toString().substring(0, 8));
+        site.setName("M4 Riverside Intake");
+        site.setActive(true);
+        site.setSysUserId("1");
+        sites.insert(site);
+        specimen.getSample().setDomain("E");
+        em.merge(specimen.getSample());
+        var unit = units.get(microCase.getLabUnitId());
+        unit.setDomain("ENVIRONMENTAL");
+        units.update(unit);
+        microCase.setSiteId(site.getId().toString());
+        cases.update(microCase);
+        em.flush();
+        return site.getName() + " \u00b7 " + site.getCode();
+    }
+
     private void pendingCulture(SampleItem source, org.openelisglobal.test.valueholder.Test test) {
         link(fixtures.createAnalysis(source, test));
     }
@@ -463,6 +485,21 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
             text = new org.openpdf.text.pdf.parser.PdfTextExtractor(reader).getTextFromPage(1);
         }
         assertTrue(text, text.contains("M4-URINE-1"));
+    }
+
+    @Test
+    public void theBenchAndTheWorklistNameTheSiteOfAnEnvironmentalCase() throws Exception {
+        pendingCulture(specimen);
+        String site = environmental();
+        var request = new MicroBenchPrintForm();
+        request.labUnitId = microCase.getLabUnitId();
+        request.caseIds = List.of(microCase.getId());
+        request.awaitingInoculation = true;
+
+        var sheet = benchPrint.print(request, actor);
+
+        assertEquals(site, printedRows(sheet).get(0).get("patientName").asText());
+        assertEquals(site, worklistContext.getSpecimenContexts(List.of(specimen.getId())).get(0).patientDisplay());
     }
 
     @Test
