@@ -24,12 +24,13 @@ import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
   postToOpenElisServerJsonResponse,
-  putToOpenElisServer,
+  putToOpenElisServerJsonResponse,
   deleteFromOpenElisServer,
   toLocalIsoDate,
   parseIsoDate,
 } from "../../utils/Utils";
 import config from "../../../config.json";
+import { AlertDialog } from "../../common/CustomNotification";
 import { NotificationContext } from "../../layout/Layout";
 import WeekendConfig from "./WeekendConfig";
 import CsvImportPreview from "./CsvImportPreview";
@@ -73,7 +74,7 @@ function CalendarManagement() {
       header: intl.formatMessage({ id: "calendar.management.column.actions" }),
     },
   ];
-  const { setNotificationVisible, addNotification } =
+  const { notificationVisible, setNotificationVisible, addNotification } =
     useContext(NotificationContext);
 
   const [holidays, setHolidays] = useState([]);
@@ -133,46 +134,34 @@ function CalendarManagement() {
       isRecurring: editForm.recurring,
     };
 
+    const onAnswer = (res) => {
+      // A refusal always has a statusCode, but not always an error.
+      if (res && !res.error && !res.statusCode) {
+        fetchHolidays();
+        setIsAdding(false);
+        setEditingId(null);
+        setEditForm({ date: "", name: "", recurring: false });
+      } else {
+        addNotification({
+          kind: "error",
+          title: intl.formatMessage({ id: "calendar.management.saveError" }),
+          message: res?.error || "",
+        });
+        setNotificationVisible(true);
+      }
+    };
+
     if (isAdding) {
       postToOpenElisServerJsonResponse(
         "/rest/calendar/holidays",
         JSON.stringify(body),
-        (res) => {
-          if (res && !res.error) {
-            fetchHolidays();
-            setIsAdding(false);
-            setEditForm({ date: "", name: "", recurring: false });
-          } else {
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({
-                id: "calendar.management.saveError",
-              }),
-              message: res?.error || "",
-            });
-            setNotificationVisible(true);
-          }
-        },
+        onAnswer,
       );
     } else {
-      putToOpenElisServer(
+      putToOpenElisServerJsonResponse(
         `/rest/calendar/holidays/${editingId}`,
         JSON.stringify(body),
-        (status) => {
-          if (status === 200) {
-            fetchHolidays();
-            setEditingId(null);
-            setEditForm({ date: "", name: "", recurring: false });
-          } else {
-            addNotification({
-              kind: "error",
-              title: intl.formatMessage({
-                id: "calendar.management.saveError",
-              }),
-            });
-            setNotificationVisible(true);
-          }
-        },
+        onAnswer,
       );
     }
   };
@@ -222,6 +211,7 @@ function CalendarManagement() {
 
   return (
     <>
+      {notificationVisible && <AlertDialog />}
       <PageBreadCrumb breadcrumbs={breadcrumb} />
       <div className="adminPageContent">
         <div
