@@ -1,5 +1,7 @@
 package org.openelisglobal.analyzer.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.sql.Timestamp;
@@ -490,13 +492,6 @@ public class AnalyzerActivationServiceImpl implements AnalyzerActivationService 
     private static AnalyzerActivationBlocker connectionBlocker(RuntimeException exception) {
         return new AnalyzerActivationBlocker(CONNECTION_BLOCKER,
                 Map.of("detail", String.valueOf(exception.getMessage())));
-    }
-
-    private static String requireText(String value, String label) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required");
-        }
-        return value.trim();
     }
 
     private record ConnectionReference(String bridgeId, String connectionId, int configRevision,

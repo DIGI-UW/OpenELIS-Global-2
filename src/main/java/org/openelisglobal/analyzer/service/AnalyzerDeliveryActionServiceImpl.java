@@ -1,5 +1,7 @@
 package org.openelisglobal.analyzer.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.util.Set;
 import org.openelisglobal.analyzer.dao.AnalyzerDeliveryActionDAO;
 import org.openelisglobal.analyzer.valueholder.AnalyzerDeliveryAction;
@@ -40,12 +42,5 @@ public class AnalyzerDeliveryActionServiceImpl implements AnalyzerDeliveryAction
         actionDAO.insert(record);
         auditTrailService.saveNewHistory(record, actorId, AUDIT_TABLE);
         return record;
-    }
-
-    private static String requireText(String value, String label) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required");
-        }
-        return value.trim();
     }
 }

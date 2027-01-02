@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -903,14 +905,6 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
         String normalized = requireText(code, "WHONET code").toUpperCase(Locale.ROOT);
         if (!ANTIBIOTIC_WHONET.matcher(normalized).matches()) {
             throw new IllegalArgumentException("Antibiotic WHONET code must be 2-10 letters or digits");
-        }
-        return normalized;
-    }
-
-    private String requireText(String value, String field) {
-        String normalized = trimToNull(value);
-        if (normalized == null) {
-            throw new IllegalArgumentException(field + " is required");
         }
         return normalized;
     }

@@ -1,5 +1,7 @@
 package org.openelisglobal.analyzer.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -267,12 +269,5 @@ public class AnalyzerInstanceLocalStateServiceImpl implements AnalyzerInstanceLo
             throw new IllegalArgumentException("At least one lab unit is required");
         }
         return List.copyOf(normalized);
-    }
-
-    private static String requireText(String value, String label) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required");
-        }
-        return value.trim();
     }
 }

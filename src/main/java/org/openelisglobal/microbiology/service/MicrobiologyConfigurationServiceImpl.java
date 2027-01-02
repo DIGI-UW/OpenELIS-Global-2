@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.sql.Date;
 import java.util.List;
 import java.util.Map;
@@ -223,12 +225,6 @@ public class MicrobiologyConfigurationServiceImpl implements MicrobiologyConfigu
         if (standard.getConfigurationHash() != null) {
             throw new MicroReferenceConflictException(
                     "Configuration-managed editions require explicit activation and cannot be edited");
-        }
-    }
-
-    private void requireText(String value, String fieldName) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(fieldName + " is required");
         }
     }
 

@@ -1,5 +1,7 @@
 package org.openelisglobal.qaevent.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.util.Arrays;
 import java.util.List;
 import org.openelisglobal.internationalization.UiMessages;
@@ -88,12 +90,6 @@ public class NceReportServiceImpl implements NceReportService {
         }
         return sampleItemService.getSampleItemsBySampleId(sample.getId()).stream().filter(item -> !item.isRejected())
                 .map(SampleItem::getId).toList();
-    }
-
-    private void requireText(String value, String field) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(field + " is required");
-        }
     }
 
     private void require(Object value, String field) {

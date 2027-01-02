@@ -1,5 +1,7 @@
 package org.openelisglobal.sample.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.services.IStatusService;
@@ -81,11 +83,5 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
         return statusService.matches(analysis.getStatusId(), AnalysisStatus.Finalized)
                 || statusService.matches(analysis.getStatusId(), AnalysisStatus.Canceled)
                 || statusService.matches(analysis.getStatusId(), AnalysisStatus.SampleRejected);
-    }
-
-    private void requireText(String value, String field) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(field + " is required");
-        }
     }
 }

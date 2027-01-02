@@ -1,5 +1,7 @@
 package org.openelisglobal.microbiology.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
@@ -232,12 +234,6 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
     private MicroCaseNonconformanceEventType eventType(String value) {
         requireText(value, "eventType");
         return MicroCaseNonconformanceEventType.valueOf(value);
-    }
-
-    private void requireText(String value, String field) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(field + " is required");
-        }
     }
 
     private void require(Object value, String field) {

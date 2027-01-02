@@ -3,6 +3,7 @@ package org.openelisglobal.common.util;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -29,6 +30,20 @@ public class StringUtilTest {
     @Test
     public void isNullorNill_shouldReturnFalseForValidString() {
         assertFalse(StringUtil.isNullorNill("test"));
+    }
+
+    @Test
+    public void requireText_shouldReturnTrimmedValue() {
+        assertEquals("a b", StringUtil.requireText(" a b\t", "actor"));
+    }
+
+    @Test
+    public void requireText_shouldNameTheLabelWhenTextIsMissing() {
+        for (String missing : new String[] { null, "", " \t\n" }) {
+            IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+                    () -> StringUtil.requireText(missing, "actor"));
+            assertEquals("actor is required", thrown.getMessage());
+        }
     }
 
     @Test

@@ -1,5 +1,7 @@
 package org.openelisglobal.analyzer.service;
 
+import static org.openelisglobal.common.util.StringUtil.requireText;
+
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -319,13 +321,6 @@ public class AnalyzerMappingServiceImpl implements AnalyzerMappingService {
         if (state != AnalyzerMappingState.BOUND && hasTarget) {
             throw new IllegalArgumentException(state + " " + label + " cannot have a local target");
         }
-    }
-
-    private static String requireText(String value, String label) {
-        if (value == null || value.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required");
-        }
-        return value.trim();
     }
 
     private record ResultSourceKey(AnalyzerMappingRowKey record, String rawValue) {
