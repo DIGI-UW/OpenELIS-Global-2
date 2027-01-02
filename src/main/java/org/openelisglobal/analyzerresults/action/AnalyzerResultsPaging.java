@@ -84,9 +84,9 @@ public class AnalyzerResultsPaging {
     }
 
     /**
-     * The rows of the page that was submitted, and only those. The session cache keeps
-     * every page, so a save that took {@link #getResults} would act on rows from pages the
-     * reviewer never opened.
+     * The rows of the page that was submitted, and only those. The session cache
+     * keeps every page, so a save that took {@link #getResults} would act on rows
+     * from pages the reviewer never opened.
      */
     public List<AnalyzerResultItem> getSubmittedPage(AnalyzerResultsForm form) {
         List<AnalyzerResultItem> submitted = form.getResultList();
