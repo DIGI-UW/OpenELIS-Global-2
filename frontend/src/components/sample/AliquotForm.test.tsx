@@ -217,6 +217,55 @@ describe("Aliquot completion state", () => {
     );
   });
 
+  it("refuses to save while a test is not assigned to an aliquot", async () => {
+    mockPost.mockImplementation((_url, _body, callback) => callback(200));
+    const Harness = () => {
+      const [sampleData, setSampleData] = useState<AliquotSampleData>({
+        accessionNumber: "ACC-11",
+        sampleItems: [
+          {
+            externalId: "SPEC-11",
+            typeOfSample: "Serum",
+            quantity: 2,
+            analysis: [{ id: "AN-1" }, { id: "AN-2" }],
+            aliquots: [
+              { id: "SPEC-11.1", externalId: "SPEC-11.1", quantity: 2 },
+            ],
+          },
+        ],
+      });
+      return (
+        <SampleItemsDisplay
+          sampleData={sampleData}
+          setSampleData={setSampleData}
+          onSaveSuccess={vi.fn()}
+        />
+      );
+    };
+    renderScreen(<Harness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /Show Aliquoting/ }),
+    );
+    if (!document.getElementById("aliquot-target-0-0")) {
+      await userEvent.click(getExpandButton());
+    }
+
+    await userEvent.selectOptions(getById("aliquot-target-0-0"), "0");
+    expect(screen.queryByText("All tests assigned")).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save Aliquot Changes" }),
+    );
+    expect(mockPost).not.toHaveBeenCalled();
+
+    await userEvent.selectOptions(getById("aliquot-target-0-0"), "0");
+    expect(screen.getAllByText("All tests assigned")).not.toHaveLength(0);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save Aliquot Changes" }),
+    );
+    const body = JSON.parse(mockPost.mock.calls[0][1] as string);
+    expect(body.sampleItems[0].aliquots[0].analyses).toEqual(["AN-1", "AN-2"]);
+  });
+
   it("shows the quantity allocated to aliquots when the tube has no quantity", async () => {
     renderScreen(
       <SampleItemsDisplay

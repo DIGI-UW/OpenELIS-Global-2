@@ -401,20 +401,10 @@ export function SampleItemsDisplay(props: SampleItemsDisplayProps) {
     return Math.abs(totalAliquotQuantity - originalQuantity) < 0.01; // Allow for floating point precision
   };
 
-  const areAllTestsAssigned = (sampleItem: AliquotSampleItem) => {
-    if (!sampleItem.analysis || sampleItem.analysis.length === 0) {
-      return true; // No tests to assign
-    }
-
-    const totalAnalysesInAliquots = sampleItem.aliquots.reduce(
-      (total, aliquot) => {
-        return total + (aliquot.analyses?.length || 0);
-      },
-      0,
-    );
-
-    return totalAnalysesInAliquots === sampleItem.analysis.length;
-  };
+  // Assigning a test moves it from the sample item to an aliquot, so the tests
+  // still listed on the sample item are the ones left to assign.
+  const areAllTestsAssigned = (sampleItem: AliquotSampleItem) =>
+    !sampleItem.analysis?.length;
 
   const toggleAliquoting = (sampleItemIndex: number) => {
     const updatedSampleItems = [...props.sampleData.sampleItems];
