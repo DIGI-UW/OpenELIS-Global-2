@@ -330,7 +330,8 @@ function CreatePatientForm(props: CreatePatientFormProps) {
 
   // Single age-part change handler. Years/months/days live in Formik state;
   // typing into any of them writes that field and re-derives birthDateForDisplay
-  // from the trio. Other parts remain whatever the user already typed.
+  // from the trio. Other parts remain whatever the user already typed. An
+  // emptied box is no age, not age 0, so with all three empty there is no DOB.
   const handleAgePartChange = (
     field,
     e,
@@ -339,15 +340,16 @@ function CreatePatientForm(props: CreatePatientFormProps) {
     validateForm,
   ) => {
     e.stopPropagation();
-    const next = Math.max(0, Number(e.target.value));
-    const dob = computeDobFromFormatter(
-      {
-        years: field === "years" ? next : values.years || 0,
-        months: field === "months" ? next : values.months || 0,
-        days: field === "days" ? next : values.days || 0,
-      },
-      configurationProperties.DEFAULT_DATE_LOCALE,
-    );
+    const typed = e.target.value;
+    const next = typed === "" ? "" : Math.max(0, Number(typed));
+    const { years, months, days } = { ...values, [field]: next };
+    const hasAge = [years, months, days].some((part) => (part ?? "") !== "");
+    const dob = hasAge
+      ? computeDobFromFormatter(
+          { years, months, days },
+          configurationProperties.DEFAULT_DATE_LOCALE,
+        )
+      : "";
     setFieldValue(field, next, false);
     setFieldValue("birthDateForDisplay", dob, false);
     if (saveAttempted && validateForm) {
