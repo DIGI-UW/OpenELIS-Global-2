@@ -2,11 +2,13 @@ package org.openelisglobal.referral.fhir;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.List;
 import org.hl7.fhir.r4.model.Observation;
 import org.hl7.fhir.r4.model.Quantity;
 import org.junit.Before;
@@ -82,6 +84,25 @@ public class FhirReferralQuantityComparatorTest {
                 .setValue(new BigDecimal("20")));
 
         Result imported = importObservation(observation);
+        assertEquals("<20", imported.getValue());
+    }
+
+    @Test
+    public void getResultFromObservation_updatesExistingNumericResultAndPreservesComparator() {
+        Result existing = new Result();
+        existing.setResultType("N");
+        existing.setValue("50");
+        List<Result> currentResults = new ArrayList<>();
+        currentResults.add(existing);
+
+        Observation observation = new Observation();
+        observation.setValue(
+                new Quantity().setComparator(Quantity.QuantityComparator.LESS_THAN).setValue(new BigDecimal("20")));
+
+        Result imported = ReflectionTestUtils.invokeMethod(referralService, "getResultFromObservation", observation,
+                currentResults, analysis);
+
+        assertSame(existing, imported);
         assertEquals("<20", imported.getValue());
     }
 
