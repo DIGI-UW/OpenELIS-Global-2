@@ -1,7 +1,17 @@
-import React, { useContext, useState, useEffect, useRef } from "react";
+import React, {
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  type ChangeEvent,
+} from "react";
 import { useHistory } from "react-router-dom";
 import CustomDatePicker from "../common/CustomDatePicker";
-import { ConfigurationContext } from "../layout/Layout";
+import {
+  ConfigurationContext,
+  NotificationContext,
+  type NotificationContextValue,
+} from "../layout/contexts";
 import {
   Select,
   SelectItem,
@@ -17,7 +27,6 @@ import {
 import { FormattedMessage, useIntl } from "react-intl";
 import SampleType from "./SampleType";
 import BatchOrderEntryFormValues from "../formModel/innitialValues/BatchOrderEntryFormValues";
-import { NotificationContext } from "../layout/Layout";
 import { AlertDialog } from "../common/CustomNotification";
 import AutoComplete from "../common/AutoComplete";
 import "../Style.css";
@@ -29,10 +38,30 @@ import PageBreadCrumb from "../common/PageBreadCrumb";
 import SampleBatchEntry from "./SampleBatchEntry";
 import { RequiredMarker, requiredProps } from "../common/RequiredMarker";
 import { isClockTime } from "../order/dateUtils";
+import type {
+  BatchOrderForm,
+  IdValue,
+  SampleEntryPreform,
+  SampleSelection,
+  StudyFlag,
+} from "./types";
+
+interface StudyForm {
+  dataKey: "_ProjectDataEID" | "_ProjectDataVL";
+  flags: Record<string, string>;
+  testFlag: string;
+  test: IdValue;
+}
+
+interface BatchConfiguration {
+  currentDateAsText?: string;
+  currentTimeAsText?: string;
+  restrictFreeTextRefSiteEntry?: string;
+}
 
 // Each study form maps its checkbox ids to project-data flags; the study's
 // single test is ordered exactly when its own flag is ticked.
-const STUDY_FORMS = {
+const STUDY_FORMS: Record<string, StudyForm> = {
   EID: {
     dataKey: "_ProjectDataEID",
     flags: {
@@ -57,17 +86,21 @@ const STUDY_FORMS = {
 };
 
 const SampleBatchEntrySetup = () => {
-  const [orderFormValues, setOrderFormValues] = useState(
+  const [orderFormValues, setOrderFormValues] = useState<BatchOrderForm>(
     BatchOrderEntryFormValues,
   );
   const [, setStatus] = useState("");
-  const { configurationProperties } = useContext(ConfigurationContext);
-  const { notificationVisible } = useContext(NotificationContext);
+  const { configurationProperties } = useContext(ConfigurationContext) as {
+    configurationProperties: BatchConfiguration;
+  };
+  const { notificationVisible } = useContext(
+    NotificationContext,
+  ) as NotificationContextValue;
   const intl = useIntl();
   const componentMounted = useRef(false);
   const history = useHistory();
-  const [siteNames, setSiteNames] = useState([]);
-  const [departments, setDepartments] = useState([]);
+  const [siteNames, setSiteNames] = useState<IdValue[]>([]);
+  const [departments, setDepartments] = useState<IdValue[]>([]);
   const [facilityChecked, setFacilityChecked] = useState(false);
   const [patientChecked, setPatientChecked] = useState(false);
   const [, setSelectedMethod] = useState("");
@@ -77,7 +110,7 @@ const SampleBatchEntrySetup = () => {
   const [showSampleComponent] = useState(false);
   const [postRequestMade, setPostRequestMade] = useState(false);
 
-  let breadcrumbs = [
+  const breadcrumbs = [
     { label: "home.label", link: "/" },
     { label: "banner.menu.sampleBatchEntry", link: "/SampleBatchEntrySetup" },
   ];
@@ -98,7 +131,7 @@ const SampleBatchEntrySetup = () => {
     });
   }
 
-  function handleMethodChange(event) {
+  function handleMethodChange(event: ChangeEvent<HTMLSelectElement>) {
     const selectedOption = event.target.value;
     setSelectedMethod(selectedOption);
     setOrderFormValues({
@@ -107,7 +140,7 @@ const SampleBatchEntrySetup = () => {
     });
   }
 
-  function handleRequesterDept(e) {
+  function handleRequesterDept(e: ChangeEvent<HTMLSelectElement>) {
     const depart = departments.find((depart) => depart.id == e.target.value);
     setOrderFormValues({
       ...orderFormValues,
@@ -119,7 +152,10 @@ const SampleBatchEntrySetup = () => {
     });
   }
 
-  function handleDatePickerChange(datePicker, date) {
+  function handleDatePickerChange(
+    datePicker: "currentDate" | "receivedDate",
+    date: string,
+  ) {
     setOrderFormValues((prevOrderFormValues) => {
       let updatedBatchOrderEntry = { ...prevOrderFormValues };
       switch (datePicker) {
@@ -180,25 +216,25 @@ const SampleBatchEntrySetup = () => {
     );
   }, [orderFormValues.sampleOrderItems.referringSiteId]);
 
-  const getSampleEntryPreform = (response) => {
-    if (componentMounted.current) {
+  const getSampleEntryPreform = (response?: SampleEntryPreform) => {
+    if (componentMounted.current && response) {
       setSiteNames(response.sampleOrderItems.referringSiteList);
     }
   };
 
   // See AddOrder.loadDepartments: undefined here would throw on the later
   // .find()/.map() over departments.
-  const loadDepartments = (data) => {
+  const loadDepartments = (data?: IdValue[]) => {
     setDepartments(data || []);
   };
 
-  const updateFormValues = (updatedValues) => {
+  const updateFormValues = (updatedValues: SampleSelection) => {
     attacheSamplesToFormValues(updatedValues);
   };
 
-  const attacheSamplesToFormValues = (updatedValues) => {
+  const attacheSamplesToFormValues = (updatedValues: SampleSelection) => {
     let sampleXmlString = "";
-    let samples = [
+    const samples = [
       {
         tests: updatedValues.selectedTests,
         panels: updatedValues.selectedPanels,
@@ -210,20 +246,20 @@ const SampleBatchEntrySetup = () => {
       if (samples[0].tests.length > 0) {
         sampleXmlString = '<?xml version="1.0" encoding="utf-8"?>';
         sampleXmlString += "<samples>";
-        let tests = null;
+        let tests: string | null = null;
         let panels = "";
         samples.map((sampleItem) => {
           if (sampleItem.tests.length > 0) {
             tests = Object.keys(sampleItem.tests)
               .map(function (i) {
-                return sampleItem.tests[i].id;
+                return sampleItem.tests[Number(i)].id;
               })
               .join(",");
 
             if (sampleItem.panels) {
               panels = Object.keys(sampleItem.panels)
                 .map(function (i) {
-                  return sampleItem.panels[i].id;
+                  return sampleItem.panels[Number(i)].id;
                 })
                 .join(",");
             }
@@ -244,7 +280,7 @@ const SampleBatchEntrySetup = () => {
     });
   };
 
-  const handleCheckboxChange = (event) => {
+  const handleCheckboxChange = (event: ChangeEvent<HTMLInputElement>) => {
     const { id, checked } = event.target;
     const study = STUDY_FORMS[selectedForm];
     const flag = study?.flags[id];
@@ -252,7 +288,10 @@ const SampleBatchEntrySetup = () => {
       return;
     }
 
-    const projectData = { ...orderFormValues[study.dataKey], [flag]: checked };
+    const projectData: Record<string, StudyFlag> = {
+      ...orderFormValues[study.dataKey],
+      [flag]: checked,
+    };
     const tests = projectData[study.testFlag] ? [study.test] : [];
     setOrderFormValues({
       ...orderFormValues,
@@ -262,7 +301,7 @@ const SampleBatchEntrySetup = () => {
     });
   };
 
-  function handleReceptionTime(e) {
+  function handleReceptionTime(e: ChangeEvent<HTMLInputElement>) {
     setOrderFormValues({
       ...orderFormValues,
       sampleOrderItems: {
@@ -271,14 +310,14 @@ const SampleBatchEntrySetup = () => {
       },
     });
   }
-  function handleCurrentTime(e) {
+  function handleCurrentTime(e: ChangeEvent<HTMLInputElement>) {
     setOrderFormValues({
       ...orderFormValues,
       currentTime: e.target.value,
     });
   }
 
-  function handleAutoCompleteSiteName(siteId) {
+  function handleAutoCompleteSiteName(siteId: string) {
     const site = siteNames.find((site) => site.id == siteId);
     setOrderFormValues({
       ...orderFormValues,
@@ -319,8 +358,8 @@ const SampleBatchEntrySetup = () => {
     }
   }
 
-  async function displayStatus(res) {
-    if (res.status === 200) {
+  async function displayStatus(res?: Response) {
+    if (res?.status === 200) {
       setPostRequestMade(true);
     } else {
       console.log("Response from server:", res);
@@ -328,7 +367,7 @@ const SampleBatchEntrySetup = () => {
     }
   }
 
-  function handleFormChange(event) {
+  function handleFormChange(event: ChangeEvent<HTMLSelectElement>) {
     const selectedForm = event.target.value;
     setSelectedForm(selectedForm);
   }
@@ -512,7 +551,10 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.dryTube" />
                           }
                           id="eid_dryTubeTaken"
-                          checked={orderFormValues._ProjectDataEID.dryTubeTaken}
+                          checked={
+                            orderFormValues._ProjectDataEID
+                              .dryTubeTaken as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -522,7 +564,9 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.dryBloodSpot" />
                           }
                           id="eid_dbsTaken"
-                          checked={orderFormValues._ProjectDataEID.dbsTaken}
+                          checked={
+                            orderFormValues._ProjectDataEID.dbsTaken as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -537,7 +581,9 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="banner.menu.resultvalidation.dnapcr" />
                           }
                           id="eid_dnaPCR"
-                          checked={orderFormValues._ProjectDataEID.dnaPCR}
+                          checked={
+                            orderFormValues._ProjectDataEID.dnaPCR as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -563,7 +609,10 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.dryTube" />
                           }
                           id="vl_dryTubeTaken"
-                          checked={orderFormValues._ProjectDataVL.dryTubeTaken}
+                          checked={
+                            orderFormValues._ProjectDataVL
+                              .dryTubeTaken as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -573,7 +622,10 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.EDTATube" />
                           }
                           id="vl_edtaTubeTaken"
-                          checked={orderFormValues._ProjectDataVL.edtaTubeTaken}
+                          checked={
+                            orderFormValues._ProjectDataVL
+                              .edtaTubeTaken as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -583,7 +635,9 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.dryBloodSpot" />
                           }
                           id="vl_dbsTaken"
-                          checked={orderFormValues._ProjectDataVL.dbsTaken}
+                          checked={
+                            orderFormValues._ProjectDataVL.dbsTaken as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -598,7 +652,10 @@ const SampleBatchEntrySetup = () => {
                             <FormattedMessage id="order.legend.viralLoadTest" />
                           }
                           id="vl_viralLoadTest"
-                          checked={orderFormValues._ProjectDataVL.viralLoadTest}
+                          checked={
+                            orderFormValues._ProjectDataVL
+                              .viralLoadTest as boolean
+                          }
                           onChange={handleCheckboxChange}
                         />
                       </Column>
@@ -721,7 +778,7 @@ const SampleBatchEntrySetup = () => {
                     <Button
                       onClick={handleSubmitButton1}
                       disabled={
-                        !orderFormValues.tests?.length > 0 ||
+                        !orderFormValues.tests?.length ||
                         !orderFormValues.method ||
                         currentTimeInvalid ||
                         receptionTimeInvalid

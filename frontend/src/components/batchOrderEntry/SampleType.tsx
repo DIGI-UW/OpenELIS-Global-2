@@ -6,39 +6,53 @@ import { sampleTypeTestsStructure } from "../data/SampleEntryTestsForTypeProvide
 import SearchableSelect from "../common/SearchableSelect";
 import SearchableCheckboxList from "../common/SearchableCheckboxList";
 import "../Style.css";
+import type { BatchPanel, IdValue, SampleSelection } from "./types";
+
+interface SampleTypeTests {
+  tests: Array<{ id: string; name: string }>;
+  panels: BatchPanel[];
+}
+
+interface SampleTypeProps {
+  updateFormValues: (selection: SampleSelection) => void;
+}
 
 /**
  * The batch's sample type, panels and tests, each searched by typing
  * (OGC-1515). Every change reports the whole selection to the setup form, so
  * changing the sample type clears the tests chosen for the previous one.
  */
-const SampleType = ({ updateFormValues }) => {
+const SampleType = ({ updateFormValues }: SampleTypeProps) => {
   const intl = useIntl();
-  const [sampleTypes, setSampleTypes] = useState([]);
+  const [sampleTypes, setSampleTypes] = useState<IdValue[]>([]);
   const [selectedSampleTypeId, setSelectedSampleTypeId] = useState("");
-  const [sampleTypeTests, setSampleTypeTests] = useState(
+  const [sampleTypeTests, setSampleTypeTests] = useState<SampleTypeTests>(
     sampleTypeTestsStructure,
   );
-  const [selectedTestIds, setSelectedTestIds] = useState([]);
-  const [selectedPanels, setSelectedPanels] = useState([]);
-  const [handTickedTestIds, setHandTickedTestIds] = useState([]);
+  const [selectedTestIds, setSelectedTestIds] = useState<string[]>([]);
+  const [selectedPanels, setSelectedPanels] = useState<BatchPanel[]>([]);
+  const [handTickedTestIds, setHandTickedTestIds] = useState<string[]>([]);
 
   useEffect(() => {
-    getFromOpenElisServer("/rest/user-sample-types", (res) =>
+    getFromOpenElisServer<IdValue[]>("/rest/user-sample-types", (res) =>
       setSampleTypes(Array.isArray(res) ? res : []),
     );
   }, []);
 
   useEffect(() => {
     if (selectedSampleTypeId) {
-      getFromOpenElisServer(
+      getFromOpenElisServer<SampleTypeTests>(
         `/rest/sample-type-tests?sampleType=${selectedSampleTypeId}`,
         (res) => setSampleTypeTests(res || sampleTypeTestsStructure),
       );
     }
   }, [selectedSampleTypeId]);
 
-  const report = (testIds, panels, sampleTypeId = selectedSampleTypeId) => {
+  const report = (
+    testIds: string[],
+    panels: BatchPanel[],
+    sampleTypeId = selectedSampleTypeId,
+  ) => {
     const sampleType = sampleTypes.find(
       (type) => String(type.id) === String(sampleTypeId),
     );
@@ -56,7 +70,7 @@ const SampleType = ({ updateFormValues }) => {
     });
   };
 
-  const chooseSampleType = (id) => {
+  const chooseSampleType = (id: string) => {
     setSelectedSampleTypeId(id);
     setSampleTypeTests(sampleTypeTestsStructure);
     setSelectedTestIds([]);
@@ -70,13 +84,13 @@ const SampleType = ({ updateFormValues }) => {
     });
   };
 
-  const panelTestIds = (panel) =>
+  const panelTestIds = (panel: BatchPanel) =>
     panel.testIds
       .split(",")
       .map((id) => id.trim())
       .filter((id) => sampleTypeTests.tests.some((test) => test.id === id));
 
-  const togglePanel = (panel, checked) => {
+  const togglePanel = (panel: BatchPanel, checked: boolean) => {
     const others = selectedPanels.filter((item) => item.id !== panel.id);
     const ids = panelTestIds(panel);
     const panels = checked ? [...others, panel] : others;
@@ -97,7 +111,7 @@ const SampleType = ({ updateFormValues }) => {
     report(testIds, panels);
   };
 
-  const toggleTest = (test, checked) => {
+  const toggleTest = (test: { id: string }, checked: boolean) => {
     const testIds = checked
       ? selectedTestIds.includes(test.id)
         ? selectedTestIds

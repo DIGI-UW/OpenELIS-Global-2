@@ -3,13 +3,24 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import messages from "../../languages/en.json";
 import { getFromOpenElisServer } from "../utils/Utils";
 import SampleType from "./SampleType";
+import type { SampleSelection } from "./types";
+
+type UpdateFormValues = (selection: SampleSelection) => void;
 
 vi.mock("../utils/Utils", async (importOriginal) => ({
-  ...(await importOriginal()),
+  ...(await importOriginal<typeof import("../utils/Utils")>()),
   getFromOpenElisServer: vi.fn(),
 }));
 
@@ -21,7 +32,7 @@ vi.mock("../utils/Utils", async (importOriginal) => ({
  */
 describe("Batch Order Entry sample type", () => {
   beforeEach(() => {
-    getFromOpenElisServer.mockImplementation((url, callback) => {
+    vi.mocked(getFromOpenElisServer).mockImplementation((url, callback) => {
       if (url === "/rest/user-sample-types") {
         callback([
           { id: "2", value: "Serum" },
@@ -52,7 +63,7 @@ describe("Batch Order Entry sample type", () => {
   });
 
   const renderSampleType = () => {
-    const updateFormValues = vi.fn();
+    const updateFormValues = vi.fn<UpdateFormValues>();
     render(
       <IntlProvider locale="en" messages={messages}>
         <SampleType updateFormValues={updateFormValues} />
@@ -61,18 +72,18 @@ describe("Batch Order Entry sample type", () => {
     return updateFormValues;
   };
 
-  const lastReport = (updateFormValues) =>
+  const lastReport = (updateFormValues: Mock<UpdateFormValues>) =>
     updateFormValues.mock.calls[updateFormValues.mock.calls.length - 1][0];
 
-  const chooseSampleType = async (name) => {
+  const chooseSampleType = async (name: string) => {
     const box = screen.getByRole("combobox", { name: "Sample Type" });
     await userEvent.clear(box);
     await userEvent.type(box, name.slice(0, 3));
     await userEvent.click(screen.getByRole("option", { name }));
   };
 
-  const optionsOf = (combobox) =>
-    within(document.getElementById(combobox.getAttribute("aria-controls")))
+  const optionsOf = (combobox: HTMLElement) =>
+    within(document.getElementById(combobox.getAttribute("aria-controls")!)!)
       .queryAllByRole("option")
       .map((option) => option.textContent);
 
