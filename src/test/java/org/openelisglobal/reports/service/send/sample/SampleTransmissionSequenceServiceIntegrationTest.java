@@ -22,9 +22,7 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
     public void getSampleTransmissionSequenceById_shouldReturnCorrectSequence() {
         SampleTransmissionSequence sequence = transmissionSequenceService.get("9001");
 
-        Assert.assertNotNull("Sequence should not be null", sequence);
         Assert.assertEquals("9001", sequence.getId());
-        Assert.assertNotNull("Last updated should be populated", sequence.getLastupdated());
         Assert.assertEquals("2024-01-15 08:30:00.0", sequence.getLastupdated().toString());
     }
 
@@ -37,7 +35,6 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
     public void getAllSequences_shouldReturnAllSeededSequences() {
         List<SampleTransmissionSequence> sequences = transmissionSequenceService.getAll();
 
-        Assert.assertNotNull(sequences);
         Assert.assertEquals("Should retrieve exactly 2 seeded sequences", 2, sequences.size());
 
         boolean has9001 = sequences.stream().anyMatch(s -> "9001".equals(s.getId()));
@@ -55,24 +52,23 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
         SampleTransmissionSequence newSequence = new SampleTransmissionSequence();
         String generatedId = transmissionSequenceService.insert(newSequence);
 
-        Assert.assertNotNull("Generated ID should not be null", generatedId);
         Assert.assertEquals("Database size should increase to 1", 1, transmissionSequenceService.getAll().size());
 
         SampleTransmissionSequence retrieved = transmissionSequenceService.get(generatedId);
-        Assert.assertNotNull("Should be able to retrieve the newly inserted sequence", retrieved);
         Assert.assertEquals(generatedId, retrieved.getId());
-        Assert.assertNotNull("Hibernate should populate the lastupdated timestamp", retrieved.getLastupdated());
+        long ageMillis = System.currentTimeMillis() - retrieved.getLastupdated().getTime();
+        Assert.assertTrue("Hibernate should stamp lastupdated with the insert time, was " + ageMillis + " ms ago",
+                Math.abs(ageMillis) < 60_000L);
     }
 
     @Test
     public void update_shouldPersistChanges() {
         SampleTransmissionSequence sequence = transmissionSequenceService.get("9002");
-        Assert.assertNotNull("Sequence should exist", sequence);
+        Assert.assertEquals("9002", sequence.getId());
 
         transmissionSequenceService.update(sequence);
 
         SampleTransmissionSequence updated = transmissionSequenceService.get("9002");
-        Assert.assertNotNull("Updated sequence should still be retrievable", updated);
         Assert.assertEquals("9002", updated.getId());
     }
 
@@ -81,7 +77,7 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
         Assert.assertEquals("Initial size should be 2", 2, transmissionSequenceService.getAll().size());
 
         SampleTransmissionSequence sequence = transmissionSequenceService.get("9001");
-        Assert.assertNotNull("Sequence should exist before deletion", sequence);
+        Assert.assertEquals("9001", sequence.getId());
 
         transmissionSequenceService.delete(sequence);
 
@@ -95,8 +91,10 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
         SampleTransmissionSequence sequence = new SampleTransmissionSequence();
         SampleTransmissionSequence saved = transmissionSequenceService.save(sequence);
 
-        Assert.assertNotNull("Saved sequence should not be null", saved);
-        Assert.assertNotNull("Generated ID should not be null", saved.getId());
+        Assert.assertTrue("Generated ID should be a new numeric ID, was " + saved.getId(),
+                Long.parseLong(saved.getId()) > 0L);
+        Assert.assertFalse("Generated ID must not reuse a seeded one",
+                "9001".equals(saved.getId()) || "9002".equals(saved.getId()));
         Assert.assertEquals("Size should increase to 3", 3, transmissionSequenceService.getCount().intValue());
     }
 
@@ -112,7 +110,6 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
         Assert.assertFalse("Should not have next sequence after last", transmissionSequenceService.hasNext("9002"));
 
         SampleTransmissionSequence next = transmissionSequenceService.getNext("9001");
-        Assert.assertNotNull("Next sequence should not be null", next);
         Assert.assertEquals("9002", next.getId());
     }
 
@@ -123,7 +120,6 @@ public class SampleTransmissionSequenceServiceIntegrationTest extends BaseWebCon
                 transmissionSequenceService.hasPrevious("9001"));
 
         SampleTransmissionSequence previous = transmissionSequenceService.getPrevious("9002");
-        Assert.assertNotNull("Previous sequence should not be null", previous);
         Assert.assertEquals("9001", previous.getId());
     }
 }

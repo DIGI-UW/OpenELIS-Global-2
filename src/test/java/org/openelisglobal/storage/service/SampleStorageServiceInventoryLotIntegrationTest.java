@@ -2,7 +2,6 @@ package org.openelisglobal.storage.service;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -70,10 +69,10 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
                 "initial receipt", "1");
 
         assertEquals("OGC657 Test Room", response.get("hierarchicalPath"));
-        assertNotNull(response.get("assignmentId"));
 
         SampleStorageAssignment saved = sampleStorageAssignmentDAO.findByInventoryLotId(7000L);
-        assertNotNull("Assignment should be persisted", saved);
+        assertEquals("The response should name the persisted assignment", String.valueOf(saved.getId()),
+                String.valueOf(response.get("assignmentId")));
         assertEquals(SampleStorageAssignment.OCCUPANT_INVENTORY_LOT, saved.getOccupantType());
         assertEquals(Long.valueOf(7000L), saved.getInventoryLotId());
         assertNull("Sample-item occupant should be null for a lot assignment", saved.getSampleItemId());
@@ -111,8 +110,6 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
         String movementId = sampleStorageService.moveInventoryLotWithLocation(LOT_1, DEVICE, "device", null,
                 "freezer relocation", null, "1");
 
-        assertNotNull(movementId);
-
         SampleStorageAssignment updated = sampleStorageAssignmentDAO.findByInventoryLotId(7000L);
         assertEquals("device", updated.getLocationType());
         assertEquals(Integer.valueOf(7000), updated.getLocationId());
@@ -126,6 +123,8 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
         assertEquals("room", moveRecord.getPreviousLocationType());
         assertEquals("device", moveRecord.getNewLocationType());
         assertEquals("freezer relocation", moveRecord.getReason());
+        assertEquals("The response should name the move's movement row", String.valueOf(moveRecord.getId()),
+                movementId);
     }
 
     @Test
@@ -133,11 +132,13 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
         String movementId = sampleStorageService.moveInventoryLotWithLocation(LOT_1, ROOM, "room", null,
                 "first placement", null, "1");
 
-        assertNotNull(movementId);
-        assertNotNull(sampleStorageAssignmentDAO.findByInventoryLotId(7000L));
+        SampleStorageAssignment created = sampleStorageAssignmentDAO.findByInventoryLotId(7000L);
+        assertEquals("room", created.getLocationType());
+        assertEquals(Integer.valueOf(7000), created.getLocationId());
 
         List<SampleStorageMovement> movements = sampleStorageMovementDAO.findByInventoryLotId(7000L);
         assertEquals(1, movements.size());
+        assertEquals(String.valueOf(movements.get(0).getId()), movementId);
         assertNull("No previous location for a first-time placement", movements.get(0).getPreviousLocationType());
     }
 
@@ -322,16 +323,18 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
             // sample_item id 1002 (from that fixture) has no pre-existing assignment.
             Map<String, Object> response = sampleStorageService.assignSampleItemWithLocation("1002", "1000", "room",
                     null, "regression check");
-            assertNotNull(response.get("assignmentId"));
             assertEquals("Test Integration Room", response.get("hierarchicalPath"));
 
             SampleStorageAssignment saved = sampleStorageAssignmentDAO.findBySampleItemId("1002");
+            assertEquals(String.valueOf(saved.getId()), String.valueOf(response.get("assignmentId")));
             assertEquals(SampleStorageAssignment.OCCUPANT_SAMPLE_ITEM, saved.getOccupantType());
             assertNull("Inventory-lot occupant should be null for a sample assignment", saved.getInventoryLotId());
 
             String movementId = sampleStorageService.moveSampleItemWithLocation("1002", "1000", "device", null,
                     "regression move", null);
-            assertNotNull(movementId);
+            List<SampleStorageMovement> sampleMovements = sampleStorageMovementDAO.findBySampleItemId("1002");
+            assertEquals("moveSampleItemWithLocation should write the movement it returns", 1L,
+                    sampleMovements.stream().filter(m -> String.valueOf(m.getId()).equals(movementId)).count());
         } finally {
             // Restore the class fixture so subsequent tests in this class (if any
             // ran after this one) aren't affected by this ad-hoc fixture swap.
@@ -398,12 +401,14 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
 
         // The row survives for the audit trail, with its location cleared.
         SampleStorageAssignment assignment = sampleStorageAssignmentDAO.findByInventoryLotId(7000L);
-        assertNotNull("Assignment row should be kept for audit", assignment);
+        assertEquals("The kept row still belongs to the lot", Long.valueOf(7000L), assignment.getInventoryLotId());
         assertNull(assignment.getLocationId());
         assertNull(assignment.getLocationType());
         assertNull(assignment.getPositionCoordinate());
 
-        assertNotNull("Should report where the lot used to be", result.get("previousLocation"));
+        assertEquals("The release should report the box and slot the lot left",
+                "OGC657 Test Room > OGC657 Test Freezer > OGC657 Test Shelf > OGC657 Test Rack > A1",
+                result.get("previousLocation"));
 
         SampleStorageMovement release = sampleStorageMovementDAO.findByInventoryLotId(7000L).stream()
                 .filter(m -> m.getNewLocationType() == null).findFirst()
@@ -495,7 +500,7 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
 
         Map<String, Object> row = lots.stream().filter(m -> Long.valueOf(7000L).equals(m.get("id"))).findFirst()
                 .orElseThrow(() -> new AssertionError("Expected lot 7000 in the listing"));
-        assertNotNull(row.get("lotNumber"));
+        assertEquals("OGC657-LOT-001", row.get("lotNumber"));
         assertEquals("A1", row.get("positionCoordinate"));
         assertFalse("Location should resolve to a path", row.get("location").toString().isEmpty());
     }
@@ -554,7 +559,7 @@ public class SampleStorageServiceInventoryLotIntegrationTest extends BaseWebCont
 
         assertEquals("A lot whose release failed must not stay DISPOSED", "ACTIVE", lotStatus(7000L));
         SampleStorageAssignment assignment = sampleStorageAssignmentDAO.findByInventoryLotId(7000L);
-        assertNotNull("The lot must still occupy its box", assignment.getLocationId());
+        assertEquals("The lot must still occupy its box", Integer.valueOf(7000), assignment.getLocationId());
     }
 
     private String lotStatus(long lotId) throws SQLException {
