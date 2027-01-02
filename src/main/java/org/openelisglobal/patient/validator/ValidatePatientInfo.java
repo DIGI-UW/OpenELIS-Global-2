@@ -1,6 +1,7 @@
 package org.openelisglobal.patient.validator;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.commons.validator.GenericValidator;
@@ -37,34 +38,35 @@ public class ValidatePatientInfo {
             PatientSearchResults existingResult = null;
 
             if (!GenericValidator.isBlankOrNull(patientInfo.getPatientPK())) {
-                existingResult = SpringContext.getBean(SearchResultsService.class).getSearchResults(null, null, null,
-                        null, null, null, patientInfo.getPatientPK(), null, null, null).get(0);
+                List<PatientSearchResults> existingResults = SpringContext.getBean(SearchResultsService.class)
+                        .getSearchResults(null, null, null, null, null, null, patientInfo.getPatientPK(), null, null,
+                                null);
+                if (existingResults != null && !existingResults.isEmpty()) {
+                    existingResult = existingResults.get(0);
+                }
             }
 
-            if (!results.isEmpty()) {
+            if (results != null && !results.isEmpty()) {
 
                 for (PatientSearchResults result : results) {
-                    if (!result.getPatientID().equals(patientInfo.getPatientPK())) {
+                    if (!Objects.equals(result.getPatientID(), patientInfo.getPatientPK())) {
                         if (disallowDuplicateSubjectNumbers && newSTNumber != null
                                 && newSTNumber.equals(result.getSTNumber())) {
-                            if (existingResult == null
-                                    || (existingResult != null && !existingResult.getSTNumber().equals(newSTNumber))) {
+                            if (existingResult == null || !newSTNumber.equals(existingResult.getSTNumber())) {
                                 errors.reject("error.duplicate.STNumber", null, null);
                             }
                         }
                         if (disallowDuplicateSubjectNumbers && newSubjectNumber != null
                                 && newSubjectNumber.equals(result.getSubjectNumber())) {
 
-                            if (existingResult == null || (existingResult != null
-                                    && !existingResult.getSubjectNumber().equals(newSubjectNumber))) {
+                            if (existingResult == null || !newSubjectNumber.equals(existingResult.getSubjectNumber())) {
                                 errors.reject("error.duplicate.subjectNumber", null, null);
                             }
                         }
                         if (disallowDuplicateNationalIds && newNationalId != null
                                 && newNationalId.equals(result.getNationalId())) {
 
-                            if (existingResult == null || (existingResult != null
-                                    && !existingResult.getNationalId().equals(newNationalId))) {
+                            if (existingResult == null || !newNationalId.equals(existingResult.getNationalId())) {
                                 errors.reject("error.duplicate.nationalId", null,
                                         duplicateNationalIdMessage(newNationalId, result));
                             }
