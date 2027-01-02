@@ -287,7 +287,7 @@ export REPO_ROOT
 require_command docker
 require_command curl
 require_command python3
-require_command npm
+require_command pnpm
 
 check_file "$HARNESS_BASE_COMPOSE"
 check_file "$CI_BUILD_COMPOSE"
@@ -296,7 +296,7 @@ check_file "$CI_PARITY_OVERLAY"
 check_file "$FIXTURE_SCRIPT"
 check_file "$SEED_SCRIPT"
 check_file "$REUSABLE_WORKFLOW"
-check_file "$FRONTEND_DIR/package-lock.json"
+check_file "$FRONTEND_DIR/pnpm-lock.yaml"
 
 if [[ -f "$REPO_ROOT/.env" ]]; then
   pass ".env exists at repo root"
@@ -436,7 +436,7 @@ if ! verify_analyzer_connections "$analyzer_connections"; then
 fi
 echo "Analyzer connection references captured at $analyzer_connections" | tee -a "$RUN_LOG"
 
-PLAYWRIGHT_CMD=(npm run pw:test -- --workers=1)
+PLAYWRIGHT_CMD=(pnpm run pw:test --workers=1)
 for project in "${PLAYWRIGHT_PROJECTS[@]}"; do
   PLAYWRIGHT_CMD+=("--project=$project")
 done

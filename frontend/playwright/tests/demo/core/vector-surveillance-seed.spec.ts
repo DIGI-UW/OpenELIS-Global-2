@@ -14,7 +14,7 @@ import { seedVectorSurveillanceDataset } from "../../../helpers/seed-vector-data
  *
  *   BASE_URL=https://vector-demo.openelis-global.org TEST_USER=admin \
  *   TEST_PASS='...' VECTOR_SEED=1 VECTOR_SEED_WEEKS=5 \
- *   npm run pw:test:core-demo -- vector-surveillance-seed
+ *   pnpm run pw:test:core-demo vector-surveillance-seed
  */
 if (process.env.VECTOR_SEED) {
   test("seed representative surveillance dataset", async ({ page }) => {

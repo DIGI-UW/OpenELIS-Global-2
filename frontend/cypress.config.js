@@ -95,7 +95,7 @@ export default defineConfig({
     // Env-controlled fail-fast using cypress-fail-fast plugin
     // Set E2E_FAIL_FAST=true to stop on first failure (saves CI time)
     // Set E2E_FAIL_FAST=false or unset to run all tests (default)
-    // Usage: E2E_FAIL_FAST=true npm run cy:run
+    // Usage: E2E_FAIL_FAST=true pnpm run cy:run
     FAIL_FAST_ENABLED: process.env.E2E_FAIL_FAST === "true",
     FAIL_FAST_STRATEGY: "spec", // Stop after first failing spec file
 

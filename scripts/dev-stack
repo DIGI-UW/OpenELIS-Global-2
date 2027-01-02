@@ -79,7 +79,8 @@ BACKEND_IMAGE_INPUTS = ("Dockerfile.dev", "install", "tomcat/client-certificates
 # Frontend files baked into the development image; src and public are mounted.
 FRONTEND_IMAGE_INPUTS = (
     "package.json",
-    "package-lock.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
     "vite.config.ts",
     "module-federation.config.js",
     "index.html",
@@ -1184,7 +1185,7 @@ def playwright_command(arguments: Sequence[str]) -> list[str]:
     )
     if not has_project:
         forwarded.insert(0, "--project=core-app")
-    return ["npm", "run", "pw:test", "--", *forwarded]
+    return ["pnpm", "run", "pw:test", *forwarded]
 
 
 def wait_for_login(context: StackContext, environment: dict[str, str]) -> None:

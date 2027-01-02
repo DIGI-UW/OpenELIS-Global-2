@@ -14,7 +14,7 @@ import {
  * warns about the extra decimals instead of refusing them.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1544-reported-precision
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1544-reported-precision
  */
 
 const API = "/api/OpenELIS-Global";

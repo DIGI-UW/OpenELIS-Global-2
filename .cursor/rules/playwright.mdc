@@ -9,6 +9,6 @@ See `AGENTS.md` "E2E Tests (Playwright)" for the full execution contract.
 See `.ai/skills/playwright/SKILL.md` for execution invariants and lifecycle.
 
 Key rules:
-- Use `npm run pw:test` scripts, never raw `npx playwright test`.
+- Use `pnpm run pw:test` scripts, never raw `pnpm exec playwright test`.
 - `harness` and `demo` projects require analyzer harness stack preflight.
 - Do not create new Cypress tests (Cypress is deprecated).

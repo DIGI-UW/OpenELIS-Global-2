@@ -15,7 +15,7 @@ import { LONG_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
  *     whole point of the trigram/levenshtein predicates.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- patient-search
+ *   cd frontend && pnpm run pw:test:core-foundational patient-search
  */
 
 /** Alphabetic suffix - the site's @ValidName(LAST_NAME) charset rejects digits. */

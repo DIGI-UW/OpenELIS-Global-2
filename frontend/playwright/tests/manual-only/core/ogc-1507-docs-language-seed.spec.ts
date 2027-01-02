@@ -12,7 +12,7 @@ import * as path from "path";
  * NCE register and dashboard captures. It then says which shipped NCE labels
  * still show in English, so the capture is not taken before Transifex has them.
  *
- *   DOCS_LANG=fr BASE_URL=https://... npm run pw:test -- --project=core-live-uat \
+ *   DOCS_LANG=fr BASE_URL=https://... pnpm run pw:test --project=core-live-uat \
  *     ogc-1507-docs-language-seed
  *
  * Operator-run only (manual-only bucket): it writes NCE records on the target.

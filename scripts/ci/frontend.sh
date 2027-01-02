@@ -4,13 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../../frontend"
 case "$1" in
   frontend-static)
-    npm ci --legacy-peer-deps
+    pnpm install --frozen-lockfile
     printf 'code\n' > "$OE_CI_PHASE_FILE"
-    npx prettier ./ --check
-    npm run lint
-    npm run lint:all || echo 'Advisory src lint failed; GitHub treats it as non-blocking.'
-    npm run pw:guard
-    CI=true npm test
+    pnpm exec prettier ./ --check
+    pnpm run lint
+    pnpm run lint:all || echo 'Advisory src lint failed; GitHub treats it as non-blocking.'
+    pnpm run pw:guard
+    CI=true pnpm test
     ;;
   frontend-image)
     printf 'code\n' > "$OE_CI_PHASE_FILE"

@@ -7,7 +7,7 @@ import { test, expect } from "../../../helpers/test-base";
  * reports in X-Forwarded-* or Forwarded.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1198-forwarded-port
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1198-forwarded-port
  */
 
 const API = "/api/OpenELIS-Global";

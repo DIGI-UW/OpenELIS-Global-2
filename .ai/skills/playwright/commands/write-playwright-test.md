@@ -56,7 +56,7 @@ Interpret input best-effort:
    - Validate registration:
      `python3 .ai/skills/playwright/scripts/validate-playwright-project.py <spec>`
    - Run the narrowest command:
-     `cd frontend && npm run pw:test -- <spec> --project=<project>`
+     `cd frontend && pnpm run pw:test <spec> --project=<project>`
 
 6. **Hand off lifecycle**
 

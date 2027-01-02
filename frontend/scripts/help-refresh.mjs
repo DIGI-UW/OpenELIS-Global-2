@@ -9,8 +9,8 @@
 //
 // Usage:
 //   set -a; source .env; set +a
-//   npm run help:refresh                 # live run against Confluence
-//   npm run help:refresh -- --fixtures   # deterministic run against the
+//   pnpm run help:refresh                 # live run against Confluence
+//   pnpm run help:refresh --fixtures   # deterministic run against the
 //                                        # synthetic fixtures bundled in
 //                                        # help-refresh-fixtures/ (FRS AC 1)
 

@@ -19,7 +19,7 @@ import {
  * UI only. The walkthrough drives the visible filter and asserts the visible
  * selection after every change.
  *
- * Record with: npm run pw:test:core-demo-video
+ * Record with: pnpm run pw:test:core-demo-video
  */
 
 /** A few stages from across the bench, chosen to show the span of the list. */

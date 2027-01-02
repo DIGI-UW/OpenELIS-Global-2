@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * i18n-find: search en.json for existing keys matching an English string.
- * Usage: npm run i18n:find -- "collection date"
+ * Usage: pnpm run i18n:find "collection date"
  * Per Constitution Principle VII (Key Reuse): run this BEFORE adding any
  * new key. If a canonical (common.*) key matches, reuse it. If the value
  * exists only under a feature-scoped key, promote it to common.* instead
@@ -12,7 +12,7 @@ const path = require("path");
 
 const query = process.argv.slice(2).join(" ").trim();
 if (!query) {
-  console.error('Usage: npm run i18n:find -- "<english text>"');
+  console.error('Usage: pnpm run i18n:find "<english text>"');
   process.exit(1);
 }
 

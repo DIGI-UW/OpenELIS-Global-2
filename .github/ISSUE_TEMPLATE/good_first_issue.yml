@@ -108,7 +108,7 @@ body:
           required: false
         - label: Make the requested changes
           required: false
-        - label: "Formatter verification: run `mvn spotless:apply` for Java or `npm run format` for React"
+        - label: "Formatter verification: run `mvn spotless:apply` for Java or `pnpm run format` for React"
           required: false
         - label: Follow the repository contribution guidance and prepare a clean pull request for review
           required: false

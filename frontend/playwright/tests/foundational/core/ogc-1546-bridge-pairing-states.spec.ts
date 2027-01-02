@@ -8,7 +8,7 @@ import { UI_TIMEOUT } from "../../../helpers/timeouts";
  * run whatever Bridge the stack has.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1546-bridge-pairing-states
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1546-bridge-pairing-states
  */
 
 const BRIDGE_URL = "https://bridge.openelis.org:8443";

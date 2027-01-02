@@ -310,10 +310,10 @@ Flag changes that:
   - No arbitrary `wait(5000)` delays.
   - Set up intercepts **before** actions.
   - Use Cypress retry-ability (`should`) rather than sleeps.
-- Use repository-provided npm scripts for Cypress execution (don’t recommend
-  direct `npx cypress`).
+- Use repository-provided pnpm scripts for Cypress execution (don’t recommend
+  direct `pnpm exec cypress`).
 - Start interactive development through `scripts/dev-stack up`, export
-  `scripts/dev-stack env`, then use the native npm/Playwright/Cypress commands.
+  `scripts/dev-stack env`, then use the native pnpm/Playwright/Cypress commands.
 - For isolated validation, use `scripts/run-ci-checks.sh`; `--job NAME` selects
   a CI job and includes its setup. `--list-jobs` lists supported names.
 - Run the complete command after each push alongside GitHub. A targeted pass is
@@ -322,7 +322,7 @@ Flag changes that:
 ### Build/format expectations (call out if missing)
 
 - Backend formatting: `mvn spotless:apply`
-- Frontend formatting: `cd frontend && npm run format`
+- Frontend formatting: `cd frontend && pnpm run format`
 - Fast build sanity check (when relevant):
   `mvn clean install -DskipTests -Dmaven.test.skip=true`
 

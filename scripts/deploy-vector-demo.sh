@@ -179,14 +179,14 @@ cmd_connect() {
 # BASE_URL. The catalog it references is created on the VM by config-import.
 cmd_seed() {
   local fe; fe="$(cd "$(dirname "$0")/../frontend" && pwd)"
-  [ -d "$fe/node_modules" ] || die "frontend deps missing — run 'npm ci' in $fe first"
+  [ -d "$fe/node_modules" ] || die "frontend deps missing — run 'pnpm install --frozen-lockfile' in $fe first"
   : "${TEST_USER:=admin}"
   : "${TEST_PASS:=adminADMIN!}"   # standard OE demo admin password (override via env)
   : "${VECTOR_SEED_WEEKS:=5}"
   log "seeding https://$HOST via the REST API (client-side Playwright, NO SQL) — ${VECTOR_SEED_WEEKS} weeks"
   ( cd "$fe" && BASE_URL="https://$HOST" TEST_USER="$TEST_USER" TEST_PASS="$TEST_PASS" \
       VECTOR_SEED=1 VECTOR_SEED_WEEKS="$VECTOR_SEED_WEEKS" \
-      npm run pw:test:core-demo -- vector-surveillance-seed --workers=1 ) \
+      pnpm run pw:test:core-demo vector-surveillance-seed --workers=1 ) \
     || die "seed run failed — inspect the Playwright output above"
   log "seeded — check https://$HOST/VectorSurveillanceReport"
 }

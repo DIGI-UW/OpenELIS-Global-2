@@ -261,7 +261,7 @@ trust setup, then restart the browser. If the warning stays, follow
     formatter to properly format the Frontend code
 
         cd frontend
-        npm run format
+        pnpm run format
 
 2.  After making changes to the [backend](./src/) directory, run the formatter
     to properly format the Java code

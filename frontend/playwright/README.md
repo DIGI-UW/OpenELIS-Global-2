@@ -169,7 +169,7 @@ not run against shared review or clinical data.
 
 ### Prerequisites
 
-1. **Dependencies:** from `frontend/`, run **`npm run ci:deps`** (then **`npm run pw:install`**). Plain **`npm ci`** often prints almost nothing for several minutes while Cypress unpacks — it is not stuck; **`ci:deps`** forces progress + `loglevel=info` so you see steady output. `.npmrc` also sets `progress=true` for normal installs.
+1. **Dependencies:** from `frontend/`, run **`pnpm install --frozen-lockfile`** (then **`pnpm run pw:install`**). The first install also downloads the Cypress binary, which can take several minutes.
 2. Start the isolated stack from the repository root with
    **`scripts/dev-stack up`**.
 
@@ -205,7 +205,7 @@ when debugging Playwright itself:
 scripts/dev-stack up
 eval "$(scripts/dev-stack env)"
 cd frontend
-npm run pw:test -- --project=core-app <spec-path>
+pnpm run pw:test --project=core-app <spec-path>
 # Use --project=setup to run authentication setup alone.
 ```
 
@@ -215,21 +215,21 @@ npm run pw:test -- --project=core-app <spec-path>
 
 ```bash
 cd frontend
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test -- --project=core-app
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test --project=core-app
 ```
 
 **Core demos** (against the configured development stack):
 
 ```bash
 cd frontend
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:core-demo
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test:core-demo
 ```
 
 **Harness checkpoint stories** (M1-M4 — full harness):
 
 ```bash
 cd frontend
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:harness-demo
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test:harness-demo
 ```
 
 **Final assembled analyzer story** (real ASTM and FILE traffic through Bridge,
@@ -237,7 +237,7 @@ then visible UI only):
 
 ```bash
 cd frontend
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:harness-results
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test:harness-results
 ```
 
 **Harness manual-only checks** (real hardware / operator-managed):
@@ -245,12 +245,12 @@ TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:harness-results
 ```bash
 cd frontend
 GENEXPERT_HOST='<ip-or-dns>' GENEXPERT_PORT='1200' TEST_USER=admin TEST_PASS='adminADMIN!' \
-  npm run pw:test:harness-manual-only
+  pnpm run pw:test:harness-manual-only
 ```
 
 #### Two Bridges on an isolated test installation
 
-Run `npx playwright test --project=harness-manual-only analyzer-standalone-bridge.spec.ts --grep "…"`
+Run `pnpm exec playwright test --project=harness-manual-only analyzer-standalone-bridge.spec.ts --grep "…"`
 from `frontend` after exporting the harness environment. The bundled Bridge
 must already be paired. Set `STANDALONE_BRIDGE_URL` to the second Bridge's
 HTTPS address as seen by OE2, and `STANDALONE_BRIDGE_PIN` to its SHA-256 hex
@@ -323,9 +323,9 @@ Functional readiness and assertions must continue to use observable state.
 ```bash
 cd frontend
 # Core stack (e.g. OGC-284 barcode stories)
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:core-demo-video
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test:core-demo-video
 # Full harness demo story via parity bootstrap
-TEST_USER=admin TEST_PASS='adminADMIN!' npm run pw:test:harness-demo-video
+TEST_USER=admin TEST_PASS='adminADMIN!' pnpm run pw:test:harness-demo-video
 # Videos saved to frontend/test-results/<test-name>/video.webm
 ```
 
@@ -334,13 +334,13 @@ project against the configured development stack. It preserves the project's
 video pacing and presentation. Export `scripts/dev-stack env` before entering
 `frontend`; recording does not create a separate stack or load CI fixtures.
 
-Customize slowMo: `PLAYWRIGHT_SLOWMO=300 npm run pw:test:harness-demo-video`
+Customize slowMo: `PLAYWRIGHT_SLOWMO=300 pnpm run pw:test:harness-demo-video`
 
 Build a distributable report bundle from the latest run:
 
 ```bash
 cd frontend
-npm run pw:bundle-report
+pnpm run pw:bundle-report
 ```
 
 `pw:bundle-report` merges `blob-report` into `playwright-report` when needed, then zips
@@ -385,7 +385,7 @@ test("my demo test", async ({ page }, testInfo) => {
    - `HARNESS_DEMO_TESTS`
    - `HARNESS_DEMO_TESTS` for guided setup and the assembled analyzer story
    - `HARNESS_MANUAL_ONLY_TESTS`
-3. Run bucket and demo guards: `npm run pw:guard`
+3. Run bucket and demo guards: `pnpm run pw:guard`
 4. Use `videoPause()` for any video pacing in demo specs (not `page.waitForTimeout()`)
 5. Validate project registration with:
    `python .ai/skills/playwright/scripts/validate-playwright-project.py playwright/tests/{feature}.spec.ts`

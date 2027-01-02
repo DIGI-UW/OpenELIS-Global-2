@@ -24,7 +24,7 @@ import { serverOrderDates } from "../../../helpers/seed-tat-data";
  * Spec: https://github.com/DIGI-UW/openelis-work/blob/main/designs/sample-collection/informed-consent.md
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-557
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-557
  */
 
 const API_PREFIX = "/api/OpenELIS-Global";

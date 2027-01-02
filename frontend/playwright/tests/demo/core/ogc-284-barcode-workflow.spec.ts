@@ -19,7 +19,7 @@ import {
  *
  * Run with:
  *   cd frontend && TEST_USER=admin TEST_PASS='adminADMIN!' \
- *     npx playwright test ogc-284-barcode-workflow --project=core-demo-video
+ *     pnpm exec playwright test ogc-284-barcode-workflow --project=core-demo-video
  */
 type PauseFn = (ms: number) => Promise<void>;
 

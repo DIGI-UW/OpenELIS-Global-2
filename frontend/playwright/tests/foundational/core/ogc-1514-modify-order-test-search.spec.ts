@@ -21,7 +21,7 @@ import {
  * again, so a test cannot be ordered twice on the same specimen.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1514
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1514
  */
 
 const API = "/api/OpenELIS-Global";

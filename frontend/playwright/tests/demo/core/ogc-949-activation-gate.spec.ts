@@ -12,7 +12,7 @@ import { createDemoPresentation } from "../../../helpers/demo-presentation";
  * Basic Info → toggle Active → the activation is BLOCKED by the acknowledgment
  * modal → acknowledge → the test activates.
  *
- * Run the recording with: npm run pw:test:core-demo-video
+ * Run the recording with: pnpm run pw:test:core-demo-video
  * (the core-demo project runs the same spec without video as a CI-safe check.)
  *
  * Mutating by design — proving the gate requires a real activate round-trip.

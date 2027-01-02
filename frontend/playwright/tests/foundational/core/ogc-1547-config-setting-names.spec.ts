@@ -9,7 +9,7 @@ import { LONG_TIMEOUT } from "../../../helpers/timeouts";
  * administrator understands.
  *
  * Run with:
- *   cd frontend && npm run pw:test:core-foundational -- ogc-1547-config-setting-names
+ *   cd frontend && pnpm run pw:test:core-foundational ogc-1547-config-setting-names
  */
 
 const RAW_KEY = /^\S+\.\S+$/;

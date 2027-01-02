@@ -63,15 +63,15 @@ For AI-assisted development, prefer this sequence:
 
 ## Execution Invariants
 
-- Never use `npx playwright test` (or raw `playwright test`) to run tests.
-  Always use `npm run pw:test` and related scripts (`pw:test:ui`,
+- Never use `pnpm exec playwright test` (or raw `playwright test`) to run tests.
+  Always use `pnpm run pw:test` and related scripts (`pw:test:ui`,
   `pw:test:headed`, `pw:test:video`, `pw:test:harness`, `pw:test:core-demo`,
   `pw:test:harness-demo`, `pw:test:demo` alias).
 - The `harness-*` projects need the analyzer stack: run `scripts/dev-stack up`,
   then `eval "$(scripts/dev-stack env)"` before the tests.
 - `TEST_USER` and `TEST_PASS` must be set for all Playwright projects.
-- Utility exceptions are allowed: `npx playwright show-trace` and
-  `npx playwright install`.
+- Utility exceptions are allowed: `pnpm exec playwright show-trace` and
+  `pnpm exec playwright install`.
 - Canonical operational reference: `frontend/playwright/README.md`.
 
 ## Run Discipline
@@ -79,7 +79,7 @@ For AI-assisted development, prefer this sequence:
 1. Validate project registration first:
    `python .ai/skills/playwright/scripts/validate-playwright-project.py <spec>`
 2. Run narrow scope first:
-   `cd frontend && npm run pw:test -- <spec> --project=<project>`
+   `cd frontend && pnpm run pw:test <spec> --project=<project>`
 3. Expand to broader scope only after narrow runs are green.
 
 ## Reusable Assets

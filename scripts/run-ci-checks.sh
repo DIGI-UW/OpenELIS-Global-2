@@ -237,7 +237,7 @@ run_lane() {
     python3 -m venv "$ARTIFACT_DIR/python"
     "$ARTIFACT_DIR/python/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.2 > "$ARTIFACT_DIR/python-dependencies.log" 2>&1
     export PATH="$ARTIFACT_DIR/python/bin:$PATH"
-    (cd frontend && npm ci --legacy-peer-deps && npx playwright install --only-shell chromium) > "$ARTIFACT_DIR/browser-dependencies.log" 2>&1
+    (cd frontend && pnpm install --frozen-lockfile && pnpm exec playwright install --only-shell chromium) > "$ARTIFACT_DIR/browser-dependencies.log" 2>&1
   fi
   for job in "${JOBS[@]}"; do
     [[ "$(job_lane "$job")" == "$lane" ]] || continue
