@@ -424,6 +424,24 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void anAwaitingSpecimenRowShowsOnlyTheTimesOfItsOwnCultures() {
+        var second = additionalSource(null, 2);
+        membership.addSample(microCase.getId(), second.getId(), actor);
+        pendingCulture(specimen);
+        pendingCulture(second);
+        create();
+        var query = new MicroBenchQueryForm();
+        query.labUnitIds = List.of(microCase.getLabUnitId());
+        assertNotNull(benchWorkspace.search(query, actor).rows.getFirst().dueAt);
+        query.cultureFilter = "AWAITING_INOCULATION";
+
+        var row = benchWorkspace.search(query, actor).rows.getFirst();
+
+        assertEquals(second.getId(), row.sampleItemId);
+        assertNull(row.dueAt);
+    }
+
+    @Test
     public void benchDefaultsToTheFirstSpecimenWhenALaterSpecimenWasOrderedFirst() {
         var second = additionalSource(null, 2);
         var tenth = additionalSource(null, 10);
