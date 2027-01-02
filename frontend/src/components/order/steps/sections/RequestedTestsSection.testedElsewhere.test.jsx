@@ -137,6 +137,25 @@ describe("Mark tested elsewhere (OGC-1424, FR-B18, FR-B20)", () => {
     });
   });
 
+  it("finds a reference laboratory by name", async () => {
+    listMock.mockResolvedValue([{ testId: "7", reportedValue: "" }]);
+    serverGet.mockImplementation((url) =>
+      url === "/rest/organization/search?search=Central&type=referralLab"
+        ? { organizations: [{ id: 81, organizationName: "Central Lab" }] }
+        : { tests: [], panels: [], organizations: [] },
+    );
+    renderSection();
+
+    const lab = await screen.findByRole("combobox", {
+      name: "Performing laboratory",
+    });
+    fireEvent.change(lab, { target: { value: "Central" } });
+
+    expect(
+      await screen.findByRole("option", { name: "Central Lab" }),
+    ).toBeInTheDocument();
+  });
+
   it("Not tested elsewhere removes the mark", async () => {
     listMock.mockResolvedValue([
       {

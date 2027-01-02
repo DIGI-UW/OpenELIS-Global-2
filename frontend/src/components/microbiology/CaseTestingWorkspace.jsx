@@ -126,7 +126,7 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
     let live = true;
     const url =
       performerType === "lab"
-        ? `/rest/organization/search?search=${encodeURIComponent(search)}`
+        ? `/rest/organization/search?search=${encodeURIComponent(search)}&type=referralLab`
         : "/rest/users";
     if (performerType === "lab" && search.trim().length < 2) return undefined;
     getFromOpenElisServer(url, (data) => {
@@ -499,7 +499,7 @@ export default function CaseTestingWorkspace({
       timeline={timeline}
       targetType={targetType}
       targetId={targetId}
-      onSaved={() => service.getTimeline(detail.id).then(setTimeline)}
+      onSaved={(saved) => setTimeline((previous) => [...previous, saved])}
     />
   );
   const refreshTesting = () => {
@@ -583,6 +583,7 @@ export default function CaseTestingWorkspace({
       if (!mounted.current) return;
       setTimeline((previous) => [...previous, saved]);
       setNote("");
+      setSendWithResult(false);
     } catch {
       if (mounted.current) setError(true);
     } finally {
