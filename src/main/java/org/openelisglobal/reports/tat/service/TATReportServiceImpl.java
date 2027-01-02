@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -105,18 +106,9 @@ public class TATReportServiceImpl implements TATReportService {
 
         // Apply breakdown filter scoped to the specified dimension
         if (breakdownFilter != null && !breakdownFilter.isEmpty()) {
-            String dimension = breakdownDimension != null ? breakdownDimension.toUpperCase() : "LAB_UNIT";
-            allResults = allResults.stream().filter(r -> {
-                String fieldValue = switch (dimension) {
-                case "LAB_UNIT" -> r.getLabUnit();
-                case "TEST" -> r.getTestName();
-                case "PRIORITY" -> r.getPriority();
-                case "SAMPLE_TYPE" -> r.getSampleType();
-                case "ORDERING_SITE" -> r.getOrderingSite();
-                default -> r.getLabUnit();
-                };
-                return breakdownFilter.equals(fieldValue);
-            }).collect(Collectors.toList());
+            String dimension = breakdownDimension != null ? breakdownDimension : "LAB_UNIT";
+            allResults = allResults.stream().filter(r -> breakdownFilter.equals(dimensionValue(r, dimension)))
+                    .collect(Collectors.toList());
         }
 
         // Sort
@@ -362,18 +354,21 @@ public class TATReportServiceImpl implements TATReportService {
     }
 
     private Map<String, List<TATResult>> groupByDimension(List<TATResult> results, String dimension) {
+        return results.stream().collect(Collectors.groupingBy(r -> dimensionValue(r, dimension)));
+    }
+
+    private static String dimensionValue(TATResult r, String dimension) {
         // the mapping layer emits "" (not null) for missing values, so treat
         // blank and null alike — otherwise a phantom blank-named bucket forms
-        return results.stream().collect(Collectors.groupingBy(r -> {
-            return switch (dimension.toUpperCase()) {
-            case "LAB_UNIT" -> orUnknown(r.getLabUnit(), "Unknown");
-            case "TEST" -> orUnknown(r.getTestName(), "Unknown");
-            case "PRIORITY" -> orUnknown(r.getPriority(), "Routine");
-            case "SAMPLE_TYPE" -> orUnknown(r.getSampleType(), "Unknown");
-            case "ORDERING_SITE" -> orUnknown(r.getOrderingSite(), "Unknown");
-            default -> orUnknown(r.getLabUnit(), "Unknown");
-            };
-        }));
+        // and breakdown drill-downs for "Unknown" return no rows
+        return switch (dimension.toUpperCase()) {
+        case "LAB_UNIT" -> orUnknown(r.getLabUnit(), "Unknown");
+        case "TEST" -> orUnknown(r.getTestName(), "Unknown");
+        case "PRIORITY" -> orUnknown(r.getPriority(), "Routine");
+        case "SAMPLE_TYPE" -> orUnknown(r.getSampleType(), "Unknown");
+        case "ORDERING_SITE" -> orUnknown(r.getOrderingSite(), "Unknown");
+        default -> orUnknown(r.getLabUnit(), "Unknown");
+        };
     }
 
     private static String orUnknown(String value, String fallback) {
@@ -408,19 +403,27 @@ public class TATReportServiceImpl implements TATReportService {
     }
 
     private Comparator<TATResult> getComparator(String field, String order) {
-        Comparator<TATResult> comp = switch (field != null ? field : "selectedTat") {
-        case "labNumber" ->
-            Comparator.comparing(TATResult::getLabNumber, Comparator.nullsLast(Comparator.naturalOrder()));
-        case "testName" ->
-            Comparator.comparing(TATResult::getTestName, Comparator.nullsLast(Comparator.naturalOrder()));
-        case "overallTat" ->
-            Comparator.comparing(TATResult::getOverallTat, Comparator.nullsLast(Comparator.naturalOrder()));
-        default ->
-            Comparator.comparing(TATResult::getSelectedSegmentTat, Comparator.nullsLast(Comparator.naturalOrder()));
+        boolean asc = "asc".equalsIgnoreCase(order);
+        return switch (field != null ? field : "selectedTat") {
+        case "labNumber" -> comparingNullsLast(TATResult::getLabNumber, asc);
+        case "testName" -> comparingNullsLast(TATResult::getTestName, asc);
+        case "labUnit" -> comparingNullsLast(TATResult::getLabUnit, asc);
+        case "priority" -> comparingNullsLast(TATResult::getPriority, asc);
+        case "orderCreated" -> comparingNullsLast(TATResult::getOrderCreated, asc);
+        case "collected" -> comparingNullsLast(TATResult::getCollected, asc);
+        case "received" -> comparingNullsLast(TATResult::getReceived, asc);
+        case "testingStarted" -> comparingNullsLast(TATResult::getTestingStarted, asc);
+        case "resultEntered" -> comparingNullsLast(TATResult::getResultEntered, asc);
+        case "validated" -> comparingNullsLast(TATResult::getValidated, asc);
+        case "overallTat" -> comparingNullsLast(TATResult::getOverallTat, asc);
+        default -> comparingNullsLast(TATResult::getSelectedSegmentTat, asc);
         };
-        if ("asc".equalsIgnoreCase(order))
-            return comp;
-        return comp.reversed();
+    }
+
+    private static <T extends Comparable<? super T>> Comparator<TATResult> comparingNullsLast(
+            Function<TATResult, T> extractor, boolean ascending) {
+        Comparator<T> valueOrder = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
+        return Comparator.comparing(extractor, Comparator.nullsLast(valueOrder));
     }
 
     private List<String> parseIds(String commaSeparated) {

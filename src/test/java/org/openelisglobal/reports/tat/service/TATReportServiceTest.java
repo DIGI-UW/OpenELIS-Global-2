@@ -645,4 +645,98 @@ public class TATReportServiceTest {
         Assert.assertFalse("HQL should NOT contain the SampleOrganization EXISTS filter when orderingSiteId is null",
                 hql.contains("EXISTS (SELECT 1 FROM SampleOrganization"));
     }
+
+    // ========== Detail: Null Ordering, Column Sorting & Breakdown Drill-Down
+    // ==========
+
+    @Test
+    public void getDetail_sortsDesc_placesNullTatValuesLast() {
+        List<Object[]> rows = buildSampleRows(3, "Hematology");
+        stubQueryResults(rows);
+        stubTatCalculationSequence(new BigDecimal("2.00"), new BigDecimal("2.00"), null, null, new BigDecimal("8.00"),
+                new BigDecimal("8.00"));
+
+        TATDetailResponse response = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "selectedSegmentTat",
+                "desc", null, null);
+
+        List<TATResult> results = response.getResults();
+        Assert.assertEquals(3, results.size());
+        Assert.assertEquals(0, new BigDecimal("8.00").compareTo(results.get(0).getSelectedSegmentTat()));
+        Assert.assertEquals(0, new BigDecimal("2.00").compareTo(results.get(1).getSelectedSegmentTat()));
+        Assert.assertNull("Null TAT rows must stay last when sorting descending",
+                results.get(2).getSelectedSegmentTat());
+    }
+
+    @Test
+    public void getDetail_sortsAsc_placesNullTatValuesLast() {
+        List<Object[]> rows = buildSampleRows(3, "Hematology");
+        stubQueryResults(rows);
+        stubTatCalculationSequence(new BigDecimal("8.00"), new BigDecimal("8.00"), null, null, new BigDecimal("2.00"),
+                new BigDecimal("2.00"));
+
+        TATDetailResponse response = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "selectedSegmentTat",
+                "asc", null, null);
+
+        List<TATResult> results = response.getResults();
+        Assert.assertEquals(3, results.size());
+        Assert.assertEquals(0, new BigDecimal("2.00").compareTo(results.get(0).getSelectedSegmentTat()));
+        Assert.assertEquals(0, new BigDecimal("8.00").compareTo(results.get(1).getSelectedSegmentTat()));
+        Assert.assertNull("Null TAT rows must stay last when sorting ascending",
+                results.get(2).getSelectedSegmentTat());
+    }
+
+    @Test
+    public void getDetail_sortsByLabUnitAndValidatedTimestamp() {
+        Timestamp t1 = Timestamp.valueOf("2026-03-01 09:00:00");
+        Timestamp t2 = Timestamp.valueOf("2026-03-02 09:00:00");
+        Timestamp t3 = Timestamp.valueOf("2026-03-03 09:00:00");
+        List<Object[]> rows = List.of(makeRow("LAB-001", "Microbiology", "Routine", t1, t1, t1),
+                makeRow("LAB-002", "Chemistry", "Routine", t2, t2, null),
+                makeRow("LAB-003", "Hematology", "Routine", t3, t3, t3));
+        stubQueryResults(rows);
+        // Distinct TAT values so falling back to selectedSegmentTat would produce a
+        // different order
+        stubTatCalculationSequence(new BigDecimal("1.00"), new BigDecimal("1.00"), new BigDecimal("9.00"),
+                new BigDecimal("9.00"), new BigDecimal("5.00"), new BigDecimal("5.00"));
+
+        TATDetailResponse byLabUnitAsc = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "labUnit", "asc", null,
+                null);
+        Assert.assertEquals("Chemistry", byLabUnitAsc.getResults().get(0).getLabUnit());
+        Assert.assertEquals("Hematology", byLabUnitAsc.getResults().get(1).getLabUnit());
+        Assert.assertEquals("Microbiology", byLabUnitAsc.getResults().get(2).getLabUnit());
+
+        stubTatCalculationSequence(new BigDecimal("1.00"), new BigDecimal("1.00"), new BigDecimal("9.00"),
+                new BigDecimal("9.00"), new BigDecimal("5.00"), new BigDecimal("5.00"));
+        TATDetailResponse byValidatedDesc = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "validated", "desc",
+                null, null);
+        Assert.assertEquals("LAB-003", byValidatedDesc.getResults().get(0).getLabNumber());
+        Assert.assertEquals("LAB-001", byValidatedDesc.getResults().get(1).getLabNumber());
+        Assert.assertEquals("LAB-002", byValidatedDesc.getResults().get(2).getLabNumber());
+    }
+
+    @Test
+    public void getDetail_breakdownFilterUnknown_matchesMissingLabUnitAndOrderingSite() {
+        Timestamp ts = Timestamp.valueOf("2026-03-05 10:00:00");
+        Object[] missingLabUnit = makeRow("LAB-NO-UNIT", null, "Routine", ts, ts, ts);
+        Object[] withLabUnit = makeRow("LAB-HEMA", "Hematology", "Routine", ts, ts, ts);
+        Object[] withOrderingSite = new Object[] { withLabUnit[0], withLabUnit[1], withLabUnit[2], "Central Clinic" };
+        stubQueryResults(List.of(missingLabUnit, withOrderingSite));
+        stubTatCalculation(new BigDecimal("2.50"));
+
+        TATDetailResponse unknownLabUnit = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "selectedSegmentTat",
+                "desc", "Unknown", "LAB_UNIT");
+        Assert.assertEquals(1, unknownLabUnit.getTotalCount());
+        Assert.assertEquals("LAB-NO-UNIT", unknownLabUnit.getResults().get(0).getLabNumber());
+
+        TATDetailResponse unknownSite = tatReportService.getDetail(FROM, TO, TATSegment.RECEIPT_TO_VALIDATION,
+                TATCalculationMode.CALENDAR, null, null, null, null, null, null, false, 0, 25, "selectedSegmentTat",
+                "desc", "Unknown", "ORDERING_SITE");
+        Assert.assertEquals(1, unknownSite.getTotalCount());
+        Assert.assertEquals("LAB-NO-UNIT", unknownSite.getResults().get(0).getLabNumber());
+    }
 }
