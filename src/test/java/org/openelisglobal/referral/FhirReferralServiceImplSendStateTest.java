@@ -126,6 +126,7 @@ public class FhirReferralServiceImplSendStateTest {
         serviceRequest.setId(analysis.getFhirUuidAsString());
         when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString()))
                 .thenReturn(Optional.of(serviceRequest));
+        when(fhirTransformService.transformToServiceRequest(anyString())).thenReturn(serviceRequest);
     }
 
     @Test

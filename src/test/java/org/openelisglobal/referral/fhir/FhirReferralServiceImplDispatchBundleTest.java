@@ -1,13 +1,10 @@
 package org.openelisglobal.referral.fhir;
 
-import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -189,7 +186,7 @@ public class FhirReferralServiceImplDispatchBundleTest {
     }
 
     @Test
-    public void dispatch_envVectorPath_fallsBackToBareSR_whenTransformReturnsNull() throws Exception {
+    public void dispatch_envVectorPath_skipsDispatch_whenTransformReturnsNull() throws Exception {
         Fixture f = new Fixture("V");
         f.analysisFromService.setSampleItem(null); // pool-pre-fanout: no SampleItem either
 
@@ -199,17 +196,8 @@ public class FhirReferralServiceImplDispatchBundleTest {
 
         service.referAnalysisesToOrganization(f.referral);
 
-        Map<String, Resource> captured = capturePersistedResources();
-        String analysisFhirId = f.analysisFromService.getFhirUuidAsString();
-        Resource sr = captured.get(analysisFhirId);
-        assertNotNull("bundle must contain a bare SR keyed by analysis.fhirUuid", sr);
-        assertTrue("entry must be a ServiceRequest", sr instanceof ServiceRequest);
-        ServiceRequest bare = (ServiceRequest) sr;
-        assertEquals("bare SR's id must equal analysis.fhirUuid", analysisFhirId, bare.getIdElement().getIdPart());
-        assertFalse("bare SR must have no category populated", bare.hasCategory());
-        assertFalse("bare SR must have no specimen reference", bare.hasSpecimen());
-        assertNull("bare SR must have no status populated", bare.getStatus());
         verify(fhirTransformService).transformToServiceRequest(f.analysisFromService.getId());
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(any());
     }
 
     // ----- helpers -----
@@ -290,9 +278,11 @@ public class FhirReferralServiceImplDispatchBundleTest {
 
             // Default: no SR in the store. Tests can override.
             when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString())).thenReturn(Optional.empty());
-            // Default: transform returns null (so the env/vector tests can opt
-            // in to a non-null fresh SR per test).
-            when(fhirTransformService.transformToServiceRequest(anyString())).thenReturn(null);
+            // Default: transform provides a fresh SR; tests covering the null-guard
+            // override to return null.
+            ServiceRequest defaultSr = new ServiceRequest();
+            defaultSr.setId(analysisFromService.getFhirUuidAsString());
+            when(fhirTransformService.transformToServiceRequest(anyString())).thenReturn(defaultSr);
         }
     }
 

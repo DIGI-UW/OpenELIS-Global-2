@@ -287,7 +287,10 @@ public class FhirReferralServiceImplPatientGuardTest {
         analysis.setId(analysisId);
         analysis.setFhirUuid(UUID.randomUUID());
         when(analysisService.get(analysisId)).thenReturn(analysis);
-        when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString())).thenReturn(Optional.empty());
+        ServiceRequest serviceRequest = new ServiceRequest();
+        serviceRequest.setId(analysis.getFhirUuidAsString());
+        when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString()))
+                .thenReturn(Optional.of(serviceRequest));
     }
 
     private static String stableUuid(String seed) {

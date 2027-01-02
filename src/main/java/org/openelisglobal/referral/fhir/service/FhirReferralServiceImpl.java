@@ -281,10 +281,16 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         }
     }
 
+    private ServiceRequest resolveServiceRequest(Analysis analysis) {
+        return fhirPersistanceService.getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString())
+                .orElseGet(() -> fhirTransformService.transformToServiceRequest(analysis.getId()));
+    }
+
     /**
      * The referral's Task and the resources it points at, written to the FHIR
      * store; empty when they were not written because the reference laboratory
-     * could not be resolved there (no store, or one that could not be reached).
+     * could not be resolved there (no store, or one that could not be reached), or
+     * the analysis's ServiceRequest could not be resolved.
      */
     private Optional<Bundle> deliver(Referral referral) throws FhirLocalPersistingException {
         String referralOrganizationId = referral.getOrganization().getId();
@@ -312,20 +318,12 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         Provider provider = sampleHumanService.getProviderForSample(sample);
 
         Analysis analysis = analysisService.get(analysisId);
-        ServiceRequest serviceRequest = fhirPersistanceService
-                .getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString()).orElseGet(() -> {
-                    // env/vector path: no prior copy in the store; build a complete SR so the
-                    // receiver gets the samp_domain category + Specimen reference. Falls back
-                    // to the bare-SR behaviour if transformToServiceRequest returns null
-                    // (e.g. pool-level analyses pre-fanout, where Sample cannot be resolved).
-                    ServiceRequest fresh = fhirTransformService.transformToServiceRequest(analysis.getId());
-                    if (fresh != null) {
-                        return fresh;
-                    }
-                    ServiceRequest sr = new ServiceRequest();
-                    sr.setId(analysis.getFhirUuidAsString());
-                    return sr;
-                });
+        ServiceRequest serviceRequest = resolveServiceRequest(analysis);
+        if (serviceRequest == null) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "deliver",
+                    "skipping FHIR publish: could not resolve ServiceRequest for analysis " + analysis.getId());
+            return Optional.empty();
+        }
         Optional<Practitioner> requester = Optional.empty();
         if (provider != null) {
             requester = Optional.of(fhirTransformService.transformProviderToPractitioner(provider));
@@ -401,16 +399,12 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         // 2. ServiceRequest — fetch existing copy and flip status to COMPLETED. Falls
         // back to a freshly-built SR for env/vector samples where the dispatch path
         // wouldn't have left a prior copy in the store.
-        ServiceRequest serviceRequest = fhirPersistanceService
-                .getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString()).orElseGet(() -> {
-                    ServiceRequest fresh = fhirTransformService.transformToServiceRequest(analysis.getId());
-                    if (fresh != null) {
-                        return fresh;
-                    }
-                    ServiceRequest sr = new ServiceRequest();
-                    sr.setId(analysis.getFhirUuidAsString());
-                    return sr;
-                });
+        ServiceRequest serviceRequest = resolveServiceRequest(analysis);
+        if (serviceRequest == null) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "publishManualEntryCompletion",
+                    "skipping FHIR publish: could not resolve ServiceRequest for analysis " + analysis.getId());
+            return;
+        }
         serviceRequest.setStatus(ServiceRequestStatus.COMPLETED);
         putByTypedId(updateResources, serviceRequest);
 
@@ -473,14 +467,13 @@ public class FhirReferralServiceImpl implements FhirReferralService {
 
         Map<String, Resource> updateResources = new HashMap<>();
 
-        // ServiceRequest -> REVOKED. Fall back to a bare SR when the store has no
-        // prior copy (env/vector samples where the dispatch path never pushed one).
-        ServiceRequest serviceRequest = fhirPersistanceService
-                .getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString()).orElseGet(() -> {
-                    ServiceRequest sr = new ServiceRequest();
-                    sr.setId(analysis.getFhirUuidAsString());
-                    return sr;
-                });
+        // ServiceRequest -> REVOKED.
+        ServiceRequest serviceRequest = resolveServiceRequest(analysis);
+        if (serviceRequest == null) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "publishReferralLost",
+                    "skipping FHIR publish: could not resolve ServiceRequest for analysis " + analysis.getId());
+            return;
+        }
         serviceRequest.setStatus(ServiceRequestStatus.REVOKED);
         putByTypedId(updateResources, serviceRequest);
 
@@ -542,14 +535,13 @@ public class FhirReferralServiceImpl implements FhirReferralService {
 
         Map<String, Resource> updateResources = new HashMap<>();
 
-        // ServiceRequest -> REVOKED. Fall back to a bare SR when the store has no
-        // prior copy (env/vector samples where the dispatch path never pushed one).
-        ServiceRequest serviceRequest = fhirPersistanceService
-                .getServiceRequestByAnalysisUuid(analysis.getFhirUuidAsString()).orElseGet(() -> {
-                    ServiceRequest sr = new ServiceRequest();
-                    sr.setId(analysis.getFhirUuidAsString());
-                    return sr;
-                });
+        // ServiceRequest -> REVOKED.
+        ServiceRequest serviceRequest = resolveServiceRequest(analysis);
+        if (serviceRequest == null) {
+            LogEvent.logWarn(this.getClass().getSimpleName(), "publishReferralRejected",
+                    "skipping FHIR publish: could not resolve ServiceRequest for analysis " + analysis.getId());
+            return;
+        }
         serviceRequest.setStatus(ServiceRequestStatus.REVOKED);
         putByTypedId(updateResources, serviceRequest);
 

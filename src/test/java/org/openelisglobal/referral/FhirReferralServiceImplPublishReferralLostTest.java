@@ -2,6 +2,7 @@ package org.openelisglobal.referral;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -145,12 +146,12 @@ public class FhirReferralServiceImplPublishReferralLostTest {
     }
 
     @Test
-    public void buildsBareServiceRequest_whenStoreHasNoPriorCopy() throws Exception {
+    public void rebuildsServiceRequest_whenStoreHasNoPriorCopy() throws Exception {
         Referral referral = buildReferral(REFERRAL_FHIR_UUID, ANALYSIS_FHIR_UUID);
-        // Empty SR lookup — publishReferralLost should fall back to a freshly-built
-        // bare SR keyed by analysis.fhir_uuid, NOT call transformToServiceRequest
-        // (that path is reserved for forward-flow methods).
+        ServiceRequest freshSr = new ServiceRequest();
+        freshSr.setId(ANALYSIS_FHIR_UUID.toString());
         when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString())).thenReturn(Optional.empty());
+        when(fhirTransformService.transformToServiceRequest(ANALYSIS_ID)).thenReturn(freshSr);
         stubFhirOrganizationLookup();
         when(sampleHumanService.getPatientForSample(any(Sample.class))).thenReturn(null);
         when(sampleHumanService.getProviderForSample(any(Sample.class))).thenReturn(null);
@@ -162,10 +163,22 @@ public class FhirReferralServiceImplPublishReferralLostTest {
         ArgumentCaptor<Map<String, Resource>> captor = ArgumentCaptor.forClass(Map.class);
         verify(fhirPersistanceService).updateFhirResourcesInFhirStore(captor.capture());
         ServiceRequest pushedSr = extractOne(captor.getValue(), ServiceRequest.class);
-        assertEquals("fallback SR must be keyed by the analysis fhir_uuid", ANALYSIS_FHIR_UUID.toString(),
+        assertSame("fallback must reuse the transformed ServiceRequest", freshSr, pushedSr);
+        assertEquals("rebuilt SR must be keyed by the analysis fhir_uuid", ANALYSIS_FHIR_UUID.toString(),
                 pushedSr.getIdElement().getIdPart());
-        assertEquals("fallback SR must still be flipped to revoked", ServiceRequestStatus.REVOKED,
-                pushedSr.getStatus());
+        assertEquals("rebuilt SR must still be flipped to revoked", ServiceRequestStatus.REVOKED, pushedSr.getStatus());
+        verify(fhirTransformService).transformToServiceRequest(ANALYSIS_ID);
+    }
+
+    @Test
+    public void skipsPublish_whenRebuildReturnsNull() throws Exception {
+        Referral referral = buildReferral(REFERRAL_FHIR_UUID, ANALYSIS_FHIR_UUID);
+        when(fhirPersistanceService.getServiceRequestByAnalysisUuid(anyString())).thenReturn(Optional.empty());
+        when(fhirTransformService.transformToServiceRequest(ANALYSIS_ID)).thenReturn(null);
+
+        service.publishReferralLost(referral, REASON, "1");
+
+        verify(fhirPersistanceService, never()).updateFhirResourcesInFhirStore(any());
     }
 
     // ----- helpers -----
