@@ -828,6 +828,16 @@ export default function CaseCultureWorkspace({
               {row.overdue && <Tag type="red">{t("overdue")}</Tag>}
               <Grid condensed>
                 {[
+                  ...(detail.samples?.length > 1
+                    ? [
+                        [
+                          "sourceSampleItemId",
+                          [...(options?.sources || []), ...detail.samples].find(
+                            (s) => s.sampleItemId === row.sourceSampleItemId,
+                          )?.label,
+                        ],
+                      ]
+                    : []),
                   [
                     "lotId",
                     row.notTracked

@@ -1,6 +1,7 @@
 package org.openelisglobal.microbiology.form;
 
 import java.sql.Timestamp;
+import java.util.List;
 
 public class MicroCaseSpecimenForm {
     public String id;
@@ -18,4 +19,5 @@ public class MicroCaseSpecimenForm {
     public String containerPopulation;
     public boolean collectedInSets;
     public Timestamp collectionDate;
+    public List<String> cultureOrderTestIds = List.of();
 }

@@ -8,6 +8,7 @@ import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
 import CaseAstWorkspace from "../CaseAstWorkspace";
+import { CASE_CURRENT_STEP } from "../returnFocus";
 import MicrobiologyService from "../MicrobiologyService";
 import { getFromOpenElisServer } from "../../utils/Utils";
 vi.mock("../../utils/Utils", async (importOriginal) => {
@@ -598,6 +599,74 @@ it("explains a validation blocker and clears it when another action opens", asyn
     within(drug).getByRole("button", { name: t("action.reading") }),
   );
   expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
+it("returns focus to Enter reading after the reading is saved", async () => {
+  show(workspace("IN_PROGRESS"));
+  const run = await screen.findByTestId("ast-run-run");
+  const drug = within(run).getByRole("row", { name: /Ampicillin/ });
+  const opener = within(drug).getByRole("button", {
+    name: t("action.reading"),
+  });
+  opener.focus();
+  fireEvent.click(opener);
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText(t("raw")), {
+    target: { value: "4" },
+  });
+  const save = within(dialog).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  save.focus();
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+it("lands focus on the case's current step without scrolling when Validate run is gone after the save", async () => {
+  const step = document.createElement("p");
+  step.id = CASE_CURRENT_STEP;
+  step.tabIndex = -1;
+  document.body.append(step);
+  const focus = vi.spyOn(step, "focus");
+  const service = show(workspace("IN_PROGRESS"));
+  service.astAction.mockResolvedValue(workspace("REVIEWED"));
+  const opener = await screen.findByRole("button", {
+    name: t("action.review"),
+  });
+  opener.focus();
+  fireEvent.click(opener);
+  const save = within(screen.getByRole("dialog")).getByRole("button", {
+    name: t("save"),
+    exact: true,
+  });
+  save.focus();
+  fireEvent.click(save);
+  await waitFor(() => expect(step).toHaveFocus());
+  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  step.remove();
+});
+it("keeps focus inside the dialog when validation is refused", async () => {
+  const service = show(workspace("IN_PROGRESS"));
+  service.astAction.mockRejectedValue({
+    response: { message: "AST_ORDERED_RESULTS_INCOMPLETE" },
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("action.review") }),
+  );
+  const dialog = screen.getByRole("dialog");
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: t("save"), exact: true }),
+  );
+  await within(dialog).findByText(
+    messages["microbiology.m6.error.AST_ORDERED_RESULTS_INCOMPLETE"],
+  );
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("button", { name: t("cancel"), exact: true }),
+    ).toHaveFocus(),
+  );
 });
 
 it("keeps Save off on a retest of a run with a legacy unspecified technique until one is chosen", async () => {

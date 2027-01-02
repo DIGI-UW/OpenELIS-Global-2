@@ -348,6 +348,19 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
     }
 
     @Test
+    public void aRejectedOrLostCaseIsFoundByItsStatusFilter() {
+        for (String stage : List.of("REJECTED", "LOST_SPECIMEN", "LOST_SPECIMEN_POSITIVE")) {
+            own.setStage(stage);
+            cases.update(own);
+            em.flush();
+            var q = query();
+            q.caseStatus = stage;
+            assertEquals(stage, List.of(stage), workspace.search(q, viewer).rows.stream()
+                    .filter(r -> own.getId().equals(r.id)).map(r -> r.caseStatus).toList());
+        }
+    }
+
+    @Test
     public void aFinalCaseCannotHaveItsSpecimenMarkedLost() {
         membership.addSample(own.getId(), specimen.getId(), actor);
         own.setStage("FINAL_RELEASED");

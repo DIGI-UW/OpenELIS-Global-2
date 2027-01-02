@@ -1147,6 +1147,28 @@ public class MicroCaseResultIntegrationTest extends BaseWebContextSensitiveTest 
     }
 
     @Test
+    public void savingProvenanceLogsOnlyAChangeAndNamesARemovedMark() {
+        var p = new MicroCaseTestedElsewhereRequestForm();
+        p.version = payload().version;
+        p.testedElsewhere = false;
+        p.version = workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor).get(0).version;
+        p.testedElsewhere = true;
+        p.performingUserId = validator;
+        p.performedAt = "2026-10-01";
+        p.version = workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor).get(0).version;
+        p.version = workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor).get(0).version;
+        p.testedElsewhere = false;
+        p.performingUserId = null;
+        p.performedAt = null;
+        workspace.setTestedElsewhere(microCase.getId(), analysis.getId(), p, actor);
+        em.flush();
+
+        assertEquals(List.of("TESTED_ELSEWHERE", "TESTED_ELSEWHERE_CLEARED"),
+                caseActivities.getByCaseId(microCase.getId()).stream().map(MicroCaseActivity::getActivityType)
+                        .filter(type -> type.startsWith("TESTED_ELSEWHERE")).sorted().toList());
+    }
+
+    @Test
     public void testedElsewhereRequiresCatalogPerformerAndDate() {
         var p = new MicroCaseTestedElsewhereRequestForm();
         p.version = payload().version;

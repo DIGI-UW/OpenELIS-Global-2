@@ -32,6 +32,7 @@ public final class MicroEnvironmentalCertificateRows {
     public static void append(Document document, List<MicroPatientReportForm> reports, Style style)
             throws DocumentException {
         for (var report : reports) {
+            boolean manual = false;
             PdfPTable table = style.table(COLUMNS);
             table.addCell(style.heading(safe(report.labUnitName), COLUMNS));
             for (String key : List.of("parameter", "result", "threshold", "status"))
@@ -47,8 +48,11 @@ public final class MicroEnvironmentalCertificateRows {
             }
             for (var culture : report.cultures) {
                 row(table, style, culture.label(),
-                        MessageUtil.getMessage("microbiology.m6.outcome." + culture.outcome()), "\u2014",
-                        message("released"));
+                        MessageUtil.getMessage("microbiology.m6.outcome." + culture.outcome())
+                                + (culture.colonyCount() == null ? ""
+                                        : "\n" + MessageUtil.getMessage("microbiology.m6.colonyCount") + ": "
+                                                + culture.colonyCount()),
+                        "\u2014", message("released"));
                 performedAt(table, style, culture.lab());
                 notes(table, style, report, "CULTURE", culture.id());
             }
@@ -61,12 +65,16 @@ public final class MicroEnvironmentalCertificateRows {
                 for (String key : List.of("agent", "raw", "interpretation", "breakpoint"))
                     table.addCell(style.column(MessageUtil.getMessage("microbiology.m6." + key)));
                 for (var reading : isolate.susceptibilities()) {
+                    manual |= reading.manualInterpretation();
                     row(table, style, reading.agent(), reading.raw() + " " + safe(reading.units()),
-                            MessageUtil.getMessage("microbiology.m6.interpretation." + reading.interpretation()),
-                            reading.standard() + " " + reading.version());
+                            MessageUtil.getMessage("microbiology.m6.interpretation." + reading.interpretation())
+                                    + (reading.manualInterpretation() ? " \u2020" : ""),
+                            reading.manualInterpretation() ? "" : reading.standard() + " " + reading.version());
                     notes(table, style, report, "DRUG", reading.readingId());
                 }
             }
+            if (manual)
+                across(table, style, "\u2020 " + MessageUtil.getMessage("microbiology.m6.manualInterpretation"));
             notes(table, style, report, null, null);
             document.add(table);
         }

@@ -130,7 +130,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
                 List<String> orderedAntibioticIds = request.orderedAntibioticIds == null ? List.of()
                         : request.orderedAntibioticIds;
                 MicroAstRun retest = astService.startRepeatRun(request.sourceAstRunId, MicroAstAttemptType.RETEST,
-                        request.description, MicroAstTechnique.valueOf(request.astTechnique), List.of(),
+                        request.description, MicroAstTechnique.named(request.astTechnique), List.of(),
                         orderedAntibioticIds, request.performingLabId, request.referenceLabNumber, authenticatedUserId);
                 createdAstRunId = retest.getId();
             }
@@ -143,7 +143,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
 
     private void requireRetestSource(MicroCase currentCase, MicroCaseNonconformanceRequestForm request) {
         requireText(request.sourceAstRunId, "sourceAstRunId");
-        requireText(request.astTechnique, "astTechnique");
+        MicroAstTechnique.named(request.astTechnique);
         MicroAstRun source = astRunDAO.get(request.sourceAstRunId)
                 .orElseThrow(() -> new IllegalArgumentException("AST source run not found"));
         MicroIsolate isolate = isolateDAO.get(source.getIsolateId())

@@ -325,6 +325,27 @@ public class EnvironmentalReportPdfLayoutTest extends BaseWebContextSensitiveTes
     }
 
     @Test
+    public void aColonyCountAndAManualInterpretationPrintAsOnThePatientReport() throws Exception {
+        ComplianceReportOrderDTO order = microbiologyOnly();
+        MicroPatientReportForm report = order.getMicrobiology().get(0);
+        report.cultures.add(
+                new MicroPatientReportForm.Culture("c2", "W1757-GROWTH", "GROWTH", null, null, null, "Heavy", null));
+        report.isolates.add(new MicroPatientReportForm.Isolate("i1", "ISO-1", "Escherichia coli",
+                List.of(new MicroPatientReportForm.Susceptibility("ab1", "Ampicillin", "rd1", "run1", "18", "mm",
+                        "SUSCEPTIBLE", "EUCAST", "2026-2026.4", null, null, true, null)),
+                1));
+
+        for (Layout layout : Layout.values()) {
+            String text = PdfText.of(render(order, settings(layout, null))).replaceAll("\\s+", " ");
+
+            assertTrue(layout + ": " + text, text.contains("Colony count: Heavy"));
+            assertTrue(layout + ": " + text, text.contains("Susceptible †"));
+            assertTrue(layout + ": " + text, text.contains("† Interpreted by the laboratory"));
+            assertFalse(layout + ": " + text, text.contains("EUCAST"));
+        }
+    }
+
+    @Test
     public void microbiologyResultsReadInTheReadersLanguage() throws Exception {
         LocaleContextHolder.setLocale(Locale.FRENCH);
         try {

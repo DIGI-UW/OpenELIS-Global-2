@@ -189,6 +189,23 @@ describe("case testing workspace", () => {
     ).toBeInTheDocument();
   });
 
+  test("the test picker does not offer a culture test the specimen already has", async () => {
+    show(service(), {
+      ...detail,
+      samples: [{ ...detail.samples[0], cultureOrderTestIds: ["30"] }],
+    });
+    await screen.findByText("Two-component assay");
+    fireEvent.click(screen.getByRole("button", { name: /Sputum/ }));
+    expect(screen.queryByRole("button", { name: "Follow-up test" })).toBeNull();
+  });
+  test("the test picker offers a test the specimen does not have", async () => {
+    show(service());
+    await screen.findByText("Two-component assay");
+    fireEvent.click(screen.getByRole("button", { name: /Sputum/ }));
+    expect(
+      screen.getByRole("button", { name: "Follow-up test" }),
+    ).toBeInTheDocument();
+  });
   test("rejected specimens are excluded from the test picker", async () => {
     const api = service();
     show(api, {

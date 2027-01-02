@@ -376,6 +376,36 @@ describe("CaseNonconformancePanel", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      "FINAL_CASE_LOCKED",
+      "This case has a released final report. Open an amendment before changing it.",
+    ],
+    [
+      "TERMINAL_CASE_LOCKED",
+      "This case was rejected, cancelled or its specimen was lost, so it is closed.",
+    ],
+  ])(
+    "says why a locked case cannot be marked lost (%s)",
+    async (message, text) => {
+      const user = userEvent.setup();
+      const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+      service.reportCaseNonconformance.mockResolvedValue({
+        status: 409,
+        message,
+      });
+
+      expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+      await chooseReportingUnit(user, "Microbiology");
+      await user.click(screen.getByRole("radio", { name: "Major" }));
+      await user.type(screen.getByLabelText(/^Description/), "Lost in transit");
+      await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
   it("says the specimen is not collected yet when it cannot be marked lost for that reason", async () => {
     const user = userEvent.setup();
     const { service, onComplete } = renderPanel({ mode: "mark-lost" });
