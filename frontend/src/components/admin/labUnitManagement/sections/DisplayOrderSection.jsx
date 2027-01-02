@@ -1,17 +1,19 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Button,
   InlineNotification,
   Loading,
   NumberInput,
   Stack,
-  StructuredListWrapper,
-  StructuredListHead,
-  StructuredListBody,
-  StructuredListRow,
-  StructuredListCell,
+  Table,
+  TableHead,
+  TableRow,
+  TableHeader,
+  TableBody,
+  TableCell,
   Tag,
 } from "@carbon/react";
+import { ArrowUp, ArrowDown, Draggable } from "@carbon/icons-react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   getFromOpenElisServer,
@@ -19,10 +21,11 @@ import {
 } from "../../../utils/Utils";
 
 /**
- * Display Order section (OGC-189): positions this lab unit in the
- * system-wide lab unit menus (the real sortOrder). Shows every lab unit in
- * its current order with this one highlighted; type a position (or use the
- * steppers) and save — the backend renumbers the whole sequence densely.
+ * Display Order section (OGC-189): positions lab units in the system-wide
+ * lab unit menus (the real sortOrder). Supports drag-and-drop (matching the
+ * Test Catalog DisplayOrderSection pattern), accessible Up/Down move buttons,
+ * and direct numeric position entry — the backend renumbers the whole sequence
+ * densely.
  */
 function DisplayOrderSection({ labUnitId }) {
   const intl = useIntl();
@@ -32,6 +35,9 @@ function DisplayOrderSection({ labUnitId }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState(null);
+  const dragIndex = useRef(null);
+  const moveButtons = useRef({});
+  const pendingFocus = useRef(null);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -53,28 +59,110 @@ function DisplayOrderSection({ labUnitId }) {
     load();
   }, [load]);
 
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (saving || !target) {
+      return;
+    }
+    pendingFocus.current = null;
+    const same = moveButtons.current[`${target.id}:${target.direction}`];
+    const other = moveButtons.current[`${target.id}:${-target.direction}`];
+    const next = same && !same.disabled ? same : other;
+    if (next && !next.disabled) {
+      next.focus();
+    }
+  }, [saving, labUnits]);
+
+  const persistPosition = useCallback(
+    (targetLabUnitId, targetPosition) => {
+      setSaving(true);
+      setSaved(false);
+      setError(null);
+      putToOpenElisServer(
+        `/rest/lab-units-management/${targetLabUnitId}/display-order`,
+        JSON.stringify({ position: targetPosition }),
+        (status) => {
+          setSaving(false);
+          if (status === 200) {
+            // Keep the optimistic order on success so the table stays mounted
+            // and keyboard focus is preserved across consecutive moves.
+            setSaved(true);
+          } else {
+            setError(
+              intl.formatMessage({
+                id: "label.labUnit.displayOrder.saveError",
+              }),
+            );
+            load();
+          }
+        },
+      );
+    },
+    [load, intl],
+  );
+
+  const applyReorder = useCallback(
+    (fromIndex, toIndex) => {
+      if (
+        saving ||
+        fromIndex === null ||
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= labUnits.length ||
+        toIndex >= labUnits.length
+      ) {
+        return;
+      }
+      const next = [...labUnits];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      setLabUnits(next);
+
+      const currentIdx = next.findIndex(
+        (item) => String(item.id) === String(labUnitId),
+      );
+      if (currentIdx >= 0) {
+        setPosition(currentIdx + 1);
+      }
+
+      persistPosition(moved.id, toIndex + 1);
+    },
+    [saving, labUnits, labUnitId, persistPosition],
+  );
+
   const save = useCallback(() => {
-    setSaving(true);
-    setSaved(false);
-    setError(null);
-    putToOpenElisServer(
-      `/rest/lab-units-management/${labUnitId}/display-order`,
-      JSON.stringify({ position }),
-      (status) => {
-        setSaving(false);
-        if (status === 200) {
-          setSaved(true);
-          load();
-        } else {
-          setError(
-            intl.formatMessage({
-              id: "label.labUnit.displayOrder.saveError",
-            }),
-          );
-        }
-      },
+    const fromIndex = labUnits.findIndex(
+      (item) => String(item.id) === String(labUnitId),
     );
-  }, [labUnitId, position, load, intl]);
+    const toIndex = Math.max(
+      0,
+      Math.min(Number(position) - 1, Math.max(labUnits.length - 1, 0)),
+    );
+    if (fromIndex >= 0 && fromIndex !== toIndex) {
+      applyReorder(fromIndex, toIndex);
+      return;
+    }
+    persistPosition(labUnitId, position);
+  }, [labUnitId, position, labUnits, applyReorder, persistPosition]);
+
+  const move = useCallback(
+    (index, direction) => {
+      pendingFocus.current = { id: labUnits[index].id, direction };
+      applyReorder(index, index + direction);
+    },
+    [applyReorder, labUnits],
+  );
+
+  const onDrop = useCallback(
+    (dropIndex) => (e) => {
+      e.preventDefault();
+      const from = dragIndex.current;
+      dragIndex.current = null;
+      applyReorder(from, dropIndex);
+    },
+    [applyReorder],
+  );
 
   if (loading) {
     return (
@@ -155,35 +243,54 @@ function DisplayOrderSection({ labUnitId }) {
         </Button>
       </div>
 
-      <StructuredListWrapper isCondensed>
-        <StructuredListHead>
-          <StructuredListRow head>
-            <StructuredListCell head>#</StructuredListCell>
-            <StructuredListCell head>
+      <Table
+        size="lg"
+        aria-label={intl.formatMessage({
+          id: "label.labUnit.section.display-order",
+        })}
+      >
+        <TableHead>
+          <TableRow>
+            <TableHeader>#</TableHeader>
+            <TableHeader>
               <FormattedMessage id="label.labUnit.name" />
-            </StructuredListCell>
-            <StructuredListCell head>
+            </TableHeader>
+            <TableHeader>
               <FormattedMessage id="label.labUnit.status" />
-            </StructuredListCell>
-          </StructuredListRow>
-        </StructuredListHead>
-        <StructuredListBody>
+            </TableHeader>
+            <TableHeader>
+              <FormattedMessage id="label.labUnit.actions" />
+            </TableHeader>
+          </TableRow>
+        </TableHead>
+        <TableBody>
           {labUnits.map((labUnit, index) => {
             const isCurrent = String(labUnit.id) === String(labUnitId);
             return (
-              <StructuredListRow
+              <TableRow
                 key={labUnit.id}
                 data-testid={
-                  isCurrent ? "display-order-current-row" : undefined
+                  isCurrent
+                    ? "display-order-current-row"
+                    : `display-order-row-${labUnit.id}`
                 }
+                draggable={!saving}
+                onDragStart={() => {
+                  dragIndex.current = index;
+                }}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={onDrop(index)}
+                onDragEnd={() => {
+                  dragIndex.current = null;
+                }}
                 style={
                   isCurrent
                     ? { background: "var(--cds-layer-selected, #e0e0e0)" }
                     : undefined
                 }
               >
-                <StructuredListCell>{index + 1}</StructuredListCell>
-                <StructuredListCell>
+                <TableCell>{index + 1}</TableCell>
+                <TableCell>
                   <span style={{ fontWeight: isCurrent ? 600 : 400 }}>
                     {labUnit.name}
                   </span>
@@ -196,19 +303,60 @@ function DisplayOrderSection({ labUnitId }) {
                       <FormattedMessage id="label.labUnit.displayOrder.current" />
                     </Tag>
                   )}
-                </StructuredListCell>
-                <StructuredListCell>
+                </TableCell>
+                <TableCell>
                   {labUnit.isActive ? (
                     <FormattedMessage id="label.active" />
                   ) : (
                     <FormattedMessage id="label.inactive" />
                   )}
-                </StructuredListCell>
-              </StructuredListRow>
+                </TableCell>
+                <TableCell>
+                  <Draggable
+                    aria-label={intl.formatMessage({
+                      id: "label.labUnit.displayOrder.dragHandle",
+                    })}
+                    size={16}
+                    style={{
+                      cursor: saving ? "default" : "grab",
+                      verticalAlign: "middle",
+                      marginRight: "var(--cds-spacing-02)",
+                    }}
+                  />
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    hasIconOnly
+                    ref={(el) => {
+                      moveButtons.current[`${labUnit.id}:-1`] = el;
+                    }}
+                    disabled={saving || index === 0}
+                    renderIcon={ArrowUp}
+                    iconDescription={`${intl.formatMessage({
+                      id: "label.labUnit.displayOrder.moveUp",
+                    })} ${labUnit.name}`}
+                    onClick={() => move(index, -1)}
+                  />
+                  <Button
+                    kind="ghost"
+                    size="sm"
+                    hasIconOnly
+                    ref={(el) => {
+                      moveButtons.current[`${labUnit.id}:1`] = el;
+                    }}
+                    disabled={saving || index === labUnits.length - 1}
+                    renderIcon={ArrowDown}
+                    iconDescription={`${intl.formatMessage({
+                      id: "label.labUnit.displayOrder.moveDown",
+                    })} ${labUnit.name}`}
+                    onClick={() => move(index, 1)}
+                  />
+                </TableCell>
+              </TableRow>
             );
           })}
-        </StructuredListBody>
-      </StructuredListWrapper>
+        </TableBody>
+      </Table>
     </Stack>
   );
 }
