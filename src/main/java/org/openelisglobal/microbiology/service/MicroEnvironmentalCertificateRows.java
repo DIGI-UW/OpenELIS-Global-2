@@ -49,11 +49,15 @@ public final class MicroEnvironmentalCertificateRows {
                 row(table, style, culture.label(),
                         MessageUtil.getMessage("microbiology.m6.outcome." + culture.outcome()), "\u2014",
                         message("released"));
+                performedAt(table, style, culture.lab());
                 notes(table, style, report, "CULTURE", culture.id());
             }
             for (var isolate : report.isolates) {
                 table.addCell(style.heading(isolate.label() + ": " + isolate.organism(), COLUMNS));
+                performedAt(table, style, isolate.identificationLab());
                 notes(table, style, report, "ISOLATE", isolate.id());
+                if (isolate.astLabs() != null)
+                    isolate.astLabs().forEach(lab -> performedAt(table, style, lab));
                 for (String key : List.of("agent", "raw", "interpretation", "breakpoint"))
                     table.addCell(style.column(MessageUtil.getMessage("microbiology.m6." + key)));
                 for (var reading : isolate.susceptibilities()) {
@@ -75,11 +79,19 @@ public final class MicroEnvironmentalCertificateRows {
     private static void notes(PdfPTable table, Style style, MicroPatientReportForm report, String type, String id) {
         for (var note : report.notes)
             if (java.util.Objects.equals(type, note.targetType())
-                    && (type == null || java.util.Objects.equals(id, note.targetId()))) {
-                PdfPCell cell = style.cell(note.text());
-                cell.setColspan(COLUMNS);
-                table.addCell(cell);
-            }
+                    && (type == null || java.util.Objects.equals(id, note.targetId())))
+                across(table, style, note.text());
+    }
+
+    private static void performedAt(PdfPTable table, Style style, MicroPatientReportForm.Lab lab) {
+        if (lab != null)
+            across(table, style, MicroPatientReportRows.performedAt(lab));
+    }
+
+    private static void across(PdfPTable table, Style style, String text) {
+        PdfPCell cell = style.cell(text);
+        cell.setColspan(COLUMNS);
+        table.addCell(cell);
     }
 
     private static void row(PdfPTable table, Style style, String... values) {
