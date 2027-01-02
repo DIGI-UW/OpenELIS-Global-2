@@ -145,7 +145,8 @@ public class TestAlertAbnormalNumericTest {
     public void aComparatorValueEntirelyOutsideTheRangeFiresTheAbnormalRule() {
         service.evaluateAndDispatch(numeric(">12"), USER);
         service.evaluateAndDispatch(numeric("<10"), USER);
-        verify(headerNotificationService, times(2)).notifyUser(eq(USER), anyString());
+        service.evaluateAndDispatch(numeric(">1000"), USER);
+        verify(headerNotificationService, times(3)).notifyUser(eq(USER), anyString());
     }
 
     @Test
@@ -170,6 +171,7 @@ public class TestAlertAbnormalNumericTest {
         verify(headerNotificationService, never()).notifyUser(anyString(), anyString());
 
         service.evaluateAndDispatch(numeric(">30"), USER);
-        verify(headerNotificationService).notifyUser(eq(USER), anyString());
+        service.evaluateAndDispatch(numeric(">1000"), USER);
+        verify(headerNotificationService, times(2)).notifyUser(eq(USER), anyString());
     }
 }

@@ -649,7 +649,7 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
         }
 
         boolean isAbnormal(ResultLimit limit) {
-            if (limit == null || limit.getId() == null || bound < limit.getLowValid() || bound > limit.getHighValid()) {
+            if (limit == null || limit.getId() == null) {
                 return false;
             }
             return isCritical(limit) || isBeyond(limit.getLowNormal(), limit.getHighNormal());
