@@ -101,9 +101,20 @@ public class RestElectronicOrdersController extends BaseController {
                 paging.setDatabaseResults(request, form, eOrderDisplayItems);
             }
         } else {
-            int requestedPageNumber = Integer.parseInt(requestedPage);
-            // Sets the requested page in the response.
-            paging.page(request, form, requestedPageNumber);
+            try {
+                int requestedPageNumber = Integer.parseInt(requestedPage.trim());
+                if (requestedPageNumber < 1) {
+                    requestedPageNumber = 1;
+                }
+                // Sets the requested page in the response.
+                paging.page(request, form, requestedPageNumber);
+            } catch (NumberFormatException e) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "showElectronicOrders",
+                        "Invalid non-numeric page parameter provided; defaulting to page  1");
+
+                paging.page(request, form, 1);
+
+            }
         }
         form.setSearchFinished(true);
         return form;
