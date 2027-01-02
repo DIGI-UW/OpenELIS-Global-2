@@ -800,9 +800,9 @@ public class AnalyzerResultsController extends BaseController {
         try {
             AnalyzerResultsPaging paging = new AnalyzerResultsPaging();
             paging.updatePagedResults(request, form);
-            // Only the page the reviewer sent is acted on. The session cache holds every page,
-            // and matched groups are pre-ticked on all of them, so a save of page one must not
-            // accept the rows of a page nobody opened.
+            // Only the page the reviewer sent is acted on. The session cache
+            // holds every page and matched groups are pre-ticked on all of them,
+            // so a save of page one must not accept rows of a page nobody opened.
             List<AnalyzerResultItem> resultItemList = paging.getSubmittedPage(form);
 
             for (AnalyzerResultItem item : resultItemList) {
