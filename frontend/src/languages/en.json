@@ -14620,7 +14620,7 @@
   "microbiology.case.requester": "Requester",
   "microbiology.case.culturePurpose": "Culture purpose",
   "microbiology.case.replicates": "Replicates",
-  "microbiology.case.orderScope": "Applies to all {count} cases on this order",
+  "microbiology.case.orderScope": "Applies to {count, plural, one {the only case} other {all # cases}} on this order",
   "microbiology.case.replicatesInvalid": "Enter a whole number between 1 and 999.",
   "microbiology.case.contextSaveError": "Case information could not be saved.",
   "microbiology.case.purpose.DIAGNOSTIC": "Diagnostic",
