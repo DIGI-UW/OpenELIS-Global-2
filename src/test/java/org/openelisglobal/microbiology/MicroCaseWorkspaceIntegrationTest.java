@@ -370,6 +370,22 @@ public class MicroCaseWorkspaceIntegrationTest extends BaseWebContextSensitiveTe
         assertEquals("TERMINAL_CASE_LOCKED", refused.getMessage());
     }
 
+    @Test
+    public void aSpecimenSharedWithARejectedCaseCanStillBeMarkedLostOnAnActiveCase() {
+        membership.addSample(own.getId(), specimen.getId(), actor);
+        var shared = joinNewSpecimen(own);
+        membership.addSample(hidden.getId(), shared.getId(), actor);
+        nonconformances.report(own.getId(), nonconformance("REJECT_TEST", "NONCONFORMANCE"), actor);
+        em.flush();
+
+        nonconformances.report(hidden.getId(), nonconformance("REJECT_TEST", "SPECIMEN_LOST"), actor);
+        em.flush();
+        em.clear();
+
+        assertEquals("LOST_SPECIMEN", em.find(MicroCase.class, hidden.getId()).getStage());
+        assertEquals("REJECTED", em.find(MicroCase.class, own.getId()).getStage());
+    }
+
     private org.openelisglobal.sampleitem.valueholder.SampleItem joinNewSpecimen(MicroCase microCase) {
         var item = fixtures.createSampleWithSampleItem("M2-SECOND");
         item.setSample(em.find(org.openelisglobal.sample.valueholder.Sample.class, microCase.getSampleId()));
