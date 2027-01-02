@@ -140,11 +140,22 @@ describe("ManualEntryHelper", () => {
     expect(screen.getByText(/Week marked submitted/i)).toBeInTheDocument();
   });
 
-  it("ignores stale responses when the reporting week changes", () => {
-    const callbacksByUrl = {};
-    getFromOpenElisServer.mockImplementation((url, callback) => {
-      callbacksByUrl[url] = callback;
+  const setupDeferredWeekLoads = () => {
+    const requests = [];
+    getFromOpenElisServer.mockImplementation((url, callback, signal) => {
+      requests.push({ url, callback, signal });
     });
+    const deliverResponse = (req, data) => {
+      // Match Utils.getFromOpenElisServer: aborted requests never invoke callback.
+      if (!req.signal?.aborted) {
+        req.callback(data);
+      }
+    };
+    return { requests, deliverResponse };
+  };
+
+  it("ignores stale responses when the reporting week changes", () => {
+    const { requests, deliverResponse } = setupDeferredWeekLoads();
 
     renderWithIntl(<ManualEntryHelper />);
 
@@ -152,15 +163,41 @@ describe("ManualEntryHelper", () => {
     fireEvent.change(weekInput, { target: { value: "2026-W06" } });
     fireEvent.change(weekInput, { target: { value: "2026-W07" } });
 
-    const week6Url = Object.keys(callbacksByUrl).find((u) =>
-      u.includes("2026-02-02"),
-    );
-    const week7Url = Object.keys(callbacksByUrl).find((u) =>
-      u.includes("2026-02-09"),
-    );
+    const week6Req = requests.find((r) => r.url.includes("2026-02-02"));
+    const week7Req = requests.find((r) => r.url.includes("2026-02-09"));
+    expect(week6Req.signal).toBeInstanceOf(AbortSignal);
+    expect(week6Req.signal.aborted).toBe(true);
+    expect(week7Req.signal).toBeInstanceOf(AbortSignal);
+    expect(week7Req.signal.aborted).toBe(false);
+
+    // While week 7 is still loading, a late week 6 response must not populate
+    // stale data or reset loading (re-enabling "Mark week submitted").
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeDisabled();
 
     act(() => {
-      callbacksByUrl[week7Url]({
+      deliverResponse(week6Req, {
+        ...MOCK_VIEW,
+        rows: [
+          {
+            metricKey: "POOLS_TESTED",
+            label: "Pools tested",
+            portalTag: "PT",
+            value: "11",
+            lowConfidence: false,
+          },
+        ],
+      });
+    });
+
+    expect(screen.queryByText("11")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeDisabled();
+
+    act(() => {
+      deliverResponse(week7Req, {
         ...MOCK_VIEW,
         rows: [
           {
@@ -175,24 +212,10 @@ describe("ManualEntryHelper", () => {
     });
 
     expect(screen.getByText("99")).toBeInTheDocument();
-
-    act(() => {
-      callbacksByUrl[week6Url]({
-        ...MOCK_VIEW,
-        rows: [
-          {
-            metricKey: "POOLS_TESTED",
-            label: "Pools tested",
-            portalTag: "PT",
-            value: "11",
-            lowConfidence: false,
-          },
-        ],
-      });
-    });
-
-    expect(screen.getByText("99")).toBeInTheDocument();
     expect(screen.queryByText("11")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeEnabled();
   });
 
   it("clears the previous week's view when the reporting week is cleared", () => {
@@ -210,10 +233,7 @@ describe("ManualEntryHelper", () => {
   });
 
   it("submits the selected week's values after a stale response arrives", async () => {
-    const callbacksByUrl = {};
-    getFromOpenElisServer.mockImplementation((url, callback) => {
-      callbacksByUrl[url] = callback;
-    });
+    const { requests, deliverResponse } = setupDeferredWeekLoads();
 
     renderWithIntl(<ManualEntryHelper />);
 
@@ -221,15 +241,11 @@ describe("ManualEntryHelper", () => {
     fireEvent.change(weekInput, { target: { value: "2026-W06" } });
     fireEvent.change(weekInput, { target: { value: "2026-W07" } });
 
-    const week6Url = Object.keys(callbacksByUrl).find((u) =>
-      u.includes("2026-02-02"),
-    );
-    const week7Url = Object.keys(callbacksByUrl).find((u) =>
-      u.includes("2026-02-09"),
-    );
+    const week6Req = requests.find((r) => r.url.includes("2026-02-02"));
+    const week7Req = requests.find((r) => r.url.includes("2026-02-09"));
 
     act(() => {
-      callbacksByUrl[week7Url]({
+      deliverResponse(week7Req, {
         ...MOCK_VIEW,
         rows: [
           {
@@ -244,7 +260,7 @@ describe("ManualEntryHelper", () => {
     });
 
     act(() => {
-      callbacksByUrl[week6Url]({
+      deliverResponse(week6Req, {
         ...MOCK_VIEW,
         rows: [
           {

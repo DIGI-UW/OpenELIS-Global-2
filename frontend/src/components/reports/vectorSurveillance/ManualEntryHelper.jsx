@@ -123,41 +123,43 @@ function MetricTile({ row, onCopy }) {
 export default function ManualEntryHelper() {
   const intl = useIntl();
   const [isoWeek, setIsoWeek] = useState(currentIsoWeek());
-  const [view, setView] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loadedView, setLoadedView] = useState({ periodKey: null, data: null });
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
 
   const { periodStart, periodEnd } = isoWeekToRange(isoWeek);
+  const periodKey =
+    periodStart && periodEnd ? `${periodStart}/${periodEnd}` : null;
+  const view =
+    periodKey && loadedView.periodKey === periodKey ? loadedView.data : null;
+  const loading = Boolean(periodKey) && loadedView.periodKey !== periodKey;
 
   useEffect(() => {
-    let ignore = false;
+    if (!periodStart || !periodEnd) {
+      return;
+    }
 
-    const load = () => {
-      setView(null);
-      if (!periodStart || !periodEnd) {
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      getFromOpenElisServer(
-        `${VIEW_URL}?periodStart=${periodStart}&periodEnd=${periodEnd}`,
-        (data) => {
-          if (!ignore) {
-            setView(data || { rows: [] });
-            setLoading(false);
-          }
-        },
-      );
-    };
-
-    load();
+    const controller = new AbortController();
+    getFromOpenElisServer(
+      `${VIEW_URL}?periodStart=${periodStart}&periodEnd=${periodEnd}`,
+      (data) => {
+        if (!controller.signal.aborted) {
+          setLoadedView({ periodKey, data: data || { rows: [] } });
+        }
+      },
+      controller.signal,
+    );
 
     return () => {
-      ignore = true;
+      controller.abort();
     };
   }, [periodStart, periodEnd]);
+
+  const handleWeekChange = (e) => {
+    setIsoWeek(e.target.value);
+    setLoadedView({ periodKey: null, data: null });
+  };
 
   const handleCopy = (value) => {
     if (value && navigator.clipboard) {
@@ -246,7 +248,7 @@ export default function ManualEntryHelper() {
               defaultMessage: "Reporting week",
             })}
             value={isoWeek}
-            onChange={(e) => setIsoWeek(e.target.value)}
+            onChange={handleWeekChange}
             style={{ maxWidth: "16rem" }}
           />
           <Button
