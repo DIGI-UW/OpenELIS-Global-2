@@ -31,8 +31,8 @@ public class MicrobiologyRestExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleAccessDenied(
             org.springframework.security.access.AccessDeniedException exception) {
         if (SELF_VALIDATION_BLOCKED.equals(exception.getMessage())) {
-            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("status", 403, "error",
-                    SELF_VALIDATION_BLOCKED, "message", SELF_VALIDATION_BLOCKED));
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("status", 403, "error", SELF_VALIDATION_BLOCKED, "message", SELF_VALIDATION_BLOCKED));
         }
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(Map.of("status", 403, "error", "MICROBIOLOGY_ACCESS_DENIED"));
