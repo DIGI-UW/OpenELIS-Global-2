@@ -25,6 +25,7 @@ import org.openelisglobal.notification.valueholder.NotificationLog.Product;
 import org.openelisglobal.notification.valueholder.NotificationRecipientType;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MvcResult;
 
 /**
@@ -230,5 +231,50 @@ public class DeliveryRestControllerTest extends BaseWebContextSensitiveTest {
                         .sessionAttr(IActionConstants.USER_SESSION_DATA, reports))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("QUEUED")).andReturn();
         assertTrue(resent.getResponse().getContentAsString().contains("\"resentFromId\":" + alert.getId()));
+    }
+
+    @Test
+    public void writeEndpoints_withoutUserContext_return401() throws Exception {
+        SecurityContextHolder.clearContext();
+
+        mockMvc.perform(put("/rest/delivery/channels/email").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"active\":true,\"host\":\"smtp.example.org\",\"port\":587,\"security\":\"STARTTLS\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("Authentication required"));
+
+        mockMvc.perform(post("/rest/delivery/channels/email/test").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"address\":\"lab@example.org\"}")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required"));
+
+        mockMvc.perform(put("/rest/delivery/settings").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"retryDelays\":[1,5,15],\"defaultFormat\":\"MASKED\",\"holdMinutes\":10,"
+                        + "\"sendPartials\":true,\"location\":\"LOCAL\",\"linkDays\":14}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("Authentication required"));
+
+        mockMvc.perform(post("/rest/delivery/messages/1/resend")).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required"));
+    }
+
+    @Test
+    public void resend_withSecurityContextOnly_recordsActualUser() throws Exception {
+        setUpEmail();
+        NotificationLog failed = outbox.enqueue(new DeliveryRequest().setProduct(Product.ALERT).setEventCode("ALERT")
+                .setRuleName("Cholera").setRecipientType(NotificationRecipientType.TYPED_ADDRESS)
+                .setRecipientDisplayName("pho@example.org").setRecipientEmail("pho@example.org").setSubject("Alert")
+                .setMessage("Cholera RDT positive").setReferenceAccession("ACC-400")
+                .addChannel(NotificationChannel.EMAIL));
+        jdbcTemplate.update(
+                "UPDATE clinlims.notification_log_channel SET status = 'FAILED' WHERE notification_log_id = ?",
+                failed.getId());
+        jdbcTemplate.update("UPDATE clinlims.notification_log SET overall_status = 'FAILED' WHERE id = ?",
+                failed.getId());
+
+        authenticateAs("bokello");
+        mockMvc.perform(post("/rest/delivery/messages/" + failed.getId() + "/resend")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.automatic").value(false));
+
+        String triggeredBy = jdbcTemplate.queryForObject(
+                "SELECT triggered_by_user_id FROM clinlims.notification_log WHERE resent_from_id = ?", String.class,
+                failed.getId());
+        assertEquals("9302", triggeredBy);
     }
 }

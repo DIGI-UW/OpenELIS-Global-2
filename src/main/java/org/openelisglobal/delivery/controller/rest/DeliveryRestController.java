@@ -1,12 +1,11 @@
 package org.openelisglobal.delivery.controller.rest;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
-import org.openelisglobal.common.util.ControllerUtills;
+import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.delivery.dao.DeliveryQueueSearch;
 import org.openelisglobal.delivery.dto.DeliveryChannelDTO;
 import org.openelisglobal.delivery.dto.SentMessageDTO;
@@ -41,7 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
  */
 @RestController
 @RequestMapping("/rest/delivery")
-public class DeliveryRestController {
+public class DeliveryRestController extends BaseRestController {
 
     public static class TestRequest {
         private String address;
@@ -82,14 +81,17 @@ public class DeliveryRestController {
 
     @PutMapping("/channels/{channel}")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<?> saveChannel(HttpServletRequest request, @PathVariable String channel,
-            @RequestBody DeliveryChannelDTO wanted) {
+    public ResponseEntity<?> saveChannel(@PathVariable String channel, @RequestBody DeliveryChannelDTO wanted) {
         Channel parsed = parseChannel(channel);
         if (parsed == null) {
             return ResponseEntity.notFound().build();
         }
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return unauthenticated();
+        }
         try {
-            return ResponseEntity.ok(channelService.save(parsed, wanted, ControllerUtills.getSysUserId(request)));
+            return ResponseEntity.ok(channelService.save(parsed, wanted, sysUserId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("field", e.getMessage()));
         }
@@ -97,8 +99,7 @@ public class DeliveryRestController {
 
     @PostMapping("/channels/{channel}/test")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<?> testChannel(HttpServletRequest request, @PathVariable String channel,
-            @RequestBody TestRequest body) {
+    public ResponseEntity<?> testChannel(@PathVariable String channel, @RequestBody TestRequest body) {
         Channel parsed = parseChannel(channel);
         if (parsed == null) {
             return ResponseEntity.notFound().build();
@@ -106,8 +107,11 @@ public class DeliveryRestController {
         if (body == null || GenericValidator.isBlankOrNull(body.getAddress())) {
             return ResponseEntity.badRequest().body(Map.of("field", "address"));
         }
-        TestOutcome outcome = channelService.sendTest(parsed, body.getAddress().trim(),
-                ControllerUtills.getSysUserId(request));
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return unauthenticated();
+        }
+        TestOutcome outcome = channelService.sendTest(parsed, body.getAddress().trim(), sysUserId);
         return ResponseEntity.ok(Map.of("success", outcome.success(), "message", outcome.message(), "sentMessageId",
                 outcome.sentMessageId()));
     }
@@ -122,9 +126,13 @@ public class DeliveryRestController {
 
     @PutMapping("/settings")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<?> saveSettings(HttpServletRequest request, @RequestBody DeliverySettings wanted) {
+    public ResponseEntity<?> saveSettings(@RequestBody DeliverySettings wanted) {
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return unauthenticated();
+        }
         try {
-            return ResponseEntity.ok(settingsService.save(wanted, ControllerUtills.getSysUserId(request)));
+            return ResponseEntity.ok(settingsService.save(wanted, sysUserId));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("field", e.getMessage()));
         }
@@ -161,9 +169,13 @@ public class DeliveryRestController {
 
     @PostMapping("/messages/{id}/resend")
     @PreAuthorize("hasAnyRole('REPORTS', 'ADMIN')")
-    public ResponseEntity<?> resend(HttpServletRequest request, @PathVariable Long id) {
+    public ResponseEntity<?> resend(@PathVariable Long id) {
+        String sysUserId = getSysUserId();
+        if (sysUserId == null) {
+            return unauthenticated();
+        }
         try {
-            NotificationLog queued = outbox.resend(id, ControllerUtills.getSysUserId(request));
+            NotificationLog queued = outbox.resend(id, sysUserId);
             return outbox.detail(queued.getId()).<ResponseEntity<?>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build());
         } catch (IllegalArgumentException e) {
@@ -172,6 +184,10 @@ public class DeliveryRestController {
     }
 
     // ----- helpers
+
+    private static ResponseEntity<Map<String, String>> unauthenticated() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "Authentication required"));
+    }
 
     private static Channel parseChannel(String raw) {
         return parseEnum(Channel.class, raw);
