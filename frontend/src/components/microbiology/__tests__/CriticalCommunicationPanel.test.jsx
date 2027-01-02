@@ -425,6 +425,40 @@ describe("CriticalCommunicationPanel", () => {
     );
   });
 
+  it("names the result of a logged Result call on a case with several specimens", async () => {
+    renderPanel(
+      {
+        getCriticalCommunications: vi.fn().mockResolvedValue([
+          {
+            id: "comm-1",
+            recipient: "Provider on call",
+            message: "Positive stain called",
+            targetType: "RESULT",
+            targetId: "result-2",
+            communicationMethod: "PHONE",
+            outcome: "CONFIRMED",
+            acknowledgementStatus: "OPEN",
+          },
+        ]),
+      },
+      {
+        isReadOnly: true,
+        specimens: [
+          { id: "sample-1", label: "DEV0127-1" },
+          { id: "sample-2", label: "DEV0127-2" },
+        ],
+        projectedResults: [
+          { id: "result-1", label: "Gram stain (DEV0127-1)" },
+          { id: "result-2", label: "Gram stain (DEV0127-2)" },
+        ],
+      },
+    );
+
+    expect(
+      await screen.findByText("Gram stain (DEV0127-2)", { exact: false }),
+    ).toBeInTheDocument();
+  });
+
   it("names the specimen of a logged Sample Item call", async () => {
     renderPanel(
       {
