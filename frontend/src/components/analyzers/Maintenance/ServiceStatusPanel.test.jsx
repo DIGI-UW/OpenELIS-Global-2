@@ -255,8 +255,9 @@ describe("ServiceStatusPanel (OGC-1015 FR-D4)", () => {
     ).not.toBeInTheDocument();
   });
 
-  test("shows the server's refusal in the user's language", async () => {
+  test("shows the server's refusal in the user's language and reloads what someone else changed", async () => {
     const user = userEvent.setup();
+    const onChanged = vi.fn();
     getServiceStatus.mockImplementation((_id, callback) =>
       callback({
         ...inService,
@@ -274,13 +275,14 @@ describe("ServiceStatusPanel (OGC-1015 FR-D4)", () => {
         messageKey: "analyzer.service.error.notOut",
       }),
     );
-    renderPanel();
+    renderPanel({ onChanged });
 
     await user.click(await screen.findByTestId("service-status-return"));
 
     expect(screen.getByTestId("service-status-notice")).toHaveTextContent(
       "The instrument was not taken out of service by hand.",
     );
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   test("adds a required check and refuses it without a type or with a bad interval", async () => {

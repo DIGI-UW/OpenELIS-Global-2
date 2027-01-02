@@ -3,6 +3,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useIntl } from "react-intl";
@@ -101,6 +102,8 @@ const MaintenancePage = () => {
   const [notice, setNotice] = useState(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
+  const [pendingOpenId, setPendingOpenId] = useState(null);
+  const sortedIds = useRef([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -402,30 +405,39 @@ const MaintenancePage = () => {
    * Opens an event named by the status panel. An event the filters hide is
    * shown by clearing them, with a notice saying so: the click otherwise
    * changed nothing on screen. The date filters are remounted to clear the
-   * text they show.
+   * text they show. The page is chosen after the next render, from the rows
+   * in the order the table sorts them, so a sorted column still lands on the
+   * page that shows the event.
    */
   const openEvent = (eventId) => {
-    let index = shown.findIndex((event) => event.id === eventId);
-    if (index < 0) {
-      index = events.findIndex((event) => event.id === eventId);
-      if (index >= 0) {
-        setTypeFilter(ALL);
-        setOutcomeFilter(ALL);
-        setVendorSearch("");
-        setDateRange(["", ""]);
-        setHasCertificate(false);
-        setFiltersCleared((count) => count + 1);
-        setNotice({
-          kind: "info",
-          text: t("analyzer.maintenance.filtersClearedToOpen"),
-        });
-      }
+    const hidden =
+      !shown.some((event) => event.id === eventId) &&
+      events.some((event) => event.id === eventId);
+    if (hidden) {
+      setTypeFilter(ALL);
+      setOutcomeFilter(ALL);
+      setVendorSearch("");
+      setDateRange(["", ""]);
+      setHasCertificate(false);
+      setFiltersCleared((count) => count + 1);
+      setNotice({
+        kind: "info",
+        text: t("analyzer.maintenance.filtersClearedToOpen"),
+      });
     }
+    setPendingOpenId(eventId);
+    setExpandedId(eventId);
+  };
+  useEffect(() => {
+    if (pendingOpenId === null) {
+      return;
+    }
+    const index = sortedIds.current.indexOf(pendingOpenId);
     if (index >= 0) {
       setPage(Math.floor(index / pageSize) + 1);
     }
-    setExpandedId(eventId);
-  };
+    setPendingOpenId(null);
+  }, [pendingOpenId, pageSize]);
   const typeItems = [
     { id: ALL, text: t("analyzer.maintenance.filter.allTypes") },
     ...types.map((type) => ({ id: type.id, text: type.label })),
@@ -645,6 +657,7 @@ const MaintenancePage = () => {
               getHeaderProps,
               getTableProps,
             }) => {
+              sortedIds.current = sortedRows.map((row) => row.id);
               const start = (page - 1) * pageSize;
               const pageRows = sortedRows.slice(start, start + pageSize);
               return (

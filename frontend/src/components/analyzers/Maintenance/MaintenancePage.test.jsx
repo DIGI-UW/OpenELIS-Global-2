@@ -270,6 +270,40 @@ describe("MaintenancePage", () => {
     );
   });
 
+  test("opening an event with the table sorted goes to the page that shows it", async () => {
+    const user = userEvent.setup();
+    const newer = Array.from({ length: 24 }, (_, i) => ({
+      ...calibration,
+      id: String(9100 + i),
+      performedDate: `2026-11-${String(i + 1).padStart(2, "0")}`,
+      certificateNumber: null,
+      certificateFileName: null,
+    }));
+    getMaintenanceLog.mockImplementation((_query, callback) =>
+      callback({
+        events: [...newer, calibration],
+        overdue: 1,
+        dueSoon: 0,
+        dueIn30Days: 0,
+        outOfService: 1,
+      }),
+    );
+    renderPage({ path: "/analyzers/maintenance?analyzerId=21" });
+    await screen.findByTestId("maintenance-row-9100");
+
+    await user.click(screen.getByRole("button", { name: /^Date/ }));
+    expect(
+      await screen.findByTestId("maintenance-row-9001"),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("service-status-open-event-9001"));
+
+    expect(
+      await screen.findByTestId("maintenance-detail-9001"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("maintenance-row-9100")).toBeInTheDocument();
+  });
+
   test("a retired instrument in scope has no service status panel", async () => {
     renderPage({ path: "/analyzers/maintenance?analyzerId=23" });
 

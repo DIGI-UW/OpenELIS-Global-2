@@ -319,6 +319,9 @@ const ServiceStatusPanel = ({
       setBusy(false);
       if (!succeeded(response)) {
         setNotice({ kind: "error", text: refusalText(intl, response) });
+        if (onChanged) {
+          onChanged();
+        }
         return false;
       }
       setView(response);
