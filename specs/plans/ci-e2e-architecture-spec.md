@@ -104,7 +104,12 @@ path. Risk is reduced, not eliminated.
 ## 5. Status and Identity Rules
 
 - `03 Checkpoint - E2E` is the only required PR-facing E2E status.
-- The wrapper workflow owns pending and terminal status reporting.
+- The wrapper workflow owns pending and terminal status reporting. `E2E Context`
+  posts the pending status; `E2E Gate` judges the suites and posts the final
+  one.
+- Every job waits in the runner queue separately, so a job that only repeats or
+  forwards another job's result is not added. A failed or cancelled job inside a
+  reusable workflow already fails or cancels the call its caller reads.
 - Two cases skip the suites, both decided from the default branch's copy of
   `.github/scripts/e2e-scope.cjs`, and the status description names the reason:
   - A pull request that changes only documentation gets `success`. The top of

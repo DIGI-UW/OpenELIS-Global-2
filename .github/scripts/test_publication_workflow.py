@@ -13,9 +13,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-# The github-script step of a job, whichever position it has among the steps.
-def github_script(job):
-    return next(step for step in job["steps"] if "with" in step and "script" in step["with"])["with"]["script"]
+def named_step(job, name):
+    return next(step for step in job["steps"] if step.get("name") == name)
 
 
 class PublicationWorkflowTest(unittest.TestCase):
@@ -185,11 +184,12 @@ console.log(JSON.stringify(Boolean(vm.runInNewContext(input.condition, {github:i
 
     def test_reporter_posts_the_build_status_consumed_by_publication(self):
         workflow = yaml.load((ROOT / ".github/workflows/e2e-tests.yml").read_text(), Loader=yaml.BaseLoader)
-        for job in ("set-pending-status", "report-status"):
-            script = github_script(workflow["jobs"][job])
+        for job, step, state in (("setup", "Post pending checkpoint status", "pending"),
+                                 ("e2e-gate", "Update checkpoint status", "success")):
+            script = named_step(workflow["jobs"][job], step)["with"]["script"]
             script = script.replace("${{ github.event.workflow_run.id }}", "123")
             script = script.replace("${{ github.event.workflow_run.run_attempt }}", "2")
-            script = script.replace("${{ needs.e2e-gate.result }}", "success")
+            script = script.replace("${{ steps.gate.outcome }}", "success")
             script = script.replace("${{ needs.setup.outputs.artifact_source_mode }}", "cross_run")
             script = script.replace("${{ needs.setup.outputs.is_fork }}", "false")
             script = script.replace("${{ needs.setup.outputs.skip_kind }}", "")
@@ -219,11 +219,47 @@ assert.equal(Boolean(failure), Boolean(process.env.FAIL_CONTEXT));
                 with self.subTest(job=job, failed_context=failed_context):
                     subprocess.run([os.environ.get("NODE_BINARY", "node"), "-e", harness], check=True, cwd=ROOT,
                                    env={**os.environ, "FAIL_CONTEXT": failed_context,
-                                        "EXPECTED_STATE": "pending" if job == "set-pending-status" else "success"})
+                                        "EXPECTED_STATE": state})
+
+    def test_gate_passes_only_when_the_suites_passed_or_were_skipped_by_scope(self):
+        workflow = yaml.load((ROOT / ".github/workflows/e2e-tests.yml").read_text(), Loader=yaml.BaseLoader)
+        gate = named_step(workflow["jobs"]["e2e-gate"], "Enforce E2E results")
+        self.assertNotIn("${{", gate["run"], "the build artifact's values reach the script as data only")
+        same_repo = {"SETUP_RESULT": "success", "SKIP": "false", "IS_FORK": "false", "ARTIFACT_MODE": "cross_run",
+                     "PUBLISH_RESULT": "skipped", "EXECUTOR_RESULT": "success"}
+        fork = {**same_repo, "IS_FORK": "true", "ARTIFACT_MODE": "same_run", "PUBLISH_RESULT": "success"}
+        skipped = {**same_repo, "SKIP": "true", "ARTIFACT_MODE": "skipped", "EXECUTOR_RESULT": "skipped"}
+        failed_context = {"SETUP_RESULT": "failure", "SKIP": "", "IS_FORK": "", "ARTIFACT_MODE": "",
+                          "PUBLISH_RESULT": "skipped", "EXECUTOR_RESULT": "skipped"}
+        for label, values, passes in [
+            ("suites passed", same_repo, True),
+            ("suite failed", {**same_repo, "EXECUTOR_RESULT": "failure"}, False),
+            ("suite cancelled", {**same_repo, "EXECUTOR_RESULT": "cancelled"}, False),
+            ("suites never started", {**same_repo, "EXECUTOR_RESULT": "skipped"}, False),
+            ("build produced no images", {**same_repo, "ARTIFACT_MODE": "none", "EXECUTOR_RESULT": "skipped"}, False),
+            ("fork suites passed", fork, True),
+            ("fork suite failed", {**fork, "EXECUTOR_RESULT": "failure"}, False),
+            ("fork image publish failed", {**fork, "PUBLISH_RESULT": "failure", "EXECUTOR_RESULT": "skipped"}, False),
+            ("suites skipped by scope", skipped, True),
+            ("skip not confirmed by a finished context", {**skipped, "SETUP_RESULT": "failure"}, False),
+            ("context failed", failed_context, False),
+        ]:
+            with self.subTest(case=label):
+                self.assertEqual(set(values), set(gate["env"]) - {"SKIP_DESCRIPTION"})
+                result = subprocess.run(["bash", "-e", "-c", gate["run"]], capture_output=True, text=True,
+                                        env={**os.environ, "SKIP_DESCRIPTION": "", **values})
+                self.assertEqual(passes, result.returncode == 0, result.stdout + result.stderr)
+
+    def test_final_status_is_posted_whatever_the_gate_decides(self):
+        workflow = yaml.load((ROOT / ".github/workflows/e2e-tests.yml").read_text(), Loader=yaml.BaseLoader)
+        job = workflow["jobs"]["e2e-gate"]
+        self.assertIn("always()", job["if"])
+        for name in ("Checkout scope script", "Update checkpoint status"):
+            self.assertIn("always()", named_step(job, name)["if"])
 
     def test_reporter_holds_lower_stack_members_until_the_top_reports_to_them(self):
         workflow = yaml.load((ROOT / ".github/workflows/e2e-tests.yml").read_text(), Loader=yaml.BaseLoader)
-        script = github_script(workflow["jobs"]["report-status"])
+        script = named_step(workflow["jobs"]["e2e-gate"], "Update checkpoint status")["with"]["script"]
         # The fake API: posted statuses are printed as JSON; the stack's open pull
         # requests and each compare result come from the environment.
         harness = """
@@ -286,7 +322,7 @@ process.stdout.write(JSON.stringify(posted));
                             .replace("${{ github.event.workflow_run.run_attempt }}", "2")
                             .replace("${{ needs.setup.outputs.status_sha }}", "topsha")
                             .replace("${{ needs.setup.outputs.is_fork }}", "false")
-                            .replace("${{ needs.e2e-gate.result }}", values["gate"])
+                            .replace("${{ steps.gate.outcome }}", values["gate"])
                             .replace("${{ needs.setup.outputs.artifact_source_mode }}", values["mode"])
                             .replace("${{ needs.setup.outputs.skip_kind }}", values["kind"])
                             .replace("${{ toJSON(needs.setup.outputs.skip_description) }}", values["description"])

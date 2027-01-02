@@ -26,6 +26,7 @@ jobs:
       contents: read
       actions: read
       pull-requests: read
+      statuses: write
     outputs:
       is_fork: ${{ steps.context.outputs.is_fork }}
       pr_number: ${{ steps.context.outputs.pr_number }}
@@ -214,20 +215,15 @@ jobs:
 
           echo "Build context: is_fork=$IS_FORK transfer_mode=$IMAGE_TRANSFER artifact_source_mode=$ARTIFACT_SOURCE_MODE pr=#$PR_NUMBER checkout_ref=$CHECKOUT_REF"
 
-  set-pending-status:
-    name: Set Pending Status
-    needs: setup
-    if: needs.setup.outputs.status_sha != ''
-    runs-on: ubuntu-latest
-    permissions:
-      statuses: write
-    steps:
-      - name: Post checkpoint status
+      # The suites run, and the final status is posted, whether or not this one
+      # could be.
+      - name: Post pending checkpoint status
+        continue-on-error: true
         uses: actions/github-script@v9
         with:
           retries: 3
           script: |
-            const sha = '${{ needs.setup.outputs.status_sha }}';
+            const sha = '${{ steps.context.outputs.status_sha }}';
             const contexts = ['03 Checkpoint - E2E',
               '03 Checkpoint - E2E / build-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}'];
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
@@ -407,44 +403,35 @@ jobs:
       test_user: ${{ vars.TEST_USER || 'admin' }}
       test_pass: ${{ vars.TEST_PASS || 'adminADMIN!' }}
 
-  # ─── Build Failed Path ────────────────────────────────────────────────────
-  missing-image-transfer:
-    name: Missing Image Transfer
-    needs: setup
-    if: needs.setup.result == 'success' && needs.setup.outputs.skip != 'true' && needs.setup.outputs.is_fork != 'true' && needs.setup.outputs.artifact_source_mode != 'cross_run'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Report missing transfer
-        run: |
-          echo "No GHCR image transfer available for non-fork E2E."
-          exit 1
-
   # ─── Gate ──────────────────────────────────────────────────────────────────
+  # Judges the suites and posts the final status in one job, because every job
+  # waits for a runner of its own.
+  #
   # E2E Context does not run for a build that was cancelled, for instance by a
   # newer push. There is then nothing to judge, and the run ends without taking
   # a runner.
   e2e-gate:
     name: E2E Gate
     if: always() && needs.setup.result != 'skipped'
-    needs:
-      [
-        setup,
-        fork-image-publish,
-        authoritative-executor,
-        missing-image-transfer,
-      ]
+    needs: [setup, fork-image-publish, authoritative-executor]
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
+      statuses: write
     steps:
       - name: Enforce E2E results
+        id: gate
         env:
+          SETUP_RESULT: ${{ needs.setup.result }}
+          SKIP: ${{ needs.setup.outputs.skip }}
           SKIP_DESCRIPTION: ${{ needs.setup.outputs.skip_description }}
+          IS_FORK: ${{ needs.setup.outputs.is_fork }}
+          ARTIFACT_MODE: ${{ needs.setup.outputs.artifact_source_mode }}
+          PUBLISH_RESULT: ${{ needs.fork-image-publish.result }}
+          EXECUTOR_RESULT: ${{ needs.authoritative-executor.result }}
         run: |
-          IS_FORK="${{ needs.setup.outputs.is_fork }}"
-          ARTIFACT_MODE="${{ needs.setup.outputs.artifact_source_mode }}"
-
-          if [[ "${{ needs.setup.result }}" == "success" && "${{ needs.setup.outputs.skip }}" == "true" ]]; then
+          if [[ "$SETUP_RESULT" == "success" && "$SKIP" == "true" ]]; then
             echo "E2E gate passed, suites skipped: $SKIP_DESCRIPTION"
             exit 0
           fi
@@ -453,13 +440,13 @@ jobs:
             # Fork path: when same_run publication is required, fork image publish
             # must succeed before the executor can proceed.
             if [[ "$ARTIFACT_MODE" == "same_run" ]]; then
-              if [[ "${{ needs.fork-image-publish.result }}" != "success" ]]; then
-                echo "Fork image publish failed: ${{ needs.fork-image-publish.result }}"
+              if [[ "$PUBLISH_RESULT" != "success" ]]; then
+                echo "Fork image publish failed: $PUBLISH_RESULT"
                 exit 1
               fi
             fi
-            if [[ "${{ needs.authoritative-executor.result }}" != "success" ]]; then
-              echo "Authoritative executor failed: ${{ needs.authoritative-executor.result }}"
+            if [[ "$EXECUTOR_RESULT" != "success" ]]; then
+              echo "Authoritative executor failed: $EXECUTOR_RESULT"
               exit 1
             fi
           else
@@ -468,31 +455,23 @@ jobs:
               echo "No GHCR image transfer available for non-fork E2E."
               exit 1
             fi
-            if [[ "${{ needs.authoritative-executor.result }}" != "success" ]]; then
-              echo "Authoritative executor failed: ${{ needs.authoritative-executor.result }}"
+            if [[ "$EXECUTOR_RESULT" != "success" ]]; then
+              echo "Authoritative executor failed: $EXECUTOR_RESULT"
               exit 1
             fi
           fi
           echo "E2E gate passed (fork=$IS_FORK)."
 
-  # ─── Report ────────────────────────────────────────────────────────────────
-  report-status:
-    name: Report Status
-    if: always() && needs.setup.outputs.status_sha != ''
-    needs: [setup, set-pending-status, e2e-gate]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-      statuses: write
-    steps:
       # The default branch's copy, as in E2E Context.
       - name: Checkout scope script
+        if: always() && needs.setup.outputs.status_sha != ''
         uses: actions/checkout@v7
         with:
           sparse-checkout: .github/scripts
           persist-credentials: false
+
       - name: Update checkpoint status
+        if: always() && needs.setup.outputs.status_sha != ''
         uses: actions/github-script@v9
         with:
           retries: 3
@@ -503,7 +482,7 @@ jobs:
             const sha = '${{ needs.setup.outputs.status_sha }}';
             const contexts = ['03 Checkpoint - E2E',
               '03 Checkpoint - E2E / build-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}'];
-            const gateResult = '${{ needs.e2e-gate.result }}';
+            const gateResult = '${{ steps.gate.outcome }}';
             const artifactSourceMode = '${{ needs.setup.outputs.artifact_source_mode }}';
             const skipKind = '${{ needs.setup.outputs.skip_kind }}';
             const skipDescription = ${{ toJSON(needs.setup.outputs.skip_description) }};

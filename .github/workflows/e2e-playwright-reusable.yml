@@ -1,7 +1,7 @@
 # Unified Playwright E2E executor — parameterized for both core and harness.
 # Called for core and analyzer harness projects.
-# Runs test shards, merges blob reports into
-# a single HTML report, and enforces a gate.
+# Runs test shards and merges blob reports into a single HTML report. A failed
+# shard or merge fails the call.
 name: E2E / Playwright (Reusable)
 
 on:
@@ -63,73 +63,9 @@ on:
         default: ""
 
 jobs:
-  # ─── Pre-warm Playwright browser cache ─────────────────────────────────────
-  # Runs once per suite invocation so its parallel shards do not all hammer
-  # the Playwright CDN on a cold cache. On a warm cache this job finishes in
-  # ~10s with no network I/O
-  # beyond the cache backend. The shards' own `actions/cache` step restores
-  # the key this job saves.
-  pre-warm-playwright:
-    name: Pre-warm Playwright cache
-    # Pinned: the Playwright release in package.json ships no browser build
-    # for ubuntu-latest's Ubuntu 26.04 image, so the install step fails there.
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.checkout_ref || github.sha }}
-          persist-credentials: false
-          # actions/checkout@v6 (retagged 2026-07-20) refuses fork-PR checkout in
-          # a workflow_run context. This executor intentionally runs PR specs to
-          # validate them, so opt back in. Follow-up: harden so fork code never
-          # runs with base secrets, then this flag can be removed.
-          allow-unsafe-pr-checkout: true
-
-      - name: Restore Playwright browser cache
-        id: pw-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('frontend/package-lock.json') }}
-
-      - name: Setup Node.js
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npm ci --legacy-peer-deps
-        working-directory: frontend
-
-      - name: Install Playwright browsers
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 15
-        run: |
-          for attempt in 1 2 3; do
-            echo "::group::Playwright install attempt $attempt"
-            if timeout --kill-after=30s 6m npx playwright install --only-shell chromium; then
-              echo "::endgroup::"
-              exit 0
-            fi
-            echo "::endgroup::"
-            echo "Attempt $attempt failed or timed out; retrying after 15s..."
-            sleep 15
-          done
-          echo "Playwright install failed after 3 attempts" >&2
-          exit 1
-        working-directory: frontend
-
   # ─── Test Shards ────────────────────────────────────────────────────────────
   test-shards:
     name: ${{ inputs.artifact_prefix }} ${{ matrix.shard_index }}/${{ strategy.job-total }}
-    needs: pre-warm-playwright
     # Pinned: the Playwright release in package.json ships no browser build
     # for ubuntu-latest's Ubuntu 26.04 image, so the install step fails there.
     runs-on: ubuntu-24.04
@@ -539,22 +475,3 @@ jobs:
           path: frontend/playwright-report/
           if-no-files-found: ignore
           retention-days: 14
-
-  # ─── Gate ─────────────────────────────────────────────────────────────────
-  gate:
-    name: Gate
-    if: always()
-    needs: [test-shards, merge-reports]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Enforce shard and merge success
-        run: |
-          if [[ "${{ needs.test-shards.result }}" != "success" ]]; then
-            echo "Test shards failed: ${{ needs.test-shards.result }}"
-            exit 1
-          fi
-          if [[ "${{ needs.merge-reports.result }}" != "success" ]]; then
-            echo "Report merge failed: ${{ needs.merge-reports.result }}"
-            exit 1
-          fi
-          echo "${{ inputs.artifact_prefix }} Playwright gate passed."
