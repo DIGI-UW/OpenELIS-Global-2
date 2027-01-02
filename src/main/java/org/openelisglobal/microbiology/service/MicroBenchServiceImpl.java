@@ -172,9 +172,7 @@ public class MicroBenchServiceImpl implements MicroBenchService {
         r.caseId = c.id;
         r.cultureId = culture == null ? null : culture.id;
         r.accessionNumber = c.accessionNumber;
-        r.patientName = c.siteName == null ? c.patientName
-                : String.join(" \u00b7 ",
-                        java.util.stream.Stream.of(c.siteName, c.siteCode).filter(Objects::nonNull).toList());
+        r.patientName = c.siteName == null ? c.patientName : c.siteName + " \u00b7 " + c.siteCode;
         r.labUnitId = c.labUnitId;
         r.labUnit = c.labUnit;
         r.specimenType = c.specimenType;

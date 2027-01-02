@@ -76,10 +76,7 @@ public class MicroWorklistContextDAOImpl extends BaseDAOImpl<MicroCase, String> 
         query.setParameterList("sampleItemIds", sampleItemIds);
         return query.list().stream()
                 .map(values -> new MicroWorklistSpecimenContext(text(values[0]), text(values[1]),
-                        values[7] == null ? patientDisplay(values[2], values[3])
-                                : String.join(" \u00b7 ",
-                                        java.util.stream.Stream.of(text(values[7]), text(values[8]))
-                                                .filter(value -> !value.isEmpty()).toList()),
+                        values[7] == null ? patientDisplay(values[2], values[3]) : values[7] + " \u00b7 " + values[8],
                         text(values[4]), timestampValue(values[5]), text(values[6])))
                 .toList();
     }
