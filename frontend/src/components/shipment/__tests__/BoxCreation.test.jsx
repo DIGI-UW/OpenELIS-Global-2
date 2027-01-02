@@ -127,6 +127,104 @@ const expectNoLinkMessages = () => {
   expect(screen.queryByText(SAMPLE_MESSAGE)).toBeNull();
 };
 
+describe("BoxCreation capacity", () => {
+  const LINK = "/SampleShipment/create-box?facilityId=11&sampleItemId=101";
+  const found = (id) => ({
+    ...sampleForAlpha,
+    sampleItemId: id,
+    accessionNumber: `DEV0100${id}-1`,
+  });
+
+  const capacityField = () => screen.getByLabelText("Capacity");
+  const setCapacity = (value) =>
+    fireEvent.change(capacityField(), { target: { value } });
+
+  /** Opens the page with one sample from the link and scans two more. */
+  const openWithThreeSamples = async () => {
+    const fetchMock = serve({
+      "/rest/unassigned-sample/items/search?accessionNumber=201": () =>
+        jsonResponse([found("201")]),
+      "/rest/unassigned-sample/items/search?accessionNumber=202": () =>
+        jsonResponse([found("202")]),
+    });
+    renderAt(LINK);
+    await settled(fetchMock);
+    await waitFor(() => expect(summaryValue("Samples Added")).toBe("1"));
+    for (const [id, count] of [
+      ["201", "2"],
+      ["202", "3"],
+    ]) {
+      const search = screen.getByLabelText("Search sample by lab number");
+      fireEvent.change(search, { target: { value: id } });
+      fireEvent.keyDown(search, { key: "Enter" });
+      await waitFor(() => expect(summaryValue("Samples Added")).toBe(count));
+    }
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("keeps every sample while a new capacity is typed", async () => {
+    await openWithThreeSamples();
+
+    ["2", "", "3", "30"].forEach(setCapacity);
+
+    expect(summaryValue("Samples Added")).toBe("3");
+    expect(screen.getByText("3 / 30 (27 remaining)")).toBeInTheDocument();
+    saveButtons().forEach((button) => expect(button).toBeEnabled());
+  });
+
+  test("asks for a capacity before saving when the box is emptied", async () => {
+    await openWithThreeSamples();
+
+    setCapacity("");
+
+    expect(capacityField().value).toBe("");
+    expect(screen.getByText("This field is required")).toBeInTheDocument();
+    expect(summaryValue("Samples Added")).toBe("3");
+    saveButtons().forEach((button) => expect(button).toBeDisabled());
+  });
+
+  test("refuses a capacity outside 1 to 100", async () => {
+    await openWithThreeSamples();
+    const outOfRange = "Capacity must be between 1 and 100";
+
+    ["150", "0"].forEach((value) => {
+      setCapacity(value);
+      expect(screen.getByText(outOfRange)).toBeInTheDocument();
+      saveButtons().forEach((button) => expect(button).toBeDisabled());
+    });
+
+    setCapacity("100");
+    expect(screen.queryByText(outOfRange)).toBeNull();
+    expect(summaryValue("Samples Added")).toBe("3");
+    saveButtons().forEach((button) => expect(button).toBeEnabled());
+  });
+
+  test("refuses a capacity below the samples added until one is removed", async () => {
+    await openWithThreeSamples();
+
+    setCapacity("2");
+
+    const tooSmall = "Capacity is less than the number of samples added (3)";
+    expect(screen.getByText(tooSmall)).toBeInTheDocument();
+    expect(screen.getByText("3 / 2 (0 remaining)")).toBeInTheDocument();
+    saveButtons().forEach((button) => expect(button).toBeDisabled());
+
+    fireEvent.click(
+      screen.getAllByRole("button", {
+        name: messages["shipment.sample.remove"],
+      })[0],
+    );
+
+    expect(summaryValue("Samples Added")).toBe("2");
+    expect(screen.queryByText(tooSmall)).toBeNull();
+    saveButtons().forEach((button) => expect(button).toBeEnabled());
+  });
+});
+
 describe("BoxCreation opened from an Add to Box link", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

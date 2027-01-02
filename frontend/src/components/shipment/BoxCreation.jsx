@@ -38,6 +38,9 @@ import {
 import "./BoxCreation.css";
 import ShipmentNavigation from "./ShipmentNavigation";
 
+const MIN_CAPACITY = 1;
+const MAX_CAPACITY = 100;
+
 const BoxCreation = () => {
   const intl = useIntl();
   const history = useHistory();
@@ -129,22 +132,6 @@ const BoxCreation = () => {
   useEffect(() => {
     validateForm();
   }, [selectedFacility, addedSamples]);
-
-  // Handle capacity changes - remove excess samples
-  useEffect(() => {
-    if (addedSamples.length > capacity) {
-      const samplesToKeep = addedSamples.slice(0, capacity);
-      setAddedSamples(samplesToKeep);
-      addNotification({
-        kind: "warning",
-        title: intl.formatMessage({ id: "notification.warning" }),
-        message: intl.formatMessage(
-          { id: "shipment.notification.samplesRemovedDueToCapacity" },
-          { removed: addedSamples.length - capacity },
-        ),
-      });
-    }
-  }, [capacity]);
 
   const fetchBoxLabelPrefix = () => {
     getFromOpenElisServer("/rest/shipping-box/box-label-prefix", (response) => {
@@ -656,8 +643,23 @@ const BoxCreation = () => {
   };
 
   // Calculate remaining capacity
-  const remainingCapacity = capacity - addedSamples.length;
-  const isFormValid = validationMessages.length === 0;
+  const remainingCapacity = Math.max(capacity - addedSamples.length, 0);
+
+  let capacityError = null;
+  if (capacity === "") {
+    capacityError = intl.formatMessage({ id: "error.field.required" });
+  } else if (capacity < MIN_CAPACITY || capacity > MAX_CAPACITY) {
+    capacityError = intl.formatMessage(
+      { id: "shipment.validation.capacityRange" },
+      { min: MIN_CAPACITY, max: MAX_CAPACITY },
+    );
+  } else if (capacity < addedSamples.length) {
+    capacityError = intl.formatMessage(
+      { id: "shipment.validation.capacityTooSmall" },
+      { count: addedSamples.length },
+    );
+  }
+  const isFormValid = validationMessages.length === 0 && !capacityError;
 
   // Sample table headers
   const sampleHeaders = [
@@ -856,8 +858,11 @@ const BoxCreation = () => {
               label={intl.formatMessage({ id: "shipment.box.capacity" })}
               value={capacity}
               onChange={(e, { value }) => setCapacity(value)}
-              min={1}
-              max={100}
+              allowEmpty
+              invalid={Boolean(capacityError)}
+              invalidText={capacityError}
+              min={MIN_CAPACITY}
+              max={MAX_CAPACITY}
               step={1}
             />
 
@@ -905,7 +910,7 @@ const BoxCreation = () => {
                 id="shipment.box.sampleProgress"
                 values={{
                   added: addedSamples.length,
-                  capacity,
+                  capacity: Number(capacity),
                   remaining: remainingCapacity,
                 }}
               />
@@ -1050,7 +1055,7 @@ const BoxCreation = () => {
                 <span className="summary-value">
                   <FormattedMessage
                     id="shipment.box.capacityValue"
-                    values={{ capacity }}
+                    values={{ capacity: Number(capacity) }}
                   />
                 </span>
               </div>
