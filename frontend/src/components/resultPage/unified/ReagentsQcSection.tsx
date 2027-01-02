@@ -644,7 +644,13 @@ const ReagentsQcSection: React.FC<ReagentsQcSectionProps> = ({
               <Button
                 kind="ghost"
                 size="sm"
-                onClick={() => window.open("/qa/qc/dashboard", "_blank")}
+                onClick={() =>
+                  window.open(
+                    "/qa/qc/dashboard",
+                    "_blank",
+                    "noopener,noreferrer",
+                  )
+                }
               >
                 <FormattedMessage id="label.results.control.viewResults" />
               </Button>

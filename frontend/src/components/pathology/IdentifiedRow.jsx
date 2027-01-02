@@ -241,7 +241,7 @@ export const ListToolbar = ({
               ? undefined
               : intl.formatMessage({ id: "pathology.locked.nothingToPrint" })
           }
-          onClick={() => window.open(printUrl, "_blank")}
+          onClick={() => window.open(printUrl, "_blank", "noopener,noreferrer")}
         >
           <FormattedMessage id={printLabelKey} />
         </Button>
