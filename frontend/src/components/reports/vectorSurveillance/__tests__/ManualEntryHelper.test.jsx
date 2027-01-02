@@ -4,6 +4,7 @@ import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../../languages/en.json";
 import ManualEntryHelper from "../ManualEntryHelper";
+import { getFromOpenElisServer } from "../../../utils/Utils";
 
 const MOCK_VIEW = {
   periodStart: "2026-02-02",
@@ -59,6 +60,9 @@ const renderWithIntl = (component) =>
 
 beforeEach(() => {
   submitMock.mockClear();
+  getFromOpenElisServer.mockImplementation((url, callback) => {
+    callback(MOCK_VIEW);
+  });
   Object.assign(navigator, {
     clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
   });
@@ -134,5 +138,186 @@ describe("ManualEntryHelper", () => {
     expect(body.valueSnapshot.POOLS_TESTED).toBe("12");
     expect(body.valueSnapshot.SPOROZOITE_RATE).toBe("1.20");
     expect(screen.getByText(/Week marked submitted/i)).toBeInTheDocument();
+  });
+
+  const setupDeferredWeekLoads = () => {
+    const requests = [];
+    getFromOpenElisServer.mockImplementation((url, callback, signal) => {
+      requests.push({ url, callback, signal });
+    });
+    const deliverResponse = (req, data) => {
+      // Match Utils.getFromOpenElisServer: aborted requests never invoke callback.
+      if (!req.signal?.aborted) {
+        req.callback(data);
+      }
+    };
+    return { requests, deliverResponse };
+  };
+
+  it("clears the submission notice when the reporting week changes", () => {
+    renderWithIntl(<ManualEntryHelper />);
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+    expect(screen.getByText(/Week marked submitted/i)).toBeInTheDocument();
+
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+
+    expect(screen.queryByText(/Week marked submitted/i)).not.toBeInTheDocument();
+  });
+
+  it("does not show a submission notice after switching away from the submitted week", () => {
+    submitMock.mockImplementationOnce(() => {});
+    renderWithIntl(<ManualEntryHelper />);
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+    const [, , completeSubmission] = submitMock.mock.calls[0];
+
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+    act(() => completeSubmission({ status: 201 }));
+
+    expect(screen.queryByText(/Week marked submitted/i)).not.toBeInTheDocument();
+  });
+
+  it("ignores stale responses when the reporting week changes", () => {
+    const { requests, deliverResponse } = setupDeferredWeekLoads();
+
+    renderWithIntl(<ManualEntryHelper />);
+
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+
+    const week6Req = requests.find((r) => r.url.includes("2026-02-02"));
+    const week7Req = requests.find((r) => r.url.includes("2026-02-09"));
+    expect(week6Req.signal).toBeInstanceOf(AbortSignal);
+    expect(week6Req.signal.aborted).toBe(true);
+    expect(week7Req.signal).toBeInstanceOf(AbortSignal);
+    expect(week7Req.signal.aborted).toBe(false);
+
+    // While week 7 is still loading, a late week 6 response must not populate
+    // stale data or reset loading (re-enabling "Mark week submitted").
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeDisabled();
+
+    act(() => {
+      deliverResponse(week6Req, {
+        ...MOCK_VIEW,
+        rows: [
+          {
+            metricKey: "POOLS_TESTED",
+            label: "Pools tested",
+            portalTag: "PT",
+            value: "11",
+            lowConfidence: false,
+          },
+        ],
+      });
+    });
+
+    expect(screen.queryByText("11")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeDisabled();
+
+    act(() => {
+      deliverResponse(week7Req, {
+        ...MOCK_VIEW,
+        rows: [
+          {
+            metricKey: "POOLS_TESTED",
+            label: "Pools tested",
+            portalTag: "PT",
+            value: "99",
+            lowConfidence: false,
+          },
+        ],
+      });
+    });
+
+    expect(screen.getByText("99")).toBeInTheDocument();
+    expect(screen.queryByText("11")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    ).toBeEnabled();
+  });
+
+  it("clears the previous week's view when the reporting week is cleared", () => {
+    renderWithIntl(<ManualEntryHelper />);
+    expect(screen.getByText("12")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Reporting week/i), {
+      target: { value: "" },
+    });
+
+    expect(screen.queryByText("12")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/No metrics configured for this period/i),
+    ).toBeInTheDocument();
+  });
+
+  it("submits the selected week's values after a stale response arrives", async () => {
+    const { requests, deliverResponse } = setupDeferredWeekLoads();
+
+    renderWithIntl(<ManualEntryHelper />);
+
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+
+    const week6Req = requests.find((r) => r.url.includes("2026-02-02"));
+    const week7Req = requests.find((r) => r.url.includes("2026-02-09"));
+
+    act(() => {
+      deliverResponse(week7Req, {
+        ...MOCK_VIEW,
+        rows: [
+          {
+            metricKey: "POOLS_TESTED",
+            label: "Pools tested",
+            portalTag: "PT",
+            value: "22",
+            lowConfidence: false,
+          },
+        ],
+      });
+    });
+
+    act(() => {
+      deliverResponse(week6Req, {
+        ...MOCK_VIEW,
+        rows: [
+          {
+            metricKey: "POOLS_TESTED",
+            label: "Pools tested",
+            portalTag: "PT",
+            value: "11",
+            lowConfidence: false,
+          },
+        ],
+      });
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+    });
+
+    expect(submitMock).toHaveBeenCalledTimes(1);
+    const [, payload] = submitMock.mock.calls[0];
+    const body = JSON.parse(payload);
+    expect(body.periodStart).toBe("2026-02-09");
+    expect(body.periodEnd).toBe("2026-02-15");
+    expect(body.valueSnapshot.POOLS_TESTED).toBe("22");
   });
 });

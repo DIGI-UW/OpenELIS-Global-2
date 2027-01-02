@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Grid,
@@ -123,31 +123,50 @@ function MetricTile({ row, onCopy }) {
 export default function ManualEntryHelper() {
   const intl = useIntl();
   const [isoWeek, setIsoWeek] = useState(currentIsoWeek());
-  const [view, setView] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loadedView, setLoadedView] = useState({ periodKey: null, data: null });
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
+  const weekSelectionVersion = useRef(0);
 
   const { periodStart, periodEnd } = isoWeekToRange(isoWeek);
+  const periodKey =
+    periodStart && periodEnd ? `${periodStart}/${periodEnd}` : null;
+  const view =
+    periodKey && loadedView.periodKey === periodKey ? loadedView.data : null;
+  const loading = Boolean(periodKey) && loadedView.periodKey !== periodKey;
 
-  const load = useCallback(() => {
+  useEffect(() => {
     if (!periodStart || !periodEnd) {
       return;
     }
-    setLoading(true);
+
+    const controller = new AbortController();
     getFromOpenElisServer(
       `${VIEW_URL}?periodStart=${periodStart}&periodEnd=${periodEnd}`,
       (data) => {
-        setView(data || { rows: [] });
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoadedView({ periodKey, data: data || { rows: [] } });
+        }
       },
+      controller.signal,
     );
+
+    return () => {
+      controller.abort();
+    };
   }, [periodStart, periodEnd]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const handleWeekChange = (e) => {
+    const nextWeek = e.target.value;
+    if (nextWeek === isoWeek) {
+      return;
+    }
+    weekSelectionVersion.current += 1;
+    setIsoWeek(nextWeek);
+    setLoadedView({ periodKey: null, data: null });
+    setNotice(null);
+  };
 
   const handleCopy = (value) => {
     if (value && navigator.clipboard) {
@@ -166,6 +185,7 @@ export default function ManualEntryHelper() {
     if (!view || !periodStart || !periodEnd) {
       return;
     }
+    const submittedWeekVersion = weekSelectionVersion.current;
     setSubmitting(true);
     const valueSnapshot = {};
     (view.rows || []).forEach((r) => {
@@ -177,6 +197,9 @@ export default function ManualEntryHelper() {
       (response) => {
         setSubmitting(false);
         setSubmitOpen(false);
+        if (submittedWeekVersion !== weekSelectionVersion.current) {
+          return;
+        }
         if (response && (response.status === 201 || response.status === 200)) {
           setNotice({
             kind: "success",
@@ -236,7 +259,7 @@ export default function ManualEntryHelper() {
               defaultMessage: "Reporting week",
             })}
             value={isoWeek}
-            onChange={(e) => setIsoWeek(e.target.value)}
+            onChange={handleWeekChange}
             style={{ maxWidth: "16rem" }}
           />
           <Button
