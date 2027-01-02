@@ -9,7 +9,7 @@ export const CASE_CURRENT_STEP = "microbiology-case-current-step";
 export const returnFocus = (trigger) =>
   setTimeout(() => {
     if (document.activeElement !== document.body) return;
-    if (trigger?.isConnected) trigger.focus();
+    if (trigger?.isConnected && trigger !== document.body) trigger.focus();
     else
       document
         .getElementById(CASE_CURRENT_STEP)
