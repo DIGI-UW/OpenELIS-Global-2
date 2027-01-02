@@ -89,35 +89,31 @@ export const NCECorrectiveAction = () => {
 
   useEffect(() => {
     if (selected) {
-      try {
-        getFromOpenElisServer(
-          `/rest/NCECorrectiveAction?nceNumber=${selected}`,
-          (data) => {
-            if (!data.cancelAction) {
-              return;
-            }
-            setTData(null);
-            if (loadedEventId.current !== data.id) {
-              loadedEventId.current = data.id;
-              setTDiscussionDate(null);
-            }
-            setFormData((prev) => ({
-              ...(prev.eventId === data.id
-                ? prev
-                : {
-                    ...initialFormData,
-                    actionLog: { ...initialFormData.actionLog },
-                  }),
-              eventId: data.id,
-              discussionDate: data.discussionDate,
-            }));
+      getFromOpenElisServer(
+        `/rest/NCECorrectiveAction?nceNumber=${selected}`,
+        (data) => {
+          if (!data?.cancelAction) {
+            return;
+          }
+          setTData(null);
+          if (loadedEventId.current !== data.id) {
+            loadedEventId.current = data.id;
+            setTDiscussionDate(null);
+          }
+          setFormData((prev) => ({
+            ...(prev.eventId === data.id
+              ? prev
+              : {
+                  ...initialFormData,
+                  actionLog: { ...initialFormData.actionLog },
+                }),
+            eventId: data.id,
+            discussionDate: data.discussionDate,
+          }));
 
-            setData(data);
-          },
-        );
-      } catch (error) {
-        console.log("Error fetching data", error);
-      }
+          setData(data);
+        },
+      );
     }
   }, [selected]);
 

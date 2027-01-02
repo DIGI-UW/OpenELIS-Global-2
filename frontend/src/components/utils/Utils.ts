@@ -225,7 +225,6 @@ export const getFromOpenElisServer = <T = LegacyApiResponse>(
     },
   )
     .then((response) => {
-      console.debug("checking response");
       // if (response.url.includes("LoginPage")) {
       //     throw "No Login Session";
       // }
