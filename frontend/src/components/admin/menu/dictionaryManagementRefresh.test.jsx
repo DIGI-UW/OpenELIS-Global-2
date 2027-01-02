@@ -265,4 +265,35 @@ describe("Dictionary menu deactivate gate", () => {
     fireEvent.click(deactivateButton());
     expect(postToOpenElisServer).toHaveBeenCalledOnce();
   });
+
+  it("disables Modify when a row ticked during a search is not in its results", async () => {
+    renderScreen();
+    await screen.findByText("Entry A");
+    const modifyButton = () =>
+      document.querySelector('[data-cy="modifyButton"]');
+    const search = (value) =>
+      fireEvent.change(screen.getByRole("searchbox"), { target: { value } });
+    let finishSearch;
+    getFromOpenElisServer.mockImplementation((url, callback) => {
+      if (url.startsWith("/rest/SearchDictionaryMenu")) {
+        if (url.includes("searchString=Entry A")) return callback(menuList);
+        finishSearch = () => callback({ menuList: [] });
+        return;
+      }
+      return callback(url.startsWith("/rest/DictionaryMenu") ? menuList : []);
+    });
+
+    search("Entry A");
+    await screen.findByText("Entry A");
+    search("Entry X");
+    await waitFor(() => expect(finishSearch).toBeDefined());
+    selectRowOf("Entry A");
+    expect(modifyButton()).toBeEnabled();
+
+    finishSearch();
+    await waitFor(() =>
+      expect(screen.queryByText("Entry A")).not.toBeInTheDocument(),
+    );
+    expect(modifyButton()).toBeDisabled();
+  });
 });
