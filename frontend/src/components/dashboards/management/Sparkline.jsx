@@ -2,7 +2,7 @@ import React from "react";
 
 // Gaps (null points) break the line rather than dropping to zero.
 const Sparkline = ({ points }) => {
-  const values = points.filter((p) => p != null);
+  const values = (points || []).filter((p) => p != null);
   if (values.length < 2) {
     return null;
   }
