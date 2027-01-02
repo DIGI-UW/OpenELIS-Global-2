@@ -592,18 +592,7 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         var ref = fixtures.createReferenceData(method);
         workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
         var run = reviewedRunHere(id, ref, null);
-        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
-        category.setName("Inoculum preparation");
-        category.setActive(true);
-        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
-        request.categoryId = String.valueOf(nceCategories.insert(category));
-        request.reportingUnitId = Integer.valueOf(c.getLabUnitId());
-        request.severity = "MAJOR";
-        request.description = "Inoculum density out of range";
-        request.disposition = "RETEST";
-        request.eventType = "NONCONFORMANCE";
-        request.sourceAstRunId = run.getId();
-        request.astTechnique = MicroAstTechnique.BROTH_MICRODILUTION.name();
+        var request = retestRequest(run.getId(), MicroAstTechnique.BROTH_MICRODILUTION.name());
         request.performingLabId = lab.getId();
         request.referenceLabNumber = "QM-2041-T";
 
@@ -615,6 +604,58 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
                 .anyMatch(a -> "AST_RUN_CREATED".equals(a.getActivityType())
                         && a.getStructuredData().contains(retest.getId())
                         && a.getStructuredData().contains(named(lab))));
+    }
+
+    @Test
+    public void aRetestFromANonconformanceWithAnUnknownOrMissingTechniqueAsksForOne() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        var run = reviewedRunHere(id, ref, null);
+
+        for (String technique : java.util.Arrays.asList("BOGUS", null)) {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> nonconformances.report(c.getId(), retestRequest(run.getId(), technique), writer));
+            assertEquals("AST_TECHNIQUE_REQUIRED", refused.getMessage());
+        }
+        assertEquals(1, ast.getRunsForIsolate(id).size());
+    }
+
+    @Test
+    public void aRetestFromANonconformanceOnALegacyRunKeepsItsUnspecifiedTechnique() {
+        String id = pick();
+        var ref = fixtures.createReferenceData(method);
+        workspace.act(c.getId(), id, "identify", identification(id, ref.organism().getId()), writer);
+        breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
+                fixtures.defaultUserId());
+        var run = ast.startRun(
+                new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
+                        MicroAstTechnique.LEGACY_UNSPECIFIED_MIC, List.of(), null, false, null, null, null, null, null),
+                writer);
+        ast.recordReading(run.getId(), ref.antibiotic().getId(), MicroAstMethod.MIC, new BigDecimal("4"), writer);
+        ast.reviewRun(run.getId(), validator);
+
+        var retest = runs.get(nonconformances.report(c.getId(), retestRequest(run.getId(), run.getTechnique()), writer)
+                .createdAstRunId()).orElseThrow();
+
+        assertEquals(MicroAstTechnique.LEGACY_UNSPECIFIED_MIC.name(), retest.getTechnique());
+    }
+
+    private org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm retestRequest(String runId,
+            String technique) {
+        var category = new org.openelisglobal.qaevent.valueholder.NceCategory();
+        category.setName("Inoculum preparation");
+        category.setActive(true);
+        var request = new org.openelisglobal.microbiology.form.MicroCaseNonconformanceRequestForm();
+        request.categoryId = String.valueOf(nceCategories.insert(category));
+        request.reportingUnitId = Integer.valueOf(c.getLabUnitId());
+        request.severity = "MAJOR";
+        request.description = "Inoculum density out of range";
+        request.disposition = "RETEST";
+        request.eventType = "NONCONFORMANCE";
+        request.sourceAstRunId = runId;
+        request.astTechnique = technique;
+        return request;
     }
 
     private MicroAstRun reviewedRunHere(String isolateId, MicrobiologyTestFixtures.ReferenceData ref, String labId) {
