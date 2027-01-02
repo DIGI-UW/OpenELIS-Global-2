@@ -489,6 +489,7 @@ function DictionaryManagement() {
     const query = event.target.value;
     setPanelSearchTerm(query);
     setPage(1);
+    setSelectedRowIds([]);
   };
 
   return (
