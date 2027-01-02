@@ -27,8 +27,7 @@ type Measured = { text: string; need: number; room: number };
 async function measure(page: Page, id: string): Promise<Measured> {
   return page.evaluate((controlId) => {
     const control = document.getElementById(controlId) as
-      | HTMLInputElement
-      | HTMLSelectElement;
+      HTMLInputElement | HTMLSelectElement;
     const style = getComputedStyle(control);
     const text =
       control instanceof HTMLSelectElement

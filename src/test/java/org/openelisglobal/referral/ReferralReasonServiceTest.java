@@ -50,7 +50,7 @@ public class ReferralReasonServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void getAllMatching_ShouldReturnAllMatchingReferralReasons_UsingPropertyNameAndValue() {
-        referralReasons = referralReasonService.getAllMatching("nameKey", "referral.reason.consult");
+        referralReasons = referralReasonService.getAllMatching("displayKey", "referral.reason.consult");
         assertNotNull(referralReasons);
         assertEquals(2, referralReasons.size());
         assertEquals("5", referralReasons.get(1).getId());
@@ -82,7 +82,7 @@ public class ReferralReasonServiceTest extends BaseWebContextSensitiveTest {
 
     @Test
     public void getAllMatchingOrdered_ShouldReturnAllMatchingOrderedReferralReasons_UsingPropertyNameAndValueAndAnOrderProperty() {
-        referralReasons = referralReasonService.getAllMatchingOrdered("nameKey", "referral.reason.consult",
+        referralReasons = referralReasonService.getAllMatchingOrdered("displayKey", "referral.reason.consult",
                 "lastupdated", true);
         assertNotNull(referralReasons);
         assertEquals(2, referralReasons.size());
@@ -166,7 +166,7 @@ public class ReferralReasonServiceTest extends BaseWebContextSensitiveTest {
     @Test
     public void getMatchingOrderedPage_ShouldReturnAMatchingOrderedPageOfReferralReasons_UsingAMapAndAnOrderProperty() {
         PAGE_SIZE = Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"));
-        referralReasons = referralReasonService.getMatchingOrderedPage(propertyValues, "nameKey", false, 1);
+        referralReasons = referralReasonService.getMatchingOrderedPage(propertyValues, "displayKey", false, 1);
         assertTrue(PAGE_SIZE >= referralReasons.size());
     }
 
@@ -197,5 +197,20 @@ public class ReferralReasonServiceTest extends BaseWebContextSensitiveTest {
         referralReasonService.deleteAll(referralReasons);
         List<ReferralReason> updatedReferralReasons = referralReasonService.getAll();
         assertTrue(updatedReferralReasons.isEmpty());
+    }
+
+    @Test
+    public void get_ShouldLoadDisplayKeyFromDatabase() {
+        ReferralReason referralReason = referralReasonService.get("1");
+
+        assertEquals("referral.reason.other", referralReason.getDisplayKey());
+        assertEquals("referral.reason.other", referralReason.getNameKey());
+    }
+
+    @Test
+    public void get_ShouldUseDisplayKeyForLocalizedName() {
+        ReferralReason referralReason = referralReasonService.get("1");
+
+        assertEquals("Other", referralReason.getLocalizedName());
     }
 }

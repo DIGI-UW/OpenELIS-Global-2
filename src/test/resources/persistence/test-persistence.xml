@@ -413,6 +413,9 @@
         <class>org.openelisglobal.accreditation.valueholder.AccreditingBody</class>
         <class>org.openelisglobal.accreditation.valueholder.TestAccreditation</class>
 
+        <!-- Referral -->
+        <class>org.openelisglobal.referral.valueholder.ReferralType</class>
+        <class>org.openelisglobal.referral.valueholder.ReferralReason</class>
         <!-- PatientIdentity entity (migrated from HBM to JPA annotations) -->
         <class>org.openelisglobal.patientidentity.valueholder.PatientIdentity</class>
 
