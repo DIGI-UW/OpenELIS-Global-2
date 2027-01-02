@@ -17,6 +17,8 @@ package org.openelisglobal.common.formfields;
 
 import java.util.Map;
 import org.apache.commons.validator.GenericValidator;
+import org.openelisglobal.common.util.ConfigurationProperties;
+import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.internationalization.MessageUtil;
 
 /*
@@ -124,7 +126,25 @@ public class FormFields {
     }
 
     public boolean useField(FormFields.Field field) {
+        if (field == Field.PatientRequired) {
+            return configuredBoolean(Property.PATIENT_REQUIRED, fields.get(field).getInUse());
+        }
+        if (field == Field.SampleEntryReferralSiteNameRequired) {
+            return configuredBoolean(Property.SAMPLE_ENTRY_REFERRAL_SITE_NAME_REQUIRED, fields.get(field).getInUse());
+        }
         return fields.get(field).getInUse();
+    }
+
+    private boolean configuredBoolean(Property property, boolean fallback) {
+        try {
+            String value = ConfigurationProperties.getInstance().getPropertyValue(property);
+            if (GenericValidator.isBlankOrNull(value)) {
+                return fallback;
+            }
+            return Boolean.parseBoolean(value);
+        } catch (RuntimeException e) {
+            return fallback;
+        }
     }
 
     public boolean requireField(FormFields.Field field) {
