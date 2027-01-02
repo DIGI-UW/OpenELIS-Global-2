@@ -65,3 +65,101 @@ describe("Study Menu Configuration (OGC-1418)", () => {
     ).not.toContain("/rest/menu/menu_resultvalidation_study");
   });
 });
+
+const entry = (elementId, displayKey, childMenus = []) => ({
+  menu: { elementId, displayKey, isActive: true },
+  childMenus,
+});
+
+// The report menus are all inside menu_reports_study, as on the server.
+const serverTree = () => [
+  entry("menu_sample_create", "banner.menu.sampleCreate"),
+  entry("menu_reports_study", "banner.menu.reports.study", [
+    entry("menu_reports_patients", "openreports.patientreports.title", [
+      entry("menu_reports_arv", "project.ARVStudies.name"),
+      entry("menu_reports_eid", "project.EIDStudy.name"),
+      entry("menu_reports_vl", "project.VLStudy.name"),
+      entry("menu_reports_indeterminate", "project.IndeterminateStudy.name"),
+    ]),
+    entry("menu_reports_indicator", "reports.label.indicator"),
+    entry("menu_reports_nonconformity.study", "reports.nonConformity.menu"),
+  ]),
+];
+
+const flatten = (items) =>
+  items.flatMap((item) => [item.menu, ...flatten(item.childMenus)]);
+
+const find = (items, elementId) => {
+  for (const item of items) {
+    const found =
+      item.menu.elementId === elementId
+        ? item
+        : find(item.childMenus, elementId);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+};
+
+const renderPage = () => {
+  render(
+    <MemoryRouter>
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider
+          value={{
+            notificationVisible: false,
+            setNotificationVisible: vi.fn(),
+            addNotification: vi.fn(),
+          }}
+        >
+          <StudyMenuManagement />
+        </NotificationContext.Provider>
+      </IntlProvider>
+    </MemoryRouter>,
+  );
+  fireEvent.click(screen.getByRole("switch"));
+};
+
+const submittedMenus = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+  return flatten(JSON.parse(postToOpenElisServerFullResponse.mock.calls[0][1]));
+};
+
+describe("Study Menu Configuration entries", () => {
+  beforeEach(() => {
+    postToOpenElisServerFullResponse.mockReset();
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(find(serverTree(), url.replace("/rest/menu/", ""))),
+    );
+  });
+
+  it("lists every menu entry once", () => {
+    renderPage();
+
+    const ids = screen.getAllByRole("checkbox").map(({ id }) => id);
+
+    expect(ids).toEqual([
+      "menu_study_checkbox",
+      ...flatten(serverTree()).map(({ elementId }) => `${elementId}_checkbox`),
+    ]);
+  });
+
+  it("submits an entry that was switched off only as switched off", () => {
+    renderPage();
+    fireEvent.click(document.getElementById("menu_reports_arv_checkbox"));
+
+    const arv = submittedMenus().filter(
+      ({ elementId }) => elementId === "menu_reports_arv",
+    );
+
+    expect(arv.map(({ isActive }) => isActive)).toEqual([false]);
+  });
+
+  it("switches every entry off with the study menu", () => {
+    renderPage();
+    fireEvent.click(document.getElementById("menu_study_checkbox"));
+
+    expect(submittedMenus().every(({ isActive }) => !isActive)).toBe(true);
+  });
+});

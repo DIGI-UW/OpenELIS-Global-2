@@ -49,39 +49,10 @@ function StudyMenuManagement() {
         menu: { isActive: false, elementId: "menu_sample_create" },
         childMenus: [],
       },
+      // Holds all the study report menus. Listing one of them here again would
+      // submit it twice, and the last copy would win.
       {
         menu: { isActive: false, elementId: "menu_reports_study" },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_patients" },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_arv" },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_eid" },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_indeterminate" },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_indicator" },
-        childMenus: [],
-      },
-      {
-        menu: {
-          isActive: false,
-          elementId: "menu_reports_nonconformity.study",
-        },
-        childMenus: [],
-      },
-      {
-        menu: { isActive: false, elementId: "menu_reports_vl" },
         childMenus: [],
       },
     ],
@@ -148,32 +119,8 @@ function StudyMenuManagement() {
     getFromOpenElisServer("/rest/menu/menu_reports_study", (res) => {
       handleMenuItems(res, "menu_reports_study");
     });
-    getFromOpenElisServer("/rest/menu/menu_reports_patients", (res) => {
-      handleMenuItems(res, "menu_reports_patients");
-    });
-    getFromOpenElisServer("/rest/menu/menu_reports_arv", (res) => {
-      handleMenuItems(res, "menu_reports_arv");
-    });
-    getFromOpenElisServer("/rest/menu/menu_reports_eid", (res) => {
-      handleMenuItems(res, "menu_reports_eid");
-    });
-    getFromOpenElisServer("/rest/menu/menu_reports_indeterminate", (res) => {
-      handleMenuItems(res, "menu_reports_indeterminate");
-    });
-    getFromOpenElisServer("/rest/menu/menu_reports_indicator", (res) => {
-      handleMenuItems(res, "menu_reports_indicator");
-    });
-    getFromOpenElisServer(
-      "/rest/menu/menu_reports_nonconformity.study",
-      (res) => {
-        handleMenuItems(res, "menu_reports_nonconformity.study");
-      },
-    );
     getFromOpenElisServer("/rest/menu/menu_patient_create", (res) => {
       handleMenuItems(res, "menu_patient_create");
-    });
-    getFromOpenElisServer("/rest/menu/menu_reports_vl", (res) => {
-      handleMenuItems(res, "menu_reports_vl");
     });
     return () => {
       componentMounted.current = false;
