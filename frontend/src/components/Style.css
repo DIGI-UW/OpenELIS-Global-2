@@ -11,32 +11,10 @@
   z-index: 8001;
 }
 
-.headerPanel {
-  height: max-content;
-}
-
 .banner p {
   margin: 0;
   /* padding: 5px 0; */
   font-size: 12px;
-}
-
-.userDetails {
-  padding: 5%;
-  display: flex;
-  align-items: center;
-}
-
-li.userDetails {
-  cursor: default;
-}
-
-li.clickableUserDetails {
-  cursor: pointer;
-}
-
-li.clickableUserDetails:hover {
-  background: #072655;
 }
 
 .adminPageContent {
@@ -536,12 +514,6 @@ button {
   }
 }
 
-@media screen and (max-width: 375px) {
-  .headerPanel {
-    width: 14rem;
-  }
-}
-
 /* Keep header action icons visible on narrow screens */
 @media screen and (max-width: 350px) {
   #mainHeader .cds--header__action {
@@ -566,13 +538,6 @@ button {
     margin-left: 0 !important;
     width: 100% !important;
   }
-}
-
-/* Locale Select label area: match header background (transparent over blue) */
-.selectLocale .cds--label,
-.selectLocale .cds--form__helper-text {
-  background: transparent !important;
-  color: #ffffff !important;
 }
 
 /*
@@ -623,17 +588,6 @@ button {
   .help-viewer__content {
     padding: 1rem;
   }
-}
-
-/* Ensure select input sits on blue header without white fill */
-.selectLocale .cds--select-input__wrapper {
-  background: transparent !important;
-}
-
-#mainHeader .headerPanel .cds--white.cds--layer-one {
-  background: transparent !important;
-  color: #ffffff !important;
-  box-shadow: none !important;
 }
 
 /* Training installation badge — WCAG AA compliant contrast */

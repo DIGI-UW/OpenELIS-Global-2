@@ -1,26 +1,17 @@
 import {
   Close,
   Language,
-  Logout,
-  Password,
   Notification,
   Search,
   UserAvatarFilledAlt,
-  LocationFilled,
   Menu,
   Pin,
   PinFilled,
 } from "@carbon/icons-react";
-import { IconButton, Select, SelectItem } from "@carbon/react";
+import { IconButton } from "@carbon/react";
 import HelpMenu from "./HelpMenu";
 import AdminSideNav from "../admin/AdminSideNav";
-import React, {
-  createRef,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import ConfiguredSideNav from "./ConfiguredSideNav";
 import UserSessionDetailsContext from "../../UserSessionDetailsContext";
@@ -35,12 +26,12 @@ import {
   HeaderGlobalAction,
   HeaderGlobalBar,
   HeaderName,
-  HeaderPanel,
   SideNav,
   SideNavItems,
   Theme,
 } from "@carbon/react";
 import SlideOverNotifications from "../notifications/SlideOverNotifications";
+import SlideOverUser from "./SlideOverUser";
 import { getFromOpenElisServer, putToOpenElisServer } from "../utils/Utils";
 import SearchBar from "./search/searchBar";
 import { getBranding } from "../utils/BrandingUtils";
@@ -66,8 +57,7 @@ function OEHeader({
   const [headerLogoUrl, setHeaderLogoUrl] = useState(null);
   const [logoVersion, setLogoVersion] = useState(0); // Version counter for cache-busting
 
-  const userSwitchRef = createRef();
-  const headerPanelRef = createRef();
+  const userSwitchRef = useRef(null);
   const notificationButtonRef = useRef(null);
 
   const intl = useIntl();
@@ -440,87 +430,6 @@ function OEHeader({
                 enabled={userSessionDetails.authenticated === true}
               />
             </HeaderGlobalBar>
-            <HeaderPanel
-              aria-label="Header Panel"
-              expanded={!switchCollapsed}
-              className="headerPanel"
-              ref={headerPanelRef}
-            >
-              <ul>
-                {userSessionDetails.authenticated && (
-                  <>
-                    <li className="userDetails">
-                      <UserAvatarFilledAlt
-                        size={18}
-                        style={{ marginRight: "4px" }}
-                      />
-                      {userSessionDetails.firstName}{" "}
-                      {userSessionDetails.lastName}
-                    </li>
-                    {userSessionDetails.loginLabUnit && (
-                      <li className="userDetails">
-                        <LocationFilled
-                          size={18}
-                          style={{ marginRight: "4px" }}
-                        />
-                        {userSessionDetails.loginLabUnit}{" "}
-                      </li>
-                    )}
-                  </>
-                )}
-                <li className="userDetails">
-                  {/* Theme wrapper ONLY around Select to make dropdown light */}
-                  <Theme theme="white">
-                    <Select
-                      id="selector"
-                      name="selectLocale"
-                      className="selectLocale"
-                      invalidText="A valid locale value is required"
-                      labelText={
-                        <FormattedMessage id="header.label.selectlocale" />
-                      }
-                      onChange={(event) => {
-                        onChangeLanguage(event.target.value);
-                      }}
-                      value={intl.locale}
-                    >
-                      {Object.entries(languages).map(([code, { label }]) => (
-                        <SelectItem key={code} text={label} value={code} />
-                      ))}
-                    </Select>
-                  </Theme>
-                </li>
-                {userSessionDetails.authenticated && (
-                  <>
-                    <li
-                      data-cy="headerChangePassword"
-                      className="userDetails clickableUserDetails"
-                      onClick={() => {
-                        window.location.href = "/ChangePasswordLogin";
-                      }}
-                    >
-                      <Password style={{ marginRight: "3px" }} />
-                      <FormattedMessage id="label.button.changepassword" />
-                    </li>
-                    <li
-                      data-cy="logOut"
-                      className="userDetails clickableUserDetails"
-                      onClick={logout}
-                    >
-                      <Logout style={{ marginRight: "3px" }} />
-                      <FormattedMessage id="header.label.logout" />
-                    </li>
-                  </>
-                )}
-                <li className="userDetails">
-                  <label className="cds--label">
-                    {" "}
-                    <FormattedMessage id="header.label.version" />:{" "}
-                    {configurationProperties?.releaseNumber}
-                  </label>
-                </li>
-              </ul>
-            </HeaderPanel>
             {userSessionDetails.authenticated && showSideNav && (
               <Theme theme="white">
                 <SideNav
@@ -570,6 +479,29 @@ function OEHeader({
               </Theme>
             )}
           </Header>
+          {!switchCollapsed && (
+            <SlideOver
+              open={!switchCollapsed}
+              setOpen={(open) => handlePanelToggle(open ? "user" : "")}
+              slideFrom="right"
+              title={panelSwitchLabel()}
+              dialogClass="slide-over-user-panel"
+              returnFocusRef={userSwitchRef}
+            >
+              <SlideOverUser
+                label={panelSwitchLabel()}
+                userSessionDetails={userSessionDetails}
+                releaseNumber={configurationProperties?.releaseNumber}
+                languages={languages}
+                locale={intl.locale}
+                onChangeLanguage={onChangeLanguage}
+                onChangePassword={() => {
+                  window.location.href = "/ChangePasswordLogin";
+                }}
+                onLogout={logout}
+              />
+            </SlideOver>
+          )}
           {userSessionDetails.authenticated && (
             <div style={{ flex: 1 }}>
               {notificationsOpen && (
