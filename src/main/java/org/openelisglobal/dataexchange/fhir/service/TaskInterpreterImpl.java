@@ -192,8 +192,8 @@ public class TaskInterpreterImpl implements TaskInterpreter {
         return null;
     }
 
-    private Panel createPanelFromFHIR(ServiceRequest serviceRequest) throws HL7Exception {
-        LogEvent.logDebug(this.getClass().getSimpleName(), "createTestFromFHIR", "start");
+    Panel createPanelFromFHIR(ServiceRequest serviceRequest) throws HL7Exception {
+        LogEvent.logDebug(this.getClass().getSimpleName(), "createPanelFromFHIR", "start");
 
         String loincCode = "";
         String system = "";
@@ -205,21 +205,23 @@ public class TaskInterpreterImpl implements TaskInterpreter {
                 loincCode = serviceRequest.getCode().getCoding().get(i).getCodeElement().toString();
                 if (!GenericValidator.isBlankOrNull(loincCode)) {
                     panel = panelService.getPanelByLoincCode(loincCode);
-                    return panel;
+                    if (panel != null) {
+                        return panel;
+                    }
                 } else {
-                    LogEvent.logWarn(this.getClass().getSimpleName(), "createTestFromFHIR",
+                    LogEvent.logWarn(this.getClass().getSimpleName(), "createPanelFromFHIR",
                             "loinc code is missing a value in SR: " + serviceRequest.getIdElement().getIdPart());
                 }
             }
             i++;
         }
 
-        LogEvent.logDebug(this.getClass().getSimpleName(), "createTestFromFHIR",
+        LogEvent.logDebug(this.getClass().getSimpleName(), "createPanelFromFHIR",
                 "no panel found for SR: " + serviceRequest.getIdElement().getIdPart());
         return null;
     }
 
-    private MessagePatient createPatientFromFHIR() throws HL7Exception {
+    MessagePatient createPatientFromFHIR() throws HL7Exception {
         // env/vector samples have no patient
         if (patient == null) {
             return null;
@@ -265,12 +267,13 @@ public class TaskInterpreterImpl implements TaskInterpreter {
         }
 
         for (Identifier identifier : patient.getIdentifier()) {
-            if ("http://govmu.org".equals(identifier.getSystem())) {
-                messagePatient.setNationalId(identifier.getId());
+            if ("http://govmu.org".equals(identifier.getSystem())
+                    && !GenericValidator.isBlankOrNull(identifier.getValue())) {
+                messagePatient.setNationalId(identifier.getValue());
             }
             if ("passport".equals(identifier.getSystem())) {
                 if (GenericValidator.isBlankOrNull(messagePatient.getNationalId())) {
-                    messagePatient.setNationalId(identifier.getId());
+                    messagePatient.setNationalId(identifier.getValue());
                 }
             }
         }
