@@ -76,6 +76,14 @@ public class ReflexNumericRuleEvaluatorTest {
     }
 
     @Test
+    public void between_returnsNullAndFalseForInvertedRange() {
+        assertNull(ReflexNumericRuleEvaluator.parseNumericRange("20.0-10.0"));
+        assertNull(ReflexNumericRuleEvaluator.parseNumericRange("-5.0--10.0"));
+        assertFalse(ReflexNumericRuleEvaluator.matches(reflex(NumericRelationOptions.BETWEEN, "20.0-10.0"),
+                result("15.0")));
+    }
+
+    @Test
     public void between_returnsFalseOnMalformedRangeWithoutThrowing() {
         assertNull(ReflexNumericRuleEvaluator.parseNumericRange("10.0"));
         assertNull(ReflexNumericRuleEvaluator.parseNumericRange("abc-def"));
