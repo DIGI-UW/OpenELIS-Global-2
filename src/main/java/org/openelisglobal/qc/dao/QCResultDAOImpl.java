@@ -162,18 +162,8 @@ public class QCResultDAOImpl extends BaseDAOImpl<QCResult, String> implements QC
     }
 
     /**
-     * Bench QC activity for a window, grouped the way a bench actually works: by
-     * lab unit, test and control label, not by analyzer. The QC dashboard's
-     * existing aggregation is keyed on instrument (see QCDashboardServiceImpl),
-     * which a manual or RDT control can never occupy — hence a separate roll-up
-     * rather than a filter over that one.
-     *
-     * <p>
-     * Returns {testSectionId, testId, source, totalRuns, failedRuns, lastRun,
-     * lastRunId, controlLabel}, lastRunId being the latest result run a control of
-     * the group was recorded on (OGC-1200 FR-G2). Aggregated in SQL: a busy lab
-     * unit runs controls all day and this must not pull every row into memory to
-     * count them.
+     * Aggregated in SQL: a busy lab unit's controls must not all be read into
+     * memory to count them.
      */
     @Override
     @Transactional(readOnly = true)

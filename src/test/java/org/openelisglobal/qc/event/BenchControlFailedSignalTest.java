@@ -102,7 +102,8 @@ public class BenchControlFailedSignalTest extends BaseWebContextSensitiveTest {
 
         assertFalse("the failure must alert someone", alerts.isEmpty());
         for (QCAlert alert : alerts) {
-            assertTrue(alert.getMessageBody(), alert.getMessageBody().contains("Control: Aztreonam/Avibactam\n"));
+            assertEquals("URGENT: QC Rule MANUAL_FAIL Violation - Immediate Action Required (Aztreonam/Avibactam)",
+                    alert.getMessageSubject());
         }
     }
 

@@ -66,7 +66,7 @@ public class BenchQcDashboardSummaryTest extends BaseWebContextSensitiveTest {
 
         List<BenchQcSummaryRow> rows = dashboardService.getBenchQcSummary(WINDOW_START, WINDOW_END, null);
 
-        assertEquals("one row per lab unit + test + source", 2, rows.size());
+        assertEquals("one row per lab unit + test + source + control label", 2, rows.size());
 
         BenchQcSummaryRow manual = row(rows, TEST_ID);
         assertEquals(QCSource.MANUAL.name(), manual.source());

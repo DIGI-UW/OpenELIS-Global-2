@@ -7,7 +7,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.notifications.dao.NotificationDAO;
 import org.openelisglobal.notifications.entity.Notification;
@@ -68,7 +67,9 @@ public class QCAlertServiceImpl implements QCAlertService {
             return List.of();
         }
 
-        String subject = formatAlertSubject(violation);
+        String controlLabel = resultDAO.get(violation.getTriggeringResultId()).map(QCResult::getControlLabel)
+                .orElse(null);
+        String subject = QCResult.nameWithControlLabel(formatAlertSubject(violation), controlLabel);
         String body = formatAlertBody(violation);
         Timestamp now = Timestamp.from(Instant.now());
 
@@ -231,10 +232,7 @@ public class QCAlertServiceImpl implements QCAlertService {
         body.append("Severity: ").append(violation.getSeverity()).append("\n");
         body.append("Detection Time: ").append(violation.getViolationDateTime()).append("\n");
         body.append("Instrument ID: ").append(violation.getInstrumentId()).append("\n");
-        body.append("Test ID: ").append(violation.getTestId()).append("\n");
-        resultDAO.get(violation.getTriggeringResultId()).map(QCResult::getControlLabel).filter(StringUtils::isNotBlank)
-                .ifPresent(label -> body.append("Control: ").append(label).append("\n"));
-        body.append("\n");
+        body.append("Test ID: ").append(violation.getTestId()).append("\n\n");
 
         if (IMMEDIATE_SEVERITY.equals(violation.getSeverity())) {
             body.append("IMMEDIATE ACTION REQUIRED: Please review the QC results ");
