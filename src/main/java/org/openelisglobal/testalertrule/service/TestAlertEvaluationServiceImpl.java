@@ -13,7 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.text.StringEscapeUtils;
+import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.alert.service.AlertService;
 import org.openelisglobal.alert.valueholder.Alert;
 import org.openelisglobal.alert.valueholder.AlertSeverity;
@@ -570,6 +573,10 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             Analysis analysis = result.getAnalysis();
             Patient patient = sampleHumanService.getPatientForSample(analysis.getSampleItem().getSample());
             ResultLimit limit = resultLimitService.getResultLimitForResult(analysis, result, patient);
+            ComparatorValue comparator = ComparatorValue.parse(value);
+            if (comparator != null) {
+                return comparator.isAbnormal(limit);
+            }
             String flag = ValidationSignals.resultFlag(limit, result.getResultType(), value);
             return ValidationSignals.FLAG_ABNORMAL.equals(flag) || ValidationSignals.FLAG_CRITICAL.equals(flag);
         } catch (RuntimeException e) {
@@ -597,15 +604,61 @@ public class TestAlertEvaluationServiceImpl implements TestAlertEvaluationServic
             if (!"N".equals(result.getResultType())) {
                 return false;
             }
-            double numeric = Double.parseDouble(value);
+            ComparatorValue comparator = ComparatorValue.parse(value);
+            double numeric = comparator == null ? Double.parseDouble(value) : 0;
             Patient patient = sampleHumanService.getPatientForSample(analysis.getSampleItem().getSample());
             ResultLimit limit = resultLimitService.getResultLimitForResult(analysis, result, patient);
-            return ValidationSignals.isCritical(limit, numeric);
+            return comparator == null ? ValidationSignals.isCritical(limit, numeric) : comparator.isCritical(limit);
         } catch (NumberFormatException e) {
             return false;
         } catch (RuntimeException e) {
             LogEvent.logError(e);
             return false;
+        }
+    }
+
+    /**
+     * A result like >1000 is a range; it counts only if the whole range is past the
+     * limit.
+     */
+    private record ComparatorValue(boolean above, double nearest) {
+
+        private static final Pattern FORMAT = Pattern.compile("^\\s*(<=|>=|<|>)(.+)$");
+
+        static ComparatorValue parse(String value) {
+            Matcher matcher = FORMAT.matcher(value);
+            if (!matcher.matches()) {
+                return null;
+            }
+            double bound;
+            try {
+                bound = Double.parseDouble(StringUtil.normalizeScientificNotation(matcher.group(2).trim()));
+            } catch (NumberFormatException e) {
+                return null;
+            }
+            if (!Double.isFinite(bound)) {
+                return null;
+            }
+            String operator = matcher.group(1);
+            boolean above = operator.startsWith(">");
+            double strict = above ? Math.nextUp(bound) : Math.nextDown(bound);
+            return new ComparatorValue(above, operator.endsWith("=") ? bound : strict);
+        }
+
+        boolean isCritical(ResultLimit limit) {
+            return limit != null && isBeyond(limit.getLowCritical(), limit.getHighCritical());
+        }
+
+        boolean isAbnormal(ResultLimit limit) {
+            if (limit == null || GenericValidator.isBlankOrNull(limit.getId())) {
+                return false;
+            }
+            return isCritical(limit) || isBeyond(limit.getLowNormal(), limit.getHighNormal());
+        }
+
+        private boolean isBeyond(double low, double high) {
+            double limit = above ? high : low;
+            return Double.isFinite(limit) && (above ? nearest > limit : nearest < limit);
         }
     }
 
