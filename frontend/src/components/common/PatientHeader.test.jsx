@@ -181,6 +181,18 @@ describe("PatientHeader", () => {
     expect(screen.getByTestId("avatar")).toHaveTextContent("Lovelace Ada");
   });
 
+  it.each([
+    ["M", "♂ Male 12/10/1815"],
+    ["F", "♀ Female 12/10/1815"],
+    ["", "- 12/10/1815"],
+    [null, "- 12/10/1815"],
+    [undefined, "- 12/10/1815"],
+  ])("shows the gender %j as %s", (gender, expected) => {
+    const { container } = renderHeader({ gender });
+
+    expect(container.querySelector(".patient-dob")).toHaveTextContent(expected);
+  });
+
   it("skips re-rendering when props are unchanged due to React.memo", () => {
     avatarSpy.mockClear();
     const baseProps = {
