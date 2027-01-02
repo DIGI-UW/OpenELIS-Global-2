@@ -469,7 +469,7 @@ export default function CultureWorklist({ service }) {
           {action === "INOCULATE" && (
             <>
               {selection.some((item) => item.specimenLabel) && (
-                <div>
+                <div className="microbiology-case-workspace__bench-specimens">
                   <p className="cds--label">
                     {t("microbiology.culture.sourceSampleItemId")}
                   </p>
