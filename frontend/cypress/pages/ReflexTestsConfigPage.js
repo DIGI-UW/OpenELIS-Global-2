@@ -93,6 +93,7 @@ class ReflexTestsConfigPage {
 
   searchReflexTest(value) {
     cy.get(this.selectors.reflexTest).type(value);
+    cy.contains(this.selectors.autosuggestion, value).click();
   }
 
   addInternatNote(value) {

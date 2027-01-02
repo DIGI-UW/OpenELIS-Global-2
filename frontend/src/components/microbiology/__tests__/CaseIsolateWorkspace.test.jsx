@@ -135,6 +135,211 @@ it("renders history for an outside reader without mutation controls", async () =
   );
   expect(screen.getByText("Initial local identification")).toBeVisible();
 });
+it("opens the sender identification with the order's referring lab chosen", async () => {
+  const service = api([{ ...isolate, received: true }]);
+  service.getIsolates.mockResolvedValue({
+    isolates: [{ ...isolate, received: true }],
+    referrals: [],
+    referred: false,
+    referringOrganizationId: "lab-13",
+  });
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    organizations: [
+      { id: "lab-9", value: "Coastal laboratory" },
+      { id: "lab-13", value: "Provincial laboratory" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record sender identification" }),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByRole("combobox", {
+      name: "Sending organization",
+    }),
+  ).toHaveValue("Provincial laboratory");
+});
+const carrier = {
+  ...isolate,
+  received: true,
+  sendingOrganizationId: "lab-13",
+  sendingOrganizationName: "Provincial laboratory",
+  reportedOrganismText: "E. coli",
+};
+const referringWorkspace = {
+  isolates: [carrier],
+  referrals: [],
+  referred: false,
+  referringResults: {
+    i1: {
+      isolateId: "i1",
+      identificationMethod: "API 20E",
+      performer: "J. Kila",
+      agents: [
+        {
+          antibioticId: "amp",
+          antibioticName: "Ampicillin",
+          method: "DISK",
+          rawValue: 14,
+          interpretation: "RESISTANT",
+          standard: "CLSI 2024",
+        },
+      ],
+    },
+  },
+};
+it("shows the referring lab's identification method, performer and AST on the isolate", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue(referringWorkspace);
+  show(service);
+  expect(await screen.findByText("API 20E")).toBeVisible();
+  expect(screen.getByText("J. Kila")).toBeVisible();
+  const table = screen.getByRole("table", { name: "Referring lab AST" });
+  expect(within(table).getByText("Ampicillin")).toBeVisible();
+  expect(within(table).getByText("Disk diffusion 14")).toBeVisible();
+  expect(within(table).getByText("Resistant")).toBeVisible();
+  expect(within(table).getByText("CLSI 2024")).toBeVisible();
+});
+it("records the referring lab's identification method and performer with the sender identification", async () => {
+  const service = api([{ ...isolate, received: true }]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    originalSpecimenTypes: [{ id: "urine", value: "Urine" }],
+    organizations: [{ id: "lab-13", value: "Provincial laboratory" }],
+  });
+  service.getIsolates.mockResolvedValue({
+    isolates: [{ ...isolate, received: true }],
+    referrals: [],
+    referred: false,
+    referringOrganizationId: "lab-13",
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record sender identification" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(
+    dialog.getByLabelText("Sender-reported identification text"),
+    {
+      target: { value: "E. coli" },
+    },
+  );
+  fireEvent.change(
+    dialog.getByLabelText("Identification method at the referring lab"),
+    { target: { value: "API 20E" } },
+  );
+  fireEvent.change(dialog.getByLabelText("Tested at the referring lab by"), {
+    target: { value: "J. Kila" },
+  });
+  fireEvent.click(
+    dialog.getByRole("combobox", { name: "Original specimen type" }),
+  );
+  fireEvent.click(await dialog.findByRole("option", { name: "Urine" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction).toHaveBeenCalledWith(
+      "c1",
+      "i1",
+      "received-origin",
+      expect.objectContaining({
+        reportedIdentificationMethod: "API 20E",
+        reportedPerformer: "J. Kila",
+      }),
+    ),
+  );
+});
+it("records the referring lab's AST, one row per antimicrobial", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue(referringWorkspace);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    antibiotics: [
+      { id: "amp", value: "Ampicillin" },
+      { id: "gen", value: "Gentamicin" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record referring lab AST" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.change(dialog.getAllByLabelText("Interpretation")[0], {
+    target: { value: "INTERMEDIATE" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Add antimicrobial" }));
+  fireEvent.click(
+    dialog.getAllByRole("combobox", { name: "Antimicrobial" })[1],
+  );
+  fireEvent.click(await dialog.findByRole("option", { name: "Gentamicin" }));
+  fireEvent.change(dialog.getAllByLabelText("Interpretation")[1], {
+    target: { value: "SUSCEPTIBLE" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction).toHaveBeenCalledWith(
+      "c1",
+      "i1",
+      "referring-ast",
+      expect.objectContaining({
+        referringAst: [
+          {
+            antibioticId: "amp",
+            method: "DISK",
+            rawValue: 14,
+            interpretation: "INTERMEDIATE",
+            standard: "CLSI 2024",
+          },
+          {
+            antibioticId: "gen",
+            method: null,
+            rawValue: null,
+            interpretation: "SUSCEPTIBLE",
+            standard: null,
+          },
+        ],
+      }),
+    ),
+  );
+});
+it("does not save a referring lab AST without an antimicrobial", async () => {
+  const service = api([carrier]);
+  service.getIsolates.mockResolvedValue({
+    ...referringWorkspace,
+    referringResults: {
+      i1: { ...referringWorkspace.referringResults.i1, agents: [] },
+    },
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Record referring lab AST" }),
+  );
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Save",
+      exact: true,
+    }),
+  ).toBeDisabled();
+});
+it("an acknowledged sender mismatch names the validator, not the user id", async () => {
+  show(
+    api([
+      {
+        ...isolate,
+        received: true,
+        mismatch: true,
+        status: "FINAL",
+        mismatchAcknowledgedBy: "17",
+        mismatchAcknowledgedByDisplay: "Ada Validator",
+        mismatchAcknowledgedAt: "2026-12-30T09:00:00Z",
+      },
+    ]),
+    false,
+  );
+  expect(
+    await screen.findByText(/Mismatch acknowledged by Ada Validator/),
+  ).toBeInTheDocument();
+});
 it("a validator must provide a reason to acknowledge the sender mismatch", async () => {
   const service = api([
     {
@@ -301,6 +506,38 @@ it("says to record the sender identification when an isolate of a received tube 
   ).toBeVisible();
 });
 
+it.each([
+  [
+    "MICROBIOLOGY_ISOLATE_REFERRING_AST",
+    "Check the referring laboratory's results: list each agent once with an interpretation, and keep values to 8 digits before and 4 after the decimal point.",
+  ],
+  [
+    "MICROBIOLOGY_ISOLATE_TEXT",
+    "A required text field is empty or a text field is too long. Check the form and save again.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB",
+    "Choose an active reference laboratory from the list.",
+  ],
+  [
+    "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+    "Choose the reference laboratory this lab number belongs to.",
+  ],
+  [
+    "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+    "Keep the reference laboratory number to 80 characters or fewer.",
+  ],
+])("explains a save the server refused with %s", async (code, text) => {
+  const service = api();
+  service.isolateAction.mockRejectedValue({
+    response: { status: 400, message: code },
+  });
+  show(service);
+  const fields = await identify();
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  expect(await fields.findByText(text)).toBeVisible();
+});
+
 it("requires a reason and valid confidence before submitting a versioned reidentification", async () => {
   const service = api([
     {
@@ -408,7 +645,22 @@ it("offers real growth cultures but excludes the automatic received-isolate row"
   service.getCultures.mockResolvedValue([received]);
   show(service);
   expect(
-    await screen.findByRole("button", { name: "Pick isolate" }),
+    await screen.findByRole("button", {
+      name: "Pick isolate (no culture with growth yet)",
+    }),
+  ).toBeDisabled();
+});
+
+it("says Pick isolate waits for a culture with growth", async () => {
+  const service = api([]);
+  service.getCultures.mockResolvedValue([
+    { id: "r1", containerIdentifier: "PLATE-1", sourceSampleItemId: "s1" },
+  ]);
+  show(service);
+  expect(
+    await screen.findByRole("button", {
+      name: "Pick isolate (no culture with growth yet)",
+    }),
   ).toBeDisabled();
 });
 
@@ -636,10 +888,191 @@ it("keeps the isolate Save disabled and says why while the browser is offline", 
     ).toBeDisabled();
     expect(
       within(dialog).getByText(
-        "Working offline; refresh when network returns.",
+        "You are offline. Changes can't be saved until the connection returns.",
       ),
     ).toBeVisible();
   } finally {
     onLine.mockRestore();
   }
+});
+
+it("names the level of a sender mismatch and reports it as an NCE against the sending lab", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      received: true,
+      sendingOrganizationName: "Lae Provincial Lab",
+      organismName: "Klebsiella pneumoniae",
+      reportedOrganismName: "Klebsiella oxytoca",
+      organismDiscrepancy: "SPECIES",
+      mismatch: true,
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  expect(
+    await screen.findByText(/Species-level difference/),
+  ).toBeInTheDocument();
+  const link = new URL(
+    screen
+      .getByRole("link", { name: "Report NCE for ISO-1" })
+      .getAttribute("href"),
+    "http://lab",
+  );
+  expect(link.pathname).toBe("/ReportNonConformingEvent");
+  expect(link.searchParams.get("labNumber")).toBe("DEV01");
+  expect(link.searchParams.get("category")).toBe("nce.category.analysis");
+  expect(link.searchParams.get("description")).toBe(
+    "ISO-1 from Lae Provincial Lab: the referring lab identified Klebsiella oxytoca, this laboratory identified Klebsiella pneumoniae (species-level difference).",
+  );
+});
+
+it("offers no NCE when the sender's wording differs but the organism is the same", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      received: true,
+      sendingOrganizationName: "Lae Provincial Lab",
+      organismName: "Escherichia coli",
+      reportedOrganismName: "E. coli, presumptive",
+      organismDiscrepancy: null,
+      mismatch: true,
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  expect(
+    await screen.findByText("Sender and local organism identifications differ"),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: /Report NCE/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("shows each agent beside the referring lab's result and reports a graded disagreement as an NCE", async () => {
+  const service = api([
+    {
+      ...isolate,
+      status: "FINAL",
+      canIdentify: false,
+      sendingOrganizationName: "Lae Provincial Lab",
+      referralAgents: [
+        {
+          agent: "Ciprofloxacin",
+          siteMethod: "DISK",
+          site: "RESISTANT",
+          cphlMethod: "ZONE",
+          cphl: "SUSCEPTIBLE",
+          grade: "MAJOR",
+        },
+        {
+          agent: "Meropenem",
+          siteMethod: null,
+          site: "SUSCEPTIBLE",
+          cphlMethod: null,
+          cphl: null,
+          grade: null,
+        },
+      ],
+    },
+  ]);
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseIsolateWorkspace
+        detail={{ id: "c1", accessionNumber: "DEV01", canWrite: true }}
+        service={service}
+      />
+    </IntlProvider>,
+  );
+
+  const table = await screen.findByRole("table", {
+    name: "Referring lab comparison",
+  });
+  const cipro = within(table).getByRole("row", { name: /Ciprofloxacin/ });
+  expect(
+    within(cipro).getByText("Resistant (Disk diffusion)"),
+  ).toBeInTheDocument();
+  expect(
+    within(cipro).getByText("Susceptible (Disk diffusion)"),
+  ).toBeInTheDocument();
+  expect(within(cipro).getByText("Major error")).toBeInTheDocument();
+  const link = new URL(
+    within(cipro)
+      .getByRole("link", { name: "Report NCE for ISO-1, Ciprofloxacin" })
+      .getAttribute("href"),
+    "http://lab",
+  );
+  expect(link.searchParams.get("category")).toBe("nce.category.analysis");
+  expect(link.searchParams.get("description")).toBe(
+    "ISO-1 from Lae Provincial Lab, Ciprofloxacin: the referring lab read Resistant, this laboratory read Susceptible (major error).",
+  );
+  const meropenem = within(table).getByRole("row", { name: /Meropenem/ });
+  expect(within(meropenem).getByText("Not tested")).toBeInTheDocument();
+  expect(within(meropenem).queryByRole("link")).toBeNull();
+});
+it("an isolate identified at a reference laboratory names that laboratory on its card, even once it is no longer an active reference laboratory", async () => {
+  const service = api([
+    {
+      ...isolate,
+      organismId: "o1",
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+      performingLabName: "QMRL",
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [],
+  });
+  show(service);
+  expect(
+    await screen.findByText(messages["order.tests.testedElsewhere.lab"]),
+  ).toBeVisible();
+  expect(screen.getByText("QMRL · QM-1")).toBeVisible();
+});
+it("an isolate from a culture done at a reference laboratory is identified at that laboratory by default", async () => {
+  const service = api([
+    {
+      ...isolate,
+      performingLab: { performingLabId: "7", referenceLabNumber: "QM-1" },
+    },
+  ]);
+  service.getIsolateOptions.mockResolvedValue({
+    ...options,
+    referralOrganizations: [{ id: "7", value: "QMRL" }],
+  });
+  show(service);
+  const fields = await identify();
+  expect(
+    fields.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+  ).toHaveValue("7");
+  expect(
+    fields.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  fireEvent.click(fields.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.isolateAction.mock.calls.at(-1).at(-1)).toEqual(
+      expect.objectContaining({
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+    ),
+  );
 });

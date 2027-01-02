@@ -16,14 +16,18 @@ it("shows the offline notice while the browser is offline and hides it when the 
       </IntlProvider>,
     );
     expect(
-      screen.getByText("Working offline; refresh when network returns."),
+      screen.getByText(
+        "You are offline. Changes can't be saved until the connection returns.",
+      ),
     ).toBeInTheDocument();
     onLine.mockReturnValue(true);
     act(() => {
       window.dispatchEvent(new Event("online"));
     });
     expect(
-      screen.queryByText("Working offline; refresh when network returns."),
+      screen.queryByText(
+        "You are offline. Changes can't be saved until the connection returns.",
+      ),
     ).not.toBeInTheDocument();
   } finally {
     onLine.mockRestore();

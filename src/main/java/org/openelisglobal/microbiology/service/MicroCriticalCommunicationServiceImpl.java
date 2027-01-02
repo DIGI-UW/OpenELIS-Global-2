@@ -49,6 +49,8 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
     private final MicroCaseContextService context;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.systemuser.service.SystemUserService systemUsers;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.openelisglobal.microbiology.dao.MicroCaseInoculationDAO inoculations;
 
     public MicroCriticalCommunicationServiceImpl(MicroCriticalCommunicationDAO communicationDAO, MicroCaseDAO caseDAO,
             MicroCaseActivityDAO activityDAO, MicroIsolateDAO isolateDAO, ResultService resultService,
@@ -244,20 +246,24 @@ public class MicroCriticalCommunicationServiceImpl implements MicroCriticalCommu
             }
             return;
         case SAMPLE_ITEM:
-            if (!microCase.getSampleItemId().equals(targetId)) {
+            if (!isSource(microCase, targetId)) {
                 throw new IllegalArgumentException("Sample item target does not belong to the microbiology case");
             }
             return;
         case RESULT:
             Result result = resultService.getResultById(targetId);
             if (result == null || result.getAnalysis() == null || result.getAnalysis().getSampleItem() == null
-                    || !microCase.getSampleItemId().equals(result.getAnalysis().getSampleItem().getId())) {
+                    || !isSource(microCase, result.getAnalysis().getSampleItem().getId())) {
                 throw new IllegalArgumentException("Result target does not belong to the microbiology case specimen");
             }
             return;
         default:
             throw new IllegalArgumentException("Unsupported critical communication target");
         }
+    }
+
+    private boolean isSource(org.openelisglobal.microbiology.valueholder.MicroCase microCase, String sampleItemId) {
+        return inoculations.getSources(microCase.getId()).stream().anyMatch(s -> s.getId().equals(sampleItemId));
     }
 
     private void recordActivity(String caseId, MicroCaseActivityType activityType, String performedBy, String note,

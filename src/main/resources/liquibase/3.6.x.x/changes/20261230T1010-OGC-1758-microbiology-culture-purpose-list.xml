@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd"
+    logicalFilePath="20261230T1010-OGC-1758-microbiology-culture-purpose-list">
+
+  <changeSet id="20261230T1010-OGC-1758-microbiology-culture-purpose-list" author="openelis">
+    <comment>OGC-1758: culture purposes become a list the laboratory configures. The codes of the former fixed list are kept, so stored cases keep their purpose.</comment>
+    <createTable schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="id" type="varchar(36)" defaultValueComputed="gen_random_uuid()::varchar">
+        <constraints primaryKey="true" nullable="false"/>
+      </column>
+      <column name="code" type="varchar(32)">
+        <constraints nullable="false" unique="true"/>
+      </column>
+      <column name="display_name" type="varchar(100)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="display_key" type="varchar(100)"/>
+      <column name="environmental" type="boolean" defaultValueBoolean="false">
+        <constraints nullable="false"/>
+      </column>
+      <column name="surveillance_use" type="varchar(20)">
+        <constraints nullable="false"/>
+      </column>
+      <column name="sort_order" type="integer">
+        <constraints nullable="false"/>
+      </column>
+      <column name="is_active" type="varchar(2)" defaultValue="Y">
+        <constraints nullable="false"/>
+      </column>
+      <column name="last_updated" type="timestamp" defaultValueComputed="now()">
+        <constraints nullable="false"/>
+      </column>
+    </createTable>
+    <sql>
+      ALTER TABLE clinlims.micro_culture_purpose ADD CONSTRAINT micro_culture_purpose_use_chk
+        CHECK (surveillance_use IN ('INCLUDE', 'INCLUDE_TAGGED', 'SCREENING', 'SURVEY', 'EXCLUDE'));
+      ALTER TABLE clinlims.micro_case DROP CONSTRAINT IF EXISTS micro_case_purpose_valid;
+    </sql>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="DIAGNOSTIC"/>
+      <column name="display_name" value="Diagnostic"/>
+      <column name="display_key" value="microbiology.case.purpose.DIAGNOSTIC"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="10"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="SCREENING"/>
+      <column name="display_name" value="Screening"/>
+      <column name="display_key" value="microbiology.case.purpose.SCREENING"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="SCREENING"/>
+      <column name="sort_order" valueNumeric="20"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="TREATMENT_FOLLOW_UP"/>
+      <column name="display_name" value="Treatment follow-up"/>
+      <column name="display_key" value="microbiology.case.purpose.TREATMENT_FOLLOW_UP"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="30"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="SURVEY_OR_STUDY"/>
+      <column name="display_name" value="Survey or study"/>
+      <column name="display_key" value="microbiology.case.purpose.SURVEY_OR_STUDY"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="SURVEY"/>
+      <column name="sort_order" valueNumeric="40"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="EQA_PROFICIENCY"/>
+      <column name="display_name" value="EQA / proficiency"/>
+      <column name="display_key" value="microbiology.case.purpose.EQA_PROFICIENCY"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="EXCLUDE"/>
+      <column name="sort_order" valueNumeric="50"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="CONFIRMATORY_TESTING"/>
+      <column name="display_name" value="Confirmatory testing"/>
+      <column name="display_key" value="microbiology.case.purpose.CONFIRMATORY_TESTING"/>
+      <column name="environmental" valueBoolean="false"/>
+      <column name="surveillance_use" value="INCLUDE_TAGGED"/>
+      <column name="sort_order" valueNumeric="60"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="ROUTINE_MONITORING"/>
+      <column name="display_name" value="Routine monitoring"/>
+      <column name="display_key" value="microbiology.case.purpose.ROUTINE_MONITORING"/>
+      <column name="environmental" valueBoolean="true"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="10"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="POST_CLEANING_CHECK"/>
+      <column name="display_name" value="Post-cleaning check"/>
+      <column name="display_key" value="microbiology.case.purpose.POST_CLEANING_CHECK"/>
+      <column name="environmental" valueBoolean="true"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="20"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="OUTBREAK_INVESTIGATION"/>
+      <column name="display_name" value="Outbreak investigation"/>
+      <column name="display_key" value="microbiology.case.purpose.OUTBREAK_INVESTIGATION"/>
+      <column name="environmental" valueBoolean="true"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="30"/>
+    </insert>
+    <insert schemaName="clinlims" tableName="micro_culture_purpose">
+      <column name="code" value="COMPLAINT"/>
+      <column name="display_name" value="Complaint"/>
+      <column name="display_key" value="microbiology.case.purpose.COMPLAINT"/>
+      <column name="environmental" valueBoolean="true"/>
+      <column name="surveillance_use" value="INCLUDE"/>
+      <column name="sort_order" valueNumeric="40"/>
+    </insert>
+    <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_case"
+        baseColumnNames="culture_purpose" constraintName="micro_case_purpose_fk" referencedTableSchemaName="clinlims"
+        referencedTableName="micro_culture_purpose" referencedColumnNames="code"/>
+    <rollback>
+      <dropForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="micro_case"
+          constraintName="micro_case_purpose_fk"/>
+      <dropTable schemaName="clinlims" tableName="micro_culture_purpose"/>
+      <sql>
+        ALTER TABLE clinlims.micro_case ADD CONSTRAINT micro_case_purpose_valid CHECK
+          (culture_purpose IN ('DIAGNOSTIC', 'SCREENING', 'TREATMENT_FOLLOW_UP', 'SURVEY_OR_STUDY', 'EQA_PROFICIENCY', 'ROUTINE_MONITORING', 'POST_CLEANING_CHECK', 'OUTBREAK_INVESTIGATION', 'COMPLAINT')) NOT VALID;
+      </sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

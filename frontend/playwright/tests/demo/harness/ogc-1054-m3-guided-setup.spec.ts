@@ -115,7 +115,7 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
           breadcrumb.getByRole("link", { name: "Home" }),
         ).toHaveAttribute("href", "/");
         await expect(
-          page.getByRole("heading", { level: 1, name: "Analyzers" }),
+          page.getByRole("heading", { level: 1, name: "Instruments" }),
         ).toBeVisible();
         await demo.caption(
           "Add an analyzer: choose its type, name it, and pick its lab unit.",
@@ -304,7 +304,7 @@ test.describe.serial("OGC-1054 M3 guided analyzer setup", () => {
     ).toBeVisible();
     const qcBreadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
     const analyzerReturnLink = qcBreadcrumb.getByRole("link", {
-      name: "Analyzers",
+      name: "Instruments",
     });
     const analyzerReturnHref = await analyzerReturnLink.getAttribute("href");
     expect(analyzerReturnHref).not.toBeNull();

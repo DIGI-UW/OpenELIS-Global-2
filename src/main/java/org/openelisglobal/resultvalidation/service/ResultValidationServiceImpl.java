@@ -1,7 +1,12 @@
 package org.openelisglobal.resultvalidation.service;
 
+import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.audittrail.dao.AuditTrailService;
@@ -48,6 +53,9 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @org.springframework.context.annotation.Lazy
     @Autowired
     private org.openelisglobal.resultrun.service.RunQcService runQcService;
+    @org.springframework.context.annotation.Lazy
+    @Autowired
+    private org.openelisglobal.result.service.QcEvaluationService qcEvaluationService;
     @Autowired
     private org.openelisglobal.qc.dao.SampleItemQcProfileDAO sampleItemQcProfileDAO;
     @Autowired
@@ -83,6 +91,19 @@ public class ResultValidationServiceImpl implements ResultValidationService {
         }
         ResultSaveService.removeDeletedResultsInTransaction(deletableList, sysUserId);
 
+        for (Result resultUpdate : resultUpdateList) {
+            if (resultUpdate.getId() != null) {
+                resultService.update(resultUpdate);
+            } else {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "validating a result that doesn't exist yet. Creating result.");
+                String id = resultService.insert(resultUpdate);
+                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
+                        "Result with id: " + id + " created while validating");
+            }
+        }
+        qcEvaluationService.reevaluateDuplicatesOf(resultUpdateList);
+
         // S-08 FR-04 release gate: refuse to release any analysis in this batch if its
         // batch (same sample) has failed QC samples without an acknowledgment row.
         enforceQcAcknowledgment(analysisUpdateList);
@@ -101,18 +122,6 @@ public class ResultValidationServiceImpl implements ResultValidationService {
                 analysisService.updateAgainst(analysis, storedQcState);
             } else {
                 analysisService.update(analysis);
-            }
-        }
-
-        for (Result resultUpdate : resultUpdateList) {
-            if (resultUpdate.getId() != null) {
-                resultService.update(resultUpdate);
-            } else {
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "validating a result that doesn't exist yet. Creating result.");
-                String id = resultService.insert(resultUpdate);
-                LogEvent.logWarn(this.getClass().getSimpleName(), "persistdata",
-                        "Result with id: " + id + " created while validating");
             }
         }
 
@@ -336,6 +345,38 @@ public class ResultValidationServiceImpl implements ResultValidationService {
     @Transactional(readOnly = true)
     public List<ValidationQcAcknowledgment> getQcAcknowledgmentsByAnalysisId(Integer analysisId) {
         return qcAcknowledgmentDAO.findByAnalysisId(analysisId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<String> getAcknowledgedAnalysisIds(Collection<String> analysisIds) {
+        return qcAcknowledgmentDAO.findAcknowledgedAnalysisIds(numericIds(analysisIds)).stream().map(String::valueOf)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    @Transactional
+    public int acknowledgeQcFailures(Collection<String> analysisIds, Integer acknowledgedBy, String justification) {
+        Set<Integer> pending = new LinkedHashSet<>(numericIds(analysisIds));
+        pending.removeAll(qcAcknowledgmentDAO.findAcknowledgedAnalysisIds(pending));
+        Timestamp now = new Timestamp(System.currentTimeMillis());
+        for (Integer analysisId : pending) {
+            ValidationQcAcknowledgment acknowledgment = new ValidationQcAcknowledgment();
+            acknowledgment.setAnalysisId(analysisId);
+            acknowledgment.setAcknowledgedBy(acknowledgedBy);
+            acknowledgment.setAcknowledgedAt(now);
+            acknowledgment.setJustification(justification);
+            persistQcAcknowledgment(acknowledgment);
+        }
+        return pending.size();
+    }
+
+    private static List<Integer> numericIds(Collection<String> ids) {
+        if (ids == null) {
+            return new ArrayList<>();
+        }
+        return ids.stream().filter(id -> id != null && !id.isEmpty() && id.chars().allMatch(Character::isDigit))
+                .map(Integer::valueOf).distinct().collect(Collectors.toList());
     }
 
     private List<Integer> getSampleFinishedStatuses() {

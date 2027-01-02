@@ -249,11 +249,10 @@ function SampleResultsTable({
           <span
             style={{ fontSize: "0.75rem", color: "#6f6f6f", marginLeft: "4px" }}
           >
-            ({originalRow.childAliquotCount}{" "}
-            {intl.formatMessage({
-              id: "sample.management.hierarchy.aliquots",
-            })}
-            )
+            {intl.formatMessage(
+              { id: "sample.management.hierarchy.aliquotCount" },
+              { count: originalRow.childAliquotCount },
+            )}
           </span>
         )}
       </div>

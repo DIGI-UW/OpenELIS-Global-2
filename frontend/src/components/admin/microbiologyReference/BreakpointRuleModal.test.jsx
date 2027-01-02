@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -76,4 +76,31 @@ test("a zone rule needs its disk content before it can be saved", () => {
   expect(onSave).toHaveBeenCalledWith(
     expect.objectContaining({ diskContent: "30ug" }),
   );
+});
+
+test("a rule can be set for one AST technique, which sets its breakpoint type", () => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <BreakpointRuleModal
+        value={{
+          antibioticId: "agent-1",
+          method: "MIC",
+          breakpointType: "MIC",
+        }}
+        organisms={[]}
+        organismGroups={[]}
+        antibiotics={[{ id: "agent-1", label: "Isoniazid" }]}
+        specimenTypes={[]}
+        onClose={() => {}}
+        onSave={() => {}}
+      />
+    </IntlProvider>,
+  );
+
+  const method = screen.getByLabelText("Method");
+  expect(
+    within(method).getByRole("option", { name: "MGIT (liquid culture)" }),
+  ).toHaveValue("MGIT");
+  fireEvent.change(method, { target: { value: "DISK_DIFFUSION" } });
+  expect(screen.getByLabelText("Breakpoint type")).toHaveValue("ZONE");
 });

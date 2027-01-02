@@ -123,11 +123,13 @@ const RejectDialog = ({
         lowContrast
         hideCloseButton
         title=""
-        subtitle={intl.formatMessage({
+        subtitle={`${intl.formatMessage({
           id: eqa
             ? "sampleAcceptance.reject.info.eqa"
             : "sampleAcceptance.reject.info",
-        })}
+        })} ${intl.formatMessage({
+          id: "sampleAcceptance.reject.aliquots",
+        })}`}
       />
       {eqa && (
         <Select

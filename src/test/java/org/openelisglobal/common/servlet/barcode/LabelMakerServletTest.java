@@ -8,12 +8,14 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayOutputStream;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.openelisglobal.barcode.BarcodeLabelMaker;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.exception.LIMSInvalidConfigurationException;
 import org.openelisglobal.common.provider.validation.AccessionNumberValidatorFactory;
@@ -72,10 +74,12 @@ public class LabelMakerServletTest {
         // branch.
         when(configurationProperties.getPropertyValue(any(Property.class))).thenReturn("false");
 
-        Sample sample = new Sample();
-        sample.setId("S-1");
-        sample.setAccessionNumber("ACC-1");
-        when(sampleService.getSampleByAccessionNumber(anyString())).thenReturn(sample);
+        when(sampleService.getSampleByAccessionNumber(anyString())).thenAnswer(invocation -> {
+            Sample found = new Sample();
+            found.setId("S-1");
+            found.setAccessionNumber(((String) invocation.getArgument(0)).split("\\.")[0]);
+            return found;
+        });
 
         previousMessages = ReflectionTestUtils.getField(MessageUtil.class, "instance");
         MessageSource messages = mock(MessageSource.class);
@@ -280,10 +284,70 @@ public class LabelMakerServletTest {
         when(beanFactory.getBean(AccessionNumberValidatorFactory.class)).thenReturn(factory);
     }
 
+    /**
+     * OGC-1200 FR-I3: a specimen address that names no item or aliquot of the order
+     * says so, rather than claiming the label limit was reached; a label that is
+     * there but at its limit still offers the override.
+     */
+    @Test
+    public void doGet_aSpecimenAddressOfNoItemSaysSoAndALabelAtItsLimitOffersTheOverride() throws Exception {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.addMessage("barcode.label.error.accession.noitem", LocaleContextHolder.getLocale(),
+                "No item has that number.");
+        messages.addMessage("barcode.message.maxreached", LocaleContextHolder.getLocale(),
+                "The maximum number of labels has been printed.");
+        MessageUtil.setMessageSource(messages);
+        BarcodeLabelMaker maker = mock(BarcodeLabelMaker.class);
+        when(maker.createLabelsAsStreamWithMaximumPrints()).thenReturn(new ByteArrayOutputStream());
+        when(maker.specimenItemMissing()).thenReturn(true, false);
+        LabelMakerServlet seamed = new LabelMakerServlet() {
+            @Override
+            BarcodeLabelMaker existingOrderLabelMaker() {
+                return maker;
+            }
+        };
+
+        MockHttpServletResponse none = print(seamed, "ACC-1.1.5");
+        assertEquals(400, none.getStatus());
+        assertEquals("No item has that number.", none.getContentAsString().trim());
+
+        MockHttpServletResponse atLimit = print(seamed, "ACC-1.1");
+        assertEquals(200, atLimit.getStatus());
+        assertTrue(atLimit.getContentAsString().contains("The maximum number of labels has been printed."));
+        assertTrue(atLimit.getContentAsString().contains("overrideButton"));
+    }
+
+    private MockHttpServletResponse print(LabelMakerServlet target, String labNo) throws Exception {
+        MockHttpServletRequest request = authenticatedRequest();
+        request.setParameter("labNo", labNo);
+        request.setParameter("type", "specimen");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        target.doGet(request, response);
+        return response;
+    }
+
     private MockHttpServletRequest authenticatedRequest() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.getSession().setAttribute(IActionConstants.USER_SESSION_DATA, new UserSessionData());
         return request;
+    }
+
+    /**
+     * OGC-1200 FR-I3: an aliquot's label is addressed {@code labNo.n.m}; the
+     * accession ends at the first dot, so the request is not refused as naming no
+     * sample. An address of no sample still is.
+     */
+    @Test
+    public void validate_anAliquotsAddressNamesItsSample() {
+        when(sampleService.getSampleByAccessionNumber(anyString())).thenReturn(null);
+        Sample sample = new Sample();
+        sample.setAccessionNumber("DEV0126000001");
+        when(sampleService.getSampleByAccessionNumber("DEV0126000001")).thenReturn(sample);
+
+        assertFalse(hasError(servlet.validate("DEV0126000001.1.2", "", "specimen", "1", "false"),
+                "barcode.label.error.accession.nosample"));
+        assertTrue(hasError(servlet.validate("DEV0126000009.1.2", "", "specimen", "1", "false"),
+                "barcode.label.error.accession.nosample"));
     }
 
     private boolean hasError(Errors errors, String code) {

@@ -48,7 +48,7 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
         return ResponseEntity.ok(toForm(releaseService.releaseFinal(caseId, authenticatedUserId(httpRequest),
                 body == null ? java.util.List.of() : body.confirmedIncomingIds,
                 body == null ? java.util.List.of() : body.confirmedNewerReadingIds,
-                body == null ? java.util.List.of() : body.astNotPerformed)));
+                body == null ? java.util.List.of() : body.astNotPerformed, body == null ? null : body.signatureId)));
     }
 
     @PostMapping("/amended")
@@ -59,7 +59,7 @@ public class MicroReportReleaseRestController extends MicrobiologyRestController
         return ResponseEntity.ok(toForm(releaseService.releaseAmended(caseId, authenticatedUserId(httpRequest),
                 body == null ? java.util.List.of() : body.confirmedIncomingIds,
                 body == null ? java.util.List.of() : body.confirmedNewerReadingIds,
-                body == null ? java.util.List.of() : body.astNotPerformed)));
+                body == null ? java.util.List.of() : body.astNotPerformed, body == null ? null : body.signatureId)));
     }
 
     private MicroReportReleaseForm toForm(MicroCase microCase) {

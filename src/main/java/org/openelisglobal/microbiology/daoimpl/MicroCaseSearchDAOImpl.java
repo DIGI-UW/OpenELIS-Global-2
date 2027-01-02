@@ -20,7 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     @PersistenceContext
     private EntityManager entityManager;
-    private static final String CASE_STATUS = "case when (select count(ma.id) from MicroCaseAmendment ma where ma.caseId = c.id and ma.status = 'RELEASED') > 0 then 'AMENDED'"
+    private static final String CASE_STATUS = "case when c.stage in ('REJECTED', 'LOST_SPECIMEN', 'LOST_SPECIMEN_POSITIVE') then c.stage"
+            + " when (select count(ma.id) from MicroCaseAmendment ma where ma.caseId = c.id and ma.status = 'RELEASED') > 0 then 'AMENDED'"
             + " when c.finalReleaseState in ('FINAL_RELEASED', 'AMENDMENT_IN_PROGRESS') then 'FINAL'"
             + " when c.finalReleaseState = 'PRELIMINARY_RELEASED' then 'PARTIAL' else 'IN_PROGRESS' end";
     private static final String SELECT = "select c, s.accessionNumber, u.testSectionName, p.id, person.lastName, person.firstName, p.birthDate, p.gender, t.description, s.domain, site.name, site.code, s.priority, "
@@ -100,7 +101,9 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     }
 
     private static boolean isReleaseStatus(String status) {
-        return java.util.List.of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED").contains(status);
+        return java.util.List
+                .of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED", "REJECTED", "LOST_SPECIMEN", "LOST_SPECIMEN_POSITIVE")
+                .contains(status);
     }
 
     private static final String CULTURES = " left join MicroCaseInoculation r on r.caseId = c.id and r.cancelledAt is null"
@@ -132,8 +135,10 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
 
     private String benchWhere(org.openelisglobal.microbiology.form.MicroBenchQueryForm q, Set<String> ids,
             List<String> fields, List<String> attentionCaseIds) {
-        String hql = where(q, ids) + " and (c.finalReleaseState is null or c.finalReleaseState <> 'FINAL_RELEASED')";
-        if ("AWAITING_INOCULATION".equals(q.cultureFilter)) {
+        String hql = where(q, ids) + " and (c.finalReleaseState is null or c.finalReleaseState <> 'FINAL_RELEASED')"
+                + " and (c.stage is null or c.stage <> 'REJECTED')";
+        boolean awaiting = "AWAITING_INOCULATION".equals(q.cultureFilter);
+        if (awaiting) {
             hql += " and exists (select link.id from MicroCaseAnalysis link, Analysis a"
                     + " where link.caseId = c.id and link.analysisId = a.id and link.cancelledAt is null"
                     + " and (a.sampleItem.rejected is null or a.sampleItem.rejected = false)"
@@ -147,12 +152,14 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
         }
         if (q.needsAttention) {
             var reasons = new java.util.ArrayList<String>();
-            reasons.add("(" + ACTIVE + " and (" + CHECK + " <= " + epoch("cast(:benchNow as timestamp)") + " or " + END
-                    + " <= " + epoch("cast(:benchNow as timestamp)") + "))");
+            if (!awaiting)
+                reasons.add("(" + ACTIVE + " and (" + CHECK + " <= " + epoch("cast(:benchNow as timestamp)") + " or "
+                        + END + " <= " + epoch("cast(:benchNow as timestamp)") + "))");
             reasons.add(
                     "exists (select i.id from MicroIncomingItem i where i.microCase.id = c.id and i.state in ('WAITING','FAILED','NEEDS_AMENDMENT'))");
-            reasons.add(
-                    "exists (select proposal.id from MicroCultureProposal proposal where proposal.inoculation.id = r.id and proposal.confirmedAt is null)");
+            if (!awaiting)
+                reasons.add(
+                        "exists (select proposal.id from MicroCultureProposal proposal where proposal.inoculation.id = r.id and proposal.confirmedAt is null)");
             reasons.add("(c.programId is null or exists (select program.id from Program program"
                     + " where program.id = c.programId and program.showOnMicroCase = false))");
             for (String field : fields) {
@@ -178,7 +185,7 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     private void bindBench(Query<?> query, org.openelisglobal.microbiology.form.MicroBenchQueryForm q, Set<String> ids,
             List<String> attentionCaseIds, Timestamp now) {
         bind(query, q, ids);
-        if (cultureGrain(q) || q.needsAttention)
+        if (cultureGrain(q) || q.needsAttention && !"AWAITING_INOCULATION".equals(q.cultureFilter))
             query.setParameter("benchNow", now);
         if (q.needsAttention && !attentionCaseIds.isEmpty())
             query.setParameterList("attentionCaseIds", attentionCaseIds);
@@ -295,7 +302,7 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     @Override
     public List<SampleItem> getSamples(String id) {
         return session().createQuery(
-                "select si from MicroCaseSample m join SampleItem si on si.id = m.sampleItemId join fetch si.sample left join fetch si.typeOfSample where m.caseId = :id and m.splitOutAt is null order by m.joinedAt, m.id",
+                "select si from MicroCaseSample m join SampleItem si on si.id = m.sampleItemId join fetch si.sample s left join fetch si.typeOfSample where m.caseId = :id and m.splitOutAt is null order by s.accessionNumber, si.sortOrder, length(si.externalId), si.externalId",
                 SampleItem.class).setParameter("id", id).list();
     }
 

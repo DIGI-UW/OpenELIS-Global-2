@@ -117,18 +117,28 @@ const SampleAcceptanceChecklist = ({
     setAnswers(seeded);
   }, []);
 
-  const load = useCallback(() => {
-    if (!sampleItemId) return;
-    setLoading(true);
-    getSampleItemEvaluation(sampleItemId)
-      .then((data) => {
-        setEvaluation(data);
-        seedAnswers(data.latest);
-        onEvaluation?.(data);
-      })
-      .catch(() => setEvaluation(null))
-      .finally(() => setLoading(false));
-  }, [sampleItemId, seedAnswers, onEvaluation]);
+  /**
+   * Loads this specimen's evaluation and reports it to the host. After a reject
+   * or resample it is loaded with report false: the specimen has left the gate,
+   * and the host handler this render still holds would put it back.
+   */
+  const load = useCallback(
+    (report = true) => {
+      if (!sampleItemId) return;
+      setLoading(true);
+      getSampleItemEvaluation(sampleItemId)
+        .then((data) => {
+          setEvaluation(data);
+          seedAnswers(data.latest);
+          if (report) {
+            onEvaluation?.(data);
+          }
+        })
+        .catch(() => setEvaluation(null))
+        .finally(() => setLoading(false));
+    },
+    [sampleItemId, seedAnswers, onEvaluation],
+  );
 
   useEffect(() => {
     load();
@@ -277,13 +287,13 @@ const SampleAcceptanceChecklist = ({
       accession: result?.newAccessionNumber || "",
     });
     onRejected?.();
-    load();
+    load(false);
   };
 
   const handleRejectSuccess = () => {
     notify(NotificationKinds.success, "sampleAcceptance.reject.success");
     onRejected?.();
-    load();
+    load(false);
   };
 
   // ---- render --------------------------------------------------------------

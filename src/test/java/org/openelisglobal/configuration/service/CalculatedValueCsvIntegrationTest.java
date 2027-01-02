@@ -123,6 +123,7 @@ public class CalculatedValueCsvIntegrationTest extends BaseWebContextSensitiveTe
     public void reloadingRewritesTheRulesInPlace() throws Exception {
         load(calculatedValueHandler, RULES, "calculated-values.csv");
         List<Long> ids = ruleIds();
+        List<Long> operationsBefore = operationIds();
 
         load(calculatedValueHandler,
                 RULES.replace("[EBOV] == 'Detected'", "[EBOV] == 'Detected' || [IC] != 'Detected'"),
@@ -130,6 +131,13 @@ public class CalculatedValueCsvIntegrationTest extends BaseWebContextSensitiveTe
 
         assertEquals(ids, ruleIds());
         assertEquals(7, operations(PREFIX + "detected").size());
+        int leftOfNoRule = 0;
+        for (Long operation : operationsBefore) {
+            leftOfNoRule += jdbc.queryForObject(
+                    "SELECT count(*) FROM clinlims.calculation_operation WHERE id = ? AND calculation_id IS NULL",
+                    Integer.class, operation);
+        }
+        assertEquals("a rewritten rule's old operations are deleted, not kept as rows of no rule", 0, leftOfNoRule);
     }
 
     @Test

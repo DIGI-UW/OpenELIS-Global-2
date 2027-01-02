@@ -87,16 +87,9 @@ public class SampleDAOImpl extends BaseDAOImpl<Sample, String> implements Sample
     public List<Sample> getPageOfSamples(int startingRecNo) throws LIMSRuntimeException {
         List<Sample> samples;
         try {
-
-            // calculate maxRow to be one more than the page size
-            int endingRecNo = startingRecNo
-                    + (Integer.parseInt(ConfigurationProperties.getInstance().getPropertyValue("page.defaultPageSize"))
-                            + 1);
-
             String sql = "from Sample s order by s.id";
             Query<Sample> query = entityManager.unwrap(Session.class).createQuery(sql, Sample.class);
-            query.setFirstResult(startingRecNo - 1);
-            query.setMaxResults(endingRecNo - 1);
+            applyPageBounds(query, startingRecNo);
 
             samples = query.list();
             Sample samp;

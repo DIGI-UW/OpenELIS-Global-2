@@ -46,3 +46,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.mgmt-equipment__service {
+  margin-block: 0.25rem;
+}
+
+.mgmt-equipment__due--attention {
+  color: var(--cds-text-error, #da1e28);
+}

@@ -36,7 +36,7 @@ public class MicroCaseAnalysisDAOImpl extends BaseDAOImpl<MicroCaseAnalysis, Str
     @Override
     public List<org.openelisglobal.analysis.valueholder.Analysis> getAnalyses(String caseId) {
         return entityManager.unwrap(Session.class).createQuery(
-                "select a from Analysis a join fetch a.test join fetch a.sampleItem si join fetch si.sample left join fetch si.typeOfSample left join fetch a.testSection where a.id in (select m.analysisId from MicroCaseAnalysis m where m.caseId = :id and m.cancelledAt is null) order by a.id",
+                "select a from Analysis a join fetch a.test t join fetch a.sampleItem si join fetch si.sample s left join fetch si.typeOfSample left join fetch a.testSection where a.id in (select m.analysisId from MicroCaseAnalysis m where m.caseId = :id and m.cancelledAt is null) order by s.accessionNumber, si.sortOrder, length(si.externalId), si.externalId, t.sortOrder, t.description, a.startedDate",
                 org.openelisglobal.analysis.valueholder.Analysis.class).setParameter("id", caseId).list();
     }
 

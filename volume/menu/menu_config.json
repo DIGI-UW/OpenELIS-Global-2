@@ -214,19 +214,7 @@
       "elementId": "menu_workplan",
       "childMenus": [
         {
-          "elementId": "menu_workplan_test",
-          "childMenus": []
-        },
-        {
-          "elementId": "menu_workplan_panel",
-          "childMenus": []
-        },
-        {
-          "elementId": "menu_workplan_bench",
-          "childMenus": []
-        },
-        {
-          "elementId": "menu_workplan_priority",
+          "elementId": "menu_workplan_batch",
           "childMenus": []
         }
       ]

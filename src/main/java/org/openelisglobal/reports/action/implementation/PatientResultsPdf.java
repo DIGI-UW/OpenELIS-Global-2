@@ -16,8 +16,10 @@ import org.openelisglobal.common.util.PdfReportText;
 import org.openelisglobal.internationalization.UiMessages;
 import org.openelisglobal.reports.action.implementation.reportBeans.ClinicalPatientData;
 import org.openelisglobal.reports.action.implementation.reportBeans.PatientReportOrder;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackAttempt;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportCallbackLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportComponentLine;
+import org.openelisglobal.reports.action.implementation.reportBeans.ReportCoverageLine;
 import org.openelisglobal.reports.action.implementation.reportBeans.ReportSampleLine;
 import org.openpdf.text.Chunk;
 import org.openpdf.text.Document;
@@ -156,6 +158,12 @@ final class PatientResultsPdf {
         document.add(card(order, first));
         document.add(samples(order));
         addResults(document, rows);
+        if (order.getCallbackAttempts() != null && !order.getCallbackAttempts().isEmpty()) {
+            document.add(callbackAttempts(order.getCallbackAttempts()));
+        }
+        if (order.getCoverage() != null && !order.getCoverage().isEmpty()) {
+            document.add(coverage(order.getCoverage()));
+        }
         document.add(signOff(order, rows));
     }
 
@@ -664,23 +672,22 @@ final class PatientResultsPdf {
                 Element.ALIGN_LEFT);
     }
 
-    private String callbackLine(ReportCallbackLine callback) {
-        String outcome;
-        switch (nonNull(callback.status())) {
+    private String outcome(String status) {
+        switch (nonNull(status)) {
         case "CONFIRMED":
-            outcome = messages.get("report.patient.callback.confirmed");
-            break;
+            return messages.get("report.patient.callback.confirmed");
         case "REACHED_NO_READBACK":
-            outcome = messages.get("report.patient.callback.noReadback");
-            break;
+            return messages.get("report.patient.callback.noReadback");
         case "UNABLE_TO_REACH":
-            outcome = messages.get("report.patient.callback.unreachable");
-            break;
+            return messages.get("report.patient.callback.unreachable");
         default:
-            outcome = nonNull(callback.status());
+            return nonNull(status);
         }
+    }
+
+    private String callbackLine(ReportCallbackLine callback) {
         String line = messages.format("report.patient.callback.line", nonNull(callback.recipient()),
-                nonNull(callback.loggedAt()), nonNull(callback.loggedBy()), outcome);
+                nonNull(callback.loggedAt()), nonNull(callback.loggedBy()), outcome(callback.status()));
         if (callback.earlierAttempts() > 0) {
             line += " " + messages.format("report.patient.callback.more", callback.earlierAttempts());
         }
@@ -696,6 +703,72 @@ final class PatientResultsPdf {
             cell.setCellEvent(new DottedRule());
         }
         return cell;
+    }
+
+    // ----- callback attempts and accreditation coverage
+
+    /**
+     * Every attempt of each critical result called more than once, oldest first
+     * (FRS FR-A34). The outcome column holds the longest outcome on one line, and a
+     * word wider than its column prints smaller rather than breaking.
+     */
+    private PdfPTable callbackAttempts(List<ReportCallbackAttempt> attempts) {
+        PdfPTable table = table(new float[] { 22, 12, 19, 12, 14, 21 });
+        table.setSpacingBefore(6);
+        table.setSplitLate(true);
+        table.setSplitRows(false);
+        PdfPCell title = text(messages.get("report.patient.callbacks.title").toUpperCase(messages.getLocale()),
+                fonts.bold(6.5f, GRAY), Element.ALIGN_LEFT);
+        title.setColspan(6);
+        table.addCell(title);
+        float[] widths = table.getAbsoluteWidths();
+        String[] headings = { messages.get("label.results.test"), messages.get("report.patient.callbacks.value"),
+                messages.get("report.patient.callbacks.recipient"), messages.get("report.patient.callbacks.time"),
+                messages.get("report.patient.callbacks.by"), messages.get("report.patient.callbacks.outcome") };
+        for (int column = 0; column < headings.length; column++) {
+            String label = headings[column].toUpperCase(messages.getLocale());
+            PdfPCell heading = text(label, fonts.bold(wordFittingSize(label, widths[column] - 3, 6.5f), GRAY),
+                    Element.ALIGN_LEFT);
+            heading.setBorder(Rectangle.BOTTOM);
+            heading.setBorderWidthBottom(0.75f);
+            heading.setPaddingBottom(2);
+            table.addCell(heading);
+        }
+        table.setHeaderRows(2);
+        for (ReportCallbackAttempt attempt : attempts) {
+            String[] values = { attempt.test(), attempt.value(), attempt.recipient(), attempt.loggedAt(),
+                    attempt.loggedBy(), outcome(attempt.status()) };
+            for (int column = 0; column < values.length; column++) {
+                String value = PdfReportText.plain(nonNull(values[column]));
+                table.addCell(
+                        text(value, fonts.regular(wordFittingSize(value, widths[column] - 3, 7.5f, false), Color.BLACK),
+                                Element.ALIGN_LEFT));
+            }
+        }
+        return table;
+    }
+
+    /**
+     * Per accrediting body, the order's tests within its scope and how many of the
+     * order's tests that is (FRS FR-A35).
+     */
+    private PdfPTable coverage(List<ReportCoverageLine> lines) {
+        PdfPTable table = table(new float[] { 1 });
+        table.setSpacingBefore(6);
+        table.setKeepTogether(true);
+        PdfPCell title = text(messages.get("report.patient.coverage.title").toUpperCase(messages.getLocale()),
+                fonts.bold(6.5f, GRAY), Element.ALIGN_LEFT);
+        title.setBorder(Rectangle.BOTTOM);
+        title.setBorderWidthBottom(0.75f);
+        title.setPaddingBottom(2);
+        table.addCell(title);
+        for (ReportCoverageLine line : lines) {
+            table.addCell(text(
+                    PdfReportText.plain(messages.format("report.patient.coverage.line", nonNull(line.body()),
+                            String.join(", ", line.tests()), line.tests().size(), line.total())),
+                    fonts.regular(7.5f, Color.BLACK), Element.ALIGN_LEFT));
+        }
+        return table;
     }
 
     // ----- sign-off
@@ -728,8 +801,10 @@ final class PatientResultsPdf {
         PdfPCell released = new PdfPCell();
         released.setBorder(Rectangle.TOP);
         released.setBorderWidthTop(1);
-        released.addElement(new Phrase(messages.get("report.patient.releasedBy").toUpperCase(messages.getLocale()),
-                fonts.bold(6.5f, GRAY)));
+        if (!order.getValidators().isEmpty()) {
+            released.addElement(new Phrase(messages.get("report.patient.releasedBy").toUpperCase(messages.getLocale()),
+                    fonts.bold(6.5f, GRAY)));
+        }
         for (String validator : order.getValidators()) {
             released.addElement(new Paragraph(10, validator, fonts.regular(8, Color.BLACK)));
         }

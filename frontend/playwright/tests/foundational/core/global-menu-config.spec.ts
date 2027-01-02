@@ -3,7 +3,9 @@ import { expect, test } from "../../../helpers/test-base";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
 // This database-backed child remains editable in the Reporting instance profile.
-const menuId = "menu_workplan_priority";
+// Batch Workplan is the Workplan menu's one entry since the legacy workplan
+// pages were retired (OGC-1807).
+const menuId = "menu_workplan_batch";
 
 async function openSettings(page: Page) {
   if (new URL(page.url()).pathname === "/Dashboard") {

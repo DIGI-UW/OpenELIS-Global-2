@@ -58,6 +58,24 @@ def probe(url, key="status", expected="UP", insecure=False, timeout=10):
         return False, type(error).__name__
 
 
+def probe_page(url, _key=None, _expected=None, insecure=False, timeout=10):
+    """Require the web interface itself, which the JSON health check does not reach."""
+    context = ssl._create_unverified_context() if insecure else ssl.create_default_context()
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=context))
+    try:
+        with opener.open(urllib.request.Request(url, headers={"Accept": "text/html"}), timeout=timeout) as response:
+            if response.status != 200:
+                return False, f"HTTP {response.status}"
+            content_type = response.headers.get_content_type()
+            if content_type != "text/html":
+                return False, f"Expected HTML, received {content_type}"
+            return True, "HTTP 200 and an HTML page"
+    except urllib.error.HTTPError as error:
+        return False, f"HTTP {error.code}"
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as error:
+        return False, type(error).__name__
+
+
 def wait_until_ready(url, timeout=300, interval=5, request_timeout=10, key="status", expected="UP",
                      insecure=False, clock=time.monotonic, sleep=time.sleep, check=probe):
     validate_contract(url, timeout, interval, request_timeout, key)
