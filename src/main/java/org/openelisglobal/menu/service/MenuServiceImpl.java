@@ -117,15 +117,20 @@ public class MenuServiceImpl extends AuditableBaseObjectServiceImpl<Menu, String
 
     private MenuItem saveMenuItem(MenuItem menuItem) {
         Menu menu = menuItem.getMenu();
-        if (PROTECTED_ELEMENT_IDS.contains(menu.getElementId()) && !menu.getIsActive()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "menu entry " + menu.getElementId()
-                    + " must stay switched on; turning it off would remove the only way into it");
-        }
         Menu oldMenu;
         if (GenericValidator.isBlankOrNull(menu.getId())) {
             oldMenu = getMatch("elementId", menu.getElementId()).orElse(null);
         } else {
             oldMenu = get(menu.getId());
+        }
+
+        // Resolved against the persisted row's own elementId, not the payload's,
+        // so a request carrying a protected row's id with elementId omitted or
+        // spoofed still gets caught.
+        String protectedCheckElementId = oldMenu != null ? oldMenu.getElementId() : menu.getElementId();
+        if (PROTECTED_ELEMENT_IDS.contains(protectedCheckElementId) && !menu.getIsActive()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "menu entry " + protectedCheckElementId
+                    + " must stay switched on; turning it off would remove the only way into it");
         }
 
         if (oldMenu == null) {

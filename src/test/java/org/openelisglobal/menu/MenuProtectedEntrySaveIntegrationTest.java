@@ -153,6 +153,51 @@ public class MenuProtectedEntrySaveIntegrationTest extends BaseWebContextSensiti
     }
 
     @Test
+    public void aPayloadCarryingAProtectedRowsIdWithElementIdOmittedIsStillRejected() {
+        // The check must key off the persisted row, not a client-supplied field:
+        // a request naming the row by id alone, with elementId left blank, must not
+        // slip past the guard.
+        String homeId = menus.getMenuByElementId("menu_home").getId();
+        Menu edit = new Menu();
+        edit.setId(homeId);
+        edit.setIsActive(false);
+        MenuItem request = new MenuItem();
+        request.setMenu(edit);
+
+        try {
+            menus.save(request);
+            fail("expected the save to be refused even without elementId in the payload");
+        } catch (ResponseStatusException e) {
+            assertEquals(HttpStatus.BAD_REQUEST, e.getStatusCode());
+            assertTrue(e.getReason(), e.getReason().contains("menu_home"));
+        }
+        assertTrue(menus.getMenuByElementId("menu_home").getIsActive());
+    }
+
+    @Test
+    @Transactional
+    public void anAlreadyInactiveProtectedEntryCanStillBeSwitchedBackOn() {
+        // A lab whose Administration or Home entry was already off (legacy data, or
+        // switched off before this fix shipped) must have a way out: the guard only
+        // ever blocks turning isActive to false, never to true.
+        Menu administration = menus.getMenuByElementId("menu_administration");
+        administration.setIsActive(false);
+        entityManager.merge(administration);
+        entityManager.flush();
+        entityManager.clear();
+
+        Menu edit = new Menu();
+        edit.setElementId("menu_administration");
+        edit.setIsActive(true);
+        MenuItem request = new MenuItem();
+        request.setMenu(edit);
+
+        menus.save(request);
+
+        assertTrue(menus.getMenuByElementId("menu_administration").getIsActive());
+    }
+
+    @Test
     @Transactional
     public void reSavingAProtectedEntryThatIsAlreadyInactiveIsStillRejected() {
         // Simulate the pre-fix broken state directly through the EntityManager,
