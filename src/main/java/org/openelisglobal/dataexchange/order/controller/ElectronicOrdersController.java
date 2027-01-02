@@ -7,6 +7,7 @@ import jakarta.validation.Valid;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Identifier;
 import org.hl7.fhir.r4.model.ServiceRequest;
@@ -180,11 +181,13 @@ public class ElectronicOrdersController extends BaseController {
                             .resource(org.hl7.fhir.r4.model.Patient.class).withId(patientUuid).execute();
 
                     for (Identifier identifier : fhirPatient.getIdentifier()) {
-                        if ("passport".equals(identifier.getSystem())) {
-                            displayItem.setPassportNumber(identifier.getId());
+                        if ("passport".equals(identifier.getSystem())
+                                && !GenericValidator.isBlankOrNull(identifier.getValue())) {
+                            displayItem.setPassportNumber(identifier.getValue());
                         }
-                        if ((fhirConfig.getOeFhirSystem() + "/pat_subjectNumber").equals(identifier.getSystem())) {
-                            displayItem.setSubjectNumber(identifier.getId());
+                        if ((fhirConfig.getOeFhirSystem() + "/pat_subjectNumber").equals(identifier.getSystem())
+                                && !GenericValidator.isBlankOrNull(identifier.getValue())) {
+                            displayItem.setSubjectNumber(identifier.getValue());
                         }
                     }
                 }
