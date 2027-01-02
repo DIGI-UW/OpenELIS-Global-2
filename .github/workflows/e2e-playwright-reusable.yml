@@ -522,10 +522,12 @@ jobs:
           VERSION=$(node -e "const lock=require('./package-lock.json'); const pkg=require('./package.json'); const clean=(s)=>s?String(s).replace(/^[~^]/,''):''; const v=(lock.packages?.['node_modules/playwright']?.version)||(lock.packages?.['node_modules/@playwright/test']?.version)||clean(pkg.devDependencies?.['@playwright/test'])||clean(pkg.dependencies?.playwright); if(!v){console.error('Unable to resolve Playwright version'); process.exit(1);} process.stdout.write(v);")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # The github reporter names each failed test, with its error, on the run's
+      # page, so nobody has to download the HTML report to learn which test failed.
       - name: Merge blob reports into HTML report
         run: |
           if [ -d ./all-blob-reports ] && [ -n "$(ls -A ./all-blob-reports 2>/dev/null)" ]; then
-            npx --yes playwright@${{ steps.playwright-version.outputs.version }} merge-reports --reporter html ./all-blob-reports
+            npx --yes playwright@${{ steps.playwright-version.outputs.version }} merge-reports --reporter html,github ./all-blob-reports
           else
             echo "No blob reports available; skipping merge."
           fi
