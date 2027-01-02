@@ -47,6 +47,9 @@ public class AnalyzerInstanceLocalStateServiceTest {
     @Mock
     private InstrumentRegisterService instrumentRegisterService;
 
+    @Mock
+    private AnalyzerMethodLinkService methodLinkService;
+
     private AnalyzerInstanceLocalStateService service;
     private AnalyzerInstanceRequest request;
 
@@ -61,7 +64,7 @@ public class AnalyzerInstanceLocalStateServiceTest {
                 analyzerResultsService,
                 org.mockito.Mockito
                         .mock(org.openelisglobal.analyzerimport.service.AnalyzerNormalizedResultImportService.class),
-                instrumentRegisterService);
+                instrumentRegisterService, methodLinkService);
     }
 
     @Test

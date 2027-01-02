@@ -2,19 +2,24 @@ package org.openelisglobal.testconfiguration.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.Map;
 import org.hibernate.HibernateException;
 import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.localization.service.LocalizationService;
 import org.openelisglobal.localization.valueholder.Localization;
+import org.openelisglobal.method.service.MethodReadOnlyException;
 import org.openelisglobal.method.service.MethodService;
 import org.openelisglobal.method.valueholder.Method;
 import org.openelisglobal.testconfiguration.form.MethodRenameEntryForm;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.WebDataBinder;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -76,10 +81,18 @@ public class MethodRenameEntryController extends BaseController {
         return findForward(FWD_SUCCESS_INSERT, form);
     }
 
+    @ExceptionHandler(MethodReadOnlyException.class)
+    public ResponseEntity<Map<String, String>> refuseReadOnlyMethod() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("reason", "METHOD_READ_ONLY"));
+    }
+
     private void updateMethodNames(String methodId, String nameEnglish, String nameFrench, String userId) {
         Method method = methodService.get(methodId);
 
         if (method != null) {
+            if (Method.SOURCE_PLUGIN.equals(method.getSource())) {
+                throw new MethodReadOnlyException(method.getSource());
+            }
 
             Localization name = method.getLocalization();
             name.setEnglish(nameEnglish.trim());

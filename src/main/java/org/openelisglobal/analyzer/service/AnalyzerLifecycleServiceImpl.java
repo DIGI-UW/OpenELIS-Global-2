@@ -27,12 +27,13 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     private final BridgeProfileCatalogService profileCatalogService;
     private final InstrumentRegisterService instrumentRegisterService;
     private final InstrumentServiceStatusService serviceStatusService;
+    private final AnalyzerMethodLinkService methodLinkService;
 
     public AnalyzerLifecycleServiceImpl(AnalyzerService analyzerService, AnalyzerMappingDAO mappingDAO,
             AnalyzerResultsService analyzerResultsService, AnalyzerActivationRecordService activationRecordService,
             AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient,
             BridgeProfileCatalogService profileCatalogService, InstrumentRegisterService instrumentRegisterService,
-            InstrumentServiceStatusService serviceStatusService) {
+            InstrumentServiceStatusService serviceStatusService, AnalyzerMethodLinkService methodLinkService) {
         this.analyzerService = analyzerService;
         this.mappingDAO = mappingDAO;
         this.analyzerResultsService = analyzerResultsService;
@@ -42,6 +43,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         this.profileCatalogService = profileCatalogService;
         this.instrumentRegisterService = instrumentRegisterService;
         this.serviceStatusService = serviceStatusService;
+        this.methodLinkService = methodLinkService;
     }
 
     @Override
@@ -69,6 +71,8 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
                 analyzer.getSerialNumber(), analyzer.getKindId());
         save(analyzer, Analyzer.AnalyzerStatus.INACTIVE, actor);
         serviceStatusService.refresh(Set.of(analyzer.getId()), LocalDate.now(), actor, "Restored");
+        // An administrator may have removed its links while it was retired.
+        methodLinkService.sync(analyzer.getId(), actor);
     }
 
     @Override
@@ -88,6 +92,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         // record theirs.
         requireStoppedReception(analyzer);
         auditTrailService.saveHistory(null, analyzer, actor, IActionConstants.AUDIT_TRAIL_DELETE, "analyzer");
+        methodLinkService.release(analyzer.getId(), actor);
         try {
             mappingDAO.deleteAnalyzerWithItsMappings(analyzer.getId());
         } catch (PersistenceException | DataIntegrityViolationException referenced) {

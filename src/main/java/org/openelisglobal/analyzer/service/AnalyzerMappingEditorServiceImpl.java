@@ -31,11 +31,13 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
     private final AnalyzerMappingConfirmationService confirmationService;
     private final AnalyzerResultsService analyzerResultsService;
     private final AnalyzerMappingDefaults mappingDefaults;
+    private final AnalyzerMethodLinkService methodLinkService;
 
     public AnalyzerMappingEditorServiceImpl(AnalyzerService analyzerService,
             BridgeProfileCatalogService bridgeProfileCatalogService, AnalyzerMappingService mappingService,
             AnalyzerMappingCatalogService mappingCatalogService, AnalyzerMappingConfirmationService confirmationService,
-            AnalyzerResultsService analyzerResultsService, AnalyzerMappingDefaults mappingDefaults) {
+            AnalyzerResultsService analyzerResultsService, AnalyzerMappingDefaults mappingDefaults,
+            AnalyzerMethodLinkService methodLinkService) {
         this.analyzerService = analyzerService;
         this.bridgeProfileCatalogService = bridgeProfileCatalogService;
         this.mappingService = mappingService;
@@ -43,6 +45,7 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
         this.confirmationService = confirmationService;
         this.analyzerResultsService = analyzerResultsService;
         this.mappingDefaults = mappingDefaults;
+        this.methodLinkService = methodLinkService;
     }
 
     @Override
@@ -85,7 +88,12 @@ public class AnalyzerMappingEditorServiceImpl implements AnalyzerMappingEditorSe
         AnalyzerMappingDraft.of(candidate).requireDeclaredComponentTargets(profile.testDefinitions());
         validateConfirmable(compose(analyzer, null, profile, CurrentRows.of(candidate),
                 analyzerResultsService.findHeldMappingResultsByAnalyzer(analyzer.getId()), candidate));
-        return confirmationService.confirm(candidate, request, actor);
+        AnalyzerMappingConfirmationView confirmed = confirmationService.confirm(candidate, request, actor);
+        // A newer revision changes the links when it is applied.
+        if (analyzer.getMapping() != null && candidate.mapping().getId().equals(analyzer.getMapping().getId())) {
+            methodLinkService.sync(analyzer.getId(), actor);
+        }
+        return confirmed;
     }
 
     @Override

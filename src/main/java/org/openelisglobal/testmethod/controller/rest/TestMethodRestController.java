@@ -12,6 +12,7 @@ import org.openelisglobal.common.controller.BaseController;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.DisplayListService;
 import org.openelisglobal.method.service.MethodService;
+import org.openelisglobal.testmethod.service.TestMethodLinkRefusedException;
 import org.openelisglobal.testmethod.service.TestMethodService;
 import org.openelisglobal.testmethod.service.TestMethodService.InlineCreateData;
 import org.openelisglobal.testmethod.service.TestMethodService.TestMethodDto;
@@ -97,7 +98,11 @@ public class TestMethodRestController extends BaseController {
         tm.setEffectiveDate(effectiveDate);
         tm.setSysUserId(getSysUserId(request));
         try {
-            return ResponseEntity.status(HttpStatus.CREATED).body(testMethodService.linkMethodDto(tm));
+            TestMethodDto linked = testMethodService.linkMethodDto(tm);
+            refreshMethodLists();
+            return ResponseEntity.status(HttpStatus.CREATED).body(linked);
+        } catch (TestMethodLinkRefusedException e) {
+            return refused(HttpStatus.BAD_REQUEST, e);
         } catch (RuntimeException e) {
             // The check-then-insert above can lose a race to a concurrent link;
             // the duplicate then surfaces either as the service's app-level
@@ -155,12 +160,24 @@ public class TestMethodRestController extends BaseController {
             LogEvent.logError(e);
             throw e;
         }
-        // Refresh the cached method display lists AFTER the create transaction
-        // commits — refreshing inside the service @Transactional would poison the
-        // process-wide static cache if the transaction later rolled back.
+        refreshMethodLists();
+        return ResponseEntity.status(HttpStatus.CREATED).body(dto);
+    }
+
+    /**
+     * Linking can turn a method on, and removing a link can turn one off. Refresh
+     * the cached method display lists AFTER the transaction commits: refreshing
+     * inside the service @Transactional would poison the process-wide static cache
+     * if the transaction later rolled back.
+     */
+    private static void refreshMethodLists() {
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS);
         DisplayListService.getInstance().refreshList(DisplayListService.ListType.METHODS_INACTIVE);
-        return ResponseEntity.status(HttpStatus.CREATED).body(dto);
+    }
+
+    private static ResponseEntity<?> refused(HttpStatus status, TestMethodLinkRefusedException e) {
+        return ResponseEntity.status(status)
+                .body(java.util.Map.of("reason", e.getReason().name(), "message", e.getMessage()));
     }
 
     /**
@@ -217,7 +234,12 @@ public class TestMethodRestController extends BaseController {
         if (!isActiveLinkOf(tm, testId)) {
             return ResponseEntity.notFound().build();
         }
-        testMethodService.removeLink(id, getSysUserId(request));
+        try {
+            testMethodService.removeLink(id, getSysUserId(request));
+        } catch (TestMethodLinkRefusedException e) {
+            return refused(HttpStatus.CONFLICT, e);
+        }
+        refreshMethodLists();
         return ResponseEntity.noContent().build();
     }
 

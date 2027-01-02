@@ -690,6 +690,7 @@ public class MicrobiologyReferenceAdminServiceImpl implements MicrobiologyRefere
     public List<MicroReferenceOptionForm> getOptions(String resource) {
         if ("methods".equals(resource)) {
             return methodService.getAllActiveMethods().stream()
+                    .filter(method -> !Method.SOURCE_PLUGIN.equals(method.getSource()))
                     .sorted(Comparator.comparing(Method::getMethodName, String.CASE_INSENSITIVE_ORDER))
                     .map(method -> option(method.getId(), method.getMethodName(), method.getCode())).toList();
         }

@@ -30,6 +30,21 @@ public interface MethodService extends BaseObjectService<Method, String> {
     Method getManualMethod();
 
     /**
+     * The method of an analyzer model, by {@link Method#pluginIdOf}, or null when
+     * the model has none.
+     */
+    Method getByPluginId(String pluginId);
+
+    /**
+     * Gives a USER method the model it is used for, so that it stays the model's
+     * method whatever it is renamed to.
+     */
+    Method useForModel(String methodId, String pluginId, String sysUserId);
+
+    /** Turns the method made for an analyzer model on or off. */
+    Method setPluginMethodActive(String methodId, boolean active, String sysUserId);
+
+    /**
      * The code trimmed and in upper case. Throws IllegalArgumentException unless it
      * then fits CODE_PATTERN.
      */

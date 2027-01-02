@@ -179,8 +179,9 @@ public class MethodCreateRestController extends BaseController {
 
     @GetMapping(value = "/method-catalog", produces = MediaType.APPLICATION_JSON_VALUE)
     public List<MethodCatalogItem> getMethodCatalog(@RequestParam(required = false) String source,
-            @RequestParam(required = false) String q, @RequestParam(defaultValue = "false") boolean activeOnly) {
-        return methodCatalogService.getCatalog(source, q, activeOnly);
+            @RequestParam(required = false) String q, @RequestParam(defaultValue = "false") boolean activeOnly,
+            @RequestParam(required = false) String analyzerId) {
+        return methodCatalogService.getCatalog(source, q, activeOnly, analyzerId);
     }
 
     @PostMapping(value = "/method-catalog", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261231T0950-3481-analyzer-methods"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <!-- #3481: the method of an analyzer model. plugin_id is the model in lower case. A
+      PLUGIN method always has one. A lab's own USER method has one when it already had
+      the model's name and is used for the analyzer, so that a later rename does not
+      lose it. -->
+ <changeSet id="20261231T0950-3481-analyzer-methods-method" author="mdshahansha">
+  <addColumn schemaName="clinlims" tableName="method">
+   <column name="plugin_id" type="VARCHAR(255)"/>
+  </addColumn>
+  <addUniqueConstraint schemaName="clinlims" tableName="method" columnNames="plugin_id"
+   constraintName="uq_method_plugin_id"/>
+  <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_source_chk;</sql>
+  <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_source_chk
+       CHECK (source IN ('MANUAL', 'USER', 'PLUGIN'));</sql>
+  <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_plugin_id_chk
+       CHECK (CASE source WHEN 'PLUGIN' THEN plugin_id IS NOT NULL
+                          WHEN 'MANUAL' THEN plugin_id IS NULL
+                          ELSE TRUE END);</sql>
+  <rollback>
+   <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_plugin_id_chk;</sql>
+   <sql>UPDATE clinlims.method SET source = 'USER' WHERE source = 'PLUGIN';</sql>
+   <sql>ALTER TABLE clinlims.method DROP CONSTRAINT method_source_chk;</sql>
+   <sql>ALTER TABLE clinlims.method ADD CONSTRAINT method_source_chk
+        CHECK (source IN ('MANUAL', 'USER'));</sql>
+   <dropColumn schemaName="clinlims" tableName="method" columnName="plugin_id"/>
+  </rollback>
+ </changeSet>
+
+ <!-- #3481: a link the analyzer's mapping made, and one analyzer that covers the test.
+      analyzer_id has no foreign key: "Clean Database" empties analyzer with CASCADE and
+      would then empty test_method too. -->
+ <changeSet id="20261231T0950-3481-analyzer-methods-test-method" author="mdshahansha">
+  <addColumn schemaName="clinlims" tableName="test_method">
+   <column name="analyzer_id" type="NUMERIC(10)"/>
+  </addColumn>
+  <sql>ALTER TABLE clinlims.test_method DROP CONSTRAINT test_method_source_chk;</sql>
+  <sql>ALTER TABLE clinlims.test_method ADD CONSTRAINT test_method_source_chk
+       CHECK (source IN ('MANUAL_DEFAULT', 'USER_ADDED', 'ANALYZER_AUTO'));</sql>
+  <sql>ALTER TABLE clinlims.test_method ADD CONSTRAINT test_method_analyzer_chk
+       CHECK ((source = 'ANALYZER_AUTO') = (analyzer_id IS NOT NULL));</sql>
+  <rollback>
+   <sql>ALTER TABLE clinlims.test_method DROP CONSTRAINT test_method_analyzer_chk;</sql>
+   <sql>UPDATE clinlims.test_method SET source = 'USER_ADDED' WHERE source = 'ANALYZER_AUTO';</sql>
+   <sql>ALTER TABLE clinlims.test_method DROP CONSTRAINT test_method_source_chk;</sql>
+   <sql>ALTER TABLE clinlims.test_method ADD CONSTRAINT test_method_source_chk
+        CHECK (source IN ('MANUAL_DEFAULT', 'USER_ADDED'));</sql>
+   <dropColumn schemaName="clinlims" tableName="test_method" columnName="analyzer_id"/>
+  </rollback>
+ </changeSet>
+
+ <!-- #3481: the model in the profile a mapping was made from. NULL on mappings older than
+      this column, until the next Apply reads it from the Bridge; empty when the profile
+      names no model. -->
+ <changeSet id="20261231T0950-3481-analyzer-methods-mapping-model" author="mdshahansha">
+  <addColumn schemaName="clinlims" tableName="analyzer_mapping">
+   <column name="model" type="VARCHAR(255)"/>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="analyzer_mapping" columnName="model"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

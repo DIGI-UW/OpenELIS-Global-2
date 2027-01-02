@@ -64,13 +64,16 @@ public class AnalyzerMappingEditorServiceTest {
     @Mock
     private TestResultService testResultService;
 
+    @Mock
+    private AnalyzerMethodLinkService methodLinkService;
+
     private AnalyzerMappingEditorService service;
 
     @Before
     public void setUp() {
         service = new AnalyzerMappingEditorServiceImpl(analyzerService, bridgeProfileCatalogService, mappingService,
                 mappingCatalogService, confirmationService, analyzerResultsService,
-                new AnalyzerMappingDefaults(mappingCatalogService, testResultService));
+                new AnalyzerMappingDefaults(mappingCatalogService, testResultService), methodLinkService);
     }
 
     @Test

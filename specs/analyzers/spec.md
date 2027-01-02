@@ -210,7 +210,9 @@ specification is not a claim that the new boundary has shipped.
 | Distro        | Its complete shipped profile set, kept in its repository with its history: core's profiles copied unchanged under core's ids, its own profiles under its own ids.                                                                                                                                             |
 
 Production code never branches on a manufacturer, model, profile ID or
-analyzer code. OpenELIS has no file poller and never opens a result file.
+analyzer code. OpenELIS has no file poller and never opens a result file. The
+model a profile names is only a lookup key: it finds the method that every
+analyzer of the model shares.
 
 ## What must always hold
 
@@ -227,6 +229,20 @@ analyzer code. OpenELIS has no file poller and never opens a result file.
 - Saving the connection of a receiving analyzer puts the saved settings in use.
   When the Bridge cannot start on them it keeps receiving on the earlier ones,
   and the setup screen and the analyzer list say so.
+- Each analyzer model has one method: the lab's own method with the model's name,
+  or else a `PLUGIN` method that only the system changes. Applying a confirmed
+  mapping links it to the tests the mapping covers with the assay on
+  (`ANALYZER_AUTO`), and removes the analyzer's links to tests the mapping no
+  longer covers, unless another analyzer of the model covers them. Confirming
+  does the same only for the mapping already in force. Turning an assay off,
+  retiring an analyzer or choosing another profile removes no link by itself.
+- An administrator can link a `PLUGIN` method only to a test that an analyzer of
+  its model covers, and cannot remove an analyzer's link while an analyzer in use
+  runs the test. An analyzer whose model was never read counts as covering its
+  tests. Analyzer links never limit the methods a result can have; links that
+  users add do.
+- A Bridge that cannot be read never blocks Apply: an older mapping without a
+  saved model then gets its method the next time it is applied.
 - Quality control and connection probes never gate activation or invalidate a
   verification.
 - An instrument's warning about a sample is never a result and never gates a

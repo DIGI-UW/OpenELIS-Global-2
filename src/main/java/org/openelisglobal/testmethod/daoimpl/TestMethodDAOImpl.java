@@ -61,4 +61,28 @@ public class TestMethodDAOImpl extends BaseDAOImpl<TestMethod, String> implement
         query.setParameter("id", id);
         query.executeUpdate();
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TestMethod> getActiveLinksOfAnalyzer(String analyzerId) {
+        String hql = "from TestMethod tm where tm.analyzerId = :analyzerId and tm.isActive = 'Y' order by tm.testId";
+        return entityManager.unwrap(Session.class).createQuery(hql, TestMethod.class)
+                .setParameter("analyzerId", analyzerId).list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean hasActiveLinks(String methodId) {
+        String hql = "select count(tm) from TestMethod tm where tm.methodId = :methodId and tm.isActive = 'Y'";
+        return entityManager.unwrap(Session.class).createQuery(hql, Long.class).setParameter("methodId", methodId)
+                .uniqueResult() > 0;
+    }
+
+    @Override
+    public void updateAnalyzer(String id, String analyzerId) {
+        String hql = "update TestMethod tm set tm.analyzerId = :analyzerId, tm.lastupdated = current_timestamp"
+                + " where tm.id = :id";
+        entityManager.unwrap(Session.class).createQuery(hql).setParameter("analyzerId", analyzerId)
+                .setParameter("id", id).executeUpdate();
+    }
 }

@@ -14,6 +14,7 @@
 package org.openelisglobal.method.valueholder;
 
 import java.sql.Date;
+import java.util.Locale;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
 import org.openelisglobal.common.util.DateUtil;
@@ -28,6 +29,8 @@ public class Method extends EnumValueItemImpl {
     public static final String SOURCE_MANUAL = "MANUAL";
     /** Created by an administrator. */
     public static final String SOURCE_USER = "USER";
+    /** Made for an analyzer model, and read-only. */
+    public static final String SOURCE_PLUGIN = "PLUGIN";
 
     private String id;
 
@@ -50,6 +53,8 @@ public class Method extends EnumValueItemImpl {
     private String code;
 
     private String source = SOURCE_USER;
+
+    private String pluginId;
 
     private ValueHolderInterface localization;
 
@@ -130,6 +135,25 @@ public class Method extends EnumValueItemImpl {
 
     public String getSource() {
         return source;
+    }
+
+    /**
+     * The analyzer model this method is for, in lower case. A USER method has one
+     * when it already had the model's name.
+     */
+    public String getPluginId() {
+        return pluginId;
+    }
+
+    public void setPluginId(String pluginId) {
+        this.pluginId = pluginId;
+    }
+
+    /**
+     * The {@link #getPluginId() plugin ID} for a model, or null without a model.
+     */
+    public static String pluginIdOf(String model) {
+        return model == null || model.isBlank() ? null : model.trim().toLowerCase(Locale.ROOT);
     }
 
     public void setActiveBeginDateForDisplay(String activeBeginDateForDisplay) {

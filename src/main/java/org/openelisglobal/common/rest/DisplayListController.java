@@ -317,16 +317,15 @@ public class DisplayListController extends BaseRestController {
     }
 
     /**
-     * Returns the active methods linked to the given test and the manual method, A
-     * to Z, plus the default method id. Falls back to every active method, A to Z
-     * (no default), if the test has no active links.
+     * Returns the methods a result of the given test can have, A to Z (see
+     * {@link org.openelisglobal.testmethod.service.TestMethodService#getMethodChoicesForTest}),
+     * plus the id of the test's default method, if it has one.
      */
     @GetMapping(value = "methods-for-test/{testId}", produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     public MethodsForTestResponse getMethodsForTest(@PathVariable String testId) {
-        List<IdValuePair> linked = testMethodService.getMethodDisplayListForTest(testId);
         return new MethodsForTestResponse(testMethodService.getMethodChoicesForTest(testId),
-                linked == null ? null : testMethodService.getDefaultMethodId(testId));
+                testMethodService.getDefaultMethodId(testId));
     }
 
     @GetMapping(value = "tests-by-sample", produces = MediaType.APPLICATION_JSON_VALUE)
