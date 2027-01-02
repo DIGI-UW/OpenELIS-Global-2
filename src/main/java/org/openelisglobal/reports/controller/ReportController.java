@@ -1,24 +1,14 @@
 package org.openelisglobal.reports.controller;
 
-import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
-import java.io.File;
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.lang.reflect.InvocationTargetException;
-import java.net.URLDecoder;
-import java.sql.SQLException;
-import java.text.ParseException;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import net.sf.jasperreports.engine.JRException;
-import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.controller.BaseController;
-import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.form.BaseForm;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.services.IReportTrackingService;
@@ -30,8 +20,8 @@ import org.openelisglobal.reports.action.implementation.IReportParameterSetter;
 import org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit;
 import org.openelisglobal.reports.action.implementation.ReportImplementationFactory;
 import org.openelisglobal.reports.form.ReportForm;
+import org.openelisglobal.reports.service.ReportPrintService;
 import org.openelisglobal.spring.util.SpringContext;
-import org.openpdf.text.DocumentException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -58,10 +48,7 @@ public class ReportController extends BaseController {
             "vlStudyType" };
 
     @Autowired
-    private ServletContext context;
-
-    private String reportPath = null;
-    private String imagesPath = null;
+    private ReportPrintService reportPrintService;
 
     @ModelAttribute("form")
     public BaseForm form() {
@@ -121,36 +108,8 @@ public class ReportController extends BaseController {
             return;
         }
 
-        reportCreator.setSystemUserId(getSysUserId(request));
-        reportCreator.setRequestedReport(request.getParameter("report"));
-        reportCreator.initializeReport(form);
-        reportCreator.setReportPath(getReportPath());
-
-        HashMap<String, String> parameterMap = (HashMap<String, String>) reportCreator.getReportParameters();
-        parameterMap.put("SUBREPORT_DIR", getReportPath());
-        parameterMap.put("imagesPath", getImagesPath());
-
-        try {
-            response.setContentType(reportCreator.getContentType());
-            String responseHeaderName = reportCreator.getResponseHeaderName();
-            String responseHeaderContent = reportCreator.getResponseHeaderContent();
-            if (!GenericValidator.isBlankOrNull(responseHeaderName)
-                    && !GenericValidator.isBlankOrNull(responseHeaderContent)) {
-                response.setHeader(responseHeaderName, responseHeaderContent);
-            }
-
-            byte[] bytes = reportCreator.runReport();
-
-            response.setContentLength(bytes.length);
-
-            ServletOutputStream servletOutputStream = response.getOutputStream();
-
-            servletOutputStream.write(bytes, 0, bytes.length);
-            servletOutputStream.flush();
-            servletOutputStream.close();
-        } catch (IOException | SQLException | JRException | DocumentException | ParseException e) {
-            LogEvent.logError(e);
-        }
+        reportPrintService.printReport(reportCreator, request.getParameter("report"), form, getSysUserId(request),
+                response);
 
         if ("patient".equals(request.getParameter("type"))) {
             trackReports(reportCreator, request.getParameter("report"), ReportType.PATIENT);
@@ -199,50 +158,6 @@ public class ReportController extends BaseController {
         List<String> refIds = reportCreator.getReportedOrders() != null ? reportCreator.getReportedOrders()
                 : new ArrayList<>();
         SpringContext.getBean(IReportTrackingService.class).addReports(refIds, type, reportName, getSysUserId(request));
-    }
-
-    private String getReportPath() {
-        String reportPath = getReportPathValue();
-        if (reportPath.endsWith(File.separator)) {
-            return reportPath;
-        } else {
-            return reportPath + File.separator;
-        }
-    }
-
-    private String getReportPathValue() {
-
-        if (reportPath == null) {
-            // TODO csl this was added by external developer but it breaks the other reports
-            // SiteInformation reportsPath =
-            // siteInformationService.getSiteInformationByName("reportsDirectory");
-            // if (reportsPath != null) {
-            // reportPath = reportsPath.getValue();
-            // return reportPath;
-            // }
-            ClassLoader classLoader = getClass().getClassLoader();
-            reportPath = classLoader.getResource("reports").getPath();
-            try {
-                reportPath = URLDecoder.decode(reportPath, "UTF-8");
-            } catch (UnsupportedEncodingException e) {
-                LogEvent.logError(e);
-                throw new LIMSRuntimeException(e);
-            }
-        }
-        return reportPath;
-    }
-
-    public String getImagesPath() {
-        if (imagesPath == null) {
-            imagesPath = context.getRealPath("") + "static" + File.separator + "images" + File.separator;
-            try {
-                imagesPath = URLDecoder.decode(imagesPath, "UTF-8");
-            } catch (UnsupportedEncodingException e) {
-                LogEvent.logError(e);
-                throw new LIMSRuntimeException(e);
-            }
-        }
-        return imagesPath;
     }
 
     @Override

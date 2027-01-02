@@ -3,8 +3,10 @@ package org.openelisglobal.reports.controller;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -24,6 +26,7 @@ import org.openelisglobal.reportqueue.service.ReportQueueServiceImpl;
 import org.openelisglobal.reports.action.implementation.PatientCILNSPClinical_vreduit;
 import org.openelisglobal.spring.util.SpringContext;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
@@ -35,6 +38,7 @@ public class ReportControllerPatientPrintTest extends BaseWebContextSensitiveTes
 
     private static final long SAMPLE = 9301L;
     private static final String LAB_NO = "V1RPT0000009301";
+    private static final String UNQUEUED_REPORT = "patientCILNSP";
     private static final int ADMIN = 9301;
 
     @Autowired
@@ -112,6 +116,13 @@ public class ReportControllerPatientPrintTest extends BaseWebContextSensitiveTes
                 Integer.class, SAMPLE);
     }
 
+    private List<String> trackedReports() {
+        return jdbcTemplate.queryForList(
+                "SELECT name FROM clinlims.document_track WHERE row_id = ?"
+                        + " AND table_id = (SELECT id FROM clinlims.reference_tables WHERE name = 'SAMPLE')",
+                String.class, SAMPLE);
+    }
+
     @Test
     public void aReleasedOrderPrintsThroughTheQueueAndIsArchived() throws Exception {
         assertPdf(printPatientReport());
@@ -128,5 +139,28 @@ public class ReportControllerPatientPrintTest extends BaseWebContextSensitiveTes
         assertPdf(printPatientReport());
 
         assertEquals(0, versions());
+    }
+
+    @Test
+    public void aPatientReportOutsideTheQueuePrintsAndIsTracked() throws Exception {
+        assertPdf(mockMvc
+                .perform(get("/ReportPrint").param("type", "patient").param("report", UNQUEUED_REPORT)
+                        .param("accessionDirect", LAB_NO).sessionAttr(IActionConstants.USER_SESSION_DATA, admin))
+                .andExpect(status().isOk()).andReturn().getResponse());
+
+        assertEquals(0, versions());
+        assertEquals(List.of(UNQUEUED_REPORT), trackedReports());
+    }
+
+    @Test
+    public void theRestEndpointPrintsTheReportWithoutTrackingIt() throws Exception {
+        assertPdf(mockMvc
+                .perform(post("/rest/ReportPrint").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"report\":\"" + UNQUEUED_REPORT + "\",\"accessionDirect\":\"" + LAB_NO + "\"}")
+                        .sessionAttr(IActionConstants.USER_SESSION_DATA, admin))
+                .andExpect(status().isOk()).andReturn().getResponse());
+
+        assertEquals(0, versions());
+        assertEquals(List.of(), trackedReports());
     }
 }

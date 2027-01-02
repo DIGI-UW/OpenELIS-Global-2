@@ -12,6 +12,7 @@ import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.login.valueholder.UserSessionData;
+import org.openelisglobal.reports.service.ReportPrintServiceImpl;
 import org.openelisglobal.security.SecuritySliceMockMvcTest;
 import org.openelisglobal.testsupport.SliceSecurityConfig;
 import org.springframework.http.HttpStatus;
@@ -24,7 +25,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 @RunWith(Parameterized.class)
 @WebAppConfiguration
-@ContextConfiguration(classes = { SliceSecurityConfig.class, ReportRestController.class })
+@ContextConfiguration(classes = { SliceSecurityConfig.class, ReportRestController.class, ReportPrintServiceImpl.class })
 public class ReportRestControllerSecurityTest extends SecuritySliceMockMvcTest {
 
     @ClassRule
