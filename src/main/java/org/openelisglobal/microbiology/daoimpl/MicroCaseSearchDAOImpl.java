@@ -101,7 +101,9 @@ public class MicroCaseSearchDAOImpl implements MicroCaseSearchDAO {
     }
 
     private static boolean isReleaseStatus(String status) {
-        return java.util.List.of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED").contains(status);
+        return java.util.List
+                .of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED", "REJECTED", "LOST_SPECIMEN", "LOST_SPECIMEN_POSITIVE")
+                .contains(status);
     }
 
     private static final String CULTURES = " left join MicroCaseInoculation r on r.caseId = c.id and r.cancelledAt is null"

@@ -258,9 +258,11 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
     private void normalize(MicroCaseSearchForm q) {
         q.status = text(q.status);
         q.caseStatus = text(q.caseStatus);
-        if (q.caseStatus != null && !java.util.List
-                .of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED", "REFERRED", "REFERRAL_RETURNED", "AMENDMENT_OPEN")
-                .contains(q.caseStatus))
+        if (q.caseStatus != null
+                && !java.util.List
+                        .of("IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED", "REJECTED", "LOST_SPECIMEN",
+                                "LOST_SPECIMEN_POSITIVE", "REFERRED", "REFERRAL_RETURNED", "AMENDMENT_OPEN")
+                        .contains(q.caseStatus))
             throw new IllegalArgumentException("Invalid case status filter");
         q.labUnitId = text(q.labUnitId);
         q.q = text(q.q);
