@@ -8,6 +8,13 @@ BASE_REF=origin/develop
 PLAN_ONLY=false
 LIST_ONLY=false
 KEEP_CHECKOUTS=false
+ORIGINAL_ARGS=("$@")
+OWNED_DOCKER="$REPO_ROOT/scripts/ci/owned_docker.py"
+MANAGED_DOCKER=false
+if [[ "${1:-}" == --with-docker-lease ]]; then
+  MANAGED_DOCKER=true
+  shift
+fi
 SELECTED_JOBS=()
 JOBS=(backend-format backend-tests deployment-contract agent-assets frontend-static frontend-image i18n e2e-scope
       playwright-core-1 playwright-core-2 playwright-core-3 playwright-core-4
@@ -107,6 +114,10 @@ for job in "${JOBS[@]}"; do
 done
 if [[ "$NEEDS_DOCKER" == true ]]; then
   command -v docker >/dev/null
+  if [[ "$MANAGED_DOCKER" == false ]]; then
+    exec python3 "$OWNED_DOCKER" start bash "$REPO_ROOT/scripts/run-ci-checks.sh" --with-docker-lease \
+      ${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}
+  fi
   docker info >/dev/null
   # Java's Docker API client must follow the CLI's selected context too.
   if [[ -n "${DOCKER_CONTEXT:-}" ]]; then
@@ -114,6 +125,8 @@ if [[ "$NEEDS_DOCKER" == true ]]; then
   elif [[ -z "${DOCKER_HOST:-}" ]]; then
     export DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
   fi
+else
+  python3 "$OWNED_DOCKER" recover || echo 'Deferred Docker cleanup; see the error above.' >&2
 fi
 if [[ "$NEEDS_JAVA" == true ]]; then
   command -v mvn >/dev/null
@@ -147,40 +160,19 @@ if [[ -e "$ARTIFACT_DIR/source-head.txt" ]]; then
   exit 2
 fi
 export OE_CI_ARTIFACT_DIR="$ARTIFACT_DIR"
-export OE_CI_IMAGE_PREFIX="oe2-ci-${HEAD_SHA:0:10}-$(date -u +%Y%m%d%H%M%S)-$$"
+if [[ "$MANAGED_DOCKER" == true ]]; then
+  printf '%s\n' "$OE_CI_IMAGE_PREFIX" > "$ARTIFACT_DIR/docker-run.txt"
+fi
 printf '%s\n' "$HEAD_SHA" > "$ARTIFACT_DIR/source-head.txt"
 printf '%s\n' "$MODE" > "$ARTIFACT_DIR/mode.txt"
 printf '%s\n' "${JOBS[@]}" > "$ARTIFACT_DIR/requested-jobs.txt"
 printf 'Local CI (%s): %s\nLogs: %s\n' "$MODE" "$HEAD_SHA" "$ARTIFACT_DIR"
 
-cleanup_owned_stacks() {
-  local root="$ARTIFACT_DIR/checkouts/e2e" project failed=0
-  [[ -d "$root" ]] || return 0
-  if [[ -f "$ARTIFACT_DIR/core-compose-project.txt" ]]; then
-    project="$(cat "$ARTIFACT_DIR/core-compose-project.txt")"
-    E2E_STACK_PROJECT="$project" docker compose -p "$project" \
-      -f "$root/build.docker-compose.yml" -f "$root/build.docker-compose.worktree.yml" \
-      down -v --remove-orphans >> "$ARTIFACT_DIR/cleanup.log" 2>&1 || failed=1
-  fi
-  for project_file in "$ARTIFACT_DIR"/playwright-analyzers-*-artifacts/compose-project.txt; do
-    [[ -f "$project_file" ]] || continue
-    project="$(cat "$project_file")"
-    CI_PARITY_COMPOSE_PROJECT="$project" CI_PARITY_IMAGE_PREFIX=ci-cleanup \
-      CI_PARITY_ANALYZER_SUBNET_PREFIX=10.64 docker compose -p "$project" \
-      -f "$root/build.docker-compose.yml" \
-      -f "$root/projects/analyzer-harness/docker-compose.base.yml" \
-      -f "$root/.github/ci/ci.analyzer-harness.yml" \
-      -f "$root/projects/analyzer-harness/docker-compose.ci-parity-isolated.yml" \
-      down -v --remove-orphans >> "$ARTIFACT_DIR/cleanup.log" 2>&1 || failed=1
-  done
-  return "$failed"
-}
-
 cleanup() {
   local result=$?
   trap - EXIT
-  if [[ " ${LANES[*]} " == *' e2e '* ]]; then
-    cleanup_owned_stacks || result=1
+  if [[ "$MANAGED_DOCKER" == true ]]; then
+    python3 "$OWNED_DOCKER" finish >> "$ARTIFACT_DIR/cleanup.log" 2>&1 || result=1
   fi
   if [[ "$KEEP_CHECKOUTS" == false ]]; then
     for lane in "${LANES[@]}"; do
