@@ -28,8 +28,8 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
  *
  * <p>
  * Each request carries an accession number that fails the format check, so an
- * authorized call stops at the 400 before the handler reaches SpringContext.
- * A 403 therefore means the role check rejected the caller, and a 400 means the
+ * authorized call stops at the 400 before the handler reaches SpringContext. A
+ * 403 therefore means the role check rejected the caller, and a 400 means the
  * role check let them through.
  */
 @WebAppConfiguration
@@ -93,8 +93,7 @@ public class AuditTrailReportRestControllerSecurityTest extends SecuritySliceMoc
     static class TestConfig {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults())
-                    .csrf(csrf -> csrf.disable());
+            http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated()).httpBasic(Customizer.withDefaults());
             return http.build();
         }
 
