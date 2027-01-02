@@ -105,8 +105,9 @@ public class MicroBenchPrintServiceImpl implements MicroBenchPrintService {
             table.addCell(safe(row.accessionNumber));
             table.addCell(safe(row.patientName) + "\n"
                     + (row.origin == null ? "" : Objects.requireNonNullElse(origins.get(row.origin), row.origin)));
-            table.addCell(safe(row.specimenType) + "\n" + row.cultureTests.stream().map(t -> t.getValue())
-                    .collect(java.util.stream.Collectors.joining(", ")));
+            table.addCell(safe(row.specimenType) + (row.specimenLabel == null ? "" : "\n" + row.specimenLabel) + "\n"
+                    + row.cultureTests.stream().map(t -> t.getValue())
+                            .collect(java.util.stream.Collectors.joining(", ")));
             table.addCell(row.culture == null ? ""
                     : safe(row.culture.mediumName)
                             + (row.culture.lotNumber == null || row.culture.lotNumber.isBlank() ? ""
