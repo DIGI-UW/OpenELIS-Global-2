@@ -90,8 +90,9 @@ public class TestAddControllerUtills {
                     .getTypeOfSampleById(testAddParams.sampleList.get(i).sampleTypeId);
             if (typeOfSample == null) {
                 continue;
-            } else {
-                typeOfSample.setActive("Y".equals(testAddParams.active));
+            }
+            if (!typeOfSample.isActive() && "Y".equals(testAddParams.active)) {
+                typeOfSample.setActive(true);
             }
             TestSet testSet = testAddController.new TestSet();
             testSet.typeOfSample = typeOfSample;
