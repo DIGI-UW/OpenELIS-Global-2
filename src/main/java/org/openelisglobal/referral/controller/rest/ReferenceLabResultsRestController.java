@@ -9,6 +9,7 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.referral.dto.ReferenceLabMetricsDTO;
 import org.openelisglobal.referral.dto.ReferenceLabReferralDTO;
+import org.openelisglobal.referral.fhir.service.FhirReferralService.UnmatchedAnswerException;
 import org.openelisglobal.referral.service.ReferenceLabResultsService;
 import org.openelisglobal.referral.service.ReferenceLabResultsService.DashboardView;
 import org.openelisglobal.referral.service.ReferralService;
@@ -106,6 +107,8 @@ public class ReferenceLabResultsRestController extends BaseRestController {
             return ResponseEntity.noContent().build();
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
+        } catch (UnmatchedAnswerException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("unmatchedAnswer", e.getAnswer()));
         } catch (IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
         } catch (Exception e) {

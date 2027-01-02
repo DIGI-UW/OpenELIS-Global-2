@@ -1,0 +1,127 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<dataset>
+    <status_of_sample id="1" description="Test Entered"
+        code="1" status_type="ORDER" name="Test Entered"
+        lastupdated="2025-01-01 12:00:00" />
+    <status_of_sample id="4"
+        description="Testing finished" code="4" status_type="ORDER"
+        name="Testing finished" lastupdated="2025-01-01 12:00:00" />
+    <status_of_sample id="2" description="Not Tested"
+        code="2" status_type="ANALYSIS" name="Not Tested"
+        lastupdated="2025-01-01 12:00:00" />
+    <status_of_sample id="3" description="Finalized"
+        code="3" status_type="ANALYSIS" name="Finalized"
+        lastupdated="2025-01-01 12:00:00" />
+
+    <localization id="1" description="Test Name" />
+    <localization_value id="1" localization_id="1"
+        locale="en" value="MTBref" />
+    <localization id="2" description="Sample Type Name" />
+    <localization_value id="2" localization_id="2"
+        locale="en" value="Serum" />
+    <supported_locale id="1" locale_code="en"
+        display_name="English" is_active="true" is_fallback="true"
+        sort_order="1" />
+
+    <type_of_sample id="1" description="Serum" domain="H"
+        name_localization_id="2" lastupdated="2025-01-01 12:00:00" />
+
+    <test_section id="1" name="Molecular"
+        description="Molecular" is_external="N"
+        lastupdated="2025-01-01 12:00:00" sort_order="1"
+        name_localization_id="1" display_key="molecular" />
+
+    <dictionary_category id="1"
+        description="MTB answers" local_abbrev="MTB" name="MTB answers"
+        lastupdated="2025-01-01 12:00:00" />
+    <dictionary id="9901" is_active="Y"
+        dict_entry="MTB DETECTED" local_abbrev="MTBD"
+        dictionary_category_id="1" sort_order="1" loinc_code="LA11882-0"
+        lastupdated="2025-01-01 12:00:00" />
+    <dictionary id="9902" is_active="Y"
+        dict_entry="NOT DETECTED" local_abbrev="MTBND"
+        dictionary_category_id="1" sort_order="2"
+        lastupdated="2025-01-01 12:00:00" />
+    <dictionary_terminology_mapping
+        id="00000000-0000-0000-0000-000000009901" dictionary_id="9901"
+        source="SNOMED" code="260373001" relationship="SAME_AS" is_active="Y"
+        lastupdated="2025-01-01 12:00:00" />
+    <dictionary id="9903" is_active="Y"
+        dict_entry="MTB DETECTED, TRACE" local_abbrev="MTBDT"
+        dictionary_category_id="1" sort_order="3" loinc_code="LA11882-0"
+        lastupdated="2025-01-01 12:00:00" />
+    <dictionary_terminology_mapping
+        id="00000000-0000-0000-0000-000000009911" dictionary_id="9901"
+        source="SNOMED" code="trace-detected" relationship="BROADER_THAN"
+        is_active="Y" lastupdated="2025-01-01 12:00:00" />
+    <dictionary_terminology_mapping
+        id="00000000-0000-0000-0000-000000009903" dictionary_id="9903"
+        source="SNOMED" code="trace-detected" relationship="SAME_AS"
+        is_active="Y" lastupdated="2025-01-01 12:00:00" />
+
+    <test id="9700" description="MTBref" is_active="Y"
+        is_reportable="Y" orderable="true" lastupdated="2025-01-01 12:00:00"
+        test_section_id="1" sort_order="1" name="MTBref"
+        guid="test-mtb-ref-001" name_localization_id="1" />
+    <test_result id="9711" test_id="9700" tst_rslt_type="D"
+        value="9901" lastupdated="2025-01-01 12:00:00" sort_order="10"
+        is_quantifiable="false" is_active="true" is_normal="false" />
+    <test_result id="9712" test_id="9700" tst_rslt_type="D"
+        value="9902" lastupdated="2025-01-01 12:00:00" sort_order="20"
+        is_quantifiable="false" is_active="true" is_normal="true" />
+    <test id="9701" description="MTBtrace" is_active="Y"
+        is_reportable="Y" orderable="true" lastupdated="2025-01-01 12:00:00"
+        test_section_id="1" sort_order="2" name="MTBtrace"
+        guid="test-mtb-ref-002" name_localization_id="1" />
+    <test_result id="9721" test_id="9701" tst_rslt_type="D"
+        value="9903" lastupdated="2025-01-01 12:00:00" sort_order="10"
+        is_quantifiable="false" is_active="true" is_normal="false" />
+    <test_result id="9722" test_id="9701" tst_rslt_type="D"
+        value="9901" lastupdated="2025-01-01 12:00:00" sort_order="20"
+        is_quantifiable="false" is_active="true" is_normal="false" />
+
+    <sample id="9750" accession_number="MTB-REF-001" status_id="1"
+        received_date="2025-06-01 00:00:00.0"
+        entered_date="2025-06-01 00:00:00.0"
+        collection_date="2025-06-01 00:00:00.0"
+        lastupdated="2025-06-01 12:00:00" />
+    <sample_item id="9760" sort_order="1" status_id="1"
+        samp_id="9750" typeosamp_id="1" collection_date="2025-06-01 10:00:00"
+        lastupdated="2025-06-01 12:00:00" />
+    <analysis id="9800" sampitem_id="9760" test_id="9700"
+        test_sect_id="1" revision="0" status_id="2"
+        started_date="2025-06-01 11:00:00" lastupdated="2025-06-01 12:00:00"
+        analysis_type="MANUAL" is_reportable="Y"
+        fhir_uuid="5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9800" />
+    <sample_item id="9761" sort_order="2" status_id="1"
+        samp_id="9750" typeosamp_id="1" collection_date="2025-06-01 10:00:00"
+        lastupdated="2025-06-01 12:00:00" />
+    <analysis id="9801" sampitem_id="9761" test_id="9701"
+        test_sect_id="1" revision="0" status_id="2"
+        started_date="2025-06-01 11:00:00" lastupdated="2025-06-01 12:00:00"
+        analysis_type="MANUAL" is_reportable="Y"
+        fhir_uuid="5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9801" />
+
+    <organization id="1" name="Reference Lab Alpha"
+        is_active="Y" lastupdated="2025-01-01 12:00:00" />
+    <referral_type id="1" name="Confirmation"
+        description="Sent out to confirm result"
+        display_key="referral.type.confirmation"
+        lastupdated="2025-01-01 12:00:00" />
+    <referral_reason id="1" name="Test not performed"
+        description="Test was not performed"
+        display_key="referral.reason.testNotPerformed"
+        lastupdated="2025-01-01 12:00:00" />
+    <referral id="9850" analysis_id="9800" organization_id="1"
+        referral_type_id="1" referral_reason_id="1"
+        organization_name="Reference Lab Alpha" status="COMPLETED"
+        canceled="false" lost_status="false" sent_date="2025-06-02 09:00:00"
+        lastupdated="2025-06-02 09:00:00"
+        fhir_uuid="5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9850" />
+    <referral id="9851" analysis_id="9801" organization_id="1"
+        referral_type_id="1" referral_reason_id="1"
+        organization_name="Reference Lab Alpha" status="COMPLETED"
+        canceled="false" lost_status="false" sent_date="2025-06-02 09:00:00"
+        lastupdated="2025-06-02 09:00:00"
+        fhir_uuid="5b1d0c55-2b8e-4d3e-9f0b-7f3c2a1e9851" />
+</dataset>

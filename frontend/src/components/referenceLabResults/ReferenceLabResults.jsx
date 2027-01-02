@@ -50,7 +50,7 @@ import {
   getFromOpenElisServer,
   postToOpenElisServer,
   postToOpenElisServerJsonResponse,
-  putToOpenElisServer,
+  putToOpenElisServerJsonResponse,
 } from "../utils/Utils";
 import MarkLostModal from "./MarkLostModal";
 import RejectModal from "./RejectModal";
@@ -222,12 +222,12 @@ const ReferenceLabResults = () => {
 
   const acceptReferral = useCallback(
     (row) => {
-      putToOpenElisServer(
+      putToOpenElisServerJsonResponse(
         `/rest/reference-lab-results/referrals/${row.id}/accept`,
         null,
-        (status) => {
+        (response) => {
           if (!componentMounted.current) return;
-          if (status === 204 || status === 200) {
+          if (response?.status === undefined) {
             addNotification({
               kind: "success",
               title: intl.formatMessage({ id: "notification.success" }),
@@ -238,10 +238,21 @@ const ReferenceLabResults = () => {
             setExpandedRowState({ view: null, id: null });
             refetchReferrals();
           } else {
+            const answer = response.unmatchedAnswer;
             addNotification({
               kind: "error",
               title: intl.formatMessage({ id: "notification.error" }),
-              message: intl.formatMessage({ id: "referral.accept.error" }),
+              message:
+                typeof answer !== "string"
+                  ? intl.formatMessage({ id: "referral.accept.error" })
+                  : answer
+                    ? intl.formatMessage(
+                        { id: "referral.accept.unmatchedAnswer" },
+                        { answer },
+                      )
+                    : intl.formatMessage({
+                        id: "referral.accept.noResultValue",
+                      }),
             });
           }
         },

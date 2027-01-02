@@ -9,12 +9,15 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.validator.GenericValidator;
 import org.hl7.fhir.r4.model.Annotation;
@@ -61,6 +64,8 @@ import org.openelisglobal.dataexchange.fhir.service.FhirPersistanceService;
 import org.openelisglobal.dataexchange.fhir.service.FhirTransformService;
 import org.openelisglobal.dataexchange.orderresult.OrderResponseWorker.Event;
 import org.openelisglobal.dictionary.service.DictionaryService;
+import org.openelisglobal.dictionary.valueholder.Dictionary;
+import org.openelisglobal.dictionaryterminology.service.DictionaryTerminologyMappingService;
 import org.openelisglobal.microbiology.service.MicroShippedIsolateFhirService;
 import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.note.service.NoteServiceImpl;
@@ -93,7 +98,6 @@ import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.spring.util.SpringContext;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.testresult.service.TestResultService;
-import org.openelisglobal.testresult.valueholder.TestResult;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
@@ -139,6 +143,8 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     private ResultValidationService resultValidationService;
     @Autowired
     private DictionaryService dictionaryService;
+    @Autowired
+    private DictionaryTerminologyMappingService answerTerminologyService;
     @Autowired
     private TestResultService testResultService;
     @Autowired
@@ -732,11 +738,6 @@ public class FhirReferralServiceImpl implements FhirReferralService {
         analysisItem.setAccessionNumber(analysis.getSampleItem().getSample().getAccessionNumber());
         resultItemList.add(analysisItem);
 
-        analysis.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
-        analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
-        analysis.setReleasedDate(DateUtil.getNowAsTimestamp());
-        analysisUpdateList.add(analysis);
-
         // createNeededNotes(analysisItem, analysis, noteUpdateList);
 
         List<Map.Entry<Result, Observation>> criticalResults = new ArrayList<>();
@@ -751,6 +752,11 @@ public class FhirReferralServiceImpl implements FhirReferralService {
                 criticalResults.add(new java.util.AbstractMap.SimpleEntry<>(result, observation));
             }
         }
+
+        analysis.setStatusId(SpringContext.getBean(IStatusService.class).getStatusID(AnalysisStatus.Finalized));
+        analysis.setEnteredDate(DateUtil.getNowAsTimestamp());
+        analysis.setReleasedDate(DateUtil.getNowAsTimestamp());
+        analysisUpdateList.add(analysis);
 
         try {
             LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
@@ -841,61 +847,77 @@ public class FhirReferralServiceImpl implements FhirReferralService {
     }
 
     private Result getResultFromObservation(Observation observation, List<Result> currentResults, Analysis analysis) {
+        String resultType = currentResults.size() == 1 ? currentResults.get(0).getResultType()
+                : testService.getResultType(analysis.getTest());
+        String value = observationValue(observation, resultType, analysis);
+        if (GenericValidator.isBlankOrNull(value)) {
+            throw new UnmatchedAnswerException(describe(observation.getValue()));
+        }
         Result result;
-        LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
-                "creating result from observation");
         if (currentResults.size() == 1) {
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
-                    "previous result found, writing new result to result");
             result = currentResults.get(0);
         } else {
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
-                    "creating new result from observation");
             result = new Result();
-            String testResultType = testService.getResultType(analysis.getTest());
-            result.setResultType(testResultType);
+            result.setResultType(resultType);
             result.setAnalysis(analysis);
-            currentResults.stream().forEach(e -> {
-                resultService.delete(e);
-            });
+            currentResults.forEach(resultService::delete);
         }
-
-        if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(result.getResultType())
-                || TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(result.getResultType())) {
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
-                    "multi/dictionary result type");
-
-            String inferredValue = ((CodeableConcept) observation.getValue()).getCodingFirstRep().getCode();
-            List<TestResult> testResults = testResultService
-                    .getAllActiveTestResultsPerTest(analysisService.getTest(analysis));
-            String resultValue = null;
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation",
-                    "matching result to dictionary entry");
-            for (TestResult testResult : testResults) {
-                if (StringUtils.equals(inferredValue, dictionaryService.get(testResult.getValue()).getDictEntry())) {
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
-                            "found a matching dictionary value for: " + inferredValue + "");
-                    resultValue = dictionaryService.get(testResult.getValue()).getId();
-                    result.setValue(resultValue);
-                    LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
-                            "value set as: " + resultValue + "");
-                }
-            }
-            if (resultValue == null) {
-                LogEvent.logDebug(this.getClass().getSimpleName(), "setReferralResult",
-                        "no matching dictionary value for '" + inferredValue + "'");
-            }
-        } else if (TypeOfTestResultServiceImpl.ResultType.isNumeric(result.getResultType())) {
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "numeric result type");
-            result.setValue(observationValueAsString(observation));
-        } else if (TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(result.getResultType())) {
-            LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "text result type");
-            result.setValue(observationValueAsString(observation));
-        }
-
+        result.setValue(value);
         resultLimitService.setNormalRangeWhereMissing(result);
-        LogEvent.logDebug(this.getClass().getSimpleName(), "getResultFromObservation", "result made from observation");
         return result;
+    }
+
+    private String observationValue(Observation observation, String resultType, Analysis analysis) {
+        if (TypeOfTestResultServiceImpl.ResultType.isMultiSelectVariant(resultType)
+                || TypeOfTestResultServiceImpl.ResultType.isDictionaryVariant(resultType)) {
+            return observation.getValue() instanceof CodeableConcept returned ? matchingAnswerId(returned, analysis)
+                    : null;
+        }
+        if (TypeOfTestResultServiceImpl.ResultType.isNumeric(resultType)
+                || TypeOfTestResultServiceImpl.ResultType.isTextOnlyVariant(resultType)) {
+            return observationValueAsString(observation);
+        }
+        return null;
+    }
+
+    private String matchingAnswerId(CodeableConcept returned, Analysis analysis) {
+        List<Dictionary> answers = testResultService.getAllActiveTestResultsPerTest(analysisService.getTest(analysis))
+                .stream().map(testResult -> dictionaryService.get(testResult.getValue())).toList();
+        List<Dictionary> matches = answers.stream()
+                .filter(answer -> returned.getCoding().stream().anyMatch(
+                        coding -> coding.hasCode() && coding.getCode().equalsIgnoreCase(answer.getDictEntry())))
+                .toList();
+        if (matches.isEmpty()) {
+            matches = answers.stream().filter(answer -> isCodedAs(returned, answer)).toList();
+        }
+        return matches.size() == 1 ? matches.get(0).getId() : null;
+    }
+
+    private boolean isCodedAs(CodeableConcept returned, Dictionary answer) {
+        List<org.openelisglobal.terminology.Coding> codes = Stream.concat(
+                Stream.of(org.openelisglobal.terminology.Coding.loinc(answer.getLoincCode())),
+                answerTerminologyService.getActiveByDictionaryId(answer.getId()).stream().filter(
+                        mapping -> mapping.getRelationship() == null || "SAME_AS".equals(mapping.getRelationship()))
+                        .map(mapping -> new org.openelisglobal.terminology.Coding(mapping.getSource(),
+                                mapping.getCode())))
+                .toList();
+        return returned.getCoding().stream()
+                .map(coding -> new org.openelisglobal.terminology.Coding(coding.getSystem(), coding.getCode()))
+                .anyMatch(coding -> codes.stream().anyMatch(coding::sameAs));
+    }
+
+    private static String describe(org.hl7.fhir.r4.model.Type value) {
+        if (value instanceof Quantity quantity && quantity.hasValue()) {
+            return (quantity.getValue().toPlainString() + " " + StringUtils.defaultString(quantity.getUnit())).trim();
+        }
+        if (!(value instanceof CodeableConcept returned)) {
+            return value == null ? "" : StringUtils.defaultString(value.primitiveValue());
+        }
+        String label = returned.hasText() ? returned.getText() : returned.getCodingFirstRep().getDisplay();
+        String codes = returned.getCoding().stream().map(Coding::getCode).filter(Objects::nonNull)
+                .collect(Collectors.joining(", "));
+        return StringUtils.isAnyBlank(label, codes) ? StringUtils.defaultString(label) + codes
+                : label + " (" + codes + ")";
     }
 
     /**

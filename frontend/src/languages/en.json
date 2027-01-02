@@ -2385,6 +2385,8 @@
   "qc.type.control": "QC: Control",
   "qc.type.duplicate": "QC: Duplicate",
   "referral.accept.error": "Could not accept the result. Please try again.",
+  "referral.accept.noResultValue": "The reference lab sent no result value, so the result was not accepted.",
+  "referral.accept.unmatchedAnswer": "The reference lab's answer \"{answer}\" does not match exactly one of this test's answers, so the result was not accepted. Map the answer to one of the test's answers, or reject the result.",
   "referral.action.accept": "Accept",
   "referral.action.acceptToAnalysis": "Accept to Analysis",
   "referral.action.clearFilters": "Clear filters",
