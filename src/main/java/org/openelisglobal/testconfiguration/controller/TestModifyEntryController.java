@@ -43,6 +43,7 @@ import org.openelisglobal.testconfiguration.service.TestModifyService;
 import org.openelisglobal.testconfiguration.validator.TestModifyEntryFormValidator;
 import org.openelisglobal.testresult.service.TestResultService;
 import org.openelisglobal.testresult.valueholder.TestResult;
+import org.openelisglobal.testresult.valueholder.TestResultComparator;
 import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSample;
 import org.openelisglobal.typeofsample.valueholder.TypeOfSampleTest;
@@ -362,20 +363,7 @@ public class TestModifyEntryController extends BaseController {
     private List<TestResult> getSortedTestResults() {
         List<TestResult> testResults = testResultService.getAllTestResults();
 
-        Collections.sort(testResults, new Comparator<TestResult>() {
-            @Override
-            public int compare(TestResult o1, TestResult o2) {
-                int result = o1.getTest().getId().compareTo(o2.getTest().getId());
-
-                if (result != 0) {
-                    return result;
-                }
-
-                return (GenericValidator.isBlankOrNull(o1.getSortOrder())
-                        || GenericValidator.isBlankOrNull(o2.getSortOrder())) ? 0
-                                : Integer.parseInt(o1.getSortOrder()) - Integer.parseInt(o2.getSortOrder());
-            }
-        });
+        Collections.sort(testResults, TestResultComparator.TEST_ID_AND_SORT_ORDER_COMPARATOR);
         return testResults;
     }
 
