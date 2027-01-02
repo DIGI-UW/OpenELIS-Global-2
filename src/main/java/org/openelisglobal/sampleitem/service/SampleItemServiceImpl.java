@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.common.service.AuditableBaseObjectServiceImpl;
 import org.openelisglobal.qc.dao.SampleItemQcProfileDAO;
 import org.openelisglobal.qc.valueholder.SampleItemQcProfile;
@@ -69,6 +70,19 @@ public class SampleItemServiceImpl extends AuditableBaseObjectServiceImpl<Sample
         criteria.put("voided", false);
 
         return baseObjectDAO.getAllMatchingOrdered(criteria, List.of("sortOrder", "id"), false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SampleItem> getLiveAliquotsOf(SampleItem item) {
+        if (item == null || item.getId() == null || item.getSample() == null) {
+            return List.of();
+        }
+        return getSampleItemsBySampleId(item.getSample().getId()).stream()
+                .filter(child -> child.getParentSampleItem() != null
+                        && item.getId().equals(child.getParentSampleItem().getId()) && SpecimenAddress.isAliquot(child)
+                        && !child.isRejected())
+                .toList();
     }
 
     @Override
@@ -159,5 +173,23 @@ public class SampleItemServiceImpl extends AuditableBaseObjectServiceImpl<Sample
     @Transactional(readOnly = true)
     public Optional<SampleItemQcProfile> getQcProfile(String sampleItemId) {
         return qcProfileDAO.findBySampleItemId(Integer.valueOf(sampleItemId));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SampleItemQcProfile> getQcProfiles(List<String> sampleItemIds) {
+        return qcProfileDAO.findBySampleItemIds(integerIdsOf(sampleItemIds));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SampleItemQcProfile> getDuplicatesOf(List<String> parentSampleItemIds) {
+        return qcProfileDAO.findDuplicatesOf(integerIdsOf(parentSampleItemIds));
+    }
+
+    private static List<Integer> integerIdsOf(List<String> ids) {
+        return ids == null ? List.of()
+                : ids.stream().filter(id -> id != null && id.chars().allMatch(Character::isDigit) && !id.isEmpty())
+                        .map(Integer::valueOf).distinct().toList();
     }
 }

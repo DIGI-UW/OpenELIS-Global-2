@@ -16,6 +16,7 @@ describe("macro library query state", () => {
       context: "MICROBIOLOGY_CULTURE_READING",
       category: "CULTURE",
       status: "inactive",
+      source: "all",
       sort: "updated:desc",
       page: 3,
       pageSize: 50,

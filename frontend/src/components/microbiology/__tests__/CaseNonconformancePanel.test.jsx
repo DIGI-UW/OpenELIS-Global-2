@@ -6,6 +6,15 @@ import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import messages from "../../../languages/en.json";
 import CaseNonconformancePanel from "../CaseNonconformancePanel";
+import MicrobiologyService from "../MicrobiologyService";
+import { getFromOpenElisServer } from "../../utils/Utils";
+vi.mock("../../utils/Utils", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
+  };
+});
 
 const categories = [
   {
@@ -24,6 +33,9 @@ const renderPanel = (props = {}) => {
     getNceReportingUnits: vi
       .fn()
       .mockResolvedValue([{ id: "7", value: "Microbiology" }]),
+    getIsolateOptions: vi.fn().mockResolvedValue({
+      referralOrganizations: [{ id: "4", value: "QMRL" }],
+    }),
     reportCaseNonconformance: vi.fn().mockResolvedValue({
       nceNumber: "NCE-2026-00001",
       affectedCaseIds: ["case-1"],
@@ -87,6 +99,9 @@ describe("CaseNonconformancePanel", () => {
       "Container arrived cracked",
     );
     await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    expect(
+      screen.queryByText(messages["microbiology.nce.rejectTests.aliquots"]),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Report NCE" }));
 
     await waitFor(() =>
@@ -174,6 +189,9 @@ describe("CaseNonconformancePanel", () => {
     expect(
       screen.getByRole("radio", { name: "Reject affected tests" }),
     ).toBeChecked();
+    expect(
+      screen.getByText(messages["microbiology.nce.rejectTests.aliquots"]),
+    ).toBeInTheDocument();
     await chooseReportingUnit(user, "Microbiology");
     await user.click(screen.getByRole("radio", { name: "Major" }));
     await user.type(
@@ -246,8 +264,196 @@ describe("CaseNonconformancePanel", () => {
         sourceAstRunId: "run-1",
         astTechnique: "VITEK_2",
         orderedAntibioticIds: ["abx-2"],
+        performingLabId: "",
+        referenceLabNumber: "",
       }),
     );
+  });
+
+  it("a retest starts at the laboratory its source run was done at", async () => {
+    const user = userEvent.setup();
+    const { service } = renderPanel({
+      isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+    });
+    service.getAstRunsForIsolate = vi.fn().mockResolvedValue([
+      {
+        id: "run-1",
+        status: "REVIEWED",
+        technique: "VITEK_2",
+        orderedAntibiotics: [],
+        performingLabId: "4",
+        referenceLabNumber: "QM-1",
+      },
+    ]);
+    service.getAntibiotics = vi.fn().mockResolvedValue([]);
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Inoculum low");
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await user.selectOptions(
+      await screen.findByLabelText("AST run to retest"),
+      "run-1",
+    );
+    expect(
+      screen.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    ).toHaveValue("4");
+    await user.click(screen.getByRole("button", { name: "Report NCE" }));
+
+    await waitFor(() =>
+      expect(service.reportCaseNonconformance).toHaveBeenCalledWith(
+        "case-1",
+        expect.objectContaining({
+          disposition: "RETEST",
+          performingLabId: "4",
+          referenceLabNumber: "QM-1",
+        }),
+      ),
+    );
+  });
+
+  it("stays open and says why when the server refuses a retest", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({
+      isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+    });
+    service.getAstRunsForIsolate = vi.fn().mockResolvedValue([
+      {
+        id: "run-1",
+        status: "REVIEWED",
+        technique: "VITEK_2",
+        orderedAntibiotics: [],
+        performingLabId: "9",
+      },
+    ]);
+    service.getAntibiotics = vi.fn().mockResolvedValue([]);
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 400,
+      error: "MICROBIOLOGY_VALIDATION_ERROR",
+      message: "MICROBIOLOGY_PERFORMING_LAB",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Inoculum low");
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await user.selectOptions(
+      await screen.findByLabelText("AST run to retest"),
+      "run-1",
+    );
+    await user.click(screen.getByRole("button", { name: "Report NCE" }));
+
+    expect(
+      await screen.findByText(
+        messages["microbiology.m6.error.MICROBIOLOGY_PERFORMING_LAB"],
+      ),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("stays open with the general message when the server refuses a specimen loss", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 409,
+      message: "SPECIMEN_ALREADY_REJECTED",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(
+      screen.getByLabelText(/^Description/),
+      "Specimen cannot be located",
+    );
+    await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+    expect(
+      await screen.findByText(messages["microbiology.nce.submitError"]),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "FINAL_CASE_LOCKED",
+      "This case has a released final report. Open an amendment before changing it.",
+    ],
+    [
+      "TERMINAL_CASE_LOCKED",
+      "This case was rejected, cancelled or its specimen was lost, so it is closed.",
+    ],
+  ])(
+    "says why a locked case cannot be marked lost (%s)",
+    async (message, text) => {
+      const user = userEvent.setup();
+      const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+      service.reportCaseNonconformance.mockResolvedValue({
+        status: 409,
+        message,
+      });
+
+      expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+      await chooseReportingUnit(user, "Microbiology");
+      await user.click(screen.getByRole("radio", { name: "Major" }));
+      await user.type(screen.getByLabelText(/^Description/), "Lost in transit");
+      await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(onComplete).not.toHaveBeenCalled();
+    },
+  );
+
+  it("says the specimen is not collected yet when it cannot be marked lost for that reason", async () => {
+    const user = userEvent.setup();
+    const { service, onComplete } = renderPanel({ mode: "mark-lost" });
+    service.reportCaseNonconformance.mockResolvedValue({
+      status: 400,
+      error: "MICROBIOLOGY_VALIDATION_ERROR",
+      message: "MICROBIOLOGY_SPECIMEN_NOT_COLLECTED",
+    });
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await chooseReportingUnit(user, "Microbiology");
+    await user.click(screen.getByRole("radio", { name: "Major" }));
+    await user.type(screen.getByLabelText(/^Description/), "Never arrived");
+    await user.click(screen.getByRole("button", { name: "Mark lost" }));
+
+    expect(
+      await screen.findByText(
+        "The specimen has not been collected yet. Record its collection first.",
+      ),
+    ).toBeInTheDocument();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
+  it("offers the reviewed runs to retest when the laboratory list cannot be loaded", async () => {
+    const user = userEvent.setup();
+    const { service } = renderPanel({
+      isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+    });
+    service.getIsolateOptions = vi.fn().mockRejectedValue(new Error("down"));
+    service.getAstRunsForIsolate = vi.fn().mockResolvedValue([
+      {
+        id: "run-1",
+        status: "REVIEWED",
+        technique: "VITEK_2",
+        orderedAntibiotics: [],
+      },
+    ]);
+    service.getAntibiotics = vi.fn().mockResolvedValue([]);
+
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await user.selectOptions(
+      await screen.findByLabelText("AST run to retest"),
+      "run-1",
+    );
+    expect(
+      screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeNull();
   });
 
   it("names a missing specimen-lost configuration instead of guessing", async () => {
@@ -268,4 +474,121 @@ describe("CaseNonconformancePanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mark lost" })).toBeDisabled();
   });
+});
+it("keeps Report NCE disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    renderPanel();
+    expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+    expect(screen.getByRole("button", { name: "Report NCE" })).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+
+it("says the NCE categories could not be loaded when the server gives no answer", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseNonconformancePanel
+          caseId="case-1"
+          mode="report-nce"
+          service={MicrobiologyService}
+          onComplete={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    expect(
+      await screen.findByText(
+        messages["microbiology.nce.configurationLoadError"],
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.nce.errorTitle"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
+});
+
+it("says the reviewed AST runs could not be loaded instead of offering none", async () => {
+  const user = userEvent.setup();
+  const { service } = renderPanel({
+    isolates: [{ id: "iso-1", isolateLabel: "ISO-1" }],
+  });
+  service.getAstRunsForIsolate = MicrobiologyService.getAstRunsForIsolate;
+  service.getAntibiotics = MicrobiologyService.getAntibiotics;
+  expect(await screen.findByLabelText(/^Category/)).toHaveValue("10");
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    expect(
+      await screen.findByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.nce.errorTitle"]),
+    ).toBeNull();
+    getFromOpenElisServer.mockImplementation((url, callback) => callback([]));
+    await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    expect(
+      screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+    ).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(messages["microbiology.nce.retestLoadError"]),
+      ).toBeNull(),
+    );
+    expect(
+      screen.queryByText(messages["microbiology.case.loadError"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
+});
+
+it("keeps the configuration load error beside the retest one and after it clears", async () => {
+  const user = userEvent.setup();
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseNonconformancePanel
+          caseId="case-1"
+          mode="report-nce"
+          service={MicrobiologyService}
+          isolates={[{ id: "iso-1", isolateLabel: "ISO-1" }]}
+          onComplete={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    const configuration = messages["microbiology.nce.configurationLoadError"];
+    const retest = messages["microbiology.nce.retestLoadError"];
+    expect(await screen.findByText(configuration)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Retest AST" }));
+    expect(await screen.findByText(retest)).toBeInTheDocument();
+    expect(screen.getByText(configuration)).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Flag only" }));
+    await waitFor(() => expect(screen.queryByText(retest)).toBeNull());
+    expect(screen.getByText(configuration)).toBeInTheDocument();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });

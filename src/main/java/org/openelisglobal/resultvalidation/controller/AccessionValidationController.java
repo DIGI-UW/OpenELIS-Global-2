@@ -126,6 +126,7 @@ public class AccessionValidationController extends BaseController {
         } else {
             paging.page(request, form, Integer.parseInt(newPage));
         }
+        SpringContext.getBean(ResultsValidationUtility.class).markServedRows(form.getResultList());
         request.setAttribute("analysisCount", count);
         request.setAttribute("pageSize", count);
 

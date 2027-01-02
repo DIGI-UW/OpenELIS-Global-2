@@ -5,6 +5,7 @@ import MicrobiologyService from "./MicrobiologyService";
 import MicrobiologyOrderDetailFields, {
   emptyMicrobiologyOrderDetail,
 } from "./MicrobiologyOrderDetailFields";
+import { useOnline } from "./OfflineNotice";
 
 const OrderDetailPanel = ({
   caseId,
@@ -16,6 +17,7 @@ const OrderDetailPanel = ({
   requiredFields = [],
 }) => {
   const intl = useIntl();
+  const online = useOnline();
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -46,7 +48,7 @@ const OrderDetailPanel = ({
         }
       })
       .catch(() => {
-        if (active) setError(true);
+        if (active) setError("load");
       });
     return () => {
       active = false;
@@ -143,13 +145,16 @@ const OrderDetailPanel = ({
               kind="error"
               hideCloseButton
               title={intl.formatMessage({
-                id: "microbiology.case.contextSaveError",
+                id:
+                  error === "load"
+                    ? "microbiology.case.loadError"
+                    : "microbiology.case.contextSaveError",
               })}
             />
           )}
           {!isReadOnly && (
             <div>
-              <Button onClick={save} disabled={saving}>
+              <Button onClick={save} disabled={saving || !online}>
                 {intl.formatMessage({ id: "microbiology.orderDetail.save" })}
               </Button>
             </div>

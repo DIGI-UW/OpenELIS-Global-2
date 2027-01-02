@@ -25,6 +25,7 @@ import org.openelisglobal.batchworkplan.service.BatchWorkplanNotFoundException;
 import org.openelisglobal.batchworkplan.service.BatchWorkplanService;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.qa.security.QaPermissions;
+import org.openelisglobal.resultrun.form.QcLayoutOption;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -80,13 +81,19 @@ public class BatchWorkplanRestController extends BaseRestController {
             @RequestParam(name = "fromDate", required = false) String fromDate,
             @RequestParam(name = "toDate", required = false) String toDate,
             @RequestParam(name = "sort", required = false) String sort,
-            @RequestParam(name = "direction", defaultValue = "ASC") String direction, HttpServletRequest httpRequest) {
+            @RequestParam(name = "direction", defaultValue = "ASC") String direction,
+            @RequestParam(name = "analysisId", required = false) List<String> analysisIds,
+            HttpServletRequest httpRequest) {
         if (page < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
             throw new IllegalArgumentException("Page must be 1 or more and page size between 1 and " + MAX_PAGE_SIZE);
         }
+        if (analysisIds != null && analysisIds.size() > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("At most " + MAX_PAGE_SIZE + " tests can be asked for at once");
+        }
         PendingTestsQuery query = new PendingTestsQuery(page, pageSize, search, numericIds(testIds, "test"),
                 numericIds(panelIds, "panel"), numericIds(testSectionIds, "lab unit"), priorities(priorities),
-                isoDate(fromDate, "from"), isoDate(toDate, "to"), sort, !"DESC".equalsIgnoreCase(direction));
+                isoDate(fromDate, "from"), isoDate(toDate, "to"), sort, !"DESC".equalsIgnoreCase(direction),
+                numericIds(analysisIds, "test"));
         return batchWorkplanService.getPendingTestsPage(query, getSysUserId(httpRequest));
     }
 
@@ -151,9 +158,21 @@ public class BatchWorkplanRestController extends BaseRestController {
     @PostMapping(value = "/batches/from-worklist", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<BatchWorkplanResponse> fromWorklist(@RequestBody BatchWorkplanRequest request,
             HttpServletRequest httpRequest) {
-        BatchWorkplanResponse response = batchWorkplanService
-                .batchFromWorklist(request == null ? null : request.getAnalysisIds(), getSysUserId(httpRequest));
+        BatchWorkplanResponse response = batchWorkplanService.batchFromWorklist(
+                request == null ? null : request.getAnalysisIds(), request == null ? null : request.getQcLayoutId(),
+                getSysUserId(httpRequest));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    /**
+     * OGC-1200 FR-I6: the QC layouts a batch of the test can be laid out by, the
+     * test's default marked, for a test in one of the user's lab units.
+     */
+    @GetMapping(value = "/qc-layouts", produces = MediaType.APPLICATION_JSON_VALUE)
+    public List<QcLayoutOption> qcLayouts(@RequestParam("testId") String testId,
+            @RequestParam(name = "testSectionId", required = false) String testSectionId,
+            HttpServletRequest httpRequest) {
+        return batchWorkplanService.qcLayoutOptions(testId, testSectionId, getSysUserId(httpRequest));
     }
 
     @PostMapping(value = "/batches/archive-all", produces = MediaType.APPLICATION_JSON_VALUE)

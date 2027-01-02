@@ -1,6 +1,7 @@
 package org.openelisglobal.testreflex.daoimpl;
 
 import jakarta.transaction.Transactional;
+import java.util.Collection;
 import java.util.List;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -32,5 +33,27 @@ public class ReflexRuleDAOImpl extends BaseDAOImpl<ReflexRule, Integer> implemen
             handleException(e, "getReflexRuleByAnalyteId()");
         }
         return null;
+    }
+
+    @Override
+    public void deleteRowsOfNoRule(Collection<Integer> conditionIds, Collection<Integer> actionIds) {
+        boolean anyCondition = conditionIds != null && !conditionIds.isEmpty();
+        boolean anyAction = actionIds != null && !actionIds.isEmpty();
+        if (!anyCondition && !anyAction) {
+            return;
+        }
+        entityManager.flush();
+        if (anyCondition) {
+            entityManager
+                    .createNativeQuery("DELETE FROM clinlims.reflex_rule_condition"
+                            + " WHERE reflex_rule_id IS NULL AND id IN (:conditionIds)")
+                    .setParameter("conditionIds", conditionIds).executeUpdate();
+        }
+        if (anyAction) {
+            entityManager
+                    .createNativeQuery("DELETE FROM clinlims.reflex_rule_action"
+                            + " WHERE reflex_rule_id IS NULL AND id IN (:actionIds)")
+                    .setParameter("actionIds", actionIds).executeUpdate();
+        }
     }
 }

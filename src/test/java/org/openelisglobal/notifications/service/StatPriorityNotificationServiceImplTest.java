@@ -1,5 +1,7 @@
 package org.openelisglobal.notifications.service;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -13,13 +15,17 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.verifyZeroInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -27,6 +33,7 @@ import org.openelisglobal.analysis.service.AnalysisAnchorService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.internationalization.MessageUtil;
+import org.openelisglobal.notifications.entity.Notification;
 import org.openelisglobal.result.service.ResultService;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.service.SampleService;
@@ -112,6 +119,35 @@ public class StatPriorityNotificationServiceImplTest {
         service.notifyStatResults(Collections.singletonList(newResult(bloodCount)));
 
         verify(headerNotificationService).notifyUser("user1", RESULT_PREFIX + " LAB-101 - Full Blood Count");
+    }
+
+    @Test
+    public void statResults_entriesThatDoNotFitAreCountedNotCut() {
+        List<Result> results = new ArrayList<>();
+        List<String> entries = new ArrayList<>();
+        for (int n = 0; n < 12; n++) {
+            Analysis analysis = analysis("Hemoglobin Electrophoresis " + n, "10");
+            stat(analysis, "LAB-" + (100 + n));
+            results.add(newResult(analysis));
+            entries.add("LAB-" + (100 + n) + " - Hemoglobin Electrophoresis " + n);
+        }
+        resultMessage(RESULT_PREFIX);
+        when(messageSource.getMessage(eq("notification.list.more"), any(), any(), any()))
+                .thenAnswer(call -> "and " + ((Object[]) call.getArgument(1))[0] + " more");
+        when(userService.getActiveUserIdsWithRoleForLabUnit("10", Constants.ROLE_VALIDATION))
+                .thenReturn(Collections.singletonList("user1"));
+
+        service.notifyStatResults(results);
+
+        ArgumentCaptor<String> message = ArgumentCaptor.forClass(String.class);
+        verify(headerNotificationService).notifyUser(eq("user1"), message.capture());
+        String text = message.getValue();
+        assertTrue(text, text.length() <= Notification.MESSAGE_LENGTH);
+        Matcher parts = Pattern.compile(Pattern.quote(RESULT_PREFIX) + " (.+) and (\\d+) more").matcher(text);
+        assertTrue(text, parts.matches());
+        List<String> named = Arrays.asList(parts.group(1).split(", "));
+        assertEquals(entries.subList(0, named.size()), named);
+        assertEquals(entries.size() - named.size(), Integer.parseInt(parts.group(2)));
     }
 
     @Test

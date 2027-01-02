@@ -122,4 +122,47 @@ describe("PatientImageSelector", () => {
       expect(dialog.querySelectorAll("button:disabled")).toHaveLength(0);
     }
   });
+
+  it("shows both upload and camera tabs when allowUpload is true", () => {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientImageSelector value={null} onChange={() => {}} allowUpload />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(document.querySelector(".image-display") as HTMLElement);
+    expect(
+      screen.getByRole("tab", {
+        name: messages["patient.photo.import"] as string,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", {
+        name: messages["patient.photo.take"] as string,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("hides upload controls and shows only camera capture when allowUpload is false", () => {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <PatientImageSelector
+          value={null}
+          onChange={() => {}}
+          allowUpload={false}
+        />
+      </IntlProvider>,
+    );
+
+    fireEvent.click(document.querySelector(".image-display") as HTMLElement);
+    expect(
+      screen.queryByRole("tab", {
+        name: messages["patient.photo.import"] as string,
+      }),
+    ).toBeNull();
+    expect(document.body.querySelector('input[type="file"]')).toBeNull();
+    expect(
+      screen.getByText(messages["patient.photo.start.camera"] as string),
+    ).toBeInTheDocument();
+  });
 });

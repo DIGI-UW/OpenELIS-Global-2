@@ -232,19 +232,29 @@ public final class ValidationSignals {
      * The user who last wrote the result value, from its audit history (newest
      * first, as {@code HistoryService} returns it): the fallback for "Entered by"
      * when the lab does not record technician names, so no bench signature exists.
-     * Null when the history holds no insert or update.
+     * It is the insert, or an update whose recorded changes include the value; an
+     * update that changed other columns only, such as a field duplicate judged
+     * again when its sample's result was saved, does not count. Null when the
+     * history holds no such row.
      */
-    public static String lastWriterId(List<History> newestFirst) {
+    public static String lastValueWriterId(List<History> newestFirst) {
         if (newestFirst == null) {
             return null;
         }
         for (History entry : newestFirst) {
-            if (entry != null && ("I".equals(entry.getActivity()) || "U".equals(entry.getActivity()))
-                    && !GenericValidator.isBlankOrNull(entry.getSysUserId())) {
+            if (entry == null || GenericValidator.isBlankOrNull(entry.getSysUserId())) {
+                continue;
+            }
+            if ("I".equals(entry.getActivity()) || ("U".equals(entry.getActivity()) && changesTheValue(entry))) {
                 return entry.getSysUserId();
             }
         }
         return null;
+    }
+
+    private static boolean changesTheValue(History entry) {
+        return entry.getChanges() != null
+                && new String(entry.getChanges(), java.nio.charset.StandardCharsets.UTF_8).contains("<value>");
     }
 
     /**

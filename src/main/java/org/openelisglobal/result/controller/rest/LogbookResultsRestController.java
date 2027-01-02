@@ -583,17 +583,8 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             String currentUser = getSysUserId(request);
             // Reflex / calculated tests triggered by this result entry: surface in
             // the header bell (not just the transient toast on the results page).
-            List<String> reflexAccessions = reflexMap.get("reflex");
-            if (reflexAccessions != null && !reflexAccessions.isEmpty()) {
-                headerNotificationService.notifyUser(currentUser, MessageUtil.getMessage("notification.reflex.created")
-                        + " " + String.join(", ", reflexAccessions));
-            }
-            List<String> calcAccessions = reflexMap.get("calculated");
-            if (calcAccessions != null && !calcAccessions.isEmpty()) {
-                headerNotificationService.notifyUser(currentUser,
-                        MessageUtil.getMessage("notification.calculated.created") + " "
-                                + String.join(", ", calcAccessions));
-            }
+            notifyOrders(currentUser, "notification.reflex.created", reflexMap.get("reflex"));
+            notifyOrders(currentUser, "notification.calculated.created", reflexMap.get("calculated"));
             // OGC-763: evaluate per-test alert rules on the newly entered results and
             // dispatch matches to the header bell.
             if (testAlertEvaluationService != null) {
@@ -742,6 +733,19 @@ public class LogbookResultsRestController extends LogbookResultsBaseController {
             return findStatusForward(forward);
         } else {
             return "PageNotFound";
+        }
+    }
+
+    /**
+     * Records in the header bell which orders the save added reflex or calculated
+     * tests to. Recording it never fails the save it describes: the results are
+     * already stored, and a failed notice answered the save with an error.
+     */
+    private void notifyOrders(String currentUser, String messageKey, List<String> accessionNumbers) {
+        try {
+            headerNotificationService.notifyOrders(currentUser, MessageUtil.getMessage(messageKey), accessionNumbers);
+        } catch (RuntimeException e) {
+            LogEvent.logError(e);
         }
     }
 

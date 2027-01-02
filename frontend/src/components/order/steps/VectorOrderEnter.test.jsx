@@ -76,6 +76,9 @@ vi.mock("./sections/OrderAttachmentsSection", () => ({ default: () => null }));
 vi.mock("./sections/VectorSection", () => ({ default: () => null }));
 vi.mock("./sections/ProgramSection", () => ({ default: () => null }));
 vi.mock("./sections/SampleTestSection", () => ({ default: () => null }));
+vi.mock("./sections/TrapConfigurationSection", () => ({
+  default: () => null,
+}));
 vi.mock("./sections/RequesterSection", () => ({
   default: (props) => {
     requesterSectionProps(props);

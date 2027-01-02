@@ -6,6 +6,9 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import org.openelisglobal.common.valueholder.BaseObject;
 
 /**
@@ -62,6 +65,41 @@ public class TestQcPolicy extends BaseObject<Long> {
     @Column(name = "duplicate_when_fails", nullable = false, length = 10)
     private WhenMissing duplicateWhenFails = WhenMissing.HOLD;
 
+    /**
+     * FR-I1: how a planned duplicate's sample is chosen, every Nth sample or by the
+     * technician.
+     */
+    public enum DuplicatePick {
+        EVERY_NTH, TECHNICIAN
+    }
+
+    @Column(name = "place_blanks_start", nullable = false)
+    private int placeBlanksStart;
+
+    @Column(name = "place_blank_every")
+    private Integer placeBlankEvery;
+
+    /** Control levels at the start of a batch, in order, comma separated. */
+    @Column(name = "place_controls_start", length = 40)
+    private String placeControlsStart;
+
+    /** Control levels at the end of a batch, in order, comma separated. */
+    @Column(name = "place_controls_end", length = 40)
+    private String placeControlsEnd;
+
+    @Column(name = "place_control_every")
+    private Integer placeControlEvery;
+
+    @Column(name = "place_control_every_level", length = 10)
+    private String placeControlEveryLevel;
+
+    @Column(name = "place_duplicate_every")
+    private Integer placeDuplicateEvery;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "place_duplicate_pick", nullable = false, length = 12)
+    private DuplicatePick placeDuplicatePick = DuplicatePick.EVERY_NTH;
+
     /** Who last changed the policy. */
     @Column(name = "sys_user_id", precision = 10, scale = 0)
     private Integer systemUserId;
@@ -71,6 +109,14 @@ public class TestQcPolicy extends BaseObject<Long> {
         TestQcPolicy policy = new TestQcPolicy();
         policy.setId(Long.valueOf(testId));
         return policy;
+    }
+
+    /** The control levels a placement column holds, in order. */
+    public static List<String> levelsOf(String joined) {
+        if (joined == null || joined.isBlank()) {
+            return new ArrayList<>();
+        }
+        return new ArrayList<>(Arrays.asList(joined.split(",")));
     }
 
     /** A required control that is missing holds the test's rows. */
@@ -175,5 +221,69 @@ public class TestQcPolicy extends BaseObject<Long> {
 
     public void setDuplicateWhenFails(WhenMissing duplicateWhenFails) {
         this.duplicateWhenFails = duplicateWhenFails;
+    }
+
+    public int getPlaceBlanksStart() {
+        return placeBlanksStart;
+    }
+
+    public void setPlaceBlanksStart(int placeBlanksStart) {
+        this.placeBlanksStart = placeBlanksStart;
+    }
+
+    public Integer getPlaceBlankEvery() {
+        return placeBlankEvery;
+    }
+
+    public void setPlaceBlankEvery(Integer placeBlankEvery) {
+        this.placeBlankEvery = placeBlankEvery;
+    }
+
+    public String getPlaceControlsStart() {
+        return placeControlsStart;
+    }
+
+    public void setPlaceControlsStart(String placeControlsStart) {
+        this.placeControlsStart = placeControlsStart;
+    }
+
+    public String getPlaceControlsEnd() {
+        return placeControlsEnd;
+    }
+
+    public void setPlaceControlsEnd(String placeControlsEnd) {
+        this.placeControlsEnd = placeControlsEnd;
+    }
+
+    public Integer getPlaceControlEvery() {
+        return placeControlEvery;
+    }
+
+    public void setPlaceControlEvery(Integer placeControlEvery) {
+        this.placeControlEvery = placeControlEvery;
+    }
+
+    public String getPlaceControlEveryLevel() {
+        return placeControlEveryLevel;
+    }
+
+    public void setPlaceControlEveryLevel(String placeControlEveryLevel) {
+        this.placeControlEveryLevel = placeControlEveryLevel;
+    }
+
+    public Integer getPlaceDuplicateEvery() {
+        return placeDuplicateEvery;
+    }
+
+    public void setPlaceDuplicateEvery(Integer placeDuplicateEvery) {
+        this.placeDuplicateEvery = placeDuplicateEvery;
+    }
+
+    public DuplicatePick getPlaceDuplicatePick() {
+        return placeDuplicatePick;
+    }
+
+    public void setPlaceDuplicatePick(DuplicatePick placeDuplicatePick) {
+        this.placeDuplicatePick = placeDuplicatePick;
     }
 }

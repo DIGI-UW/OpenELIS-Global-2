@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd" logicalFilePath="20261230T1000-OGC-916-microbiology-breakpoint-who-authority">
+  <changeSet id="20261230T1000-OGC-916-microbiology-breakpoint-who-authority" author="openelis">
+    <sql>
+      ALTER TABLE clinlims.micro_breakpoint_standard DROP CONSTRAINT IF EXISTS micro_breakpoint_standard_authority_chk;
+      ALTER TABLE clinlims.micro_breakpoint_standard ADD CONSTRAINT micro_breakpoint_standard_authority_chk
+        CHECK (authority IN ('CLSI', 'EUCAST', 'WHO'));
+    </sql>
+    <rollback>
+      <sql>
+        ALTER TABLE clinlims.micro_breakpoint_standard DROP CONSTRAINT IF EXISTS micro_breakpoint_standard_authority_chk;
+        ALTER TABLE clinlims.micro_breakpoint_standard ADD CONSTRAINT micro_breakpoint_standard_authority_chk
+          CHECK (authority IN ('CLSI', 'EUCAST'));
+      </sql>
+    </rollback>
+  </changeSet>
+</databaseChangeLog>

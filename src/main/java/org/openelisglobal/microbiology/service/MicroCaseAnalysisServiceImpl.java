@@ -5,6 +5,7 @@ import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.microbiology.dao.MicroCaseAnalysisDAO;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
 import org.openelisglobal.microbiology.valueholder.MicroCaseAnalysis;
+import org.openelisglobal.microbiology.valueholder.MicroCaseRole;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +39,18 @@ public class MicroCaseAnalysisServiceImpl implements MicroCaseAnalysisService {
         link.setAnalysisId(analysis.getId());
         link.setReportableTestAnalyteId(reportableTestAnalyteId);
         caseAnalysisDAO.insert(link);
+        return link;
+    }
+
+    @Override
+    @Transactional
+    public MicroCaseAnalysis linkAnalysis(MicroCase microCase, Analysis analysis, String reportableTestAnalyteId,
+            MicroCaseRole role, boolean collectedInSets) {
+        MicroCaseAnalysis link = linkAnalysis(microCase, analysis, reportableTestAnalyteId);
+        link.setCaseRole(role);
+        link.setCollectedInSets(collectedInSets);
+        link.setPlacement("INITIAL");
+        caseAnalysisDAO.update(link);
         return link;
     }
 

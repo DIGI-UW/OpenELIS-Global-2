@@ -216,6 +216,34 @@ public class AccreditationReportServiceIntegrationTest extends AccreditationInte
     }
 
     @Test
+    public void displayOrderComesBeforeTheBodyCode() {
+        Long shownFirst = createBody("ZZZ", "Shown first", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 1);
+        Long shownSecond = createBody("AAA", "Shown second", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 2);
+        enrollWithLogo(shownSecond, TEST_GLUCOSE);
+        enrollWithLogo(shownFirst, TEST_GLUCOSE);
+
+        assertEquals(List.of("Shown first", "Shown second"),
+                accreditationReportService.resolve(List.of(TEST_GLUCOSE), TODAY).getBodyNames());
+        assertEquals(List.of("Shown first", "Shown second"),
+                List.copyOf(accreditationReportService.testsInScopeByBody(List.of(TEST_GLUCOSE), TODAY).keySet()));
+    }
+
+    @Test
+    public void twoBodiesOfOneNameKeepEachOnesTests() {
+        Long testing = createBody("KENAS-T", "KENAS", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 1);
+        Long medical = createBody("KENAS-M", "KENAS", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
+                (short) 80, (short) 2);
+        enrollWithLogo(testing, TEST_GLUCOSE);
+        enrollWithLogo(medical, TEST_SODIUM);
+
+        assertEquals(java.util.Map.of("KENAS", java.util.Set.of(TEST_GLUCOSE, TEST_SODIUM)),
+                accreditationReportService.testsInScopeByBody(List.of(TEST_GLUCOSE, TEST_SODIUM), TODAY));
+    }
+
+    @Test
     public void onlyTestsUnderABodyValidOnTheReleaseDateAreInScope() {
         Long body = createBody("ISO15189", "ISO 15189", TODAY.plusYears(1), LogoVisibilityMode.ANY_ACCREDITED_TEST,
                 (short) 80, (short) 0);

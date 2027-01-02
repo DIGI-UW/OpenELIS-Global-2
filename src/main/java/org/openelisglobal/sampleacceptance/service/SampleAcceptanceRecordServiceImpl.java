@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.common.dao.BaseDAO;
 import org.openelisglobal.common.service.BaseObjectServiceImpl;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
@@ -158,7 +159,7 @@ public class SampleAcceptanceRecordServiceImpl extends BaseObjectServiceImpl<Sam
         for (SampleItem item : sampleItemService.getSampleItemsBySampleId(sampleId)) {
             // Skip resolved specimens (voided, or rejected/resampled away) — they have
             // left the workflow and must not appear as an open acceptance row.
-            if (item.isVoided() || item.isRejected()) {
+            if (item.isVoided() || item.isRejected() || SpecimenAddress.isAliquot(item)) {
                 continue;
             }
             evaluations.add(evaluate(item.getId()));
@@ -186,7 +187,7 @@ public class SampleAcceptanceRecordServiceImpl extends BaseObjectServiceImpl<Sam
         for (SampleItem item : sampleItemService.getSampleItemsBySampleId(sampleId)) {
             // A voided or rejected specimen is already resolved (removed, rejected, or
             // resampled away) and does not block the order from advancing.
-            if (item.isVoided() || item.isRejected()) {
+            if (item.isVoided() || item.isRejected() || SpecimenAddress.isAliquot(item)) {
                 continue;
             }
             enforceAcceptanceGate(item.getId());

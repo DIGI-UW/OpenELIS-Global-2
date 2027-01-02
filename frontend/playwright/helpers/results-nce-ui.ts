@@ -123,22 +123,28 @@ async function esigEnabled(page: Page): Promise<boolean> {
   return state.enabled === true;
 }
 
-/** Completes the e-signature ceremony when the site has signing switched on. */
+/**
+ * Completes the e-signature ceremony when the site has signing switched on.
+ * A user who has never signed first certifies (acknowledgement, password,
+ * "Certify & Continue"), and only then gets the signature step, so each step
+ * is waited for by its own password field rather than by any password field
+ * (the certification field is still on screen for a moment after Certify).
+ */
 export async function signIfAsked(page: Page): Promise<void> {
   if (!(await esigEnabled(page))) return;
   const dialog = page.getByRole("dialog");
-  const passwordInput = dialog.locator('input[type="password"]');
-  await expect(passwordInput).toBeVisible({ timeout: UI_TIMEOUT });
-  const acknowledgement = dialog.locator(
-    'label[for="certification-acknowledgement"]',
-  );
-  if (await acknowledgement.isVisible()) {
-    await acknowledgement.click();
-    await passwordInput.fill(password);
-    await dialog.getByRole("button", { name: /certify|continue/i }).click();
-    await expect(passwordInput).toBeVisible({ timeout: UI_TIMEOUT });
+  const certification = dialog.locator("#certification-password");
+  const signature = dialog.locator("#signature-password");
+  await expect(certification.or(signature)).toBeVisible({
+    timeout: UI_TIMEOUT,
+  });
+  if (await certification.isVisible()) {
+    await dialog.locator('label[for="certification-acknowledgement"]').click();
+    await certification.fill(password);
+    await dialog.getByRole("button", { name: /certify/i }).click();
+    await expect(signature).toBeVisible({ timeout: LONG_TIMEOUT });
   }
-  await passwordInput.fill(password);
+  await signature.fill(password);
   await dialog.getByRole("button", { name: /^sign/i }).click();
   await expect(dialog).toBeHidden({ timeout: LONG_TIMEOUT });
 }

@@ -36,6 +36,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.EnumUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.common.action.IActionConstants;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.externalconnections.service.BasicAuthenticationDataService;
@@ -724,8 +725,15 @@ public class DefaultConfigurationProperties extends ConfigurationProperties {
                     break;
                 case "text":
                     if ("localization".equals(siteInformation.getTag())) {
-                        Localization localization = SpringContext.getBean(LocalizationService.class)
-                                .get(siteInformation.getValue());
+                        Localization localization = StringUtils.isBlank(siteInformation.getValue()) ? null
+                                : SpringContext.getBean(LocalizationService.class)
+                                        .getMatch("id", siteInformation.getValue()).orElse(null);
+                        if (localization == null) {
+                            LogEvent.logWarn(this.getClass().getSimpleName(), "setFullValue",
+                                    "setting " + siteInformation.getName() + " names translations "
+                                            + siteInformation.getValue() + " that do not exist; it is not loaded");
+                            break;
+                        }
                         PropertyHolder propertyHolder = allProperties.getOrDefault(
                                 namePortions[namePortions.length - 1], new PropertyHolder(localization.getId(), true));
                         if (LOCALIZATION_PREFIX.equals(namePortions[0])) {

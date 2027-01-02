@@ -139,14 +139,27 @@ const Validation = (props) => {
   // prior session), the failure record still exists on the result but there's
   // nothing to gate, so the panel stays hidden.
   const qcFailures = props.results?.qcFailureList || [];
+  const qcFailureLabNumbers = [
+    ...new Set(qcFailures.map((f) => f.accessionNumber).filter(Boolean)),
+  ];
+  const qcFailuresAllNamed = qcFailures.every((f) => f.accessionNumber);
   const hasPendingResults = (props.results?.resultList?.length ?? 0) > 0;
   const qcAckRequired = qcFailures.length > 0 && hasPendingResults;
-  const qcAckSatisfied =
-    !qcAckRequired || (qcAckChecked && qcJustification.trim().length > 0);
-  const qcBatchAccession =
-    qcFailures[0]?.accessionNumber ||
-    props.results?.accessionNumber ||
-    props.results?.resultList?.[0]?.accessionNumber;
+  const qcAckGiven = qcAckChecked && qcJustification.trim().length > 0;
+  const qcAckSatisfied = !qcAckRequired || qcAckGiven;
+  const qcAckRequiredFor = (rows) =>
+    qcAckRequired &&
+    (!qcFailuresAllNamed ||
+      (rows || []).some((r) =>
+        qcFailureLabNumbers.includes(r.accessionNumber),
+      ));
+  const qcFailureKey = qcFailures.map((f) => f.analysisId).join(",");
+  const [qcAckKey, setQcAckKey] = useState(qcFailureKey);
+  if (qcAckKey !== qcFailureKey) {
+    setQcAckKey(qcFailureKey);
+    setQcAckChecked(false);
+    setQcJustification("");
+  }
 
   const allTriaged = triageRows(props.results?.resultList);
   const waitingCount = allTriaged.filter((item) =>
@@ -170,6 +183,7 @@ const Validation = (props) => {
   const earlierRows = earlierLevelClearRows(allTriaged);
   const earlierLevel = nextLevelOf(earlierRows);
   const bulkRows = bulkMode === "sign" ? earlierRows : clearLaneRows;
+  const bulkQcAckSatisfied = !qcAckRequiredFor(bulkRows) || qcAckGiven;
   // OGC-1029 (FR-B4): the whole bulk capability is an admin switch.
   const bulkAllowed =
     configurationProperties?.ALLOW_BULK_RELEASE_CLEAR === "true";
@@ -356,12 +370,16 @@ const Validation = (props) => {
     );
 
   /**
-   * Posts the QC failure acknowledgment for the current batch. Resolves on 2xx,
-   * rejects otherwise. Called via ESignatureButton.onBeforeSign so the ack
-   * persists before any E-Sign ceremony opens.
+   * Posts the validator's QC failure acknowledgment for the failures the panel
+   * lists, by analysis id under their lab numbers, so a failure recorded after
+   * the page loaded is not covered by it. Resolves on 2xx, rejects otherwise; resolves without posting
+   * when there is nothing to acknowledge or the validator has not given the
+   * acknowledgment (a signature that does not release needs none). Called via
+   * ESignatureButton.onBeforeSign so the ack persists before any E-Sign
+   * ceremony opens.
    */
   const postQcAcknowledgment = () => {
-    if (!qcAckRequired) {
+    if (!qcAckRequired || !qcAckGiven) {
       return Promise.resolve();
     }
     return fetch(
@@ -374,7 +392,8 @@ const Validation = (props) => {
           "X-CSRF-Token": localStorage.getItem("CSRF"),
         },
         body: JSON.stringify({
-          accessionNumber: qcBatchAccession,
+          accessionNumbers: qcFailureLabNumbers,
+          analysisIds: qcFailures.map((f) => f.analysisId).filter(Boolean),
           justification: qcJustification.trim(),
         }),
       },
@@ -1072,7 +1091,7 @@ const Validation = (props) => {
                 ))}
               </tbody>
             </table>
-            {bulkMode === "release" && qcAckRequired && !qcAckSatisfied && (
+            {bulkMode === "release" && !bulkQcAckSatisfied && (
               <p data-testid="release-all-clear-qc-hint">
                 <FormattedMessage id="label.validation.review.release.qcAckFirst" />
               </p>
@@ -1112,7 +1131,7 @@ const Validation = (props) => {
                     bulkBusy ||
                     notePendingRowIds.length > 0 ||
                     bulkRows.length === 0 ||
-                    (bulkMode === "release" && !qcAckSatisfied)
+                    (bulkMode === "release" && !bulkQcAckSatisfied)
                   }
                   size="sm"
                 >
@@ -1254,6 +1273,9 @@ const Validation = (props) => {
                 configurationProperties,
                 qcAck: {
                   required: qcAckRequired,
+                  labNumbers: qcFailuresAllNamed
+                    ? qcFailureLabNumbers
+                    : undefined,
                   satisfied: qcAckSatisfied,
                   beforeSign: handleBeforeSign,
                 },
@@ -1324,7 +1346,12 @@ const Validation = (props) => {
                   <tbody>
                     {qcFailures.map((f) => (
                       <tr key={f.analysisId}>
-                        <td>{f.accessionNumber}</td>
+                        <td>
+                          {configurationProperties.AccessionFormat ===
+                          "ALPHANUM"
+                            ? convertAlphaNumLabNumForDisplay(f.accessionNumber)
+                            : f.accessionNumber}
+                        </td>
                         <td>
                           <Tag size="sm" type="warm-gray">
                             {f.qcType}

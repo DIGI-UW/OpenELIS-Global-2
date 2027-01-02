@@ -119,6 +119,8 @@ public class BarcodeLabelMaker {
     // whether max print numbers should be ignored
     private String override;
 
+    private boolean specimenItemMissing;
+
     // for audit trail when incrementing num printed
     private String sysUserId;
 
@@ -214,6 +216,15 @@ public class BarcodeLabelMaker {
 
     public ArrayList<Label> getLabels() {
         return labels;
+    }
+
+    /**
+     * Whether a specimen label was asked for an address that names no sample item
+     * or aliquot of the order. A label left out only because it reached its print
+     * limit does not count: its item is there.
+     */
+    public boolean specimenItemMissing() {
+        return specimenItemMissing;
     }
 
     public void generatePrePrintLabels(Integer numSetsOfLabels, Integer numOrderLabelsPerSet,
@@ -326,19 +337,18 @@ public class BarcodeLabelMaker {
             // individual specimen case
         } else if ("specimen".equals(type)) {
             int separatorIndex = labNo.lastIndexOf(".");
-            String specimenNumber = separatorIndex >= 0 ? labNo.substring(separatorIndex + 1) : null;
-            if (separatorIndex >= 0) {
-                labNo = labNo.substring(0, separatorIndex);
-            }
+            SpecimenAddress.Parts parts = SpecimenAddress.split(labNo, SpecimenAddress.accessionOf(sampleService))
+                    .orElse(new SpecimenAddress.Parts(separatorIndex >= 0 ? labNo.substring(0, separatorIndex) : labNo,
+                            separatorIndex >= 0 ? labNo.substring(separatorIndex + 1) : null));
+            labNo = parts.accession();
             Sample sample = sampleService.getSampleByAccessionNumber(labNo);
             boolean isEnvOrVectorSpec = isEnvOrVectorSample(sample);
             List<SampleItem> sampleItemList = isEnvOrVectorSpec
                     ? sampleItemService.getSampleItemsBySampleId(sample.getId())
                     : sampleItemService.getSampleItemsBySampleIdAndStatus(sample.getId(), getEnteredStatusSampleList());
+            specimenItemMissing = sampleItemList.stream().noneMatch(item -> SpecimenAddress.addresses(item, parts));
             for (SampleItem sampleItem : sampleItemList) {
-                // when no specimen number was supplied, print labels for every sample item;
-                // otherwise only for the matching sort order
-                if (specimenNumber == null || sampleItem.getSortOrder().equals(specimenNumber)) {
+                if (SpecimenAddress.addresses(sampleItem, parts)) {
                     SpecimenLabel specLabel = isEnvOrVectorSpec ? buildEnvSpecimenLabel(sample, sampleItem, labNo)
                             : new SpecimenLabel(sampleService.getPatient(sample), sample, sampleItem, labNo);
                     int requestedQuantity = BarcodeConfigUtil.parseIntSafe(quantity, 1);
@@ -418,13 +428,13 @@ public class BarcodeLabelMaker {
                 }
             }
             // all freezer for an order case (one label per sample item, barcode =
-            // labNo.sortOrder)
+            // the item's specimen code)
         } else if ("freezerOrder".equals(type)) {
             Sample sample = sampleService.getSampleByAccessionNumber(labNo);
             List<SampleItem> sampleItemList = sampleItemService.getSampleItemsBySampleIdAndStatus(sample.getId(),
                     getEnteredStatusSampleList());
             for (SampleItem sampleItem : sampleItemList) {
-                String itemCode = labNo + "." + sampleItem.getSortOrder();
+                String itemCode = SpecimenAddress.codeOf(sampleItem, labNo);
                 FreezerLabel label = new FreezerLabel(itemCode,
                         resolvePatientIdentifier(sampleService.getPatient(sample)), "",
                         resolveSpecimenTypeForItem(sampleItem), "", "");

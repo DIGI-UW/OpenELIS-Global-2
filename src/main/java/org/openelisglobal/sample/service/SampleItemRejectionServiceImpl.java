@@ -41,7 +41,16 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
         if (item == null) {
             throw new IllegalArgumentException("Sample item not found");
         }
+        rejectWithAliquots(item, reason.trim(), authenticatedUserId);
+    }
 
+    /**
+     * Rejects the item and its tests that are not settled, notes the reason, then
+     * does the same for each live aliquot taken from it: the order's acceptance
+     * leaves an aliquot to its tube's (OGC-1200), so an aliquot of a rejected tube
+     * must not stay live. Finalized tests are left alone on every item.
+     */
+    private void rejectWithAliquots(SampleItem item, String reason, String authenticatedUserId) {
         SampleItem storedState = sampleItemService.getStoredCopy(item.getId());
         item.setRejected(true);
         item.setStatusId(statusService.getStatusID(SampleStatus.SampleRejected));
@@ -59,9 +68,13 @@ public class SampleItemRejectionServiceImpl implements SampleItemRejectionServic
             analysisService.updateAgainst(analysis, storedAnalysis);
         }
 
-        Note note = noteService.createSavableNote(item, NoteType.REJECTION_REASON, reason.trim(), REJECTION_SUBJECT,
+        Note note = noteService.createSavableNote(item, NoteType.REJECTION_REASON, reason, REJECTION_SUBJECT,
                 authenticatedUserId);
         noteService.insert(note);
+
+        for (SampleItem aliquot : sampleItemService.getLiveAliquotsOf(item)) {
+            rejectWithAliquots(aliquot, reason, authenticatedUserId);
+        }
     }
 
     private boolean terminal(Analysis analysis) {

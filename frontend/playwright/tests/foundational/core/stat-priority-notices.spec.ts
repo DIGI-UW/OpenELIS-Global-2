@@ -9,6 +9,7 @@ import {
   seedOrderForPatient,
   seedPatient,
 } from "../../../helpers/seed-patient-order";
+import { escapeRegExp, shownLabNo } from "../../../helpers/lab-number";
 import { enterResult } from "../../../helpers/unified-results-entry";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
@@ -100,7 +101,7 @@ test.describe("STAT priority notices", () => {
         messages.filter(
           (m) =>
             m.startsWith("STAT priority Order") &&
-            m.includes(labNo) &&
+            shownLabNo(labNo).test(m) &&
             m.endsWith(testName),
         );
       await expect
@@ -120,7 +121,9 @@ test.describe("STAT priority notices", () => {
         messages.filter(
           (m) =>
             m.startsWith("STAT priority Test Results") &&
-            m.endsWith(`${labNo} - ${testName}`),
+            new RegExp(
+              `${shownLabNo(labNo).source} - ${escapeRegExp(testName)}$`,
+            ).test(m),
         );
       expect(
         resultNotices(await notificationsOf(unitValidator.page)),

@@ -89,14 +89,6 @@ function /*void*/ makeDirty(){
 	window.onbeforeunload = formWarning;
 }
 
-function printWorkplan() {
-
-	var form = document.getElementById("mainForm");
-	form.action = "PrintWorkplanReport";
-	form.target = "_blank";
-	form.submit();
-}
-
 function savePage() {
 
   window.onbeforeunload = null; // Added to flag that formWarning alert isn't needed.
@@ -185,23 +177,7 @@ function /*boolean*/ handleEnterEvent(){
 <form:hidden path="testSection" />
 <Table width="80%" >
 	<c:if test="${resultCount != 0}">
-	<c:if test="${form.formName == 'WorkplanForm'}">
-	<tr>
-		<td>
-      		<button type="button" property="print" id="print"  onclick="printWorkplan();"  >
-				<spring:message code="workplan.print"/>
-			</button>
-		</td>
-	</tr>
-	<tr>
-		<td colspan="11" >
-			<img src="./images/nonconforming.gif" /> = <spring:message code="result.nonconforming.item"/>		
-		</td>
-	</tr>
-	<tr>
-	    <td colspan="11"><hr/></td>
-    </tr>
-	</c:if><c:if test="${form.formName == 'ResultValidationForm'}">
+	<c:if test="${form.formName == 'ResultValidationForm'}">
 	<tr>
 		<td colspan="11" >
 			<img src="./images/nonconforming.gif" /> = <spring:message code="result.nonconforming.item"/>		
@@ -248,11 +224,7 @@ function /*boolean*/ handleEnterEvent(){
 		<th width="5%">
 	  		p24 Ag
 		</th>
-		<c:if test="${form.formName == 'WorkplanForm'}">
-			<th width="10%">
-		  		<spring:message code="result.validation.next.test"/>
-			</th>
-		</c:if><c:if test="${form.formName == 'ResultValidationForm'}">
+		<c:if test="${form.formName == 'ResultValidationForm'}">
 			<th width="8%">
 				<spring:message code="result.validation.final.result"/>
 			</th>
@@ -331,11 +303,7 @@ function /*boolean*/ handleEnterEvent(){
 				<td>
 					<c:out value="${resultList.p24AgResult}"/>
 				</td>
-				<c:if test="${form.formName == 'WorkplanForm'}">				
-				<td>
-					<c:out value="${resultList.nextTest}"/>
-				</td>
-				</c:if><c:if test="${form.formName == 'ResultValidationForm'}">
+				<c:if test="${form.formName == 'ResultValidationForm'}">
 				<td>
 					<c:out value="${resultList.finalResult}"/>
 				</td>
@@ -389,15 +357,6 @@ function /*boolean*/ handleEnterEvent(){
 	<tr>
 	    <td colspan="13"><hr/></td>
     </tr>
-    <c:if test="${form.formName == 'WorkplanForm'}">
-    <tr>
-		<td>
-      		<button type="button" property="print" id="print"  onclick="printWorkplan();"  >
-				<spring:message code="workplan.print"/>
-			</button>
-		</td>
-	</tr>
-	</c:if>
   	</c:if>
   	<c:if test="${resultCount == 0}">
 		<h2><%= MessageUtil.getContextualMessage("result.noTestsFound") %></h2>

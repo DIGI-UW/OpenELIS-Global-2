@@ -168,3 +168,21 @@ describe("ESignatureButton given the results it signs", () => {
     expect(executeSignature).not.toHaveBeenCalled();
   });
 });
+
+describe("ESignatureButton when its sign dialog closes", () => {
+  it("returns focus to the button after Cancel", async () => {
+    isEsigEnabled.mockReset().mockResolvedValue({ enabled: true });
+    isUserCertified.mockReset().mockResolvedValue({ certified: true });
+    getSessionStatus
+      .mockReset()
+      .mockResolvedValue({ sessionActive: true, signingCount: 1 });
+    renderButton(vi.fn());
+
+    const save = screen.getByRole("button", { name: "Save" });
+    fireEvent.click(save);
+    await screen.findByLabelText("Password");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(save).toHaveFocus());
+  });
+});

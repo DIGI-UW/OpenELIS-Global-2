@@ -79,6 +79,7 @@ const api = (rows = [row]) => ({
   getCultureOptions: vi.fn().mockResolvedValue(options),
   inoculateCulture: vi.fn().mockResolvedValue(rows),
   cultureAction: vi.fn().mockResolvedValue(rows),
+  getIsolateOptions: vi.fn().mockResolvedValue({ referralOrganizations: [] }),
 });
 const show = (service, extra = {}) =>
   render(
@@ -1004,7 +1005,7 @@ it("keeps Save off while the browser is offline", async () => {
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByText(
-        "Working offline; refresh when network returns.",
+        "You are offline. Changes can't be saved until the connection returns.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -1114,4 +1115,272 @@ it("Edit inoculated time shows a refused positive time inside the dialog", async
       "Positive time must be between inoculation and now.",
     ),
   ).toBeInTheDocument();
+});
+
+it("reports a received isolate that did not grow as non-viable on receipt", async () => {
+  const received = [{ ...sources[0], label: "TUBE-1", receivedIsolate: true }];
+  const service = {
+    ...api([
+      { ...row, outcome: "NO_GROWTH" },
+      { ...row, id: "r2", parentId: "r1", outcome: "NO_GROWTH" },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: received }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseCultureWorkspace
+        detail={{
+          ...detail,
+          accessionNumber: "DEV01",
+          requesterOrganization: "Ward 3",
+          referringSite: "Lae Provincial Lab",
+        }}
+        service={service}
+        onSelect={vi.fn()}
+        onChooseTests={vi.fn()}
+      />
+    </IntlProvider>,
+  );
+
+  const links = await screen.findAllByRole("link", {
+    name: "Report non-viable isolate",
+  });
+  expect(links).toHaveLength(1);
+  const link = new URL(links[0].getAttribute("href"), "http://lab");
+  expect(link.searchParams.get("labNumber")).toBe("DEV01");
+  expect(link.searchParams.get("category")).toBe("nce.category.sample");
+  expect(link.searchParams.get("description")).toBe(
+    "TUBE-1 from Lae Provincial Lab did not grow when plated on receipt (PLATE-1).",
+  );
+});
+const referralLabs = { referralOrganizations: [{ id: "7", value: "QMRL" }] };
+it("a subculture of a culture done at a reference laboratory defaults to that laboratory", async () => {
+  const service = api([
+    { ...row, performingLabId: "7", referenceLabNumber: "QM-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await waitFor(() =>
+    expect(
+      dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    ).toHaveValue("7"),
+  );
+  expect(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("QM-1");
+  change(/^Bottle or plate identifier/, "SUB-1");
+  change(/^Medium lot/, "20");
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.inoculateCulture).toHaveBeenCalledWith(
+      "c1",
+      expect.objectContaining({
+        parentId: "r1",
+        performingLabId: "7",
+        referenceLabNumber: "QM-1",
+      }),
+    ),
+  );
+});
+it("choosing another reference laboratory clears the previous laboratory's number", async () => {
+  const service = api([
+    { ...row, performingLabId: "7", referenceLabNumber: "QM-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue({
+    referralOrganizations: [
+      { id: "7", value: "QMRL" },
+      { id: "8", value: "NRL" },
+    ],
+  });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const lab = dialog.getByLabelText(
+    messages["order.tests.testedElsewhere.lab"],
+  );
+  await waitFor(() => expect(lab).toHaveValue("7"));
+  fireEvent.change(lab, { target: { value: "8" } });
+  expect(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+  ).toHaveValue("");
+});
+it("records a different performing laboratory for a culture", async () => {
+  const service = api();
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.action.performing-lab"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("option", { name: "QMRL" });
+  fireEvent.change(
+    dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+    { target: { value: "7" } },
+  );
+  fireEvent.change(
+    dialog.getByLabelText(messages["microbiology.performingLab.number"]),
+    { target: { value: "QM-9" } },
+  );
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() =>
+    expect(service.cultureAction).toHaveBeenCalledWith(
+      "c1",
+      "r1",
+      "performing-lab",
+      { performingLabId: "7", referenceLabNumber: "QM-9" },
+    ),
+  );
+});
+it.each([
+  "MICROBIOLOGY_PERFORMING_LAB",
+  "MICROBIOLOGY_PERFORMING_LAB_REQUIRED",
+  "MICROBIOLOGY_REFERENCE_LAB_NUMBER",
+])("explains a performing laboratory refused with %s", async (code) => {
+  const service = api();
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  service.cultureAction.mockRejectedValue({ response: { message: code } });
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.action.performing-lab"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Save", exact: true }));
+  expect(
+    await dialog.findByText(messages[`microbiology.m6.error.${code}`]),
+  ).toBeInTheDocument();
+});
+it("a subculture of a culture done at a laboratory no longer in the active list shows that a laboratory is still chosen", async () => {
+  const service = api([
+    { ...row, performingLabId: "9", referenceLabNumber: "OLD-1" },
+  ]);
+  service.getIsolateOptions = vi.fn().mockResolvedValue(referralLabs);
+  show(service);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: messages["microbiology.culture.subculture"],
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await dialog.findByRole("option", { name: "QMRL" });
+  expect(
+    dialog.getByLabelText(messages["order.tests.testedElsewhere.lab"]),
+  ).toHaveValue("9");
+  expect(
+    dialog.getByRole("option", {
+      name: messages["microbiology.performingLab.notListed"],
+    }).selected,
+  ).toBe(true);
+});
+it("offers no non-viable report for a received isolate once another of its plates grew", async () => {
+  const received = [
+    { ...sources[0], label: "TUBE-1", receivedIsolate: true },
+    {
+      ...sources[0],
+      sampleItemId: "s2",
+      label: "TUBE-2",
+      receivedIsolate: true,
+    },
+  ];
+  const service = {
+    ...api([
+      { ...row, outcome: "NO_GROWTH" },
+      { ...row, id: "r2", containerIdentifier: "PLATE-2", outcome: "GROWTH" },
+      {
+        ...row,
+        id: "r3",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-3",
+        outcome: "NO_GROWTH",
+      },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: received }),
+  };
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseCultureWorkspace
+        detail={{ ...detail, referringSite: "Lae Provincial Lab" }}
+        service={service}
+        onSelect={vi.fn()}
+        onChooseTests={vi.fn()}
+      />
+    </IntlProvider>,
+  );
+
+  const links = await screen.findAllByRole("link", {
+    name: "Report non-viable isolate",
+  });
+  expect(links).toHaveLength(1);
+  expect(
+    new URL(links[0].getAttribute("href"), "http://lab").searchParams.get(
+      "description",
+    ),
+  ).toBe(
+    "TUBE-2 from Lae Provincial Lab did not grow when plated on receipt (PLATE-3).",
+  );
+});
+it("names the source specimen on each culture card when the case has several specimens", async () => {
+  const second = { ...sources[0], sampleItemId: "s2", label: "SPEC-2" };
+  const service = {
+    ...api([
+      row,
+      {
+        ...row,
+        id: "r2",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-2",
+      },
+    ]),
+    getCultureOptions: vi
+      .fn()
+      .mockResolvedValue({ ...options, sources: [...sources, second] }),
+  };
+  show(service, { detail: { ...detail, samples: [...sources, second] } });
+  const card = await screen.findByTestId("culture-row-r2");
+  expect(within(card).getByText("Source sample or aliquot")).toBeTruthy();
+  expect(within(card).getByText("SPEC-2")).toBeTruthy();
+});
+it("names a rejected source specimen on its culture card", async () => {
+  const rejected = {
+    ...sources[0],
+    sampleItemId: "s2",
+    label: "SPEC-2",
+    sampleRejected: true,
+  };
+  show(
+    api([
+      row,
+      {
+        ...row,
+        id: "r2",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-2",
+      },
+    ]),
+    { detail: { ...detail, samples: [...sources, rejected] } },
+  );
+  const card = await screen.findByTestId("culture-row-r2");
+  expect(within(card).getByText("SPEC-2")).toBeTruthy();
+});
+it("leaves the source specimen off the culture card when the case has one specimen", async () => {
+  show(api());
+  const card = await screen.findByTestId("culture-row-r1");
+  expect(within(card).queryByText("Source sample or aliquot")).toBeNull();
 });

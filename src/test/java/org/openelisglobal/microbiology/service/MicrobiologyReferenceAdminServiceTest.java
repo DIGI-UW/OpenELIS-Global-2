@@ -73,7 +73,7 @@ public class MicrobiologyReferenceAdminServiceTest {
     public void setUp() {
         service = new MicrobiologyReferenceAdminServiceImpl(organismDAO, antibioticDAO, panelDAO, panelAntibioticDAO,
                 patientOriginDAO, methodService, typeOfSampleService, assignmentDAO, breakpointRuleDAO,
-                whonetOrganismDAO, panelAssignments);
+                whonetOrganismDAO, panelAssignments, null);
     }
 
     @Test

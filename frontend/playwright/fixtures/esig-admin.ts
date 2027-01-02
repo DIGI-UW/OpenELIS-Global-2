@@ -16,15 +16,13 @@ import { settingLabel, text } from "../helpers/app-messages";
 export type SettingsMenu =
   | "SiteInformationMenu"
   | "ResultConfigurationMenu"
-  | "SampleEntryConfigurationMenu"
-  | "PrintedReportsConfigurationMenu";
+  | "SampleEntryConfigurationMenu";
 
 const SETTINGS_MENU_HEADING: Record<SettingsMenu, RegExp> = {
   SiteInformationMenu: /site information/i,
   ResultConfigurationMenu:
     /result entry configuration|result & validation configuration/i,
   SampleEntryConfigurationMenu: /order entry configuration/i,
-  PrintedReportsConfigurationMenu: /printed reports? configuration/i,
 };
 
 export class SiteInformationPage {
