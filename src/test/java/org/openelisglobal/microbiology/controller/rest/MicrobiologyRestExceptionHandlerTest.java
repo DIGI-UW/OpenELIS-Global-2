@@ -24,7 +24,8 @@ public class MicrobiologyRestExceptionHandlerTest {
 
     @Test
     public void everyOtherDenialStaysGeneric() {
-        ResponseEntity<Map<String, Object>> response = handler.handleAccessDenied(new AccessDeniedException("Access Denied"));
+        ResponseEntity<Map<String, Object>> response = handler
+                .handleAccessDenied(new AccessDeniedException("Access Denied"));
 
         assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode());
         assertEquals("MICROBIOLOGY_ACCESS_DENIED", response.getBody().get("error"));
