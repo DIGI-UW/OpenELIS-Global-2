@@ -461,7 +461,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
         {
           key: "patient",
           header: intl.formatMessage({
-            id: "microbiology.worklist.column.patient",
+            id: "microbiology.case.subject",
           }),
         },
         {
@@ -518,7 +518,7 @@ const MicrobiologyWorklist = ({ service = MicrobiologyService, now }) => {
       {
         key: "patient",
         header: intl.formatMessage({
-          id: "microbiology.worklist.column.patient",
+          id: "microbiology.case.subject",
         }),
       },
       {
