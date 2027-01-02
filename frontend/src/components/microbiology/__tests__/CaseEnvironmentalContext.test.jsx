@@ -52,6 +52,14 @@ test("environmental shell shows site and sampling point without patient labels",
   expect(screen.queryByText(/^Sex/)).toBeNull();
   expect(screen.queryByRole("option", { name: "Diagnostic" })).toBeNull();
 });
+test("the replicates helper reads in the singular for an order with one case", async () => {
+  mount({
+    getCase: vi.fn().mockResolvedValue({ ...detail, orderCaseCount: 1 }),
+  });
+  expect(
+    await screen.findByText("Applies to the only case on this order"),
+  ).toBeTruthy();
+});
 test("the case bar names the site where a patient would be", async () => {
   mount({
     getCase: vi.fn().mockResolvedValue({ ...detail, patientName: null }),
