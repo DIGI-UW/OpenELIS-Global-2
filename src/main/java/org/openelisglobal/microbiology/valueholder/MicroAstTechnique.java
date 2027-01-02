@@ -22,10 +22,9 @@ public enum MicroAstTechnique {
     }
 
     public static MicroAstTechnique required(String value) {
-        if (value == null || value.isBlank() || valueOf(value).isLegacyUnspecified()) {
-            throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
-        }
-        return valueOf(value);
+        return java.util.Arrays.stream(values())
+                .filter(technique -> technique.name().equals(value) && !technique.isLegacyUnspecified()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("AST_TECHNIQUE_REQUIRED"));
     }
 
     public static MicroAstTechnique legacyFor(MicroAstMethod method) {
