@@ -106,6 +106,27 @@ public class NonConformingEventWorkerImplDateTest extends BaseWebContextSensitiv
         assertEquals(Date.valueOf("2026-12-05"), ncEventService.get(EVENT_ID).getDateCompleted());
     }
 
+    @Test
+    public void answeringOnlyTheReviewYesKeepsTheSavedDate() {
+        assertTrue(worker.updateCorrectiveAction(form("2026-12-26")));
+
+        assertTrue(worker.resolveNCEvent(form("")));
+
+        assertEquals("Completed", ncEventService.get(EVENT_ID).getStatus());
+        assertEquals(Date.valueOf("2026-12-26"), ncEventService.get(EVENT_ID).getDateCompleted());
+    }
+
+    @Test
+    public void answeringOnlyTheReviewNoKeepsTheSavedDate() {
+        assertTrue(worker.updateCorrectiveAction(form("2026-12-26")));
+
+        NonConformingEventForm reviewOnly = form("");
+        reviewOnly.setEffective("No");
+        assertTrue(worker.updateCorrectiveAction(reviewOnly));
+
+        assertEquals(Date.valueOf("2026-12-26"), ncEventService.get(EVENT_ID).getDateCompleted());
+    }
+
     private NonConformingEventForm form(String dateCompleted) {
         NonConformingEventForm form = new NonConformingEventForm();
         form.setId(String.valueOf(EVENT_ID));

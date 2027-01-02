@@ -225,6 +225,18 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
     private static final Pattern DISPLAY_DATE = Pattern.compile("\\d{2}/\\d{2}/\\d{4}");
 
     /**
+     * Stores the NCE's completion date. The page doesn't load the saved date, so a
+     * submit that only answers the effectiveness review sends it blank; a blank
+     * value keeps the date already saved instead of erasing it.
+     */
+    private static void setDateCompletedUnlessBlank(NcEvent ncEvent, String value) {
+        if (value == null || value.isBlank()) {
+            return;
+        }
+        ncEvent.setDateCompleted(parseCompletionDate(value));
+    }
+
+    /**
      * Reads the date a corrective action was completed. The React page sends it as
      * ISO {@code yyyy-MM-dd}. A date written {@code nn/nn/nnnn} is still read, in
      * the site's display order and as a real calendar date, so a month-first date
@@ -424,7 +436,7 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
         NcEvent ncEvent = ncEventService.get(Integer.valueOf(form.getId()));
         if (ncEvent != null) {
             ncEvent.setDiscussionDate(form.getDiscussionDate());
-            ncEvent.setDateCompleted(parseCompletionDate(form.getDateCompleted()));
+            setDateCompletedUnlessBlank(ncEvent, form.getDateCompleted());
             setActionLogs(form, ncEvent);
 
             // Record the effectiveness verdict when the review was answered. Only a
@@ -482,7 +494,7 @@ public class NonConformingEventWorkerImpl implements NonConformingEventWorker {
             ncEvent.setEffective(form.getEffective());
             SystemUser systemUser = systemUserService.getUserById(form.getCurrentUserId());
             ncEvent.setSignature(systemUser.getNameForDisplay());
-            ncEvent.setDateCompleted(parseCompletionDate(form.getDateCompleted()));
+            setDateCompletedUnlessBlank(ncEvent, form.getDateCompleted());
             ncEvent.setSysUserId(form.getCurrentUserId());
             ncEventService.update(ncEvent);
 
