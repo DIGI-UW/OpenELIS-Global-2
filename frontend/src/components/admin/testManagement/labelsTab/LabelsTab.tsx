@@ -14,6 +14,22 @@ import {
 } from "../../../utils/Utils";
 import LinkedPresetsTable from "./LinkedPresetsTable";
 import OrderEntryPreview from "./OrderEntryPreview";
+import type { LabelLink, TestLabelConfig } from "./OrderEntryPreview";
+import type { LabelLinkField, LabelLinkValue } from "./LinkedPresetsTable";
+
+interface LabelsTabProps {
+  /** PK of the test being configured. */
+  testId?: string;
+}
+
+/** A label preset from GET /rest/api/labelPresets?status=ACTIVE. */
+interface LabelPreset {
+  id: number;
+  name: string;
+  prints_per_sample?: boolean;
+  default_per_sample?: number;
+  max_per_sample?: number;
+}
 
 /**
  * LabelsTab (OGC-285 M4, T111).
@@ -30,43 +46,51 @@ import OrderEntryPreview from "./OrderEntryPreview";
  *   PUT  /rest/api/tests/{testId}/labelConfig  -> persist on Save
  *   GET  /rest/api/labelPresets?status=ACTIVE  -> populate the "Add" dropdown
  */
-function LabelsTab({ testId }) {
+function LabelsTab({ testId }: LabelsTabProps) {
   const intl = useIntl();
 
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   // Current config state
   const [masterOverride, setMasterOverride] = useState(true);
-  const [links, setLinks] = useState([]);
+  const [links, setLinks] = useState<LabelLink[]>([]);
 
   // Available presets for the "Add" dropdown (active, per-sample only)
-  const [availablePresets, setAvailablePresets] = useState([]);
+  const [availablePresets, setAvailablePresets] = useState<LabelPreset[]>([]);
 
   // Fetch current config on mount / testId change
   useEffect(() => {
     if (!testId) return;
     setLoading(true);
     setError(null);
-    getFromOpenElisServer(`/rest/api/tests/${testId}/labelConfig`, (data) => {
-      if (data) {
-        setMasterOverride(data.allowOrderEntryOverride !== false);
-        setLinks(Array.isArray(data.links) ? data.links : []);
-      }
-      setLoading(false);
-    });
+    getFromOpenElisServer<TestLabelConfig>(
+      `/rest/api/tests/${testId}/labelConfig`,
+      (data) => {
+        if (data) {
+          setMasterOverride(data.allowOrderEntryOverride !== false);
+          setLinks(Array.isArray(data.links) ? data.links : []);
+        }
+        setLoading(false);
+      },
+    );
   }, [testId]);
 
   // Fetch available presets (active) for the dropdown
   useEffect(() => {
-    getFromOpenElisServer("/rest/api/labelPresets?status=ACTIVE", (data) => {
-      if (Array.isArray(data)) {
-        // Filter to per-sample presets only (prints_per_sample = true)
-        setAvailablePresets(data.filter((p) => p.prints_per_sample !== false));
-      }
-    });
+    getFromOpenElisServer<LabelPreset[]>(
+      "/rest/api/labelPresets?status=ACTIVE",
+      (data) => {
+        if (Array.isArray(data)) {
+          // Filter to per-sample presets only (prints_per_sample = true)
+          setAvailablePresets(
+            data.filter((p) => p.prints_per_sample !== false),
+          );
+        }
+      },
+    );
   }, []);
 
   const linkedPresetIds = new Set(links.map((l) => l.presetId));
@@ -76,19 +100,26 @@ function LabelsTab({ testId }) {
     (p) => !linkedPresetIds.has(p.id),
   );
 
-  const handleLinkChange = useCallback((index, field, value) => {
-    setLinks((prev) => {
-      const updated = [...prev];
-      updated[index] = { ...updated[index], [field]: value };
-      return updated;
-    });
-  }, []);
+  const handleLinkChange = useCallback(
+    (index: number, field: LabelLinkField, value: LabelLinkValue) => {
+      setLinks((prev) => {
+        const updated = [...prev];
+        updated[index] = { ...updated[index], [field]: value };
+        return updated;
+      });
+    },
+    [],
+  );
 
-  const handleRemove = useCallback((index) => {
+  const handleRemove = useCallback((index: number) => {
     setLinks((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
-  const handleAddPreset = ({ selectedItem }) => {
+  const handleAddPreset = ({
+    selectedItem,
+  }: {
+    selectedItem: LabelPreset | null;
+  }) => {
     if (!selectedItem) return;
     setLinks((prev) => [
       ...prev,
@@ -129,7 +160,7 @@ function LabelsTab({ testId }) {
           return;
         }
         if (response.ok) {
-          response.json().then((data) => {
+          response.json().then((data: TestLabelConfig) => {
             setLinks(data.links || []);
             setMasterOverride(data.allowOrderEntryOverride !== false);
             setSaveSuccess(true);
@@ -178,9 +209,9 @@ function LabelsTab({ testId }) {
       {/* Master toggle (AC-12) */}
       <Toggle
         id="masterOverrideToggle"
-        labelText={
-          <FormattedMessage id="admin.testCatalog.labels.masterOverride.label" />
-        }
+        labelText={intl.formatMessage({
+          id: "admin.testCatalog.labels.masterOverride.label",
+        })}
         labelA={intl.formatMessage({
           id: "admin.testCatalog.labels.masterOverride.off",
         })}
