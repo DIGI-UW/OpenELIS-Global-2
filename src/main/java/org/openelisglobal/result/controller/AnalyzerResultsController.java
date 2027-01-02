@@ -800,7 +800,10 @@ public class AnalyzerResultsController extends BaseController {
         try {
             AnalyzerResultsPaging paging = new AnalyzerResultsPaging();
             paging.updatePagedResults(request, form);
-            List<AnalyzerResultItem> resultItemList = paging.getResults(request);
+            // Only the page the reviewer sent is acted on. The session cache
+            // holds every page and matched groups are pre-ticked on all of them,
+            // so a save of page one must not accept rows of a page nobody opened.
+            List<AnalyzerResultItem> resultItemList = paging.getSubmittedPage(form);
 
             for (AnalyzerResultItem item : resultItemList) {
                 if (item.getIsAccepted() || item.getIsRejected() || item.getIsDeleted()) {
@@ -848,7 +851,8 @@ public class AnalyzerResultsController extends BaseController {
 
         AnalyzerResultsPaging paging = new AnalyzerResultsPaging();
         paging.updatePagedResults(request, form);
-        List<AnalyzerResultItem> resultItemList = paging.getResults(request);
+        // Same rule as the REST save: only the page that was sent is acted on.
+        List<AnalyzerResultItem> resultItemList = paging.getSubmittedPage(form);
 
         try {
             evaluateAlerts(acceptService.acceptAndPersist(resultItemList, getSysUserId(request)),
