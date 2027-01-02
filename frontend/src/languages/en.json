@@ -14164,6 +14164,7 @@
   "microbiology.enum.TEST_ADDED": "Test added",
   "microbiology.enum.TEST_PANEL_ASSIGNED": "Test assigned to panel",
   "microbiology.enum.TESTED_ELSEWHERE": "Tested elsewhere",
+  "microbiology.enum.TESTED_ELSEWHERE_CLEARED": "Tested elsewhere mark removed",
   "microbiology.enum.PERFORMING_LAB_CHANGED": "Performing laboratory changed",
   "microbiology.enum.AST_READING_ENTERED_IN_ERROR": "AST reading entered in error",
   "microbiology.enum.AST_AGENT_NOT_TESTED": "AST agent marked not tested",
