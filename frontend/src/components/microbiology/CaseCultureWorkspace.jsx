@@ -832,7 +832,7 @@ export default function CaseCultureWorkspace({
                     ? [
                         [
                           "sourceSampleItemId",
-                          options?.sources.find(
+                          [...(options?.sources || []), ...detail.samples].find(
                             (s) => s.sampleItemId === row.sourceSampleItemId,
                           )?.label,
                         ],
