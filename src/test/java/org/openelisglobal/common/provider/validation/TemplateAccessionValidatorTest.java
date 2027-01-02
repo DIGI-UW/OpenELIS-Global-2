@@ -102,6 +102,14 @@ public class TemplateAccessionValidatorTest {
     }
 
     @Test
+    public void aLabelPrintedYesterdayIsStillAccepted() {
+        TemplateAccessionValidator daily = validator("{PREFIX}-{YYYY}{MM}{DD}-{SEQ:5}", true);
+
+        assertEquals(ValidationResults.SUCCESS, daily.validFormat("LAB-20260114-00001", true));
+        assertEquals(ValidationResults.YEAR_FAIL, daily.validFormat("LAB-20251231-00001", true));
+    }
+
+    @Test
     public void withValidationOffOnlyBlacklistedCharactersFail() {
         TemplateAccessionValidator lenient = validator(TEMPLATE, false);
 

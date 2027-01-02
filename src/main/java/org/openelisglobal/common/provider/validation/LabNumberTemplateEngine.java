@@ -140,8 +140,11 @@ public final class LabNumberTemplateEngine {
 
     /**
      * Builds a pattern that matches the numbers a valid template generates for the
-     * given prefix and date, for any sequence number. With a {@code null} date it
-     * matches any date.
+     * given prefix in the year of the given date, for any sequence number. Only
+     * {@code {YYYY}} and {@code {YY}} are tied to the date; {@code {MM}} and
+     * {@code {DD}} accept any month and day, so a number printed on a label before
+     * midnight is still accepted the next day, as the site-year format only
+     * compares the year. With a {@code null} date it matches any date.
      *
      * @throws IllegalArgumentException when the template is invalid
      */
@@ -156,7 +159,7 @@ public final class LabNumberTemplateEngine {
             appendQuoted(regex, template.substring(literalStart, matcher.start()));
             literalStart = matcher.end();
             String name = matcher.group(1);
-            if (date != null && !SEQ.equals(name) && !"PREFIX".equals(name)) {
+            if (date != null && ("YYYY".equals(name) || "YY".equals(name))) {
                 appendQuoted(regex, formatDatePart(name, date));
                 continue;
             }

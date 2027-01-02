@@ -154,11 +154,21 @@ public class LabNumberTemplateEngineTest {
     // --- toRegex ---
 
     @Test
-    public void regexForADateMatchesOnlyThatDate() {
+    public void regexForADateMatchesOnlyThatYear() {
         Pattern pattern = LabNumberTemplateEngine.toRegex("{PREFIX}-{YYYY}-{SEQ:3}", "LAB", JAN_15_2026);
 
         assertTrue(pattern.matcher("LAB-2026-001").matches());
         assertFalse(pattern.matcher("LAB-2025-001").matches());
+    }
+
+    @Test
+    public void regexForADateAcceptsAnyMonthAndDayOfThatYear() {
+        Pattern pattern = LabNumberTemplateEngine.toRegex("{YY}{MM}{DD}-{SEQ:3}", "", JAN_15_2026);
+
+        assertTrue(pattern.matcher("260114-001").matches());
+        assertTrue(pattern.matcher("261231-001").matches());
+        assertFalse(pattern.matcher("251231-001").matches());
+        assertFalse(pattern.matcher("261301-001").matches());
     }
 
     @Test
