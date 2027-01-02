@@ -224,6 +224,42 @@ public class TATReportRestControllerTest {
     }
 
     @Test
+    public void getDetail_rejectsDateRangeOver366Days() {
+        ResponseEntity<?> response = controller.getDetail("2025-01-01", "2026-12-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, null, null, null, false, 0, 25, null, null, null, null, request);
+
+        Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    public void getTrend_rejectsDateRangeOver366Days() {
+        ResponseEntity<?> response = controller.getTrend("2025-01-01", "2026-12-31", "RECEIPT_TO_VALIDATION",
+                "CALENDAR", null, null, null, null, null, null, false, "DAILY", null, request);
+
+        Assert.assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
+    @Test
+    public void export_rejectsFromAfterTo() throws Exception {
+        MockHttpServletResponse httpResponse = new MockHttpServletResponse();
+
+        controller.export("2026-04-01", "2026-03-01", "RECEIPT_TO_VALIDATION", "CALENDAR", null, null, null, null, null,
+                null, false, "CSV", request, httpResponse);
+
+        Assert.assertEquals(400, httpResponse.getStatus());
+    }
+
+    @Test
+    public void export_rejectsDateRangeOver366Days() throws Exception {
+        MockHttpServletResponse httpResponse = new MockHttpServletResponse();
+
+        controller.export("2025-01-01", "2026-12-31", "RECEIPT_TO_VALIDATION", "CALENDAR", null, null, null, null, null,
+                null, false, "CSV", request, httpResponse);
+
+        Assert.assertEquals(400, httpResponse.getStatus());
+    }
+
+    @Test
     public void export_rejectsInvalidPriority() throws Exception {
         MockHttpServletResponse httpResponse = new MockHttpServletResponse();
 
