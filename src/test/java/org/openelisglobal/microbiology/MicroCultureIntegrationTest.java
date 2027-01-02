@@ -765,6 +765,42 @@ public class MicroCultureIntegrationTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
+    public void benchLeavesOutARejectedCaseUnderEveryFilter() {
+        var query = new MicroBenchQueryForm();
+        var units = Set.of(microCase.getLabUnitId());
+        var now = new Timestamp(System.currentTimeMillis());
+        assertEquals(1, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        microCase.setStage("REJECTED");
+        cases.update(microCase);
+        em.flush();
+        for (String filter : Arrays.asList(null, "AWAITING_INOCULATION", "CHECK_DUE", "FINAL_READ_DUE")) {
+            query.cultureFilter = filter;
+            assertEquals(filter, 0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+        }
+        query.cultureFilter = null;
+        query.needsAttention = true;
+        assertEquals(0, benchSearch.benchCount(query, units, List.of(), List.of(), now));
+    }
+
+    @Test
+    public void benchSheetLeavesOutARejectedCase() {
+        var row = create();
+        var otherSpecimen = fixtures.createSampleWithSampleItem("M4");
+        var rejected = new MicroCase();
+        rejected.setSampleId(otherSpecimen.getSample().getId());
+        rejected.setSampleItemId(otherSpecimen.getId());
+        rejected.setSampleTypeId(microCase.getSampleTypeId());
+        rejected.setLabUnitId(microCase.getLabUnitId());
+        rejected.setCreatedBy(actor);
+        rejected.setStage("REJECTED");
+        cases.insert(rejected);
+        em.flush();
+        var sheet = benchWorkspace.selectedCases(microCase.getLabUnitId(), List.of(microCase.getId(), rejected.getId()),
+                actor);
+        assertEquals(List.of(microCase.getId() + ":" + row.id), sheet.stream().map(r -> r.id).toList());
+    }
+
+    @Test
     public void benchListsACultureTestOnceWhenItIsOrderedTwice() {
         var test = fixtures.createCatalogTest();
         pendingCulture(specimen, test);
