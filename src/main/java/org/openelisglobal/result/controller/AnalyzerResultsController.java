@@ -37,7 +37,6 @@ import org.openelisglobal.common.services.QAService.QAObservationType;
 import org.openelisglobal.common.util.IdValuePair;
 import org.openelisglobal.dictionary.service.DictionaryService;
 import org.openelisglobal.dictionary.valueholder.Dictionary;
-import org.openelisglobal.note.service.NoteService;
 import org.openelisglobal.result.action.util.ResultEntryAlert;
 import org.openelisglobal.result.form.AnalyzerResultsForm;
 import org.openelisglobal.result.service.ResultEntryAcknowledgementService;
@@ -46,12 +45,9 @@ import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.resultrun.form.RunHoldCause;
 import org.openelisglobal.sample.service.SampleService;
 import org.openelisglobal.sample.valueholder.Sample;
-import org.openelisglobal.samplehuman.service.SampleHumanService;
-import org.openelisglobal.sampleitem.service.SampleItemService;
 import org.openelisglobal.sampleitem.valueholder.SampleItem;
 import org.openelisglobal.sampleqaevent.service.SampleQaEventService;
 import org.openelisglobal.sampleqaevent.valueholder.SampleQaEvent;
-import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
 import org.openelisglobal.testalertrule.service.TestAlertEvaluationService;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
@@ -107,12 +103,6 @@ public class AnalyzerResultsController extends BaseController {
     @Autowired
     private org.openelisglobal.resultrun.service.RunQcService runQcService;
     @Autowired
-    private SampleHumanService sampleHumanService;
-    @Autowired
-    private SampleItemService sampleItemService;
-    @Autowired
-    private TestService testService;
-    @Autowired
     private TypeOfSampleTestService typeOfSampleTestService;
     @Autowired
     private AnalyzerResultsService analyzerResultsService;
@@ -133,8 +123,6 @@ public class AnalyzerResultsController extends BaseController {
     @Autowired
     private SampleService sampleService;
     @Autowired
-    private TypeOfSampleTestService sampleTypeTestService;
-    @Autowired
     private AnalysisService analysisService;
     @Autowired
     private TestReflexService testReflexService;
@@ -142,8 +130,6 @@ public class AnalyzerResultsController extends BaseController {
     private ResultService resultService;
     @Autowired
     private SampleQaEventService sampleQaEventService;
-    @Autowired
-    private NoteService noteService;
     @Autowired
     private AnalyzerService analyzerService;
     @Autowired
