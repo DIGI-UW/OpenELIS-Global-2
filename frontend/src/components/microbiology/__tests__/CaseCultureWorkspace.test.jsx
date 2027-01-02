@@ -1357,6 +1357,28 @@ it("names the source specimen on each culture card when the case has several spe
   expect(within(card).getByText("Source sample or aliquot")).toBeTruthy();
   expect(within(card).getByText("SPEC-2")).toBeTruthy();
 });
+it("names a rejected source specimen on its culture card", async () => {
+  const rejected = {
+    ...sources[0],
+    sampleItemId: "s2",
+    label: "SPEC-2",
+    sampleRejected: true,
+  };
+  show(
+    api([
+      row,
+      {
+        ...row,
+        id: "r2",
+        sourceSampleItemId: "s2",
+        containerIdentifier: "PLATE-2",
+      },
+    ]),
+    { detail: { ...detail, samples: [...sources, rejected] } },
+  );
+  const card = await screen.findByTestId("culture-row-r2");
+  expect(within(card).getByText("SPEC-2")).toBeTruthy();
+});
 it("leaves the source specimen off the culture card when the case has one specimen", async () => {
   show(api());
   const card = await screen.findByTestId("culture-row-r1");
