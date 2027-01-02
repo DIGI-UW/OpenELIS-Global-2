@@ -16,7 +16,6 @@
 package org.openelisglobal.common.provider.validation;
 
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
@@ -37,7 +36,7 @@ public class YearNumAccessionValidator implements IAccessionNumberGenerator {
     private static final int YEAR_END = 2;
     private int acccessionLength = 8;
     private static final boolean NEED_PROGRAM_CODE = false;
-    private static final Set<String> REQUESTED_NUMBERS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> REQUESTED_NUMBERS = AccessionNumberReservationCache.newBoundedSet();
     private final boolean useSeparator;
     private final String separator;
     private final int separatorLength;
