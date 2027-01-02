@@ -630,28 +630,14 @@ public class UnifiedSystemUserRestController extends BaseController {
         LoginUser loginUser = createLoginUser(form, loginUserId, loginUserNew, passwordUpdated, loggedOnUserId);
         SystemUser systemUser = createSystemUser(form, systemUserId, systemUserNew, loggedOnUserId);
         try {
-            if (form.getAllowCopyUserRoles().equals(NO)) {
+            if (NO.equals(form.getAllowCopyUserRoles())) {
                 userService.updateLoginUser(loginUser, loginUserNew, systemUser, systemUserNew, form.getSelectedRoles(),
-                        loggedOnUserId);
-                saveUserLabUnitRoles(systemUser, form, loggedOnUserId);
-            } else if (form.getAllowCopyUserRoles().equals(YES)) {
-                if (StringUtils.isNotBlank(form.getSystemUserIdToCopy().trim())) {
-                    String globalParentRoleId = roleService.getRoleByName(Constants.GLOBAL_ROLES_GROUP).getId();
-                    List<String> globaRolesIds = getAllRoles().stream().filter(role -> role.getGroupingParent() != null)
-                            .filter(role -> role.getGroupingParent().equals(globalParentRoleId))
-                            .map(role -> role.getId()).collect(Collectors.toList());
-                    List<String> copiedRoleIds = userRoleService.getRoleIdsForUser(form.getSystemUserIdToCopy().trim());
-                    List<String> globalCopiedRoleIds = copiedRoleIds.stream()
-                            .filter(role -> globaRolesIds.contains(role)).collect(Collectors.toList());
-
-                    userService.updateLoginUser(loginUser, loginUserNew, systemUser, systemUserNew, globalCopiedRoleIds,
-                            loggedOnUserId);
-
-                    UserLabUnitRoles labRoles = userService.getUserLabUnitRoles(form.getSystemUserIdToCopy().trim());
-                    Map<String, Set<String>> copiedLabUnitRolesMap = new HashMap<>();
-                    labRoles.getLabUnitRoleMap().forEach(roleMap -> copiedLabUnitRolesMap
-                            .put(new String(roleMap.getLabUnit()), new HashSet<>(roleMap.getRoles())));
-                    userService.saveUserLabUnitRoles(systemUser, copiedLabUnitRolesMap, loggedOnUserId);
+                        form.getSelectedTestSectionLabUnits(), loggedOnUserId);
+            } else if (YES.equals(form.getAllowCopyUserRoles())) {
+                String sourceSystemUserId = StringUtils.trimToNull(form.getSystemUserIdToCopy());
+                if (sourceSystemUserId != null) {
+                    userService.updateLoginUserFromCopiedUser(loginUser, loginUserNew, systemUser, systemUserNew,
+                            sourceSystemUserId, loggedOnUserId);
                 }
             }
             ID = systemUser.getId() + "-" + loginUser.getId();
@@ -809,12 +795,6 @@ public class UnifiedSystemUserRestController extends BaseController {
     private void disableNavigationButtons(HttpServletRequest request) {
         request.setAttribute(PREVIOUS_DISABLED, TRUE);
         request.setAttribute(NEXT_DISABLED, TRUE);
-    }
-
-    private void saveUserLabUnitRoles(SystemUser user, UnifiedSystemUserForm form, String loggedOnUserId) {
-        Map<String, Set<String>> selectedLabUnitRolesMap = form.getSelectedTestSectionLabUnits();
-
-        userService.saveUserLabUnitRoles(user, selectedLabUnitRolesMap, loggedOnUserId);
     }
 
     private void setLabunitRolesForExistingUser(UnifiedSystemUserForm form) {

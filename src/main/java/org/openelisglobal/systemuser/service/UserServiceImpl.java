@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -125,6 +126,42 @@ public class UserServiceImpl implements UserService {
 
     @Override
     @Transactional
+    public void updateLoginUser(LoginUser loginUser, boolean loginUserNew, SystemUser systemUser, boolean systemUserNew,
+            List<String> selectedRoles, Map<String, Set<String>> selectedLabUnitRolesMap, String loggedOnUserId) {
+        updateLoginUser(loginUser, loginUserNew, systemUser, systemUserNew, selectedRoles, loggedOnUserId);
+        saveUserLabUnitRoles(systemUser, selectedLabUnitRolesMap, loggedOnUserId);
+    }
+
+    @Override
+    @Transactional
+    public void updateLoginUserFromCopiedUser(LoginUser loginUser, boolean loginUserNew, SystemUser systemUser,
+            boolean systemUserNew, String sourceSystemUserId, String loggedOnUserId) {
+        Role globalRoleGroup = roleService.getRoleByName(Constants.GLOBAL_ROLES_GROUP);
+        List<String> globalRoleIds = globalRoleGroup == null ? Collections.emptyList()
+                : roleService.getAllActiveRoles().stream().filter(role -> role.getGroupingParent() != null)
+                        .filter(role -> role.getGroupingParent().equals(globalRoleGroup.getId())).map(Role::getId)
+                        .collect(Collectors.toList());
+        List<String> copiedRoleIds = userRoleService.getRoleIdsForUser(sourceSystemUserId);
+        List<String> globalCopiedRoleIds = copiedRoleIds == null ? Collections.emptyList()
+                : copiedRoleIds.stream().filter(globalRoleIds::contains).collect(Collectors.toList());
+
+        UserLabUnitRoles labRoles = userRoleService.getUserLabUnitRoles(sourceSystemUserId);
+        Map<String, Set<String>> copiedLabUnitRolesMap = new HashMap<>();
+        if (labRoles != null && labRoles.getLabUnitRoleMap() != null) {
+            for (LabUnitRoleMap roleMap : labRoles.getLabUnitRoleMap()) {
+                if (roleMap.getLabUnit() != null) {
+                    copiedLabUnitRolesMap.put(roleMap.getLabUnit(),
+                            roleMap.getRoles() != null ? new HashSet<>(roleMap.getRoles()) : new HashSet<>());
+                }
+            }
+        }
+
+        updateLoginUser(loginUser, loginUserNew, systemUser, systemUserNew, globalCopiedRoleIds, copiedLabUnitRolesMap,
+                loggedOnUserId);
+    }
+
+    @Override
+    @Transactional
     public void saveUserLabUnitRoles(SystemUser systemUser, Map<String, Set<String>> selectedLabUnitRolesMap,
             String loggedOnUserId) {
         UserLabUnitRoles userLabUnitRoles = userRoleService.getUserLabUnitRoles(systemUser.getId());
@@ -141,14 +178,16 @@ public class UserServiceImpl implements UserService {
             labUnitRoleMaps.clear();
         }
         Set<String> labUnitRoles = new HashSet<>();
-        for (String labUnit : selectedLabUnitRolesMap.keySet()) {
-            if (StringUtils.isNotEmpty(labUnit)) {
-                LabUnitRoleMap labUnitRoleMap = new LabUnitRoleMap();
-                labUnitRoleMap.setLabUnit(labUnit);
-                labUnitRoleMap.setRoles(selectedLabUnitRolesMap.get(labUnit));
-                labUnitRoleMaps.add(labUnitRoleMap);
-                for (String role : selectedLabUnitRolesMap.get(labUnit)) {
-                    labUnitRoles.add(role);
+        if (selectedLabUnitRolesMap != null) {
+            for (String labUnit : selectedLabUnitRolesMap.keySet()) {
+                if (StringUtils.isNotEmpty(labUnit)) {
+                    LabUnitRoleMap labUnitRoleMap = new LabUnitRoleMap();
+                    labUnitRoleMap.setLabUnit(labUnit);
+                    labUnitRoleMap.setRoles(selectedLabUnitRolesMap.get(labUnit));
+                    labUnitRoleMaps.add(labUnitRoleMap);
+                    if (selectedLabUnitRolesMap.get(labUnit) != null) {
+                        labUnitRoles.addAll(selectedLabUnitRolesMap.get(labUnit));
+                    }
                 }
             }
         }
