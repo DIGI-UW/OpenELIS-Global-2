@@ -94,19 +94,19 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
             @RequestBody MicroAstRunRequestForm request, HttpServletRequest httpRequest) {
         if (request.lotSelections == null || request.lotSelections.isEmpty()) {
             if (request.orderedAntibioticIds != null && !request.orderedAntibioticIds.isEmpty()) {
-                return ResponseEntity.ok(responses.toRunForm(
-                        astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType),
-                                request.reason, MicroAstTechnique.required(request.technique), List.of(),
-                                request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+                return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
+                        requiredEnum(MicroAstAttemptType.class, request.attemptType, "attemptType"), request.reason,
+                        MicroAstTechnique.required(request.technique), List.of(), request.orderedAntibioticIds,
+                        authenticatedUserId(httpRequest))));
             }
             return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
-                    MicroAstAttemptType.valueOf(request.attemptType), request.reason,
+                    requiredEnum(MicroAstAttemptType.class, request.attemptType, "attemptType"), request.reason,
                     MicroAstTechnique.required(request.technique), authenticatedUserId(httpRequest))));
         }
-        return ResponseEntity.ok(responses.toRunForm(
-                astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType), request.reason,
-                        MicroAstTechnique.required(request.technique), lotSelections(request.lotSelections),
-                        request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+        return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
+                requiredEnum(MicroAstAttemptType.class, request.attemptType, "attemptType"), request.reason,
+                MicroAstTechnique.required(request.technique), lotSelections(request.lotSelections),
+                request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
     }
 
     @PostMapping("/runs/{runId}/readings")
