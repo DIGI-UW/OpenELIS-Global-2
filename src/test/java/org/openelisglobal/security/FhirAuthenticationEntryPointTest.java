@@ -1,5 +1,7 @@
 package org.openelisglobal.security;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -10,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.Test;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.SecurityFilterChain;
@@ -55,12 +59,46 @@ public class FhirAuthenticationEntryPointTest extends SecuritySliceMockMvcTest {
         mockMvc.perform(get("/pages/report").with(user("tech").roles("RESULTS"))).andExpect(status().isOk());
     }
 
+    @Test
+    public void restEndpointAskingForJson_stillRedirectsToTheLoginPage() throws Exception {
+        mockMvc.perform(get("/rest/home").accept("application/json")).andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("**/LoginPage"));
+    }
+
+    @Test
+    public void expiredSessionOnAFhirPath_answersWithTheOperationOutcome() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/fhir/metadata");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        SecurityConfig.fhirAwareInvalidSessionStrategy().onInvalidSessionDetected(request, response);
+
+        assertEquals(401, response.getStatus());
+        assertEquals("application/fhir+json;charset=UTF-8", response.getContentType());
+        assertTrue(response.getContentAsString().contains("OperationOutcome"));
+    }
+
+    @Test
+    public void expiredSessionOnAnyOtherPath_stillRedirectsToTheLoginPage() throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/rest/home");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        SecurityConfig.fhirAwareInvalidSessionStrategy().onInvalidSessionDetected(request, response);
+
+        assertEquals(302, response.getStatus());
+        assertEquals("/LoginPage", response.getRedirectedUrl());
+    }
+
     @RestController
     static class EchoController {
 
         @GetMapping("/fhir/metadata")
         String metadata() {
             return "{\"resourceType\":\"CapabilityStatement\"}";
+        }
+
+        @GetMapping("/rest/home")
+        String home() {
+            return "{\"home\":true}";
         }
 
         @GetMapping("/pages/report")
@@ -77,8 +115,7 @@ public class FhirAuthenticationEntryPointTest extends SecuritySliceMockMvcTest {
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
             http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-                    .formLogin(formLogin -> formLogin.loginPage("/LoginPage"))
-                    .csrf(csrf -> csrf.disable());
+                    .formLogin(formLogin -> formLogin.loginPage("/LoginPage"));
             SecurityConfig.configureFhirAuthenticationEntryPoint(http);
             return http.build();
         }
