@@ -81,7 +81,10 @@ http {
         # Override Host to "localhost" so Vite's DNS-rebinding check
         # (server.allowedHosts, strict since Vite 5) accepts forwarded requests
         # regardless of the public hostname — keeps nginx hostname-agnostic.
+        include /etc/nginx/review/active/server/*.conf;
+
         location / {
+            include /etc/nginx/review/active/html/*.conf;
             set $frontend_upstream "frontend.openelis.org";
             proxy_pass http://$frontend_upstream;
             proxy_redirect off;
@@ -189,7 +192,10 @@ http {
         absolute_redirect off;
 
         # Frontend — same Vite host-rewrite rationale as the named-host block.
+        include /etc/nginx/review/active/server/*.conf;
+
         location / {
+            include /etc/nginx/review/active/html/*.conf;
             set $frontend_upstream "frontend.openelis.org";
             proxy_pass http://$frontend_upstream;
             proxy_redirect off;
