@@ -2457,4 +2457,92 @@ public class ResultEntryRestControllerTest extends BaseWebContextSensitiveTest {
                 .collect(Collectors.groupingBy(notice -> notice.getUser().getId(),
                         Collectors.mapping(Notification::getMessage, Collectors.toList())));
     }
+
+    /**
+     * OGC-1015 FR-F3: test 1 records the instrument its results were measured on.
+     */
+    private void requireInstrumentForTest1() {
+        jdbc.update("INSERT INTO clinlims.test_qc_policy (test_id, instrument_required) VALUES (1, true)"
+                + " ON CONFLICT (test_id) DO UPDATE SET instrument_required = true");
+    }
+
+    @After
+    public void removeTest1Policy() {
+        if (jdbc != null) {
+            jdbc.update("DELETE FROM clinlims.test_qc_policy WHERE test_id = 1");
+        }
+    }
+
+    @Test
+    public void save_ofAResultWithNoInstrument_isRefusedWhenItsTestRecordsTheInstrument() throws Exception {
+        requireInstrumentForTest1();
+        String before = resultService.get("3").getValue();
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "91.0", currentToken("1"), "\"analyzerId\":\"\""))
+                .session(session)).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error").value(MessageUtil.getMessage("analyzer.picker.instrumentRequired")));
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "91.0", currentToken("1"))).session(session))
+                .andExpect(status().isUnprocessableEntity());
+
+        assertEquals("a refused save writes nothing", before, resultService.get("3").getValue());
+    }
+
+    @Test
+    public void save_ofAResultNamingItsInstrument_isSavedWhenItsTestRecordsTheInstrument() throws Exception {
+        requireInstrumentForTest1();
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "91.0", currentToken("1"), "\"analyzerId\":\"9201\""))
+                .session(session)).andExpect(status().isOk());
+        assertEquals("91.0", resultService.get("3").getValue());
+        assertEquals("9201", analysisService.get("1").getAnalyzerId());
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBody("1", "3", "1", "92.0", currentToken("1"))).session(session))
+                .andExpect(status().isOk());
+        assertEquals("a save that leaves the instrument out keeps the analysis's own", "92.0",
+                resultService.get("3").getValue());
+    }
+
+    @Test
+    public void save_withNoInstrument_isSavedWhenItsTestDoesNotRecordIt() throws Exception {
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(saveBodyWithExtras("1", "3", "1", "91.0", currentToken("1"), "\"analyzerId\":\"\""))
+                .session(session)).andExpect(status().isOk());
+
+        assertEquals("91.0", resultService.get("3").getValue());
+        assertNull(analysisService.get("1").getAnalyzerId());
+    }
+
+    /**
+     * A value accepted from an analyzer run was measured on the run's instrument,
+     * so the row needs no instrument chosen by hand.
+     */
+    @Test
+    public void accept_ofARunValue_isSavedWhenItsTestRecordsTheInstrument_becauseTheRunNamesIt() throws Exception {
+        requireInstrumentForTest1();
+        jdbc.update("UPDATE clinlims.result SET value = NULL WHERE analysis_id = 1");
+        long run = openRun();
+        String staged = stage(run, "12345", "91");
+
+        mockMvc.perform(post("/rest/results-entry/analysis/1/result").contentType(MediaType.APPLICATION_JSON)
+                .content(runAcceptBody("91", currentToken("1"), staged, "")).session(session))
+                .andExpect(status().isOk());
+
+        Map<String, Object> result = jdbc.queryForMap("SELECT value, run_id FROM clinlims.result WHERE id = 3");
+        assertEquals("91", result.get("value"));
+        assertEquals(run, ((Number) result.get("run_id")).longValue());
+    }
+
+    @Test
+    public void worklist_marksTheRowsOfATestThatRecordsItsInstrument() throws Exception {
+        loadWorklistFor12345().andExpect(status().isOk())
+                .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].instrumentRequired").value(hasItem(false)));
+
+        requireInstrumentForTest1();
+        loadWorklistFor12345().andExpect(status().isOk())
+                .andExpect(jsonPath("$.testResult[?(@.analysisId == '1')].instrumentRequired").value(hasItem(true)));
+    }
 }

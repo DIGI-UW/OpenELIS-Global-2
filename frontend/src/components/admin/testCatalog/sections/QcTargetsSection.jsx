@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import {
   Button,
+  Checkbox,
   ComboBox,
   InlineNotification,
   Loading,
@@ -46,6 +47,9 @@ import { placementFrom, placementProblem } from "./qcPlacement";
  * OGC-1200 FR-I1: the placement rules below the policy say where the next
  * workplan batch of the test places its blanks, controls and duplicates.
  * They are saved with the policy.
+ *
+ * OGC-1015 FR-F3: the policy also says whether a result of the test needs the
+ * instrument used to be named before it is saved.
  */
 export const LEVELS = ["LOW", "NORMAL", "HIGH"];
 export const QC_LOT_MANAGEMENT_PATH = "/analyzers/qc/control-lots";
@@ -84,6 +88,7 @@ const QcTargetsSection = ({ testId }) => {
     blankCeiling: "",
     rpdLimit: "",
     placement: placementFrom(null),
+    instrumentRequired: false,
   });
   const [showDeactivated, setShowDeactivated] = useState(false);
   const [expanded, setExpanded] = useState(null);
@@ -130,6 +135,7 @@ const QcTargetsSection = ({ testId }) => {
           blankCeiling: res.policy?.blankCeiling ?? "",
           rpdLimit: res.policy?.rpdLimit ?? "",
           placement: placementFrom(res.policy?.placement),
+          instrumentRequired: res.policy?.instrumentRequired === true,
         });
       },
     );
@@ -1022,6 +1028,23 @@ const QcTargetsSection = ({ testId }) => {
             }
           />
         </p>
+        <Checkbox
+          id="qc-policy-instrument-required"
+          data-testid="qc-policy-instrument-required"
+          labelText={intl.formatMessage({
+            id: "admin.testCatalog.qc.policy.instrumentRequired",
+          })}
+          helperText={intl.formatMessage({
+            id: "admin.testCatalog.qc.policy.instrumentRequiredHelp",
+          })}
+          checked={policy.instrumentRequired}
+          onChange={(_, { checked }) =>
+            setPolicy((current) => ({
+              ...current,
+              instrumentRequired: checked,
+            }))
+          }
+        />
       </Stack>
 
       <QcPlacementRules

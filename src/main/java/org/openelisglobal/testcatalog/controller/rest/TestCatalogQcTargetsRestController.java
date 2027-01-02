@@ -134,6 +134,11 @@ public class TestCatalogQcTargetsRestController {
         public String rpdLimit;
         /** FR-I1 placement rules: left out to keep them. */
         public PlacementDto placement;
+        /**
+         * OGC-1015 FR-F3: a result cannot be saved without naming its instrument. Left
+         * out to keep what is stored.
+         */
+        public Boolean instrumentRequired;
     }
 
     /**
@@ -249,6 +254,9 @@ public class TestCatalogQcTargetsRestController {
                 return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
                         .body("The blank ceiling and RPD limit must be numbers from 0 up to 9,999,999,999");
             }
+            policy.setInstrumentRequired(
+                    body.policy.instrumentRequired == null ? policyService.policyOf(testId).isInstrumentRequired()
+                            : body.policy.instrumentRequired);
             if (body.policy.placement == null) {
                 copyPlacement(policyService.policyOf(testId), policy);
             } else {
@@ -518,6 +526,7 @@ public class TestCatalogQcTargetsRestController {
         out.policy.duplicateWhenMissing = policy.getDuplicateWhenMissing().name();
         out.policy.duplicateWhenFails = policy.getDuplicateWhenFails().name();
         out.policy.placement = toPlacement(policy);
+        out.policy.instrumentRequired = policy.isInstrumentRequired();
         org.openelisglobal.qc.valueholder.TestQcThreshold limits = testService.getQcThreshold(testId).orElse(null);
         out.policy.blankCeiling = limits == null || limits.getBlankThreshold() == null ? ""
                 : limits.getBlankThreshold().stripTrailingZeros().toPlainString();

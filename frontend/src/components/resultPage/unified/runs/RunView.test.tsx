@@ -211,6 +211,53 @@ describe("OGC-1200 run view", () => {
     ).toHaveAttribute("href", "/AnalyzerResults?id=3");
   });
 
+  const wireStatus = (summary: Record<string, unknown>) => {
+    wire(HEADER);
+    const inner = utilsMock.getFromOpenElisServer.getMockImplementation()!;
+    utilsMock.getFromOpenElisServer.mockImplementation(
+      (
+        endPoint: string,
+        callback: (response: unknown) => void,
+        signal?: unknown,
+      ) =>
+        endPoint === "/rest/analyzer/service-status"
+          ? callback([{ analyzerId: "3", ...summary }])
+          : inner(endPoint, callback, signal),
+    );
+  };
+
+  it("names the service status of the run's instrument, and warns with the reason when it is out of service (OGC-1015)", () => {
+    wireStatus({
+      status: "OUT_OF_SERVICE",
+      reasonCount: 1,
+      firstReason: {
+        code: "checkOverdue",
+        eventTypeLabel: "Calibration",
+        date: "2027-01-01",
+      },
+    });
+    renderRun();
+
+    expect(screen.getByTestId("run-analyzer-status-tag")).toHaveTextContent(
+      "Out of service",
+    );
+    const warning = screen.getByTestId("run-analyzer-status-warning");
+    expect(warning).toHaveTextContent(messages["analyzer.picker.outOfService"]);
+    expect(warning).toHaveTextContent("Calibration overdue since 2027-01-01");
+  });
+
+  it("shows an instrument in service with its Tag and no warning (OGC-1015)", () => {
+    wireStatus({ status: "IN_SERVICE", reasonCount: 0 });
+    renderRun();
+
+    expect(screen.getByTestId("run-analyzer-status-tag")).toHaveTextContent(
+      "In service",
+    );
+    expect(
+      screen.queryByTestId("run-analyzer-status-warning"),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows a superseded run as history, with nothing left to accept on import", () => {
     wire({ ...HEADER, state: "SUPERSEDED" });
     renderRun();

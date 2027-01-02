@@ -58,7 +58,8 @@ public class TestQcPolicyServiceImpl implements TestQcPolicyService {
     /**
      * Stores the policy and its placement rules; true when what a run is held to
      * differs from what the test had. Placement rules alone change no verdict: they
-     * lay out the next batch.
+     * lay out the next batch. Neither does requiring the instrument (OGC-1015
+     * FR-F3): it is checked when a result is saved.
      */
     private boolean savePolicy(String testId, TestQcPolicy wanted, String sysUserId) {
         TestQcPolicy stored = policyDAO.get(Long.valueOf(testId)).orElse(null);
@@ -74,7 +75,8 @@ public class TestQcPolicyServiceImpl implements TestQcPolicyService {
                 && current.getDuplicateWhenMissing() == wanted.getDuplicateWhenMissing()
                 && current.getDuplicateWhenFails() == wanted.getDuplicateWhenFails());
         boolean placementChanged = !samePlacement(current, wanted);
-        if (!verdictChanged && !placementChanged) {
+        boolean instrumentChanged = current.isInstrumentRequired() != wanted.isInstrumentRequired();
+        if (!verdictChanged && !placementChanged && !instrumentChanged) {
             return false;
         }
         current.setPlaceBlanksStart(wanted.getPlaceBlanksStart());
@@ -112,6 +114,7 @@ public class TestQcPolicyServiceImpl implements TestQcPolicyService {
         current.setDuplicateRequired(wanted.isDuplicateRequired());
         current.setDuplicateWhenMissing(wanted.getDuplicateWhenMissing());
         current.setDuplicateWhenFails(wanted.getDuplicateWhenFails());
+        current.setInstrumentRequired(wanted.isInstrumentRequired());
         current.setSystemUserId(StringUtils.isNumeric(sysUserId) ? Integer.valueOf(sysUserId) : null);
         current.setSysUserId(sysUserId);
         if (isNew) {

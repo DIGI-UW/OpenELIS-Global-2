@@ -66,6 +66,13 @@ public class TestQcPolicy extends BaseObject<Long> {
     private WhenMissing duplicateWhenFails = WhenMissing.HOLD;
 
     /**
+     * OGC-1015 FR-F3: a result of the test cannot be saved without naming the
+     * instrument it was produced on.
+     */
+    @Column(name = "instrument_required", nullable = false)
+    private boolean instrumentRequired;
+
+    /**
      * FR-I1: how a planned duplicate's sample is chosen, every Nth sample or by the
      * technician.
      */
@@ -205,6 +212,14 @@ public class TestQcPolicy extends BaseObject<Long> {
 
     public void setDuplicateRequired(boolean duplicateRequired) {
         this.duplicateRequired = duplicateRequired;
+    }
+
+    public boolean isInstrumentRequired() {
+        return instrumentRequired;
+    }
+
+    public void setInstrumentRequired(boolean instrumentRequired) {
+        this.instrumentRequired = instrumentRequired;
     }
 
     public WhenMissing getDuplicateWhenMissing() {

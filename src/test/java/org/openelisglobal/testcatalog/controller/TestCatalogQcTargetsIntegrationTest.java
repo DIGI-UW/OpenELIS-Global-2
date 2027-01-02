@@ -331,6 +331,36 @@ public class TestCatalogQcTargetsIntegrationTest extends BaseWebContextSensitive
     }
 
     /**
+     * OGC-1015 FR-F3: whether a result of the test needs its instrument named is
+     * saved with the policy, and a client that leaves it out keeps what is stored.
+     */
+    @org.junit.Test
+    public void recordingTheInstrument_roundTrips_andIsKeptWhenLeftOut() {
+        assertFalse("a test records no instrument until its policy says so",
+                controller.getTargets(testId()).getBody().policy.instrumentRequired);
+
+        QcTargets required = body();
+        required.policy = policy(false, "WARN");
+        required.policy.instrumentRequired = true;
+        assertEquals(200, controller.saveTargets(testId(), required, authedRequest()).getStatusCode().value());
+        assertTrue(controller.getTargets(testId()).getBody().policy.instrumentRequired);
+        assertTrue(policyService.policyOf(testId()).isInstrumentRequired());
+
+        QcTargets leftOut = body();
+        leftOut.policy = policy(true, "HOLD");
+        assertEquals(200, controller.saveTargets(testId(), leftOut, authedRequest()).getStatusCode().value());
+        QcTargets kept = controller.getTargets(testId()).getBody();
+        assertTrue("a client that sends no instrument setting keeps it", kept.policy.instrumentRequired);
+        assertTrue(kept.policy.controlRequired);
+
+        QcTargets off = body();
+        off.policy = policy(true, "HOLD");
+        off.policy.instrumentRequired = false;
+        assertEquals(200, controller.saveTargets(testId(), off, authedRequest()).getStatusCode().value());
+        assertFalse(controller.getTargets(testId()).getBody().policy.instrumentRequired);
+    }
+
+    /**
      * OGC-1200 FR-I1: the placement rules are saved with the policy, a client that
      * sends none keeps them, and rules the planner cannot follow are refused
      * without writing anything.

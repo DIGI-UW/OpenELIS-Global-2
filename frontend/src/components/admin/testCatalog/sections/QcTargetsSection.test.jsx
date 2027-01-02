@@ -199,8 +199,50 @@ describe("QcTargetsSection", () => {
         duplicateEvery: null,
         duplicatePick: "EVERY_NTH",
       },
+      instrumentRequired: false,
     });
     expect(savedPayload().targets).toHaveLength(1);
+  });
+
+  it("loads whether a result needs its instrument named and saves the change with the policy (OGC-1015 FR-F3)", async () => {
+    load({
+      ...WITH_NORMAL,
+      policy: { controlRequired: false, instrumentRequired: true },
+    });
+    renderSection();
+    const instrument = await screen.findByLabelText(
+      messages["admin.testCatalog.qc.policy.instrumentRequired"],
+    );
+    expect(instrument).toBeChecked();
+    expect(screen.getByTestId("qc-policy")).toHaveTextContent(
+      messages["admin.testCatalog.qc.policy.instrumentRequiredHelp"],
+    );
+
+    fireEvent.click(instrument);
+    expect(instrument).not.toBeChecked();
+    fireEvent.click(screen.getByTestId("qc-targets-save"));
+
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1),
+    );
+    expect(savedPayload().policy.instrumentRequired).toBe(false);
+  });
+
+  it("saves a test as recording its instrument once the box is ticked (OGC-1015 FR-F3)", async () => {
+    load({ ...WITH_NORMAL, policy: { controlRequired: false } });
+    renderSection();
+    const instrument = await screen.findByLabelText(
+      messages["admin.testCatalog.qc.policy.instrumentRequired"],
+    );
+    expect(instrument).not.toBeChecked();
+
+    fireEvent.click(instrument);
+    fireEvent.click(screen.getByTestId("qc-targets-save"));
+
+    await waitFor(() =>
+      expect(putToOpenElisServerFullResponse).toHaveBeenCalledTimes(1),
+    );
+    expect(savedPayload().policy.instrumentRequired).toBe(true);
   });
 
   it("sets what a run needs of blanks and duplicates, with the blank ceiling and RPD limit (OGC-1200 FR-H1)", async () => {

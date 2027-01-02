@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20270102T2300-OGC-1015-instrument-required"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20270102T2300-OGC-1015-instrument-required" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <columnExists schemaName="clinlims" tableName="test_qc_policy" columnName="instrument_required"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1015 FR-F3: a test can require the instrument used to be named before its result is saved. Off by default.</comment>
+  <addColumn schemaName="clinlims" tableName="test_qc_policy">
+   <column name="instrument_required" type="boolean" defaultValueBoolean="false">
+    <constraints nullable="false"/>
+   </column>
+  </addColumn>
+  <rollback>
+   <dropColumn schemaName="clinlims" tableName="test_qc_policy" columnName="instrument_required"/>
+  </rollback>
+ </changeSet>
+</databaseChangeLog>

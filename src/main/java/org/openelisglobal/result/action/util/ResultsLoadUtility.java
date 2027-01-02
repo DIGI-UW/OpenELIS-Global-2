@@ -105,6 +105,7 @@ import org.openelisglobal.test.beanItems.TestResultItem;
 import org.openelisglobal.test.beanItems.TestResultItem.ResultDisplayType;
 import org.openelisglobal.test.service.TestService;
 import org.openelisglobal.test.valueholder.Test;
+import org.openelisglobal.testcatalog.service.TestQcPolicyService;
 import org.openelisglobal.testreflex.action.util.TestReflexUtil;
 import org.openelisglobal.testreflex.valueholder.TestReflex;
 import org.openelisglobal.testresult.service.TestResultService;
@@ -114,6 +115,7 @@ import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.openelisglobal.typeoftestresult.service.TypeOfTestResultServiceImpl;
 import org.openelisglobal.vector.service.VectorPoolService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Service;
 
@@ -191,6 +193,9 @@ public class ResultsLoadUtility {
     private org.openelisglobal.testresultcomponent.service.TestResultComponentService testResultComponentService;
     @Autowired
     private org.openelisglobal.unitofmeasure.service.UnitOfMeasureService unitOfMeasureService;
+    @Lazy
+    @Autowired
+    private TestQcPolicyService testQcPolicyService;
 
     private final StatusRules statusRules = new StatusRules();
 
@@ -1138,6 +1143,7 @@ public class ResultsLoadUtility {
         testItem.setAnalysisMethod(analysisService.getAnalysisType(analysis));
         testItem.setTestMethod(analysisService.getMethodId(analysis));
         testItem.setAnalyzerId(analysis.getAnalyzerId());
+        testItem.setInstrumentRequired(testQcPolicyService.policyOf(test.getId()).isInstrumentRequired());
         testItem.setResult(result);
         // Persisted-result id: the saved-state signal the frontend gates
         // post-save actions on (e.g. OGC-714 critical-callback logging).
