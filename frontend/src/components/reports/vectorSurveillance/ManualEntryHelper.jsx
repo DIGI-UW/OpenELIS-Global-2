@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import {
   Grid,
@@ -127,6 +127,7 @@ export default function ManualEntryHelper() {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState(null);
+  const weekSelectionVersion = useRef(0);
 
   const { periodStart, periodEnd } = isoWeekToRange(isoWeek);
   const periodKey =
@@ -157,8 +158,14 @@ export default function ManualEntryHelper() {
   }, [periodStart, periodEnd]);
 
   const handleWeekChange = (e) => {
-    setIsoWeek(e.target.value);
+    const nextWeek = e.target.value;
+    if (nextWeek === isoWeek) {
+      return;
+    }
+    weekSelectionVersion.current += 1;
+    setIsoWeek(nextWeek);
     setLoadedView({ periodKey: null, data: null });
+    setNotice(null);
   };
 
   const handleCopy = (value) => {
@@ -178,6 +185,7 @@ export default function ManualEntryHelper() {
     if (!view || !periodStart || !periodEnd) {
       return;
     }
+    const submittedWeekVersion = weekSelectionVersion.current;
     setSubmitting(true);
     const valueSnapshot = {};
     (view.rows || []).forEach((r) => {
@@ -189,6 +197,9 @@ export default function ManualEntryHelper() {
       (response) => {
         setSubmitting(false);
         setSubmitOpen(false);
+        if (submittedWeekVersion !== weekSelectionVersion.current) {
+          return;
+        }
         if (response && (response.status === 201 || response.status === 200)) {
           setNotice({
             kind: "success",

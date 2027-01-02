@@ -154,6 +154,38 @@ describe("ManualEntryHelper", () => {
     return { requests, deliverResponse };
   };
 
+  it("clears the submission notice when the reporting week changes", () => {
+    renderWithIntl(<ManualEntryHelper />);
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+    expect(screen.getByText(/Week marked submitted/i)).toBeInTheDocument();
+
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+
+    expect(screen.queryByText(/Week marked submitted/i)).not.toBeInTheDocument();
+  });
+
+  it("does not show a submission notice after switching away from the submitted week", () => {
+    submitMock.mockImplementationOnce(() => {});
+    renderWithIntl(<ManualEntryHelper />);
+    const weekInput = screen.getByLabelText(/Reporting week/i);
+    fireEvent.change(weekInput, { target: { value: "2026-W06" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark week submitted/i }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+    const [, , completeSubmission] = submitMock.mock.calls[0];
+
+    fireEvent.change(weekInput, { target: { value: "2026-W07" } });
+    act(() => completeSubmission({ status: 201 }));
+
+    expect(screen.queryByText(/Week marked submitted/i)).not.toBeInTheDocument();
+  });
+
   it("ignores stale responses when the reporting week changes", () => {
     const { requests, deliverResponse } = setupDeferredWeekLoads();
 
