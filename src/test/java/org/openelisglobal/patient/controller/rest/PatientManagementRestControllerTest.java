@@ -47,6 +47,13 @@ public class PatientManagementRestControllerTest extends BaseWebContextSensitive
     }
 
     @Test
+    public void updatingAnIdDocumentThatDoesNotExist_returns404() throws Exception {
+        mockMvc.perform(put("/rest/patient-id-documents/999999").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"category\":\"ID_CARD\",\"description\":\"test\"}")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("not_found"));
+    }
+
+    @Test
     public void patientUtil_setSystemUserID_setsPassedUserId() {
         Patient patient = new Patient();
         patient.setPerson(new Person());
