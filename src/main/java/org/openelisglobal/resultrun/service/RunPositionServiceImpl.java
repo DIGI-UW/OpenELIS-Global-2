@@ -19,7 +19,6 @@ import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.util.BoundedDecimal;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.qc.service.QCResultService;
@@ -94,7 +93,7 @@ public class RunPositionServiceImpl implements RunPositionService {
             return;
         }
         List<String[]> samples = positionDAO.getBatchSamples(run.getId(),
-                statusService.getStatusID(AnalysisStatus.Canceled));
+                ResultRunRowClassifier.closedStatusIds(statusService));
         List<ResultRunPosition> existing = positionDAO.getPositions(run.getId());
         if (!existing.isEmpty() && isWorked(run.getId(), existing)) {
             reconcile(run.getId(), existing, samples);

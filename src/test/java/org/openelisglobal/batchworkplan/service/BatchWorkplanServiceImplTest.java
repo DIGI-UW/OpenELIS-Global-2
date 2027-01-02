@@ -1033,17 +1033,21 @@ public class BatchWorkplanServiceImplTest {
     }
 
     @Test
-    public void refreshLifecycle_completesAnActiveBatchOnlyWhenEveryTestIsFinalized() {
+    public void refreshLifecycle_completesAnActiveBatchOnlyWhenEveryTestIsFinalizedCancelledOrRejected() {
         when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("6");
         when(statusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("7");
-        BatchWorkplan done = batch(80L, BatchWorkplanStatus.ACTIVE, 42, "11", "12");
+        when(statusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("8");
+        BatchWorkplan done = batch(80L, BatchWorkplanStatus.ACTIVE, 42, "11", "12", "14");
         BatchWorkplan open = batch(81L, BatchWorkplanStatus.ACTIVE, 42, "13");
         when(batchWorkplanDAO.getForUserInStatuses(eq(42), anyList())).thenReturn(List.of(done, open));
         Analysis finalized = analysis("11", "A-011");
         finalized.setStatusId("6");
         Analysis canceled = analysis("12", "A-012");
         canceled.setStatusId("7");
-        when(analysisService.getAnalysesByIdsWithDetails(List.of("11", "12"))).thenReturn(List.of(finalized, canceled));
+        Analysis rejected = analysis("14", "A-014");
+        rejected.setStatusId("8");
+        when(analysisService.getAnalysesByIdsWithDetails(List.of("11", "12", "14")))
+                .thenReturn(List.of(finalized, canceled, rejected));
         when(analysisService.getAnalysesByIdsWithDetails(List.of("13"))).thenReturn(List.of(analysis("13", "A-013")));
 
         assertEquals(1, service.refreshLifecycle("42"));
@@ -1057,6 +1061,7 @@ public class BatchWorkplanServiceImplTest {
     public void refreshLifecycle_archivesACompletedBatchAfterThirtyDays() {
         when(statusService.getStatusID(AnalysisStatus.Finalized)).thenReturn("6");
         when(statusService.getStatusID(AnalysisStatus.Canceled)).thenReturn("7");
+        when(statusService.getStatusID(AnalysisStatus.SampleRejected)).thenReturn("8");
         BatchWorkplan old = batch(82L, BatchWorkplanStatus.COMPLETED, 42, "11");
         old.setCompletedAt(Timestamp.from(Instant.now().minus(31, ChronoUnit.DAYS)));
         BatchWorkplan recent = batch(83L, BatchWorkplanStatus.COMPLETED, 42, "12");

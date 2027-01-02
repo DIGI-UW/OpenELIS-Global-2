@@ -29,7 +29,6 @@ import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.service.BaseObjectServiceImpl;
 import org.openelisglobal.common.services.IResultSaveService;
 import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.common.services.registration.interfaces.IResultUpdate;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.inventory.service.InventoryLotService;
@@ -331,7 +330,7 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
      */
     private List<ResultRunRow> workplanRows(ResultRun run) {
         List<String> ids = baseObjectDAO.getBatchAnalysisIdsAwaiting(run.getId(),
-                statusService.getStatusID(AnalysisStatus.Canceled), null);
+                ResultRunRowClassifier.closedStatusIds(statusService), null);
         if (ids.isEmpty()) {
             return List.of();
         }
@@ -414,7 +413,7 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
             run.setId(insert(run));
         }
         run.setRowCount(baseObjectDAO.countResultedAnalyses(run.getId()) + (int) baseObjectDAO
-                .countBatchAnalysesAwaiting(run.getId(), statusService.getStatusID(AnalysisStatus.Canceled)));
+                .countBatchAnalysesAwaiting(run.getId(), ResultRunRowClassifier.closedStatusIds(statusService)));
         update(run);
         runPositionService.planWorkplanRun(run, sysUserId);
         runQcService.refreshState(run.getId(), sysUserId);
@@ -703,7 +702,8 @@ public class ResultRunServiceImpl extends BaseObjectServiceImpl<ResultRun, Long>
         Timestamp now = Timestamp.from(Instant.now());
         run.setLastActivityAt(now);
         run.setSysUserId(sysUserId);
-        if (baseObjectDAO.countBatchAnalysesAwaiting(runId, statusService.getStatusID(AnalysisStatus.Canceled)) == 0) {
+        if (baseObjectDAO.countBatchAnalysesAwaiting(runId,
+                ResultRunRowClassifier.closedStatusIds(statusService)) == 0) {
             run.setState(ResultRunState.COMPLETE);
             run.setCompletedAt(now);
         }

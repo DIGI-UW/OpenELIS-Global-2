@@ -22,18 +22,18 @@ public interface ResultRunDAO extends BaseDAO<ResultRun, Long> {
     List<String> getBatchAnalysisIds(Long runId);
 
     /**
-     * How many of a workplan run's analyses still wait for a result: not cancelled,
+     * How many of a workplan run's analyses still wait for a result: not closed,
      * and with no result value.
      */
-    long countBatchAnalysesAwaiting(Long runId, String cancelledStatusId);
+    long countBatchAnalysesAwaiting(Long runId, List<String> closedStatusIds);
 
     /**
      * The analyses a workplan run waits for: its batch's analyses, of the test when
-     * one is given, that are not cancelled and have no recorded value, in the
-     * batch's order. Only the batch's current open run waits for any; an earlier or
-     * closed run has none.
+     * one is given, that are not closed and have no recorded value, in the batch's
+     * order. Only the batch's current open run waits for any; an earlier or closed
+     * run has none.
      */
-    List<String> getBatchAnalysisIdsAwaiting(Long runId, String cancelledStatusId, String testId);
+    List<String> getBatchAnalysisIdsAwaiting(Long runId, List<String> closedStatusIds, String testId);
 
     /**
      * The open and held runs of one of the analyses (FR-B3), as analysis id, run

@@ -18,7 +18,6 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
 import org.openelisglobal.analyzerresults.valueholder.AnalyzerResults;
 import org.openelisglobal.common.services.IStatusService;
-import org.openelisglobal.common.services.StatusService.AnalysisStatus;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.inventory.service.InventoryLotService;
 import org.openelisglobal.inventory.valueholder.InventoryLot;
@@ -1173,8 +1172,8 @@ public class RunQcServiceImpl implements RunQcService {
      */
     private List<String> analysesOfRunTest(Long runId, String testId) {
         Set<String> ids = new java.util.LinkedHashSet<>(resultRunDAO.getAnalysisIdsOfRunTest(runId, testId));
-        ids.addAll(resultRunDAO.getBatchAnalysisIdsAwaiting(runId, statusService.getStatusID(AnalysisStatus.Canceled),
-                testId));
+        ids.addAll(resultRunDAO.getBatchAnalysisIdsAwaiting(runId,
+                ResultRunRowClassifier.closedStatusIds(statusService), testId));
         return List.copyOf(ids);
     }
 

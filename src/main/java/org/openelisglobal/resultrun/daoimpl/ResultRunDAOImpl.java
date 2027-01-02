@@ -210,14 +210,14 @@ public class ResultRunDAOImpl extends BaseDAOImpl<ResultRun, Long> implements Re
 
     @Override
     @Transactional(readOnly = true)
-    public long countBatchAnalysesAwaiting(Long runId, String cancelledStatusId) {
-        return getBatchAnalysisIdsAwaiting(runId, cancelledStatusId, null).size();
+    public long countBatchAnalysesAwaiting(Long runId, List<String> closedStatusIds) {
+        return getBatchAnalysisIdsAwaiting(runId, closedStatusIds, null).size();
     }
 
     @Override
     @Transactional(readOnly = true)
     @SuppressWarnings("unchecked")
-    public List<String> getBatchAnalysisIdsAwaiting(Long runId, String cancelledStatusId, String testId) {
+    public List<String> getBatchAnalysisIdsAwaiting(Long runId, List<String> closedStatusIds, String testId) {
         if (runId == null) {
             return List.of();
         }
@@ -231,12 +231,12 @@ public class ResultRunDAOImpl extends BaseDAOImpl<ResultRun, Long> implements Re
                     + " WHERE run.id = :run AND run.analysis_id IS NOT NULL) planned"
                     + " JOIN clinlims.result_run run ON run.id = :run AND run.state IN ('OPEN', 'HELD')"
                     + " JOIN clinlims.analysis a ON a.id = planned.analysis_id"
-                    + " WHERE CAST(a.status_id AS VARCHAR) <> :cancelled AND NOT EXISTS (SELECT 1"
+                    + " WHERE CAST(a.status_id AS VARCHAR) NOT IN (:closed) AND NOT EXISTS (SELECT 1"
                     + " FROM clinlims.result r WHERE r.analysis_id = a.id AND COALESCE(r.value, '') <> '')"
                     + " AND (CAST(:test AS VARCHAR) IS NULL OR CAST(a.test_id AS VARCHAR) = CAST(:test AS VARCHAR))"
                     + " ORDER BY planned.sort_order, planned.analysis_id").setParameter("run", runId)
-                    .setParameter("cancelled", String.valueOf(cancelledStatusId)).setParameter("test", testId)
-                    .getResultList()).stream().map(String::valueOf).toList();
+                    .setParameterList("closed", closedStatusIds).setParameter("test", testId).getResultList()).stream()
+                    .map(String::valueOf).toList();
         } catch (RuntimeException e) {
             throw new LIMSRuntimeException("Error finding the analyses a workplan run waits for", e);
         }
