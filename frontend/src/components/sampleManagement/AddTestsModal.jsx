@@ -524,6 +524,9 @@ function AddTestsModal({
                         </h5>
                         <Search
                           id="test-search"
+                          labelText={intl.formatMessage({
+                            id: "sample.management.addTests.modal.searchTestsPlaceholder",
+                          })}
                           placeholder={intl.formatMessage({
                             id: "sample.management.addTests.modal.searchTestsPlaceholder",
                           })}

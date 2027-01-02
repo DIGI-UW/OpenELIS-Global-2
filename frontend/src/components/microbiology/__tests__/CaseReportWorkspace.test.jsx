@@ -1,6 +1,23 @@
+vi.mock("../../esignature/api", async () => ({
+  ...(await vi.importActual("../../esignature/api")),
+  isEsigEnabled: vi.fn(() => Promise.resolve({ enabled: false })),
+  isUserCertified: vi.fn(() => Promise.resolve({ certified: true })),
+  getSessionStatus: vi.fn(() =>
+    Promise.resolve({ sessionActive: false, signingCount: 0 }),
+  ),
+  executeSignature: vi.fn(() => Promise.resolve({ signatureId: 9 })),
+}));
+vi.mock("../../../UserSessionDetailsContext", async () => {
+  const { createContext } = await vi.importActual("react");
+  return {
+    default: createContext({
+      userSessionDetails: { userId: "1", loginName: "admin" },
+    }),
+  };
+});
 import React from "react";
 import { vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { act, render, screen, fireEvent, within } from "@testing-library/react";
 import { waitFor } from "@testing-library/dom";
 import { IntlProvider } from "react-intl";
 import messages from "../../../languages/en.json";
@@ -67,7 +84,7 @@ const show = (
   };
   render(
     <UserSessionDetailsContext.Provider
-      value={{ userSessionDetails: { roles } }}
+      value={{ userSessionDetails: { roles, userId: "1" } }}
     >
       <IntlProvider locale="en" messages={messages}>
         <CaseReportWorkspace
@@ -160,6 +177,22 @@ it("shows the indication a drug was read for, and nothing when none was stated",
   expect(rows[3]).toHaveTextContent("CLSI 2026General breakpoints");
   expect(rows[4]).toHaveTextContent(/CLSI 2026$/);
 });
+it("names the site of infection an interpretation's breakpoint is for", async () => {
+  const data = report();
+  const [ampicillin] = data.isolates[0].susceptibilities;
+  data.isolates[0].susceptibilities = [
+    { ...ampicillin, breakpointSiteOfInfection: "Intravenous" },
+    { ...ampicillin, antibioticId: "b" },
+  ];
+  show(undefined, undefined, data);
+  const rows = within(
+    await screen.findByRole("table", { name: "ISO-1: E. coli" }),
+  ).getAllByRole("row");
+  expect(
+    within(rows[1]).getByText("Susceptible (Intravenous)"),
+  ).toBeInTheDocument();
+  expect(within(rows[2]).getByText("Susceptible")).toBeInTheDocument();
+});
 it("says a TB isolate is susceptible to the first-line drugs tested", async () => {
   show(undefined, undefined, {
     ...report(),
@@ -184,6 +217,11 @@ it("allows partial release by a results technician without final-release rights"
   fireEvent.click(
     await screen.findByRole("button", { name: t("partialRelease") }),
   );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
+  );
   await waitFor(() =>
     expect(service.releaseReport).toHaveBeenCalledWith(
       "c1",
@@ -197,6 +235,98 @@ it("allows partial release by a results technician without final-release rights"
     screen.queryByRole("button", { name: t("finalRelease") }),
   ).not.toBeInTheDocument();
 });
+it("releases a partial report without the waiting incoming results or their checkbox", async () => {
+  const service = show(
+    { canWrite: true, canValidate: false },
+    { pendingIncomingIds: ["incoming-1"] },
+  );
+  service.releaseReport.mockResolvedValue({});
+  fireEvent.click(
+    await screen.findByRole("button", { name: t("partialRelease") }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const confirm = await within(dialog).findByRole("button", {
+    name: "Release partial",
+  });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(service.releaseReport).toHaveBeenCalledWith(
+      "c1",
+      "preliminary",
+      [],
+      [],
+      [],
+    ),
+  );
+});
+it("opens the release confirmation on Cancel and returns focus to the release button", async () => {
+  show({ canWrite: true, canValidate: false });
+  const partial = await screen.findByRole("button", {
+    name: t("partialRelease"),
+  });
+  partial.focus();
+  fireEvent.click(partial);
+  const cancel = within(await screen.findByRole("dialog")).getByRole("button", {
+    name: "Cancel",
+  });
+  await waitFor(() => expect(cancel).toHaveFocus());
+  fireEvent.click(cancel);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(partial).toHaveFocus());
+});
+it.each([
+  ["refused", 500, "microbiology.release.failed"],
+  ["unanswered", 502, "microbiology.case.serverUnreachable"],
+])(
+  "puts focus on Cancel in the release confirmation after the release is %s",
+  async (_, status, messageId) => {
+    const service = show({ canWrite: true, canValidate: false });
+    let fail;
+    service.releaseReport.mockReturnValue(
+      new Promise((resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("partialRelease") }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const confirm = await within(dialog).findByRole("button", {
+      name: "Release partial",
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    confirm.focus();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm).toBeDisabled());
+    await act(async () =>
+      fail(
+        Object.assign(new Error("request failed"), { response: { status } }),
+      ),
+    );
+    expect(
+      await within(dialog).findByText(messages[messageId]),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole("button", { name: "Cancel" }),
+      ).toHaveFocus(),
+    );
+  },
+);
+it("names the amended report in the confirmation during an amendment", async () => {
+  show(
+    { canWrite: true, canValidate: true, amendmentOpen: true },
+    { blockers: [], finalReleaseReady: true },
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Release amended report" }),
+  );
+  expect(
+    await screen.findByRole("dialog", { name: "Release amended report?" }),
+  ).toBeInTheDocument();
+});
 it("says the server did not answer when a release gets a gateway error", async () => {
   const service = show({ canWrite: true, canValidate: false });
   service.releaseReport.mockRejectedValue(
@@ -204,6 +334,11 @@ it("says the server did not answer when a release gets a gateway error", async (
   );
   fireEvent.click(
     await screen.findByRole("button", { name: t("partialRelease") }),
+  );
+  fireEvent.click(
+    await within(await screen.findByRole("dialog")).findByRole("button", {
+      name: "Release partial",
+    }),
   );
   expect(
     await screen.findByText(
@@ -302,6 +437,7 @@ it("asks to confirm the exact waiting incoming results in the final release dial
       ["incoming-1"],
       [],
       [],
+      null,
     ),
   );
 });
@@ -382,6 +518,29 @@ it("prints each count under its own isolate's heading, not the previous isolate'
     screen.queryByRole("table", { name: "ISO-6: E. coli" }),
   ).not.toBeInTheDocument();
 });
+it("prints each isolate's AST laboratory under that isolate's heading", async () => {
+  const data = report();
+  const [first] = data.isolates;
+  data.isolates = [
+    { ...first, astLabs: [{ name: "QMRL", number: "REF-019-RP" }] },
+    {
+      ...first,
+      id: "i2",
+      label: "ISO-2",
+      organism: "K. pneumoniae",
+      astLabs: [{ name: "QMRL", number: "REF-019-A3" }],
+    },
+  ];
+  show(undefined, undefined, data);
+  await screen.findByRole("table", { name: "ISO-2: K. pneumoniae" });
+  const ast = screen
+    .getByRole("heading", { name: t("ast") })
+    .closest("section").textContent;
+  const at = (text) => ast.indexOf(text);
+  expect(at("ISO-1: E. coli")).toBeLessThan(at("REF-019-RP"));
+  expect(at("REF-019-RP")).toBeLessThan(at("ISO-2: K. pneumoniae"));
+  expect(at("ISO-2: K. pneumoniae")).toBeLessThan(at("REF-019-A3"));
+});
 it("prints a rule note under its drug without an author", async () => {
   const data = report();
   data.isolates[0].susceptibilities[0].readingId = "ra";
@@ -414,7 +573,7 @@ it("prints a rule note under its drug without an author", async () => {
   ).toBeInTheDocument();
 });
 
-it("offers no partial release before any result is validated", async () => {
+it("says partial release waits for a validated result", async () => {
   render(
     <IntlProvider locale="en" messages={messages}>
       <CaseReportWorkspace
@@ -434,8 +593,61 @@ it("offers no partial release before any result is validated", async () => {
     </IntlProvider>,
   );
   expect(
-    await screen.findByRole("button", { name: t("partialRelease") }),
+    await screen.findByRole("button", {
+      name: "Release partial report (no reportable result yet)",
+    }),
   ).toBeDisabled();
+});
+it("keeps the report result selection disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <CaseReportWorkspace
+          detail={{ id: "c1", canWrite: true, canValidate: true }}
+          service={{
+            getReport: vi.fn().mockResolvedValue(report()),
+            getReportVersions: vi.fn().mockResolvedValue([]),
+            getReadiness: vi
+              .fn()
+              .mockResolvedValue({ blockers: [], finalReleaseReady: false }),
+            getTests: vi.fn().mockResolvedValue([
+              {
+                analysisId: "t1",
+                testName: "Gram stain",
+                reportable: true,
+                selectedForReport: true,
+              },
+            ]),
+          }}
+        />
+      </IntlProvider>,
+    );
+    expect(await screen.findByLabelText("Gram stain")).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+it("says the report section could not be loaded instead of a save failure", async () => {
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseReportWorkspace
+        detail={{ id: "c1", canWrite: true, canValidate: true }}
+        service={{
+          getReport: vi.fn().mockRejectedValue(new Error("offline")),
+          getReadiness: vi.fn().mockResolvedValue({ blockers: [] }),
+          getReportVersions: vi.fn().mockResolvedValue([]),
+          getTests: vi.fn().mockResolvedValue([]),
+        }}
+      />
+    </IntlProvider>,
+  );
+  expect(
+    await screen.findByText("Unable to load microbiology case"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(t("saveError"))).toBeNull();
 });
 it("names a susceptible-dose dependent result on the report", async () => {
   const data = report();
@@ -485,4 +697,68 @@ it("names the laboratory that performed a test, and nothing for a test done here
   show(undefined, undefined, data);
   expect(await screen.findByText("Performed at QMRL")).toBeVisible();
   expect(screen.getAllByText(/^Performed at/)).toHaveLength(1);
+});
+it("names the laboratory that performed a culture, an identification and AST, without a referred culture's incubation", async () => {
+  const data = report();
+  data.cultures = [
+    {
+      id: "c9",
+      label: "QM-PLATE",
+      outcome: "NO_GROWTH",
+      incubationHours: null,
+      lab: { name: "QMRL", number: "QM-1" },
+    },
+  ];
+  data.isolates[0] = {
+    ...data.isolates[0],
+    identificationLab: { name: "QMRL", number: "QM-2" },
+    astLabs: [{ name: "QMRL", number: null }],
+  };
+  show(undefined, undefined, data);
+  expect(
+    await screen.findByText("Performed at QMRL, lab number QM-1"),
+  ).toBeVisible();
+  expect(screen.getByText("Performed at QMRL, lab number QM-2")).toBeVisible();
+  expect(screen.getByText("Performed at QMRL")).toBeVisible();
+  expect(screen.queryByText(/Incubation/)).toBeNull();
+});
+
+it("names the agents a reference laboratory did when the rest of the isolate was done elsewhere", async () => {
+  const data = report();
+  data.isolates[0] = {
+    ...data.isolates[0],
+    astLabs: [
+      { name: "QMRL", number: "REF-017", agents: ["Ciprofloxacin"] },
+      { name: "CPHL", number: null, agents: ["Amikacin", "Levofloxacin"] },
+    ],
+  };
+  show(undefined, undefined, data);
+  expect(
+    await screen.findByText(
+      "Ciprofloxacin: Performed at QMRL, lab number REF-017",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Amikacin, Levofloxacin: Performed at CPHL"),
+  ).toBeVisible();
+  expect(screen.getAllByText(/Performed at/)).toHaveLength(2);
+});
+
+it("prints a culture's colony count, and nothing for a culture with none", async () => {
+  const data = report();
+  data.cultures = [
+    {
+      id: "c1",
+      label: "PLATE-1",
+      outcome: "GROWTH",
+      incubationHours: 48,
+      colonyCount: "Heavy",
+    },
+    { id: "c2", label: "PLATE-2", outcome: "NO_GROWTH", incubationHours: 48 },
+  ];
+  show(undefined, undefined, data);
+  expect(await screen.findByText(/^PLATE-1:/)).toHaveTextContent(
+    "· Colony count: Heavy",
+  );
+  expect(screen.getByText(/^PLATE-2:/)).not.toHaveTextContent("Colony count");
 });

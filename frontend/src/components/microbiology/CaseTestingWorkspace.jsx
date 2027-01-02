@@ -44,6 +44,7 @@ import { FlagChip } from "../resultPage/unified/flags";
 import { normalizeScientificNotation } from "../resultPage/scientificNotation";
 import { getFromOpenElisServer } from "../utils/Utils";
 import { routedScope } from "./MicrobiologyRoutes";
+import { useOnline } from "./OfflineNotice";
 
 function valid(row) {
   if (!row.resultValue) return true;
@@ -86,6 +87,7 @@ function hasResult(row) {
 
 function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
   const intl = useIntl();
+  const online = useOnline();
   const t = (id) => intl.formatMessage({ id });
   const mounted = useRef(true);
   useLayoutEffect(
@@ -102,10 +104,10 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
   );
   const [external, setExternal] = useState(test.testedElsewhere);
   const [performerType, setPerformerType] = useState(
-    test.performingLabId ? "lab" : "user",
+    test.testedElsewhere && test.performingUserId ? "user" : "lab",
   );
   const [performer, setPerformer] = useState(() =>
-    test.performingLabId || test.performingUserId
+    test.testedElsewhere && (test.performingLabId || test.performingUserId)
       ? {
           id: test.performingLabId || test.performingUserId,
           value: test.performedByDisplay,
@@ -241,6 +243,7 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
       <Button
         disabled={
           saving ||
+          !online ||
           external !== test.testedElsewhere ||
           (external &&
             (performer?.id !==
@@ -303,7 +306,7 @@ function ResultEditor({ test, service, caseId, onSaved, onCancel }) {
       )}
       <Button
         kind="secondary"
-        disabled={saving || (external && (!performer || !date))}
+        disabled={saving || !online || (external && (!performer || !date))}
         onClick={() => submit(true)}
       >
         {t("microbiology.testing.saveProvenance")}
@@ -329,6 +332,7 @@ import CaseIsolateWorkspace from "./CaseIsolateWorkspace";
 
 export default function CaseTestingWorkspace({
   detail,
+  readiness,
   service,
   onCaseChanged,
   onScopeChange,
@@ -346,6 +350,7 @@ export default function CaseTestingWorkspace({
   const labTimestamp = useLabTimestamp();
   const { formatIsoDate } = useSiteDateFormat();
   const t = (id, values) => intl.formatMessage({ id }, values);
+  const online = useOnline();
   const [tests, setTests] = useState([]);
   const [timeline, setTimeline] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -424,13 +429,15 @@ export default function CaseTestingWorkspace({
     service
       .getIsolates(detail.id)
       .then((data) => {
-        if (live)
+        if (live) {
           setAuxiliaryIsolates(
             data.isolates.map((i) => ({ ...i, isolateLabel: i.label })),
           );
+          setError((current) => (current === "isolates" ? false : current));
+        }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("isolates");
       });
     return () => {
       live = false;
@@ -442,6 +449,10 @@ export default function CaseTestingWorkspace({
   const [note, setNote] = useState("");
   const [sendWithResult, setSendWithResult] = useState(false);
   const [noting, setNoting] = useState(false);
+  const severalSpecimens = detail.samples?.length > 1;
+  const specimenLabel = (test) =>
+    severalSpecimens &&
+    detail.samples.find((s) => s.sampleItemId === test.sampleItemId)?.label;
   useEffect(() => {
     let live = true;
     setSelection(
@@ -449,7 +460,12 @@ export default function CaseTestingWorkspace({
         sampleItemId: s.sampleItemId,
         sampleRejected: s.sampleRejected,
         sampleTypeId: s.sampleTypeId,
-        sampleTypeName: s.specimenType,
+        sampleTypeName: severalSpecimens
+          ? t("microbiology.testing.specimenWithLabel", {
+              type: s.specimenType,
+              label: s.label,
+            })
+          : s.specimenType,
         tests: [],
         panels: [],
       })),
@@ -459,10 +475,11 @@ export default function CaseTestingWorkspace({
         if (live) {
           setTests(data);
           setTimeline(history);
+          setError((current) => (current === "tests" ? false : current));
         }
       })
       .catch(() => {
-        if (live) setError(true);
+        if (live) setError("tests");
       })
       .finally(() => {
         if (live) setLoading(false);
@@ -492,9 +509,10 @@ export default function CaseTestingWorkspace({
         if (!mounted.current) return;
         setTests(data);
         setTimeline(history);
+        setError((current) => (current === "tests" ? false : current));
       })
       .catch(() => {
-        if (mounted.current) setError(true);
+        if (mounted.current) setError("tests");
       });
   };
   const addTests = async () => {
@@ -593,6 +611,7 @@ export default function CaseTestingWorkspace({
           <TableRow>
             {[
               "test",
+              ...(severalSpecimens ? ["specimen"] : []),
               "result",
               "flag",
               "performedBy",
@@ -601,7 +620,11 @@ export default function CaseTestingWorkspace({
               "notes",
             ].map((key) => (
               <TableHeader key={key}>
-                {t(`microbiology.testing.${key}`)}
+                {t(
+                  key === "specimen"
+                    ? "microbiology.worklist.column.specimen"
+                    : `microbiology.testing.${key}`,
+                )}
               </TableHeader>
             ))}
           </TableRow>
@@ -624,6 +647,11 @@ export default function CaseTestingWorkspace({
                       </Tag>
                     )}
                   </TableCell>
+                  {severalSpecimens && (
+                    <TableCell style={{ whiteSpace: "nowrap" }}>
+                      {specimenLabel(test)}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Stack gap={2}>
                       {test.components.map((row) => (
@@ -679,7 +707,9 @@ export default function CaseTestingWorkspace({
                             test: test.testName,
                           })}
                           disabled={
-                            test.selfValidationBlocked || !test.canValidate
+                            test.selfValidationBlocked ||
+                            !test.canValidate ||
+                            !online
                           }
                           ariaDescribedBy={
                             test.selfValidationBlocked
@@ -704,7 +734,7 @@ export default function CaseTestingWorkspace({
                   detail.canWrite &&
                   test.canEdit && (
                     <TableRow>
-                      <TableCell colSpan={7}>
+                      <TableCell colSpan={severalSpecimens ? 8 : 7}>
                         <ResultEditor
                           test={test}
                           caseId={detail.id}
@@ -733,7 +763,11 @@ export default function CaseTestingWorkspace({
       {error && (
         <InlineNotification
           kind="error"
-          title={t("microbiology.testing.saveError")}
+          title={t(
+            ["isolates", "tests"].includes(error)
+              ? "microbiology.case.loadError"
+              : "microbiology.testing.saveError",
+          )}
           hideCloseButton
         />
       )}
@@ -773,6 +807,8 @@ export default function CaseTestingWorkspace({
                   <AmendmentHistoryPanel
                     caseId={detail.id}
                     finalReleaseState={detail.finalReleaseState}
+                    detail={detail}
+                    readiness={readiness}
                     service={service}
                     canAmend={detail.canAmend}
                     onCaseUpdated={refreshTesting}
@@ -783,14 +819,23 @@ export default function CaseTestingWorkspace({
                     key={`${detail.id}-${scanParams.get("action")}-${scanParams.get("targetType")}-${scanParams.get("targetId")}`}
                     onEntryComplete={() => onScopeChange?.("CRITICAL")}
                     caseId={detail.id}
-                    sampleItemId={detail.samples?.[0]?.sampleItemId}
+                    sampleItemId={detail.sampleItemId}
+                    specimens={(detail.samples || []).map((s) => ({
+                      id: s.sampleItemId,
+                      label: s.label,
+                    }))}
                     isolates={auxiliaryIsolates}
                     projectedResults={tests.flatMap((test) =>
                       test.components
                         .filter((component) => component.resultId)
                         .map((component) => ({
                           id: component.resultId,
-                          label: component.testName,
+                          label: specimenLabel(test)
+                            ? t("microbiology.testing.specimenWithLabel", {
+                                type: component.testName,
+                                label: specimenLabel(test),
+                              })
+                            : component.testName,
                         })),
                     )}
                     entryTargetType={
@@ -976,17 +1021,28 @@ export default function CaseTestingWorkspace({
                                 (test.cultureId || "") ===
                                 (placement === "CULTURE" ? cultureId : ""),
                             )
-                            .reduce((bySample, test) => {
-                              (bySample[test.sampleItemId] ||= []).push(
-                                String(test.testId),
-                              );
-                              return bySample;
-                            }, {})}
+                            .reduce(
+                              (bySample, test) => {
+                                (bySample[test.sampleItemId] ||= []).push(
+                                  String(test.testId),
+                                );
+                                return bySample;
+                              },
+                              placement === "CULTURE"
+                                ? {}
+                                : Object.fromEntries(
+                                    (detail.samples || []).map((s) => [
+                                      s.sampleItemId,
+                                      [...(s.cultureOrderTestIds || [])],
+                                    ]),
+                                  ),
+                            )}
                         />
                         <Button
                           onClick={addTests}
                           disabled={
                             adding ||
+                            !online ||
                             !(
                               placement === "CULTURE"
                                 ? [cultureSource].filter(Boolean)
@@ -1009,7 +1065,11 @@ export default function CaseTestingWorkspace({
         tabIndex={-1}
         aria-label={t("microbiology.case.timeline")}
       >
-        <CaseHistory activities={timeline} open={placement === "HISTORY"} />
+        <CaseHistory
+          activities={timeline}
+          purposes={detail.purposes}
+          open={placement === "HISTORY"}
+        />
       </section>
       <Tile>
         <Stack gap={4}>
@@ -1075,7 +1135,10 @@ export default function CaseTestingWorkspace({
                 checked={sendWithResult}
                 onChange={(_, { checked }) => setSendWithResult(checked)}
               />
-              <Button disabled={noting || !note.trim()} onClick={addNote}>
+              <Button
+                disabled={noting || !note.trim() || !online}
+                onClick={addNote}
+              >
                 {t("microbiology.testing.saveNote")}
               </Button>
             </>

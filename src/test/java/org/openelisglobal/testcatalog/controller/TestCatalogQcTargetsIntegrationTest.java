@@ -314,6 +314,84 @@ public class TestCatalogQcTargetsIntegrationTest extends BaseWebContextSensitive
         jdbc.update("DELETE FROM clinlims.test_qc_threshold WHERE test_id = ?", TEST_ID);
     }
 
+    private static TestCatalogQcTargetsRestController.PlacementDto placement() {
+        TestCatalogQcTargetsRestController.PlacementDto dto = new TestCatalogQcTargetsRestController.PlacementDto();
+        dto.blanksAtStart = 1;
+        dto.controlsAtStart = List.of("LOW", "NORMAL");
+        dto.controlsAtEnd = List.of("NORMAL");
+        dto.duplicateEvery = 10;
+        return dto;
+    }
+
+    private int savePlacement(TestCatalogQcTargetsRestController.PlacementDto placement) {
+        QcTargets body = body();
+        body.policy = policy(false, "WARN");
+        body.policy.placement = placement;
+        return controller.saveTargets(testId(), body, authedRequest()).getStatusCode().value();
+    }
+
+    /**
+     * OGC-1200 FR-I1: the placement rules are saved with the policy, a client that
+     * sends none keeps them, and rules the planner cannot follow are refused
+     * without writing anything.
+     */
+    @org.junit.Test
+    public void placementRules_roundTrip_areKeptWhenLeftOut_andBadOnesAreRefused() {
+        TestCatalogQcTargetsRestController.PlacementDto fresh = controller.getTargets(testId())
+                .getBody().policy.placement;
+        assertEquals(0, fresh.blanksAtStart);
+        assertEquals(null, fresh.blankEvery);
+        assertTrue(fresh.controlsAtStart.isEmpty());
+        assertEquals("EVERY_NTH", fresh.duplicatePick);
+
+        assertEquals(200, savePlacement(placement()));
+        TestCatalogQcTargetsRestController.PlacementDto saved = controller.getTargets(testId())
+                .getBody().policy.placement;
+        assertEquals(1, saved.blanksAtStart);
+        assertEquals(List.of("LOW", "NORMAL"), saved.controlsAtStart);
+        assertEquals(List.of("NORMAL"), saved.controlsAtEnd);
+        assertEquals(Integer.valueOf(10), saved.duplicateEvery);
+        assertEquals("LOW,NORMAL", jdbc.queryForObject(
+                "SELECT place_controls_start FROM clinlims.test_qc_policy WHERE test_id = ?", String.class, TEST_ID));
+
+        assertEquals("a policy saved without placement keeps the stored rules", 200, savePlacement(null));
+        assertEquals(List.of("NORMAL"), controller.getTargets(testId()).getBody().policy.placement.controlsAtEnd);
+
+        TestCatalogQcTargetsRestController.PlacementDto tooManyBlanks = placement();
+        tooManyBlanks.blanksAtStart = 21;
+        TestCatalogQcTargetsRestController.PlacementDto zeroInterval = placement();
+        zeroInterval.blankEvery = 0;
+        TestCatalogQcTargetsRestController.PlacementDto unknownLevel = placement();
+        unknownLevel.controlsAtEnd = List.of("L3");
+        TestCatalogQcTargetsRestController.PlacementDto levelWithoutInterval = placement();
+        levelWithoutInterval.controlEveryLevel = "HIGH";
+        TestCatalogQcTargetsRestController.PlacementDto intervalWithoutLevel = placement();
+        intervalWithoutLevel.controlEvery = 20;
+        TestCatalogQcTargetsRestController.PlacementDto unknownPick = placement();
+        unknownPick.duplicatePick = "RANDOM";
+        TestCatalogQcTargetsRestController.PlacementDto fiveAtStart = placement();
+        fiveAtStart.controlsAtStart = List.of("LOW", "LOW", "NORMAL", "NORMAL", "HIGH");
+        for (TestCatalogQcTargetsRestController.PlacementDto refused : List.of(tooManyBlanks, zeroInterval,
+                unknownLevel, levelWithoutInterval, intervalWithoutLevel, unknownPick, fiveAtStart)) {
+            assertEquals(422, savePlacement(refused));
+        }
+        TestCatalogQcTargetsRestController.PlacementDto after = controller.getTargets(testId())
+                .getBody().policy.placement;
+        assertEquals("the refused rules changed nothing", 1, after.blanksAtStart);
+        assertEquals(List.of("LOW", "NORMAL"), after.controlsAtStart);
+
+        TestCatalogQcTargetsRestController.PlacementDto repeating = placement();
+        repeating.controlEvery = 20;
+        repeating.controlEveryLevel = "HIGH";
+        repeating.duplicatePick = "TECHNICIAN";
+        assertEquals(200, savePlacement(repeating));
+        TestCatalogQcTargetsRestController.PlacementDto stored = controller.getTargets(testId())
+                .getBody().policy.placement;
+        assertEquals("HIGH", stored.controlEveryLevel);
+        assertEquals(Integer.valueOf(20), stored.controlEvery);
+        assertEquals("TECHNICIAN", stored.duplicatePick);
+    }
+
     @org.junit.Test
     public void rejectedTargets_are422_andWriteNothing() {
         assertEquals(422, controller.saveTargets(testId(), body(target("NORMAL", null, 5.5d, -0.1d)), authedRequest())

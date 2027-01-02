@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
@@ -294,5 +294,29 @@ describe("OrderQA", () => {
       }),
     );
     orderContextValue.progress = undefined;
+  });
+
+  // Report NCE sat under Back as the last footer button. It is an action on
+  // the order, so the layout shows it above the checklist and the footer.
+  it("offers Report NCE as an action on the order, not among the footer buttons", () => {
+    renderQa();
+    const props = layoutProps.mock.calls.at(-1)[0];
+
+    const footerSlot = render(
+      <IntlProvider locale="en" messages={messages}>
+        {props.secondaryAction}
+      </IntlProvider>,
+    ).container;
+    expect(
+      within(footerSlot).queryByRole("button", { name: /Report NCE/ }),
+    ).toBeNull();
+    const actionSlot = render(
+      <IntlProvider locale="en" messages={messages}>
+        {props.pageActions}
+      </IntlProvider>,
+    ).container;
+    expect(
+      within(actionSlot).getByRole("button", { name: /Report NCE/ }),
+    ).toBeInTheDocument();
   });
 });

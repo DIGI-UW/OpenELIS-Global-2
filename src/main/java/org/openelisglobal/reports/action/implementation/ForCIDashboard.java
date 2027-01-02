@@ -159,8 +159,10 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
         }
     }
 
-    private boolean writeAble(String result) {
-
+    boolean writeAble(String result) {
+        if (result == null) {
+            return false;
+        }
         String workingResult = result.split("\\(")[0].trim();
         // LogEvent.logInfo(this.getClass().getSimpleName(), "method unkown", "result="
         // +
@@ -169,20 +171,47 @@ public class ForCIDashboard extends CSVSampleExportReport implements IReportPara
         String[] splitLine = indicStr.split(":");
         String indic = splitLine[1];
         if (indic.equals("Unsuppressed VL")) {
-            return workingResult.contains("Log7")
-                    || !workingResult.contains("L") && !workingResult.contains("X") && !workingResult.contains("<")
-                            && workingResult.length() > 0 && Double.parseDouble(workingResult) >= 1000; // workingResult.length()>=4
-            // &&
+            if (workingResult.contains("Log7")) {
+                return true;
+            }
+            if (workingResult.contains("L") || workingResult.contains("X") || workingResult.contains("<")) {
+                return false;
+            }
+            if (workingResult.startsWith(">")) {
+                Double value = parseNumericResult(workingResult.replaceFirst("^>=?\\s*", ""));
+                return value != null && value >= 1000;
+            }
+            Double value = parseNumericResult(workingResult);
+            return value != null && value >= 1000;
         } else if (indic.equals("Suppressed VL")) {
-            return workingResult.contains("L") || workingResult.contains("<") || (workingResult.length() > 0
-                    && !workingResult.contains("X") && Double.parseDouble(workingResult) < 1000);
+            if (workingResult.contains("L") || workingResult.contains("<")) {
+                return true;
+            }
+            if (workingResult.contains("X") || workingResult.startsWith(">")) {
+                return false;
+            }
+            Double value = parseNumericResult(workingResult);
+            return value != null && value < 1000;
         }
 
         return false;
     }
 
-    private void merge(String[] base, String[] line) {
-        for (int i = 0; i < base.length; ++i) {
+    private Double parseNumericResult(String value) {
+        if (GenericValidator.isBlankOrNull(value)) {
+            return null;
+        }
+        try {
+            double parsed = Double.parseDouble(value.trim());
+            return Double.isFinite(parsed) ? parsed : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    void merge(String[] base, String[] line) {
+        int limit = Math.min(base.length, line.length);
+        for (int i = 0; i < limit; ++i) {
             if (GenericValidator.isBlankOrNull(base[i])) {
                 base[i] = line[i];
             }

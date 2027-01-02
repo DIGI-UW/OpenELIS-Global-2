@@ -3,6 +3,7 @@ package org.openelisglobal.dataexchange.fhir.service;
 import ca.uhn.fhir.rest.client.api.IGenericClient;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.lang3.StringUtils;
 import org.hl7.fhir.r4.model.Address;
 import org.hl7.fhir.r4.model.Identifier;
@@ -78,10 +79,33 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
     /** Constant short name used to identify the facility org row in the DB. */
     private static final String SHORT_NAME = FACILITY_ORG_SHORT_NAME;
 
-    private Organization facilityOrganization;
-    private String facilityUuid;
-    private String facilityId;
-    private Reference facilityReference;
+    /**
+     * Immutable snapshot of the canonical facility Organization state so concurrent
+     * readers always observe consistent id/uuid/organization/reference values.
+     */
+    public record FacilityState(Organization organization, String uuid, String id, Reference reference) {
+    }
+
+    enum SyncOutcome {
+        SYNCED, SKIPPED, FAILED
+    }
+
+    private final AtomicReference<FacilityState> stateRef = new AtomicReference<>();
+
+    private FacilityState ensureInitialized() {
+        FacilityState current = stateRef.get();
+        if (current != null) {
+            return current;
+        }
+        synchronized (this) {
+            current = stateRef.get();
+            if (current == null) {
+                initialize();
+                current = stateRef.get();
+            }
+            return current;
+        }
+    }
 
     @Override
     public String getFacilityIdentifierSystem() {
@@ -90,46 +114,36 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
 
     @Override
     public String getFacilityId() {
-        if (facilityOrganization == null) {
-            initialize();
-        }
-        return facilityId;
+        FacilityState state = ensureInitialized();
+        return state == null ? null : state.id();
     }
 
     @Override
     public String getFacilityUuid() {
-        if (facilityOrganization == null) {
-            initialize();
-        }
-        return facilityUuid;
+        FacilityState state = ensureInitialized();
+        return state == null ? null : state.uuid();
     }
 
     @Override
     public Reference getFacilityOrganizationReference() {
-        if (facilityOrganization == null) {
-            initialize();
+        FacilityState state = ensureInitialized();
+        if (state == null || state.reference() == null) {
+            return null;
         }
-        if (facilityReference == null && facilityUuid != null) {
-            facilityReference = new Reference();
-            facilityReference.setReference(ResourceType.Organization + "/" + facilityUuid);
-            if (facilityOrganization != null) {
-                facilityReference.setDisplay(facilityOrganization.getName());
-            }
-        }
-        return facilityReference;
+        return state.reference().copy();
     }
 
     @Override
     public Optional<Organization> getFacilityOrganization() {
-        if (facilityOrganization == null) {
-            initialize();
-        }
-        return Optional.ofNullable(facilityOrganization);
+        FacilityState state = ensureInitialized();
+        return state == null ? Optional.empty() : Optional.ofNullable(state.organization());
     }
 
     @Override
-    public boolean refreshName() {
-        if (facilityOrganization == null || resolveFacilityName().equals(facilityOrganization.getName())) {
+    public synchronized boolean refreshName() {
+        FacilityState current = stateRef.get();
+        if (current == null || current.organization() == null
+                || resolveFacilityName().equals(current.organization().getName())) {
             return false;
         }
         initialize();
@@ -220,54 +234,65 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
     @Override
     public Organization generateFacilityOrganization() {
         String facilityName = resolveFacilityName();
-        facilityId = StringUtils.isNotBlank(configuredFacilityId) ? configuredFacilityId : facilityName;
-        facilityUuid = UUID.randomUUID().toString();
-        facilityOrganization = buildFhirOrganization(facilityUuid, facilityId, facilityName);
-        return facilityOrganization;
+        String id = StringUtils.isNotBlank(configuredFacilityId) ? configuredFacilityId : facilityName;
+        String uuid = UUID.randomUUID().toString();
+        return buildFhirOrganization(uuid, id, facilityName);
     }
 
     @Override
     public void syncToLocalFhirServer() {
-        if (facilityOrganization == null) {
+        syncToLocalFhirServer(stateRef.get());
+    }
+
+    SyncOutcome syncToLocalFhirServer(FacilityState state) {
+        if (state == null || state.organization() == null) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "syncToLocalFhirServer",
                     "Facility Organization not initialized, cannot sync to local FHIR server");
-            return;
+            return SyncOutcome.SKIPPED;
         }
 
         String localFhirPath = fhirConfig.getLocalFhirStorePath();
         if (StringUtils.isBlank(localFhirPath)) {
             LogEvent.logInfo(this.getClass().getSimpleName(), "syncToLocalFhirServer",
                     "Local FHIR server not configured, skipping sync");
-            return;
+            return SyncOutcome.SKIPPED;
         }
 
         try {
             IGenericClient localFhirClient = fhirUtil.getFhirClient(localFhirPath);
-            localFhirClient.update().resource(facilityOrganization).execute();
+            localFhirClient.update().resource(state.organization()).execute();
             LogEvent.logInfo(this.getClass().getSimpleName(), "syncToLocalFhirServer",
-                    "Successfully synced facility Organization to local FHIR server: " + facilityUuid);
+                    "Successfully synced facility Organization to local FHIR server: " + state.uuid());
+            return SyncOutcome.SYNCED;
         } catch (Exception e) {
             LogEvent.logError(this.getClass().getSimpleName(), "syncToLocalFhirServer",
                     "Failed to sync facility Organization to local FHIR server: " + e.getMessage());
             LogEvent.logError(e);
+            return SyncOutcome.FAILED;
         }
     }
 
     @Override
     public void syncToRemoteFhirServers() {
-        if (facilityOrganization == null) {
+        syncToRemoteFhirServers(stateRef.get());
+    }
+
+    SyncOutcome syncToRemoteFhirServers(FacilityState state) {
+        if (state == null || state.organization() == null) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "syncToRemoteFhirServers",
                     "Facility Organization not initialized, cannot sync to remote FHIR servers");
-            return;
+            return SyncOutcome.SKIPPED;
         }
 
         String[] remotePaths = fhirConfig.getRemoteStorePaths();
         if (remotePaths == null || remotePaths.length == 0) {
             LogEvent.logInfo(this.getClass().getSimpleName(), "syncToRemoteFhirServers",
                     "No remote FHIR servers configured, skipping sync");
-            return;
+            return SyncOutcome.SKIPPED;
         }
 
+        int synced = 0;
+        int failed = 0;
         for (String remotePath : remotePaths) {
             if (StringUtils.isBlank(remotePath)) {
                 continue;
@@ -276,16 +301,23 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
             try {
                 IGenericClient remoteFhirClient = fhirUtil.getFhirClient(remotePath);
 
-                remoteFhirClient.update().resource(facilityOrganization).execute();
+                remoteFhirClient.update().resource(state.organization()).execute();
+                synced++;
                 LogEvent.logInfo(this.getClass().getSimpleName(), "syncToRemoteFhirServers",
                         "Successfully synced facility Organization to remote FHIR server: " + remotePath);
             } catch (Exception e) {
+                failed++;
                 LogEvent.logError(this.getClass().getSimpleName(), "syncToRemoteFhirServers",
                         "Failed to sync facility Organization to remote FHIR server " + remotePath + ": "
                                 + e.getMessage());
                 LogEvent.logError(e);
             }
         }
+
+        if (failed > 0) {
+            return SyncOutcome.FAILED;
+        }
+        return synced > 0 ? SyncOutcome.SYNCED : SyncOutcome.SKIPPED;
     }
 
     /**
@@ -312,11 +344,11 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
      * Creates or updates the facility row in the OpenELIS DB using the constant
      * short name {@code FACILITY_ORG} as the stable identifier.
      */
-    private void syncToOpenElisDb() {
-        if (facilityOrganization == null || facilityUuid == null) {
+    SyncOutcome syncToOpenElisDb(FacilityState state) {
+        if (state == null || state.organization() == null || state.uuid() == null) {
             LogEvent.logWarn(this.getClass().getSimpleName(), "syncToOpenElisDb",
                     "Facility Organization not initialized, skipping OpenELIS DB sync");
-            return;
+            return SyncOutcome.SKIPPED;
         }
 
         try {
@@ -329,70 +361,83 @@ public class FhirFacilityOrganizationServiceImpl implements FhirFacilityOrganiza
                 oeOrg.setMlsSentinelLabFlag("N");
             }
 
-            oeOrg.setOrganizationName(facilityOrganization.getName());
+            oeOrg.setOrganizationName(state.organization().getName());
             oeOrg.setIsActive("Y");
-            oeOrg.setFhirUuid(UUID.fromString(facilityUuid));
+            oeOrg.setFhirUuid(UUID.fromString(state.uuid()));
             applyAddressToOeOrg(oeOrg);
 
             oeOrg = organizationService.save(oeOrg);
             thisLaboratoryService.record(oeOrg);
             LogEvent.logInfo(this.getClass().getSimpleName(), "syncToOpenElisDb",
                     "Synced OpenELIS Organization for facility: " + oeOrg.getId());
+            return SyncOutcome.SYNCED;
         } catch (Exception e) {
             LogEvent.logError(this.getClass().getSimpleName(), "syncToOpenElisDb",
                     "Failed to sync facility Organization to OpenELIS database: " + e.getMessage());
             LogEvent.logError(e);
+            return SyncOutcome.FAILED;
         }
     }
 
     @Override
     @EventListener(ContextRefreshedEvent.class)
     @Order(100)
-    public void initialize() {
+    public synchronized void initialize() {
         LogEvent.logInfo(this.getClass().getSimpleName(), "initialize", "Initializing facility Organization resource");
 
         try {
             // Resolve current facility name and ID from configuration
             String facilityName = resolveFacilityName();
-            facilityId = StringUtils.isNotBlank(configuredFacilityId) ? configuredFacilityId : facilityName;
+            String resolvedId = StringUtils.isNotBlank(configuredFacilityId) ? configuredFacilityId : facilityName;
 
             // Look up the facility org in the local DB by the constant short name.
             // This is the source of truth and is stable even when the facility ID changes.
             org.openelisglobal.organization.valueholder.Organization dbOrg = thisLaboratoryService.find();
 
+            String resolvedUuid;
             if (dbOrg != null && dbOrg.getFhirUuid() != null) {
                 // Reuse the FHIR UUID from the DB record so we always PUT to the same resource
-                facilityUuid = dbOrg.getFhirUuid().toString();
+                resolvedUuid = dbOrg.getFhirUuid().toString();
                 LogEvent.logInfo(this.getClass().getSimpleName(), "initialize",
-                        "Found existing facility org in DB, reusing FHIR UUID: " + facilityUuid);
+                        "Found existing facility org in DB, reusing FHIR UUID: " + resolvedUuid);
             } else {
                 // First time: generate a new UUID and it will be persisted to DB below
-                facilityUuid = UUID.randomUUID().toString();
+                resolvedUuid = UUID.randomUUID().toString();
                 LogEvent.logInfo(this.getClass().getSimpleName(), "initialize",
-                        "No existing facility org in DB, creating new one with UUID: " + facilityUuid);
+                        "No existing facility org in DB, creating new one with UUID: " + resolvedUuid);
             }
 
-            // Build the FHIR Organization from current configuration, using the resolved
-            // UUID
-            facilityOrganization = buildFhirOrganization(facilityUuid, facilityId, facilityName);
-
-            // Rebuild the reference
-            facilityReference = new Reference();
-            facilityReference.setReference(ResourceType.Organization + "/" + facilityUuid);
-            facilityReference.setDisplay(facilityName);
+            // Build the FHIR Organization and Reference, then publish atomically
+            Organization builtOrganization = buildFhirOrganization(resolvedUuid, resolvedId, facilityName);
+            Reference builtReference = new Reference();
+            builtReference.setReference(ResourceType.Organization + "/" + resolvedUuid);
+            builtReference.setDisplay(facilityName);
+            FacilityState newState = new FacilityState(builtOrganization, resolvedUuid, resolvedId, builtReference);
+            stateRef.set(newState);
 
             // PUT to FHIR servers — idempotent upsert, no duplicates since UUID is stable
-            syncToLocalFhirServer();
-            syncToRemoteFhirServers();
+            SyncOutcome localOutcome = syncToLocalFhirServer(newState);
+            SyncOutcome remoteOutcome = syncToRemoteFhirServers(newState);
 
             // Persist / update the facility row in the OpenELIS DB.
             // Runs in daemon context — this is a system operation at startup
             // per the Daemon Eligibility Contract (Mechanism 2).
-            daemonContextExecutor.executeAsDaemon(this::syncToOpenElisDb);
+            AtomicReference<SyncOutcome> dbOutcome = new AtomicReference<>(SyncOutcome.SKIPPED);
+            daemonContextExecutor.executeAsDaemon(() -> dbOutcome.set(syncToOpenElisDb(newState)));
+            SyncOutcome persistedOutcome = dbOutcome.get();
 
-            LogEvent.logInfo(this.getClass().getSimpleName(), "initialize",
-                    "Facility Organization initialized successfully with UUID: " + facilityUuid + ", Name: "
-                            + facilityName);
+            if (localOutcome == SyncOutcome.FAILED || remoteOutcome == SyncOutcome.FAILED
+                    || persistedOutcome == SyncOutcome.FAILED) {
+                LogEvent.logWarn(this.getClass().getSimpleName(), "initialize",
+                        "Facility Organization initialized with sync failures (UUID: " + resolvedUuid + ", Name: "
+                                + facilityName + ", localFhir=" + localOutcome + ", remoteFhir=" + remoteOutcome
+                                + ", db=" + persistedOutcome + ")");
+            } else {
+                LogEvent.logInfo(this.getClass().getSimpleName(), "initialize",
+                        "Facility Organization initialized successfully with UUID: " + resolvedUuid + ", Name: "
+                                + facilityName + " (localFhir=" + localOutcome + ", remoteFhir=" + remoteOutcome
+                                + ", db=" + persistedOutcome + ")");
+            }
         } catch (Exception e) {
             LogEvent.logError(this.getClass().getSimpleName(), "initialize",
                     "Failed to initialize facility Organization: " + e.getMessage());

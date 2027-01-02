@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.daoimpl;
 
+import java.sql.Timestamp;
 import java.util.List;
 import org.hibernate.Session;
 import org.hibernate.query.Query;
@@ -29,7 +30,7 @@ public class MicroIsolateDAOImpl extends BaseDAOImpl<MicroIsolate, String> imple
     @Transactional(readOnly = true)
     public List<MicroIsolate> getByCaseId(String caseId) {
         Query<MicroIsolate> query = entityManager.unwrap(Session.class).createQuery(
-                "from MicroIsolate i where i.caseId = :caseId and i.cancelledAt is null order by i.isolateLabel",
+                "from MicroIsolate i where i.caseId = :caseId and i.cancelledAt is null order by length(i.isolateLabel), i.isolateLabel",
                 MicroIsolate.class);
         query.setParameter("caseId", caseId);
         return query.list();
@@ -43,7 +44,7 @@ public class MicroIsolateDAOImpl extends BaseDAOImpl<MicroIsolate, String> imple
         }
         Query<MicroIsolate> query = entityManager.unwrap(Session.class)
                 .createQuery("from MicroIsolate i where i.caseId in (:caseIds) and i.cancelledAt is null"
-                        + " order by i.caseId, i.isolateLabel", MicroIsolate.class);
+                        + " order by i.caseId, length(i.isolateLabel), i.isolateLabel", MicroIsolate.class);
         query.setParameterList("caseIds", caseIds);
         return query.list();
     }
@@ -53,8 +54,18 @@ public class MicroIsolateDAOImpl extends BaseDAOImpl<MicroIsolate, String> imple
     public List<MicroIsolate> getByAmendmentId(String amendmentId) {
         Query<MicroIsolate> query = entityManager.unwrap(Session.class)
                 .createQuery("from MicroIsolate i where i.amendmentId = :amendmentId and i.cancelledAt is null"
-                        + " order by i.isolateLabel", MicroIsolate.class);
+                        + " order by length(i.isolateLabel), i.isolateLabel", MicroIsolate.class);
         query.setParameter("amendmentId", amendmentId);
         return query.list();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MicroIsolate> getReferredBetween(Timestamp from, Timestamp to) {
+        return entityManager.createQuery(
+                "select i from MicroIsolate i join MicroCase c on c.id = i.caseId"
+                        + " join Sample s on s.id = c.sampleId where i.receivedFromOrganizationId is not null"
+                        + " and i.cancelledAt is null and s.receivedTimestamp >= :from and s.receivedTimestamp < :to",
+                MicroIsolate.class).setParameter("from", from).setParameter("to", to).getResultList();
     }
 }

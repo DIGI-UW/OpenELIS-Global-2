@@ -467,13 +467,30 @@ public class ResampleServiceImpl implements ResampleService {
      * rejected. Shared by {@link #resample} (which also builds a replacement) and
      * the plain {@link #reject}/{@link #rejectPool} paths (no replacement). The
      * caller supplies the specimen's analyses — resample already holds them; the
-     * plain paths fetch them.
+     * plain paths fetch them. The aliquots taken from the specimen are rejected
+     * with it: the order's acceptance leaves an aliquot to its tube's (OGC-1200),
+     * so an aliquot of a tube found unacceptable must not stay live. An aliquot's
+     * tests are cancelled unless already validated, and are not carried to a
+     * replacement order.
      */
     private void rejectSampleItem(SampleItem item, SampleItem storedState, List<Analysis> analyses, String sysUserId) {
         cancelAnalyses(analyses, sysUserId);
         item.setRejected(true);
         item.setSysUserId(sysUserId);
         sampleItemService.updateAgainst(item, storedState);
+        for (SampleItem aliquot : sampleItemService.getLiveAliquotsOf(item)) {
+            rejectSampleItem(aliquot, sampleItemService.getStoredCopy(aliquot.getId()),
+                    notValidated(analysisService.getAnalysesBySampleItem(aliquot)), sysUserId);
+        }
+    }
+
+    /**
+     * An aliquot's tests that are not yet validated: a validated result stays on
+     * record when its tube is rejected later.
+     */
+    private List<Analysis> notValidated(List<Analysis> analyses) {
+        return analyses.stream()
+                .filter(analysis -> !statusService.matches(analysis.getStatusId(), AnalysisStatus.Finalized)).toList();
     }
 
     private void cancelAnalyses(List<Analysis> analyses, String sysUserId) {

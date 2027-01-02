@@ -130,11 +130,19 @@ test("a run needs its required blank, and a duplicate is judged against its samp
       await row.getByRole("button", { name: /expand row/i }).click();
       const entry = page.locator('[data-testid^="run-row-entry-"]');
       await entry.locator('input[id^="unifiedResultValue-"]').fill("130");
+      const saved = page.waitForResponse(
+        (response) =>
+          /\/rest\/results-entry\/analysis\/\d+\/result$/.test(
+            response.url(),
+          ) && response.request().method() === "POST",
+        { timeout: LONG_TIMEOUT },
+      );
       await entry
         .getByRole("button", { name: /^accept$/i })
         .first()
         .click();
       await signIfAsked(page);
+      await saved;
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.getByTestId("run-qc")).toContainText(
         `Fail Duplicate of ${first.accession} · 100 · RPD = 26.1% (threshold 10%)`,

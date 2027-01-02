@@ -388,6 +388,21 @@
 }
 
 /* ==========================================================================
+   Page actions: Report NCE after the content, above the checklist and footer
+   ========================================================================== */
+.order-page-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+
+  .inline-nce-form {
+    align-self: stretch;
+  }
+}
+
+/* ==========================================================================
    Save Navigation Buttons (NAV-4)
    ========================================================================== */
 .save-navigation-buttons {
@@ -400,6 +415,8 @@
 
   .save-buttons-group {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 1rem;
     margin-left: auto;
   }
@@ -1511,6 +1528,7 @@
 @media print {
   .barcode-scanner-bar,
   .save-navigation-buttons,
+  .order-page-actions,
   .order-stepper-section,
   .workflow-actions-section,
   .save-status-indicator,
@@ -1619,6 +1637,44 @@
     .cds--text-input {
       height: 2rem;
       font-size: 0.8125rem;
+    }
+
+    // The table sets --env-*-chars to its longest choice; 1ch is the box's
+    // own font, and the rem is the box's padding around the text.
+    &--sample-type {
+      .cds--list-box__wrapper {
+        width: 100%;
+      }
+
+      .cds--text-input {
+        min-width: calc(var(--env-sample-type-chars, 16) * 1ch + 5.5rem);
+      }
+
+      .cds--list-box__menu-item {
+        height: auto;
+      }
+
+      .cds--list-box__menu-item__option {
+        height: auto;
+        white-space: normal;
+        overflow: visible;
+      }
+    }
+
+    &--site .cds--select-input {
+      min-width: calc(var(--env-site-chars, 20) * 1ch + 4rem);
+    }
+
+    &--container .cds--select-input {
+      min-width: calc(var(--env-container-chars, 12) * 1ch + 4rem);
+    }
+
+    &--location {
+      min-width: 13rem;
+    }
+
+    &--gps .cds--text-input-wrapper {
+      min-width: 8rem;
     }
 
     &--num {
@@ -1939,5 +1995,41 @@
     align-items: flex-end;
     gap: var(--cds-spacing-03);
     margin-bottom: var(--cds-spacing-03);
+  }
+}
+
+// OGC-777: the trap a vector collection used, asked once per order.
+.trap-configuration-section {
+  .trap-configuration-help {
+    margin-bottom: 1rem;
+    font-size: var(--cds-body-compact-01-font-size, 0.875rem);
+    color: var(--cds-text-secondary);
+  }
+
+  .trap-configuration-grid {
+    padding-inline: 0;
+    row-gap: 1rem;
+  }
+
+  .cds--time-picker,
+  .cds--time-picker__input,
+  .cds--time-picker__input-field {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .trap-temperature {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+
+    .cds--form-item {
+      flex: 1;
+    }
+  }
+
+  .trap-temperature-unit {
+    margin-top: 2.125rem;
+    color: var(--cds-text-secondary);
   }
 }

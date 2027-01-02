@@ -1,6 +1,12 @@
 package org.openelisglobal.microbiology.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.Objects;
+import org.openelisglobal.esig.service.ElectronicSignatureService;
+import org.openelisglobal.esig.valueholder.SignatureMeaning;
 import org.openelisglobal.internationalization.MessageUtil;
 import org.openelisglobal.microbiology.dao.MicroCaseActivityDAO;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
@@ -14,6 +20,7 @@ import org.openelisglobal.microbiology.valueholder.MicroCaseFinalReleaseState;
 import org.openelisglobal.microbiology.valueholder.MicroCaseStage;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunication;
 import org.openelisglobal.microbiology.valueholder.MicroCriticalCommunicationStatus;
+import org.openelisglobal.microbiology.valueholder.MicroReportVersion;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +32,8 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     private MicroCaseAuthorizationService authorization;
     @org.springframework.beans.factory.annotation.Autowired
     private org.openelisglobal.organization.service.OrganizationService organizations;
+    @org.springframework.beans.factory.annotation.Autowired
+    private ElectronicSignatureService electronicSignatures;
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
     private final MicroCaseReadinessService readinessService;
@@ -79,8 +88,17 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
             java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
+        return releaseFinal(caseId, performedBy, confirmedIncomingIds, confirmedNewerReadingIds, astNotPerformed, null);
+    }
+
+    @Override
+    @Transactional
+    public MicroCase releaseFinal(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
         var current = authorization.requireWrite(caseId, performedBy,
                 org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        signatureId = requireReleaseSignature(current, signatureId, performedBy);
         if ("AMENDMENT_IN_PROGRESS".equals(current.getFinalReleaseState()))
             throw new MicroAmendmentConflictException("AMENDED_RELEASE_REQUIRED");
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
@@ -106,7 +124,8 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
         microCase.setClosedBy(performedBy);
         MicroCase updated = caseDAO.update(microCase);
         reportVersionService.recordInitialFinal(caseId, projection, performedBy);
-        recordActivity(caseId, MicroCaseActivityType.FINAL_REPORT_RELEASED, performedBy, "Final report released");
+        recordActivity(caseId, MicroCaseActivityType.FINAL_REPORT_RELEASED, performedBy, "Final report released",
+                signatureId == null ? null : "{\"signatureId\":" + signatureId + "}");
         return updated;
     }
 
@@ -121,7 +140,18 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
             java.util.List<String> confirmedNewerReadingIds,
             java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed) {
-        authorization.requireWrite(caseId, performedBy, org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        return releaseAmended(caseId, performedBy, confirmedIncomingIds, confirmedNewerReadingIds, astNotPerformed,
+                null);
+    }
+
+    @Override
+    @Transactional
+    public MicroCase releaseAmended(String caseId, String performedBy, java.util.List<String> confirmedIncomingIds,
+            java.util.List<String> confirmedNewerReadingIds,
+            java.util.List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed, Long signatureId) {
+        var current = authorization.requireWrite(caseId, performedBy,
+                org.openelisglobal.common.constants.Constants.ROLE_VALIDATION);
+        signatureId = requireReleaseSignature(current, signatureId, performedBy);
         MicroCaseReadinessForm readiness = recordAstNotPerformed(caseId, readinessService.getReadiness(caseId),
                 astNotPerformed, performedBy);
         if (confirmedIncomingIds == null || !confirmedIncomingIds.containsAll(readiness.pendingIncomingIds))
@@ -138,8 +168,28 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
                     java.util.List.of("CRITICAL_FOLLOW_UP_REQUIRED"));
         }
         MicroReportProjectionResult projection = reportProjectionService.releaseAmended(caseId, performedBy);
-        amendmentService.completeAmendment(caseId, projection, performedBy);
+        amendmentService.completeAmendment(caseId, projection, performedBy, signatureId);
         return getCase(caseId);
+    }
+
+    private Long requireReleaseSignature(MicroCase microCase, Long signatureId, String performedBy) {
+        if (!electronicSignatures.isEsigEnabled())
+            return null;
+        if (signatureId == null)
+            throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_REQUIRED");
+        var signature = electronicSignatures.getMatch("id", signatureId).orElse(null);
+        var oldest = Timestamp.from(Instant.now().minus(ElectronicSignatureService.SIGNING_GRANT_LIFETIME));
+        var lastRelease = reportVersionService.getVersions(microCase.getId()).stream()
+                .map(MicroReportVersion::getReleasedAt).filter(Objects::nonNull).max(Comparator.naturalOrder())
+                .orElse(null);
+        if (signature == null || !String.valueOf(signature.getSignerId()).equals(performedBy)
+                || signature.getSignatureMeaning() != SignatureMeaning.VALIDATED_AND_RELEASED
+                || !"REPORT".equals(signature.getRecordType()) || microCase.getSampleItemId() == null
+                || !Long.valueOf(microCase.getSampleItemId()).equals(signature.getRecordId())
+                || signature.getSignedAt().before(oldest)
+                || lastRelease != null && !signature.getSignedAt().after(lastRelease))
+            throw new IllegalArgumentException("MICROBIOLOGY_RELEASE_SIGNATURE_INVALID");
+        return signatureId;
     }
 
     private MicroCase getCase(String caseId) {
@@ -148,12 +198,18 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
     }
 
     private void recordActivity(String caseId, MicroCaseActivityType activityType, String performedBy, String note) {
+        recordActivity(caseId, activityType, performedBy, note, null);
+    }
+
+    private void recordActivity(String caseId, MicroCaseActivityType activityType, String performedBy, String note,
+            String structuredData) {
         MicroCaseActivity activity = new MicroCaseActivity();
         activity.setCaseId(caseId);
         activity.setActivityType(activityType.name());
         activity.setOccurredAt(MicroCaseServiceImpl.now());
         activity.setPerformedBy(performedBy);
         activity.setNote(note);
+        activity.setStructuredData(structuredData);
         activityDAO.insert(activity);
     }
 
@@ -163,6 +219,8 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             return readiness;
         var missing = new java.util.ArrayList<>(
                 readiness.astMissingIsolates.stream().map(MicroCaseReadinessForm.MissingIsolate::id).toList());
+        var tested = readiness.astMissingIsolates.stream().filter(MicroCaseReadinessForm.MissingIsolate::tested)
+                .map(MicroCaseReadinessForm.MissingIsolate::id).toList();
         var amendment = amendmentService.getOpenAmendment(caseId);
         var labs = organizations.getOrganizationsByTypeName("organizationName", "referralLab").stream()
                 .filter(o -> "Y".equals(o.getIsActive())).toList();
@@ -172,6 +230,9 @@ public class MicroReportReleaseServiceImpl implements MicroReportReleaseService 
             String statement = switch (entry.reason() == null ? "" : entry.reason()) {
             case "NOT_REQUESTED", "NOT_INDICATED", "REFERRED" ->
                 MessageUtil.getMessage("microbiology.astNotPerformed." + entry.reason());
+            case "NO_REPORTABLE_RESULT" -> tested.contains(entry.isolateId())
+                    ? MessageUtil.getMessage("microbiology.astNotPerformed.NO_REPORTABLE_RESULT")
+                    : null;
             case "REFERENCE_LAB" -> lab.map(
                     o -> MessageUtil.getMessage("microbiology.astNotPerformed.REFERENCE_LAB", o.getOrganizationName()))
                     .orElse(null);

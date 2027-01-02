@@ -21,8 +21,8 @@ import {
   Button,
   TextInput,
 } from "@carbon/react";
-import { Checkmark, Warning } from "@carbon/icons-react";
-import InlineNceForm from "../../nonconform/common/InlineNceForm";
+import { Checkmark } from "@carbon/icons-react";
+import OrderNceAction from "../OrderNceAction";
 import SampleAcceptanceReview from "./sections/SampleAcceptanceReview";
 import OrderWorkflowLayout from "../OrderWorkflowLayout";
 import SaveFailureNotice from "../SaveFailureNotice";
@@ -110,7 +110,6 @@ const OrderQA = () => {
     useContext(NotificationContext);
 
   const [isSubmitted, setIsSubmitted] = useState(false);
-  const [showNceForm, setShowNceForm] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   // S-09 FR-08: true while any live specimen's intake acceptance is unsatisfied
   // under MANDATORY enforcement — gates the QA submit (server /gate is the backstop).
@@ -438,21 +437,7 @@ const OrderQA = () => {
           </Button>
         ) : null
       }
-      extraButtons={
-        displayLabNumber && (
-          <Button
-            kind="danger--tertiary"
-            size="md"
-            renderIcon={Warning}
-            onClick={() => setShowNceForm((v) => !v)}
-          >
-            <FormattedMessage
-              id="nce.button.reportNce"
-              defaultMessage="Report NCE"
-            />
-          </Button>
-        )
-      }
+      pageActions={<OrderNceAction labNumber={displayLabNumber} />}
     >
       {notificationVisible && <AlertDialog />}
       <SaveFailureNotice />
@@ -864,14 +849,6 @@ const OrderQA = () => {
             </StructuredListWrapper>
           </AccordionItem>
         </Accordion>
-
-        {showNceForm && displayLabNumber && (
-          <InlineNceForm
-            accessionNumber={displayLabNumber}
-            onClose={() => setShowNceForm(false)}
-            onSubmitSuccess={() => setShowNceForm(false)}
-          />
-        )}
       </div>
     </OrderWorkflowLayout>
   );

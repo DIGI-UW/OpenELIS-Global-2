@@ -352,6 +352,11 @@ def deploy(request, diagnostics, bundle):
         write_json(diagnostics / "readiness.json", report)
         if not report["ready"]:
             raise RuntimeError("Application did not become ready; inspect deployment diagnostics")
+        page_report = readiness.wait_until_ready(**{**contract, "url": origin + "/"}, check=readiness.probe_page)
+        write_json(diagnostics / "page-readiness.json", page_report)
+        if not page_report["ready"]:
+            raise RuntimeError(f"The web interface did not load ({page_report['reason']}); check the proxy's route to "
+                               "the frontend")
         seed_environment = {**os.environ, **settings, "DEV_STACK_TLS": "verified"}
         if os.environ.get("SSL_CERT_FILE"):
             seed_environment["CURL_CA_BUNDLE"] = os.environ["SSL_CERT_FILE"]
@@ -366,7 +371,7 @@ def deploy(request, diagnostics, bundle):
                   "appBranch": manifest["appBranch"], "release": str(release), "images": images,
                   "deploymentId": request["run_id"],
                   "deployedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                  "verification": {"readiness": report, "url": contract["url"], "analyzerDelivery": delivery}}
+                  "verification": {"readiness": report, "page": page_report, "url": contract["url"], "analyzerDelivery": delivery}}
         write_json(target_path, target)
         write_json(diagnostics / "target.json", target)
         prune_releases(site_dir, release, previous_release, diagnostics)

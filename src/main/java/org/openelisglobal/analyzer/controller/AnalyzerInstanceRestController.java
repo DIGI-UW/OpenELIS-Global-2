@@ -2,6 +2,7 @@ package org.openelisglobal.analyzer.controller;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +20,10 @@ import org.openelisglobal.analyzer.service.AnalyzerMappingUpdate;
 import org.openelisglobal.analyzer.service.AnalyzerMappingView;
 import org.openelisglobal.analyzer.service.AnalyzerRequestException;
 import org.openelisglobal.analyzer.service.BridgeAnalyzerConnectionException;
+import org.openelisglobal.analyzer.service.InstrumentDetails;
+import org.openelisglobal.analyzer.service.InstrumentRegisterService;
+import org.openelisglobal.analyzer.service.InstrumentServiceStatusService;
+import org.openelisglobal.analyzer.service.InstrumentStatusSummary;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.common.rest.BaseRestController;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,13 +48,18 @@ public class AnalyzerInstanceRestController extends BaseRestController {
     private final AnalyzerInstanceService analyzerInstanceService;
     private final AnalyzerAdoptionService adoptionService;
     private final AnalyzerMappingEditorService editorService;
+    private final InstrumentRegisterService instrumentRegisterService;
+    private final InstrumentServiceStatusService serviceStatusService;
 
     @Autowired
     public AnalyzerInstanceRestController(AnalyzerInstanceService analyzerInstanceService,
-            AnalyzerAdoptionService adoptionService, AnalyzerMappingEditorService editorService) {
+            AnalyzerAdoptionService adoptionService, AnalyzerMappingEditorService editorService,
+            InstrumentRegisterService instrumentRegisterService, InstrumentServiceStatusService serviceStatusService) {
         this.analyzerInstanceService = analyzerInstanceService;
         this.adoptionService = adoptionService;
         this.editorService = editorService;
+        this.instrumentRegisterService = instrumentRegisterService;
+        this.serviceStatusService = serviceStatusService;
     }
 
     /**
@@ -67,24 +77,78 @@ public class AnalyzerInstanceRestController extends BaseRestController {
         return ResponseEntity.status(HttpStatus.CREATED).body(toMap(created));
     }
 
-    // QC and microbiology pages list analyzers for the import role too.
+    /**
+     * Every instrument in the register, connected or not (OGC-1015 FR-A4). QC and
+     * microbiology pages list analyzers for the import role too. The search reads
+     * the name, the analyzer type, the serial number and the asset tag. Each row
+     * carries its service status, first reason and next due check as
+     * InstrumentServiceStatusService works them out.
+     */
     @PreAuthorize("hasAnyRole('ANALYSER_IMPORT', 'ADMIN')")
     @GetMapping
     public ResponseEntity<Map<String, Object>> list(@RequestParam(required = false) String search,
             @RequestParam(required = false) String status,
-            @RequestParam(required = false, defaultValue = "false") boolean includeRetired) {
+            @RequestParam(required = false, defaultValue = "false") boolean includeRetired,
+            @RequestParam(required = false) Boolean sendsResults, @RequestParam(required = false) String kind,
+            @RequestParam(required = false) String labUnit, @RequestParam(required = false) String serviceStatus) {
         String normalizedSearch = search == null ? null : search.trim().toLowerCase(Locale.ROOT);
         boolean askingForRetired = Analyzer.AnalyzerStatus.RETIRED.name().equalsIgnoreCase(status);
+        Map<String, InstrumentDetails> details = instrumentRegisterService.detailsByAnalyzerId();
+        Map<String, InstrumentStatusSummary> summaries = serviceStatusService.summaries(LocalDate.now());
         List<Map<String, Object>> analyzers = analyzerInstanceService.list().stream()
                 .filter(state -> includeRetired || askingForRetired
                         || state.status() != Analyzer.AnalyzerStatus.RETIRED)
                 .filter(state -> normalizedSearch == null || normalizedSearch.isEmpty()
-                        || state.name().toLowerCase(Locale.ROOT).contains(normalizedSearch)
-                        || (state.profileId() != null
-                                && state.profileId().toLowerCase(Locale.ROOT).contains(normalizedSearch)))
+                        || matches(normalizedSearch, state, details.get(state.analyzerId())))
                 .filter(state -> status == null || status.isBlank() || state.status().name().equalsIgnoreCase(status))
-                .map(AnalyzerInstanceRestController::toStateMap).toList();
+                .filter(state -> sendsResults == null || sendsResults == sendsResults(details.get(state.analyzerId())))
+                .filter(state -> kind == null || kind.isBlank()
+                        || (details.get(state.analyzerId()) != null
+                                && kind.trim().equals(details.get(state.analyzerId()).kindId())))
+                .filter(state -> labUnit == null || labUnit.isBlank() || state.labUnitIds().contains(labUnit.trim()))
+                .filter(state -> serviceStatus == null || serviceStatus.isBlank()
+                        || (summaries.get(state.analyzerId()) != null
+                                && serviceStatus.trim().equalsIgnoreCase(summaries.get(state.analyzerId()).status())))
+                .map(state -> withDetails(toStateMap(state), details.get(state.analyzerId()),
+                        summaries.get(state.analyzerId())))
+                .toList();
         return ResponseEntity.ok(Map.of("analyzers", analyzers));
+    }
+
+    private static boolean matches(String search, AnalyzerInstanceState state, InstrumentDetails details) {
+        return contains(state.name(), search) || contains(state.profileId(), search) || (details != null
+                && (contains(details.serialNumber(), search) || contains(details.assetTag(), search)));
+    }
+
+    private static boolean contains(String value, String search) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(search);
+    }
+
+    private static boolean sendsResults(InstrumentDetails details) {
+        return details == null || details.sendsResults();
+    }
+
+    private static Map<String, Object> withDetails(Map<String, Object> row, InstrumentDetails details,
+            InstrumentStatusSummary summary) {
+        row.put("sendsResults", sendsResults(details));
+        row.put("serviceStatus", summary == null ? null : summary.status());
+        row.put("serviceReasonCount", summary == null ? 0 : summary.reasonCount());
+        row.put("serviceReason", summary == null ? null : summary.firstReason());
+        row.put("nextDueDate", summary == null ? null : summary.nextDueDate());
+        row.put("nextDueState", summary == null ? null : summary.nextDueState());
+        row.put("nextDueEventType", summary == null ? null : summary.nextDueEventType());
+        if (details == null) {
+            return row;
+        }
+        row.put("kindId", details.kindId());
+        row.put("kindCode", details.kindCode());
+        row.put("kindLabel", details.kindLabel());
+        row.put("makeModel", details.makeModel());
+        row.put("serialNumber", details.serialNumber());
+        row.put("assetTag", details.assetTag());
+        row.put("location", details.location());
+        row.put("usedForTestIds", details.usedForTestIds());
+        return row;
     }
 
     @PreAuthorize("hasAnyRole('ANALYSER_IMPORT', 'ADMIN')")

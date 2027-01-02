@@ -12,13 +12,49 @@ import {
   TableCell,
 } from "@carbon/react";
 import { useIntl } from "react-intl";
-import { formatMicrobiologyEnum } from "./MicrobiologyLabels";
+import {
+  culturePurposeLabel,
+  formatMicrobiologyEnum,
+} from "./MicrobiologyLabels";
 
-export default function CaseHistory({ activities, open = false }) {
+export default function CaseHistory({ activities, purposes, open = false }) {
   const intl = useIntl();
   const labTimestamp = useLabTimestamp();
   const t = (id, values) => intl.formatMessage({ id }, values);
+  const performedAt = (lab) => {
+    const name = lab?.performingLabName ?? lab?.performingLabId;
+    if (!name) return null;
+    return lab.referenceLabNumber
+      ? t("microbiology.m6.performedAtNumber", {
+          lab: name,
+          number: lab.referenceLabNumber,
+        })
+      : t("microbiology.m6.performedAt", { lab: name });
+  };
+  const structured = (activity) => {
+    try {
+      return JSON.parse(activity.structuredData) ?? {};
+    } catch {
+      return {};
+    }
+  };
   const note = (activity) => {
+    if (activity.activityType === "REFERRAL_DISCREPANCY") {
+      const { isolateLabel, organism, agents } = JSON.parse(
+        activity.structuredData,
+      );
+      const flags = agents.map(({ agent, grade }) =>
+        t("microbiology.case.history.discrepancyAgent", {
+          agent,
+          grade: t(`microbiology.isolateWorkspace.grade.${grade}`),
+        }),
+      );
+      if (organism)
+        flags.unshift(
+          t(`microbiology.isolateWorkspace.discrepancy.${organism}`),
+        );
+      return `${isolateLabel}: ${flags.join(", ")}`;
+    }
     if (
       [
         "CULTURE_PURPOSE_CHANGED",
@@ -32,10 +68,10 @@ export default function CaseHistory({ activities, open = false }) {
           const purpose = activity.activityType === "CULTURE_PURPOSE_CHANGED";
           return t("microbiology.case.history.change", {
             before: purpose
-              ? t(`microbiology.case.purpose.${data.before}`)
+              ? culturePurposeLabel(intl, data.before, purposes)
               : (data.before ?? t("not.available")),
             after: purpose
-              ? t(`microbiology.case.purpose.${data.after}`)
+              ? culturePurposeLabel(intl, data.after, purposes)
               : (data.after ?? t("not.available")),
           });
         }
@@ -43,7 +79,20 @@ export default function CaseHistory({ activities, open = false }) {
         return activity.note;
       }
     }
-    return activity.note;
+    const data = structured(activity);
+    if (activity.activityType === "PERFORMING_LAB_CHANGED") {
+      const { label, before, after } = data.data ?? data;
+      const here = t("label.locations.thisLab.title");
+      const change = t("microbiology.case.history.change", {
+        before: performedAt(before) ?? here,
+        after: performedAt(after) ?? here,
+      });
+      return label ? `${label}: ${change}` : change;
+    }
+    const lab = performedAt(data.data ?? data);
+    return lab
+      ? [activity.note, lab].filter(Boolean).join(" · ")
+      : activity.note;
   };
   // i18n-keys: microbiology.case.purpose.*
   return (

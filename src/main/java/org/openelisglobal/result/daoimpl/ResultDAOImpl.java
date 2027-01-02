@@ -33,6 +33,7 @@ import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.result.dao.ResultDAO;
+import org.openelisglobal.result.valueholder.QcEvaluation;
 import org.openelisglobal.result.valueholder.Result;
 import org.openelisglobal.sample.valueholder.Sample;
 import org.openelisglobal.testanalyte.valueholder.TestAnalyte;
@@ -339,6 +340,26 @@ public class ResultDAOImpl extends BaseDAOImpl<Result, String> implements Result
         }
 
         return null;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Result> getFailedQcResultsForAccessionNumbers(List<String> accessionNumbers)
+            throws LIMSRuntimeException {
+        if (accessionNumbers == null || accessionNumbers.isEmpty()) {
+            return new ArrayList<>();
+        }
+        String hql = "FROM Result r WHERE r.analysis.sampleItem.sample.accessionNumber IN (:accessionNumbers)"
+                + " AND r.qcEvaluation = :failed ORDER BY r.analysis.id, r.id";
+        try {
+            Query<Result> query = entityManager.unwrap(Session.class).createQuery(hql, Result.class);
+            query.setParameterList("accessionNumbers", accessionNumbers);
+            query.setParameter("failed", QcEvaluation.FAIL);
+            return query.list();
+        } catch (HibernateException e) {
+            handleException(e, "getFailedQcResultsForAccessionNumbers");
+        }
+        return new ArrayList<>();
     }
 
     @Override

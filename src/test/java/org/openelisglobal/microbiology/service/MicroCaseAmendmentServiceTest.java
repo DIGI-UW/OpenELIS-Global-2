@@ -149,7 +149,7 @@ public class MicroCaseAmendmentServiceTest {
         MicroReportProjectionResult projection = new MicroReportProjectionResult("Isolate A: Klebsiella pneumoniae",
                 true, List.of("202"));
 
-        MicroCaseAmendment completed = service.completeAmendment("case-1", projection, "9");
+        MicroCaseAmendment completed = service.completeAmendment("case-1", projection, "9", null);
 
         assertEquals(MicroCaseAmendmentStatus.RELEASED.name(), completed.getStatus());
         assertEquals("9", completed.getClosedBy());

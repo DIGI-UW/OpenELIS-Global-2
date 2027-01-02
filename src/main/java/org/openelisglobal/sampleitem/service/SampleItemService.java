@@ -35,6 +35,15 @@ public interface SampleItemService extends BaseObjectService<SampleItem, String>
 
     List<SampleItem> getSampleItemsBySampleId(String id);
 
+    /**
+     * The live aliquots taken from an item: its children on the same order that
+     * carry an aliquot number ({@code SpecimenAddress.isAliquot}), not voided or
+     * rejected. Read from the order's items rather than the item's own collection,
+     * which can miss an aliquot made in the same session. A rejection of the item
+     * takes these with it (OGC-1200).
+     */
+    List<SampleItem> getLiveAliquotsOf(SampleItem item);
+
     List<SampleItem> getSampleItemsBySampleIdAndStatus(String id, Set<String> includedStatusList);
 
     void getDataBySample(SampleItem sampleItem);
@@ -47,4 +56,10 @@ public interface SampleItemService extends BaseObjectService<SampleItem, String>
             List<List<String>> analysisGroups);
 
     Optional<SampleItemQcProfile> getQcProfile(String sampleItemId);
+
+    /** The QC profiles of those of the sample items that have one. */
+    List<SampleItemQcProfile> getQcProfiles(List<String> sampleItemIds);
+
+    /** The QC profiles of the field duplicates made of the sample items. */
+    List<SampleItemQcProfile> getDuplicatesOf(List<String> parentSampleItemIds);
 }

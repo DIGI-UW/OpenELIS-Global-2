@@ -243,6 +243,41 @@ public class InventoryLotDAOImpl extends BaseDAOImpl<InventoryLot, Long> impleme
 
     @Override
     @Transactional(readOnly = true)
+    public List<InventoryLot> getLotsByItemFIFO(Long itemId) throws LIMSRuntimeException {
+        try {
+            String hql = "FROM InventoryLot l JOIN FETCH l.inventoryItem " + "WHERE l.inventoryItem.id = :itemId "
+                    + "AND l.status IN (:statuses) " + "ORDER BY l.receiptDate ASC NULLS LAST, l.id ASC";
+            Query<InventoryLot> query = entityManager.unwrap(Session.class).createQuery(hql, InventoryLot.class);
+            query.setParameter("itemId", itemId);
+            query.setParameterList("statuses", List.of(LotStatus.ACTIVE, LotStatus.IN_USE, LotStatus.EXPIRED));
+            return query.list();
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error getting lots by item (FIFO)", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<InventoryLot> searchLotsByLotNumber(String searchTerm, int limit) throws LIMSRuntimeException {
+        if (searchTerm == null || searchTerm.isBlank() || limit <= 0) {
+            return List.of();
+        }
+        try {
+            String hql = "FROM InventoryLot l JOIN FETCH l.inventoryItem i " + "WHERE i.isActive = 'Y' "
+                    + "AND l.status IN (:statuses) " + "AND LOWER(l.lotNumber) LIKE LOWER(:pattern) "
+                    + "ORDER BY l.receiptDate ASC NULLS LAST, l.id ASC";
+            Query<InventoryLot> query = entityManager.unwrap(Session.class).createQuery(hql, InventoryLot.class);
+            query.setParameterList("statuses", List.of(LotStatus.ACTIVE, LotStatus.IN_USE, LotStatus.EXPIRED));
+            query.setParameter("pattern", "%" + searchTerm.trim() + "%");
+            query.setMaxResults(limit);
+            return query.list();
+        } catch (Exception e) {
+            throw new LIMSRuntimeException("Error searching lots by lot number", e);
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public InventoryLot getByFhirUuid(String fhirUuid) throws LIMSRuntimeException {
         try {
             String hql = "FROM InventoryLot l WHERE l.fhirUuid = :fhirUuid";

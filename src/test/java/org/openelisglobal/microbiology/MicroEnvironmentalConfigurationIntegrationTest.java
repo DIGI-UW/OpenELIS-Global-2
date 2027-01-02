@@ -113,6 +113,7 @@ public class MicroEnvironmentalConfigurationIntegrationTest extends BaseWebConte
         String localId = dictionaries.insert(local);
         int typeCount = types.getAll().size();
         int trackCount = dictionaries.getActiveSortedEntriesByCategoryName("Reporting track").size();
+        int atmosphereCount = dictionaries.getActiveSortedEntriesByCategoryName("Culture atmosphere").size();
         load();
         assertEquals(phone, types.getByName("envContactPhone").getId());
         assertEquals(site, types.getByName("envSamplingSiteId").getId());
@@ -126,7 +127,7 @@ public class MicroEnvironmentalConfigurationIntegrationTest extends BaseWebConte
                 dictionaries.getDictionaryEntryByNameAndCategoryName("Growth observed", "Culture reading").getId());
         assertEquals(localId, dictionaries
                 .getDictionaryEntryByNameAndCategoryName("Site-specific atmosphere", "Culture atmosphere").getId());
-        assertEquals(5, dictionaries.getActiveSortedEntriesByCategoryName("Culture atmosphere").size());
+        assertEquals(atmosphereCount, dictionaries.getActiveSortedEntriesByCategoryName("Culture atmosphere").size());
         assertEquals(3, dictionaries.getActiveSortedEntriesByCategoryName("Culture reading").size());
         assertEquals(3, dictionaries.getActiveSortedEntriesByCategoryName("Culture quantity").size());
         assertEquals(3, dictionaries.getActiveSortedEntriesByCategoryName("Extend incubation reason").size());

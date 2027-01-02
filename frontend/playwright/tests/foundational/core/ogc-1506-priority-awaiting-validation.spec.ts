@@ -10,6 +10,7 @@ import {
   seedOrderForPatient,
   seedPatient,
 } from "../../../helpers/seed-patient-order";
+import { shownLabNo } from "../../../helpers/lab-number";
 import { enterResult } from "../../../helpers/unified-results-entry";
 import { releaseOpen } from "../../../helpers/validation-queue";
 import {
@@ -186,7 +187,7 @@ test.describe("Priority results waiting for validation (OGC-1506 FR-E10)", () =>
           (m) =>
             m.startsWith("Priority result waiting for validation:") &&
             m.includes(testName) &&
-            m.includes(labNo),
+            shownLabNo(labNo).test(m),
         );
       await expect
         .poll(
@@ -208,17 +209,17 @@ test.describe("Priority results waiting for validation (OGC-1506 FR-E10)", () =>
       const tagOf = (labNo: string) =>
         main
           .getByRole("row")
-          .filter({ has: labNos.filter({ hasText: labNo }) })
+          .filter({ has: labNos.filter({ hasText: shownLabNo(labNo) }) })
           .getByTestId("priority-alert-tag");
 
       await openQueue(validator.page, first, second);
-      await expect(labNos.first()).toContainText(second);
+      await expect(labNos.first()).toContainText(shownLabNo(second));
       await expect(tagOf(second)).toHaveText("Priority alert");
       await expect(tagOf(first)).toHaveCount(0);
 
       await enterResult(page, second, ORDINARY);
       await openQueue(validator.page, first, second);
-      await expect(labNos.first()).toContainText(first);
+      await expect(labNos.first()).toContainText(shownLabNo(first));
       await expect(
         tagOf(second),
         "a corrected result loses the tag",
@@ -226,18 +227,21 @@ test.describe("Priority results waiting for validation (OGC-1506 FR-E10)", () =>
 
       await enterResult(page, second, PRIORITY);
       await openQueue(validator.page, first, second);
-      await expect(labNos.first()).toContainText(second);
+      await expect(labNos.first()).toContainText(shownLabNo(second));
       await expect(tagOf(second)).toHaveText("Priority alert");
 
       await main
         .getByRole("row")
-        .filter({ has: labNos.filter({ hasText: second }) })
+        .filter({ has: labNos.filter({ hasText: shownLabNo(second) }) })
         .getByRole("button", { name: /expand row/i })
         .click();
       await releaseOpen(validator.page);
-      await expect(labNos.filter({ hasText: second })).toHaveCount(0, {
-        timeout: UI_TIMEOUT,
-      });
+      await expect(labNos.filter({ hasText: shownLabNo(second) })).toHaveCount(
+        0,
+        {
+          timeout: UI_TIMEOUT,
+        },
+      );
       await expect(tagOf(first)).toHaveCount(0);
       await expect
         .poll(async () => (await sentAlerts(page, second, ruleName)).length, {

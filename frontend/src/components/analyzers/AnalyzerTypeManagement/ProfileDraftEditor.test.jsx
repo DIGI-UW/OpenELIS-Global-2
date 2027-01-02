@@ -1015,6 +1015,37 @@ describe("where each part of a result sits", () => {
     ).toEqual({ testCode: "OBX.3.1", unit: "OBX.6", range: "OBX.7" });
   });
 
+  it("lets an ASTM author name the order field that carries the specimen ID", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "ASTM");
+
+    expect(part("Specimen ID")).toHaveValue("");
+    expect(
+      parts().getByText(
+        "Left empty, the specimen ID is read from O.3. Name another order field, such as O.4.3, if the instrument puts it there.",
+      ),
+    ).toBeInTheDocument();
+    await move("Specimen ID", "O.4.3");
+    await save();
+
+    expect(
+      stored.profile.configDefaults.extractionOverrides.resultParts,
+    ).toEqual({
+      ...starterProfiles.ASTM.configDefaults.extractionOverrides.resultParts,
+      specimenId: "O.4.3",
+    });
+  });
+
+  it("offers no specimen ID part for an HL7 type, whose message names its specimen elsewhere", async () => {
+    mount(emptyDraft);
+    await userEvent.selectOptions(screen.getByLabelText("Protocol"), "HL7");
+
+    expect(part("Test code")).toHaveValue("OBX.3.1");
+    expect(
+      parts().queryByRole("textbox", { name: "Specimen ID" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the parts of a type that already has them without asking the Bridge again", () => {
     mount(astmProfile);
 
@@ -1273,5 +1304,59 @@ describe("keyboard use of the connection field rows", () => {
         }),
       ).toHaveFocus();
     });
+  });
+});
+
+describe("keyboard use of the analyzer test rows", () => {
+  const testRows = () =>
+    screen.getAllByRole("group", { name: /Analyzer test \d+/ });
+  const codeInput = (row) =>
+    within(row).getByRole("textbox", { name: "Analyzer test code" });
+  const removeButton = (row) =>
+    within(row).getByRole("button", { name: "Remove analyzer test" });
+
+  it("moves focus to the code field of a test that was just added", async () => {
+    mount(astmProfile);
+    const before = testRows().length;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add analyzer test" }),
+    );
+    const rows = testRows();
+    expect(rows).toHaveLength(before + 1);
+    expect(codeInput(rows[rows.length - 1])).toHaveFocus();
+  });
+
+  it("moves focus to the test that takes the removed test's place", async () => {
+    mount(astmProfile);
+    const before = testRows().length;
+    const takenOver = codeInput(testRows()[2]).value;
+    await userEvent.click(removeButton(testRows()[1]));
+    expect(testRows()).toHaveLength(before - 1);
+    // the row that moved up into the removed slot receives focus
+    expect(codeInput(testRows()[1])).toHaveFocus();
+    expect(codeInput(testRows()[1])).toHaveValue(takenOver);
+  });
+
+  it("moves focus to the previous test when the last test is removed", async () => {
+    mount(astmProfile);
+    const rows = testRows();
+    const previous = codeInput(rows[rows.length - 2]).value;
+    await userEvent.click(removeButton(rows[rows.length - 1]));
+    const remaining = testRows();
+    const last = codeInput(remaining[remaining.length - 1]);
+    expect(last).toHaveFocus();
+    expect(last).toHaveValue(previous);
+  });
+
+  it("moves focus to Add analyzer test when the only test is removed", async () => {
+    mount(fileProfile);
+    expect(testRows()).toHaveLength(1);
+    await userEvent.click(removeButton(testRows()[0]));
+    expect(
+      screen.queryAllByRole("group", { name: /Analyzer test \d+/ }),
+    ).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "Add analyzer test" }),
+    ).toHaveFocus();
   });
 });
