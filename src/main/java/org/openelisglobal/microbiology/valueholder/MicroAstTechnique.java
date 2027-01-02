@@ -21,10 +21,17 @@ public enum MicroAstTechnique {
         return this == LEGACY_UNSPECIFIED_MIC || this == LEGACY_UNSPECIFIED_ZONE;
     }
 
-    public static MicroAstTechnique required(String value) {
-        return java.util.Arrays.stream(values())
-                .filter(technique -> technique.name().equals(value) && !technique.isLegacyUnspecified()).findFirst()
+    public static MicroAstTechnique named(String value) {
+        return java.util.Arrays.stream(values()).filter(technique -> technique.name().equals(value)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("AST_TECHNIQUE_REQUIRED"));
+    }
+
+    public static MicroAstTechnique required(String value) {
+        MicroAstTechnique technique = named(value);
+        if (technique.isLegacyUnspecified()) {
+            throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
+        }
+        return technique;
     }
 
     public static MicroAstTechnique legacyFor(MicroAstMethod method) {
