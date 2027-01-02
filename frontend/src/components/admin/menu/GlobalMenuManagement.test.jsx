@@ -311,6 +311,41 @@ test("issue #5901: clicking the locked menu_home switch has no effect", async ()
   ).toBeDisabled();
 });
 
+test("issue #5901: an already-off protected entry's switch can still be turned back on", async () => {
+  // A lab whose Administration entry was already off (legacy data, or switched
+  // off before this fix shipped) must have a way out: the lock only applies
+  // while the entry is on, never while it is already off.
+  const administration = {
+    menu: {
+      elementId: "menu_administration",
+      displayKey: "sidenav.label.admin",
+      isActive: false,
+      actionURL: "/MasterListsPage",
+      icon: "settings",
+      presentationStyle: null,
+    },
+    childMenus: [],
+  };
+  fetchFromOpenElisServer.mockResolvedValue([administration]);
+  mount();
+
+  const adminEntry = await screen.findByTestId(
+    "menu-settings-menu_administration",
+  );
+  fireEvent.click(
+    within(adminEntry).getByRole("button", { name: "Admin", exact: true }),
+  );
+  const toggle = within(adminEntry).getByRole("switch");
+  expect(toggle).toBeEnabled();
+  expect(toggle).not.toBeChecked();
+
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  ).toBeEnabled();
+});
+
 test("a module's entry is shown read-only with a note pointing to User Management", async () => {
   const contributed = {
     menu: {

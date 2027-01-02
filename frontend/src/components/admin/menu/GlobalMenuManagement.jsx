@@ -113,7 +113,7 @@ function MenuSettings({ item, drafts, onChange, saving, label }) {
             id={`${menu.elementId}-active`}
             labelText={label("common.active")}
             toggled={current.isActive}
-            disabled={locked || protectedEntry}
+            disabled={locked || (protectedEntry && current.isActive)}
             onToggle={(value) => onChange(menu, "isActive", value)}
           />
           <Select
