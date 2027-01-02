@@ -2737,6 +2737,8 @@ const handleScan = async (barcode) => {
 
 Create SupplyDelivery when box is sent:
 
+**Note:** `SupplyDelivery.type` is intentionally omitted; its FHIR R4 binding allows medication or device, not specimen shipment (OGC-1397).
+
 ```json
 {
   "resourceType": "SupplyDelivery",
@@ -2749,15 +2751,6 @@ Create SupplyDelivery when box is sent:
   ],
   "status": "in-progress",
   "patient": null,
-  "type": {
-    "coding": [
-      {
-        "system": "http://terminology.hl7.org/CodeSystem/supply-item-type",
-        "code": "specimen",
-        "display": "Specimen Container"
-      }
-    ]
-  },
   "suppliedItem": {
     "quantity": {
       "value": 12,

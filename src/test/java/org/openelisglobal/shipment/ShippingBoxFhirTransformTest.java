@@ -1,10 +1,12 @@
 package org.openelisglobal.shipment;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.UUID;
+import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.StringType;
 import org.hl7.fhir.r4.model.SupplyDelivery;
@@ -27,6 +29,37 @@ public class ShippingBoxFhirTransformTest extends BaseWebContextSensitiveTest {
 
     @Autowired
     private ShippingBoxFhirTransform shippingBoxFhirTransform;
+
+    @Test
+    public void transformToSupplyDelivery_omitsTypeAndPreservesSuppliedItem() {
+        UUID orgUuid = UUID.fromString("11111111-2222-3333-4444-555555555555");
+        Organization destination = new Organization();
+        destination.setOrganizationName("Test Org");
+        destination.setFhirUuid(orgUuid);
+
+        ShippingBox box = new ShippingBox();
+        box.setId(999997);
+        box.setFhirUuid(UUID.randomUUID());
+        box.setBoxId("BOX-TEST-0003");
+        box.setState(BoxState.SENT);
+        box.setDestinationFacility(destination);
+
+        SupplyDelivery result = shippingBoxFhirTransform.transformToSupplyDelivery(box);
+
+        assertFalse(result.hasType());
+        assertEquals(SupplyDeliveryStatus.INPROGRESS, result.getStatus());
+        assertEquals("BOX-TEST-0003", result.getIdentifierFirstRep().getValue());
+        assertEquals("#destination-facility", result.getDestination().getReference());
+        assertEquals(orgUuid.toString(), result.getExtensionByUrl(EXT_DESTINATION_ORG).getValue().primitiveValue());
+        assertTrue(result.hasSuppliedItem());
+        assertEquals(0, result.getSuppliedItem().getQuantity().getValue().intValue());
+        assertTrue(result.getSuppliedItem().hasItem());
+        assertTrue(result.getSuppliedItem().getItem() instanceof CodeableConcept);
+        CodeableConcept containerType = (CodeableConcept) result.getSuppliedItem().getItem();
+        assertEquals("http://snomed.info/sct", containerType.getCodingFirstRep().getSystem());
+        assertEquals("434711009", containerType.getCodingFirstRep().getCode());
+        assertEquals("Specimen container", containerType.getCodingFirstRep().getDisplay());
+    }
 
     @Test
     public void transformToSupplyDelivery_carriesDestinationOrgInExtensionNotReference() {
