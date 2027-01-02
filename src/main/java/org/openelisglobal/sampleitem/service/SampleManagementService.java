@@ -13,6 +13,8 @@
  */
 package org.openelisglobal.sampleitem.service;
 
+import java.math.BigDecimal;
+
 import org.openelisglobal.sampleitem.dto.AddTestsResponse;
 import org.openelisglobal.sampleitem.dto.CancelTestResponse;
 import org.openelisglobal.sampleitem.dto.CreateAliquotResponse;
@@ -20,6 +22,7 @@ import org.openelisglobal.sampleitem.dto.SearchSamplesResponse;
 import org.openelisglobal.sampleitem.form.AddTestsForm;
 import org.openelisglobal.sampleitem.form.CancelTestForm;
 import org.openelisglobal.sampleitem.form.CreateAliquotForm;
+import org.openelisglobal.sampleitem.valueholder.SampleItem;
 
 /**
  * Service interface for Sample Management operations.
@@ -75,6 +78,18 @@ public interface SampleManagementService {
      * @throws IllegalStateException    if parent has no remaining quantity
      */
     CreateAliquotResponse createAliquot(CreateAliquotForm form, String sysUserId);
+
+    /**
+     * A QC aliquot of a sample item, the tube of a lab duplicate (OGC-1200 FR-I3,
+     * D-082): numbered like every aliquot of the item, {@code {externalId}.{m}},
+     * and of no tests, so it never reaches a report. A volume is taken from the
+     * item only when one is given, and the item must have it left; with none the
+     * item's volume is unchanged.
+     *
+     * @throws IllegalArgumentException if the item does not exist or the volume
+     *                                  cannot be taken
+     */
+    SampleItem createQcAliquot(String parentSampleItemId, BigDecimal quantity, String sysUserId);
 
     /**
      * Add tests to one or more sample items.

@@ -69,6 +69,9 @@ const AnalyzersPage = lazyWithRetry(() => import("./pages/AnalyzersPage"));
 const AnalyzerTypesPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypesPage"),
 );
+const AnalyzerMaintenancePage = lazyWithRetry(
+  () => import("./pages/AnalyzerMaintenancePage"),
+);
 const AnalyzerTypeDraftPage = lazyWithRetry(
   () => import("./pages/AnalyzerTypeDraftPage"),
 );
@@ -118,6 +121,7 @@ import PatientMerge from "./components/patient/PatientMerge";
 import Aliquot from "./components/sample/Aliquot";
 import BatchWorkplan from "./components/workplan/BatchWorkplan";
 import BatchWorkplanPrint from "./components/workplan/batch/BatchWorkplanPrint";
+import WorkplanPrintList from "./components/workplan/batch/WorkplanPrintList";
 import { LegacyWorkplanRedirect } from "./components/workplan/legacyWorkplanRedirects";
 import LegacyOrderEntryRedirect from "./components/order/LegacyOrderEntryRedirect";
 import FindOrder from "./components/modifyOrder/Index";
@@ -1487,6 +1491,18 @@ export default function App() {
                   role={ANALYZER_SETUP_ROLES}
                 />
                 <SecureRoute
+                  path="/analyzers/maintenance"
+                  exact
+                  render={() => (
+                    <RouteErrorBoundary {...routeErrorAnalyzers}>
+                      <Suspense fallback={null}>
+                        <AnalyzerMaintenancePage />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  )}
+                  role={[Roles.GLOBAL_ADMIN, Roles.RESULTS, Roles.VALIDATION]}
+                />
+                <SecureRoute
                   path="/analyzers/types"
                   exact
                   render={() => (
@@ -1659,6 +1675,12 @@ export default function App() {
                   path="/Workplan"
                   exact
                   render={() => <BatchWorkplan />}
+                  role={Roles.RESULTS}
+                />
+                <SecureRoute
+                  path="/Workplan/print"
+                  exact
+                  render={() => <WorkplanPrintList />}
                   role={Roles.RESULTS}
                 />
                 <SecureRoute

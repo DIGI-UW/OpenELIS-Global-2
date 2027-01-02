@@ -66,6 +66,80 @@ describe("EquipmentSection", () => {
     expect(cards[2]).toHaveTextContent("Last activity: 2d ago");
   });
 
+  it("shows the service status, the next due check and the last maintenance (OGC-1015 FR-D5)", async () => {
+    fetchFromOpenElisServer.mockResolvedValue([
+      {
+        id: "1",
+        name: "Balance B-03",
+        samples: 0,
+        section: null,
+        lastActivityAt: null,
+        serviceStatus: "OUT_OF_SERVICE",
+        nextDueDate: "2026-12-19",
+        nextDueState: "OVERDUE",
+        nextDueEventType: "Calibration",
+        lastMaintenanceDate: "2026-06-19",
+        lastMaintenanceEventType: "Calibration",
+      },
+      {
+        id: "2",
+        name: "Pipette P-17",
+        samples: 0,
+        section: null,
+        lastActivityAt: null,
+        serviceStatus: "IN_SERVICE",
+        nextDueDate: null,
+        nextDueState: "NEVER_DONE",
+        nextDueEventType: "Inspection",
+      },
+      {
+        id: "3",
+        name: "Sysmex XN-550",
+        samples: 10,
+        section: "Hematology",
+        lastActivityAt: minutesAgo(2),
+      },
+    ]);
+    renderQa(
+      <EquipmentSection
+        scope="30d"
+        scopeLabel="Last 30 days"
+        features={{ analyzers: true }}
+      />,
+    );
+
+    const cards = await screen.findAllByTestId("mgmt-equipment-card");
+    expect(screen.getByText(/Per-analyzer recent activity/)).toHaveTextContent(
+      "Per-analyzer recent activity · sample counts in current scope (Last 30 days) · service status and next maintenance due",
+    );
+    expect(
+      within(cards[0]).getByTestId("mgmt-equipment-service-status"),
+    ).toHaveTextContent("Out of service");
+    const due = within(cards[0]).getByTestId("mgmt-equipment-next-due");
+    expect(due).toHaveTextContent("Next due: Calibration on 2026-12-19");
+    expect(due).toHaveClass("mgmt-equipment__due--attention");
+    expect(
+      within(cards[0]).getByTestId("mgmt-equipment-last-maintenance"),
+    ).toHaveTextContent("Last maintenance: Calibration on 2026-06-19");
+
+    expect(
+      within(cards[1]).getByTestId("mgmt-equipment-service-status"),
+    ).toHaveTextContent("In service");
+    expect(
+      within(cards[1]).getByTestId("mgmt-equipment-next-due"),
+    ).toHaveTextContent("Next due: Inspection, never done");
+    expect(
+      within(cards[1]).queryByTestId("mgmt-equipment-last-maintenance"),
+    ).not.toBeInTheDocument();
+
+    expect(
+      within(cards[2]).queryByTestId("mgmt-equipment-service-status"),
+    ).not.toBeInTheDocument();
+    expect(
+      within(cards[2]).queryByTestId("mgmt-equipment-next-due"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders nothing and asks for nothing without analyzers", () => {
     fetchFromOpenElisServer.mockClear();
     const { container } = renderQa(

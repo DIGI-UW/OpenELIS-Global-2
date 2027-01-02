@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2130-OGC-1200-run-qc-placement"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20261230T2130-OGC-1200-run-qc-placement-test-qc-placement-rules" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <columnExists schemaName="clinlims" tableName="test_qc_policy" columnName="place_blanks_start"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1200 FR-I1: optional placement rules of a test: blanks at the start and one every N samples; control levels at the start and the end, and one level every N samples; one duplicate per N samples, of every Nth sample or picked by the technician. Empty places nothing.</comment>
+  <addColumn schemaName="clinlims" tableName="test_qc_policy">
+   <column name="place_blanks_start" type="integer" defaultValueNumeric="0">
+    <constraints nullable="false"/>
+   </column>
+   <column name="place_blank_every" type="integer"/>
+   <column name="place_controls_start" type="varchar(40)"/>
+   <column name="place_controls_end" type="varchar(40)"/>
+   <column name="place_control_every" type="integer"/>
+   <column name="place_control_every_level" type="varchar(10)"/>
+   <column name="place_duplicate_every" type="integer"/>
+   <column name="place_duplicate_pick" type="varchar(12)" defaultValue="EVERY_NTH">
+    <constraints nullable="false"/>
+   </column>
+  </addColumn>
+  <sql>ALTER TABLE clinlims.test_qc_policy ADD CONSTRAINT test_qc_policy_placement_ck CHECK (place_blanks_start BETWEEN 0 AND 20 AND (place_blank_every IS NULL OR place_blank_every BETWEEN 1 AND 999) AND (place_control_every IS NULL OR place_control_every BETWEEN 1 AND 999) AND (place_duplicate_every IS NULL OR place_duplicate_every BETWEEN 1 AND 999) AND (place_control_every_level IS NULL OR place_control_every_level IN ('LOW', 'NORMAL', 'HIGH')) AND place_duplicate_pick IN ('EVERY_NTH', 'TECHNICIAN'))</sql>
+ </changeSet>
+
+ <changeSet id="20261230T2130-OGC-1200-run-qc-placement-result-run-position" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <not>
+    <tableExists schemaName="clinlims" tableName="result_run_position"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1200 FR-I2: the planned positions of a workplan run, each a sample of the batch or a blank, control or duplicate placed among them. A planned QC position is not a result: it is filled when its blank, duplicate or control is recorded on the run.</comment>
+  <createSequence schemaName="clinlims" sequenceName="result_run_position_seq" startValue="1" incrementBy="1"/>
+  <createTable schemaName="clinlims" tableName="result_run_position">
+   <column name="id" type="BIGINT">
+    <constraints primaryKey="true" primaryKeyName="result_run_position_pk" nullable="false"/>
+   </column>
+   <column name="run_id" type="BIGINT">
+    <constraints nullable="false" foreignKeyName="result_run_position_run_fk" referencedTableSchemaName="clinlims"
+     referencedTableName="result_run" referencedColumnNames="id"/>
+   </column>
+   <column name="position" type="integer">
+    <constraints nullable="false"/>
+   </column>
+   <column name="kind" type="varchar(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="test_id" type="numeric(10)">
+    <constraints nullable="false"/>
+   </column>
+   <column name="analysis_id" type="numeric(10)"/>
+   <column name="control_level" type="varchar(10)"/>
+   <column name="parent_analysis_id" type="numeric(10)"/>
+   <column name="qc_item_id" type="BIGINT"/>
+   <column name="qc_result_id" type="varchar(36)"/>
+   <column name="last_updated" type="timestamp" defaultValueComputed="now()">
+    <constraints nullable="false"/>
+   </column>
+  </createTable>
+  <createIndex schemaName="clinlims" tableName="result_run_position" indexName="result_run_position_run_idx">
+   <column name="run_id"/>
+  </createIndex>
+  <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="result_run_position" baseColumnNames="analysis_id"
+   constraintName="result_run_position_analysis_fk" referencedTableSchemaName="clinlims" referencedTableName="analysis"
+   referencedColumnNames="id" onDelete="CASCADE"/>
+  <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="result_run_position" baseColumnNames="parent_analysis_id"
+   constraintName="result_run_position_parent_fk" referencedTableSchemaName="clinlims" referencedTableName="analysis"
+   referencedColumnNames="id" onDelete="SET NULL"/>
+  <addForeignKeyConstraint baseTableSchemaName="clinlims" baseTableName="result_run_position" baseColumnNames="qc_item_id"
+   constraintName="result_run_position_qc_item_fk" referencedTableSchemaName="clinlims" referencedTableName="result_run_qc_item"
+   referencedColumnNames="id" onDelete="SET NULL"/>
+  <sql>ALTER TABLE clinlims.result_run_position ADD CONSTRAINT result_run_position_kind_ck CHECK (kind IN ('SAMPLE', 'BLANK', 'CONTROL', 'DUPLICATE') AND (kind &lt;&gt; 'SAMPLE' OR analysis_id IS NOT NULL) AND (kind &lt;&gt; 'CONTROL' OR control_level IS NOT NULL))</sql>
+ </changeSet>
+</databaseChangeLog>

@@ -95,7 +95,7 @@ public class MicroBenchServiceImpl implements MicroBenchService {
                     : null;
             var row = row(shell, culture, base, actor,
                     "AWAITING_INOCULATION".equals(query.cultureFilter) ? cultureRows : null);
-            if (!cultureGrain)
+            if (!cultureGrain && !"AWAITING_INOCULATION".equals(query.cultureFilter))
                 for (var item : cultureRows)
                     attention(row, item);
             rows.add(row);
@@ -121,7 +121,8 @@ public class MicroBenchServiceImpl implements MicroBenchService {
             var shell = workspace.get(caseId, actor);
             if (!labUnitId.equals(shell.labUnitId))
                 throw new org.springframework.security.access.AccessDeniedException("Case lab unit access required");
-            if (MicroCaseFinalReleaseState.FINAL_RELEASED.name().equals(shell.finalReleaseState))
+            if (MicroCaseFinalReleaseState.FINAL_RELEASED.name().equals(shell.finalReleaseState)
+                    || "REJECTED".equals(shell.caseStatus))
                 continue;
             var cultureRows = cultures.getRows(caseId).stream().filter(row -> !row.receivedIsolate).toList();
             if (awaitingInoculation) {
@@ -171,7 +172,7 @@ public class MicroBenchServiceImpl implements MicroBenchService {
         r.caseId = c.id;
         r.cultureId = culture == null ? null : culture.id;
         r.accessionNumber = c.accessionNumber;
-        r.patientName = c.patientName;
+        r.patientName = c.siteName == null ? c.patientName : c.siteName + " \u00b7 " + c.siteCode;
         r.labUnitId = c.labUnitId;
         r.labUnit = c.labUnit;
         r.specimenType = c.specimenType;
@@ -203,6 +204,8 @@ public class MicroBenchServiceImpl implements MicroBenchService {
         shell.samples.stream().filter(s -> Objects.equals(s.sampleItemId, r.sampleItemId)).findFirst().ifPresent(s -> {
             r.sampleTypeId = s.sampleTypeId;
             r.specimenType = s.specimenType;
+            if (shell.samples.size() > 1 && (culture != null || existingCultures != null))
+                r.specimenLabel = s.label;
         });
         if (culture != null && shell.samples.stream().noneMatch(s -> Objects.equals(s.sampleItemId, r.sampleItemId))) {
             r.specimenType = null;

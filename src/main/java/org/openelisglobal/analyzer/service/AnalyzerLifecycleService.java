@@ -16,7 +16,9 @@ public interface AnalyzerLifecycleService {
 
     /**
      * Deletes an analyzer that never received a result and was never activated,
-     * with its own mapping revisions. One that was used is refused: retire it.
+     * with its own mapping revisions. One that was used is refused: retire it. An
+     * instrument that does not send results is never deleted, only retired
+     * (OGC-1015 FR-A5).
      */
     void delete(String analyzerId, String actor);
 }

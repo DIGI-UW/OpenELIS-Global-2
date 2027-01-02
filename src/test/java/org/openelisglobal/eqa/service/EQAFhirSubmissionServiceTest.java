@@ -88,7 +88,7 @@ public class EQAFhirSubmissionServiceTest {
         distribution.setDistributionName("Round 1");
         distribution.setEqaProgram(program);
         distribution.setFhirUuid(UUID.randomUUID());
-        distribution.setDeadline(Timestamp.valueOf("2026-12-31 23:59:59"));
+        distribution.setDeadline(Timestamp.valueOf("2099-12-31 23:59:59"));
 
         result1 = new EQAResult();
         result1.setId(100L);
@@ -174,7 +174,7 @@ public class EQAFhirSubmissionServiceTest {
 
     @Test
     public void testIsSubmissionLate_NotLate() {
-        distribution.setDeadline(Timestamp.valueOf("2027-12-31 23:59:59"));
+        distribution.setDeadline(Timestamp.valueOf("2099-12-31 23:59:59"));
         when(distributionDAO.get(10L)).thenReturn(Optional.of(distribution));
 
         assertFalse(submissionService.isSubmissionLate(10L));
@@ -220,7 +220,7 @@ public class EQAFhirSubmissionServiceTest {
 
     @Test(expected = IllegalStateException.class)
     public void testApproveLateSubmission_NotLate() {
-        distribution.setDeadline(Timestamp.valueOf("2027-12-31 23:59:59"));
+        distribution.setDeadline(Timestamp.valueOf("2099-12-31 23:59:59"));
         when(distributionDAO.get(10L)).thenReturn(Optional.of(distribution));
 
         submissionService.approveLateSubmission(10L, 50L, "No reason", "supervisor1");

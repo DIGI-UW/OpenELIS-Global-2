@@ -118,4 +118,15 @@ describe("Admin", () => {
       "/MasterListsPage/stuckAnalyzerEvents",
     );
   });
+
+  test("the old Printed Report Configuration route opens Report Management (OGC-1111)", () => {
+    renderAdmin("/MasterListsPage/PrintedReportsConfigurationMenu");
+
+    expect(screen.getByTestId("current-path")).toHaveTextContent(
+      "/MasterListsPage/reportManagement",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Report Management" }),
+    ).toBeInTheDocument();
+  });
 });

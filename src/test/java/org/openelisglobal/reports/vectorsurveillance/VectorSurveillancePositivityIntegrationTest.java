@@ -484,6 +484,30 @@ public class VectorSurveillancePositivityIntegrationTest extends BaseWebContextS
                 effort.stream().anyMatch(e -> Integer.valueOf(901).equals(e.getSiteId())));
     }
 
+    // Order entry gives each organism of an order its own top-level pool on the
+    // order's one Sample, while the trap effort is recorded once on that Sample.
+    // A second pool on sample 901 (holding sample_item 903) must not count the
+    // order's 4 traps x 3 nights twice.
+    @Test
+    public void getCollectionEffort_countsAnOrdersEffortOnce_whenTheOrderHoldsSeveralOrganismPools() {
+        insertObservation(9221, 901, "vecTrapCount", "4");
+        insertObservation(9222, 901, "vecTrapNights", "3");
+        jdbcTemplate.update("INSERT INTO clinlims.vector_pool"
+                + " (id, sample_id, active, deconvolution_status, external_id, sys_user_id, lastupdated)"
+                + " VALUES (904, 901, true, 'NOT_APPLICABLE', 'VS-POS-901-B', 1, now())");
+        jdbcTemplate.update("INSERT INTO clinlims.vector_pool_member (vector_pool_id, sample_item_id, lastupdated)"
+                + " VALUES (904, 903, now())");
+
+        long siteAEffort = dao.getCollectionEffort(FROM, TO, null).stream()
+                .filter(e -> Integer.valueOf(900).equals(e.getSiteId()))
+                .mapToLong(e -> Long.parseLong(e.getTrapCount()) * Long.parseLong(e.getTrapNights())).sum();
+        assertEquals("one order of 4 traps x 3 nights is 12 trap-nights, whatever its organism count", 12L,
+                siteAEffort);
+
+        DensityRow siteA = densityRowForSite(service.getIndices(FROM, TO, null).getCollectionDensity(), 900);
+        assertEquals("the dashboard's site A trap-nights", Long.valueOf(12), siteA.getTrapNights());
+    }
+
     // End-to-end: the service divides abundance by the summed effort (organisms per
     // trap-night) and degrades to null when a site recorded no effort — never a
     // fabricated rate. Site A abundance 28 / (2x1 + 2x2 + 2x1)=8 -> 3.5.

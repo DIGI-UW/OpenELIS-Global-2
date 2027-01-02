@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.barcode.BarcodeLabelMaker;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.barcode.labeltype.Label;
 import org.openelisglobal.barcode.labeltype.OrderLabel;
 import org.openelisglobal.barcode.labeltype.SpecimenLabel;
@@ -281,6 +282,14 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
         response.getOutputStream().close();
     }
 
+    /**
+     * The label maker for an existing order's labels; a test supplies its own to
+     * see how the answer reads when nothing, or nothing more, can be printed.
+     */
+    BarcodeLabelMaker existingOrderLabelMaker() {
+        return new BarcodeLabelMaker();
+    }
+
     private void printExistingOrder(HttpServletRequest request, HttpServletResponse response) throws IOException {
         // get parameters
         String labNo = request.getParameter("labNo");
@@ -334,13 +343,19 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
         }
 
         // create requested labels as pdf stream
-        BarcodeLabelMaker labelMaker = new BarcodeLabelMaker();
+        BarcodeLabelMaker labelMaker = existingOrderLabelMaker();
         UserSessionData usd = (UserSessionData) request.getSession().getAttribute(USER_SESSION_DATA);
         labelMaker.setOverride(override);
         labelMaker.setSysUserId(String.valueOf(usd.getSystemUserId()));
         labelMaker.generateLabels(labNo, type, quantity, override);
         ByteArrayOutputStream labelAsOutputStream = labelMaker.createLabelsAsStreamWithMaximumPrints();
 
+        if (labelMaker.specimenItemMissing()) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            response.setContentType("text/html; charset=utf-8");
+            response.getWriter().println(MessageUtil.getMessage("barcode.label.error.accession.noitem"));
+            return;
+        }
         // if empty stream, assume at max printing
         if (labelAsOutputStream.size() == 0) {
             String path = request.getContextPath();
@@ -414,8 +429,7 @@ public class LabelMakerServlet extends HttpServlet implements IActionConstants {
             errors.reject("barcode.label.error.type.invalid", "barcode.label.error.type.invalid");
         }
         SampleService sampleService = SpringContext.getBean(SampleService.class);
-        String accessionForLookup = labNo.contains(".") ? labNo.substring(0, labNo.lastIndexOf(".")) : labNo;
-        boolean sampleExists = sampleService.getSampleByAccessionNumber(accessionForLookup) != null;
+        boolean sampleExists = SpecimenAddress.split(labNo, SpecimenAddress.accessionOf(sampleService)).isPresent();
         // Validate "labNo" (either labNo, labNo.itemNo)
         boolean validateAccessionNumber = ConfigurationProperties.getInstance()
                 .isPropertyValueEqual(Property.ACCESSION_NUMBER_VALIDATE, "true");

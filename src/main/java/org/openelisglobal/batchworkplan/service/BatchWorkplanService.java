@@ -11,6 +11,7 @@ import org.openelisglobal.batchworkplan.form.PendingTestsPageResponse;
 import org.openelisglobal.batchworkplan.form.PendingTestsQuery;
 import org.openelisglobal.batchworkplan.form.ReagentOptionResponse;
 import org.openelisglobal.batchworkplan.valueholder.BatchWorkplanStatus;
+import org.openelisglobal.resultrun.form.QcLayoutOption;
 
 public interface BatchWorkplanService {
 
@@ -60,7 +61,24 @@ public interface BatchWorkplanService {
      * run. The run's controls are its QC and its lot is chosen on it (FR-E3,
      * FR-G4), so no release QC is taken; rows of different tests are refused.
      */
-    BatchWorkplanResponse batchFromWorklist(List<String> analysisIds, String sysUserId);
+    default BatchWorkplanResponse batchFromWorklist(List<String> analysisIds, String sysUserId) {
+        return batchFromWorklist(analysisIds, null, sysUserId);
+    }
+
+    /**
+     * "Batch these" laid out by a QC layout (OGC-1200 FR-I6); a null layout uses
+     * the placement rules. Samples beyond the layout's sample places go into
+     * further batches, each released as its own run with the same layout, and are
+     * returned in {@code continuedIn}.
+     */
+    BatchWorkplanResponse batchFromWorklist(List<String> analysisIds, Long qcLayoutId, String sysUserId);
+
+    /**
+     * OGC-1200 FR-I6: the active QC layouts of the test's lab unit that apply to
+     * it, for a test the user has Results rights on; empty otherwise. The lab unit
+     * is the test's own when none is given.
+     */
+    List<QcLayoutOption> qcLayoutOptions(String testId, String testSectionId, String sysUserId);
 
     /**
      * FR-E3: the reagents linked to the tests of a batch, each with its usable

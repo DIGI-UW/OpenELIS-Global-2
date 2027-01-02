@@ -8,6 +8,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
 import org.openelisglobal.barcode.LabelField;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.barcode.util.BarcodeConfigUtil;
 import org.openelisglobal.common.util.ConfigurationProperties;
 import org.openelisglobal.common.util.ConfigurationProperties.Property;
@@ -262,9 +263,7 @@ public class SpecimenLabel extends Label {
             belowFields.add(testsField);
         }
 
-        // add code
-        String sampleCode = sampleItem.getSortOrder();
-        setCode(labNo + "." + sampleCode);
+        setCode(SpecimenAddress.codeOf(sampleItem, labNo));
 
         setValueFont(new Font(Font.HELVETICA, 7, Font.NORMAL));
         setNameFont(new Font(Font.HELVETICA, 7, Font.BOLD));

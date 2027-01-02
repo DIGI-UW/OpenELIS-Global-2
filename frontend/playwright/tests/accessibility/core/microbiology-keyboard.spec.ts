@@ -6,6 +6,10 @@ import {
   seedReviewedMicrobiologyCase,
   ensureWorkspaceGrowthCulture,
 } from "../../../helpers/seed-microbiology-data";
+import {
+  caseBarButton,
+  expectMicrobiologyCaseScopeOpen,
+} from "../../../helpers/microbiology-ui";
 import { LONG_TIMEOUT } from "../../../helpers/timeouts";
 
 async function tabTo(page: Page, target: Locator, maxTabs = 120) {
@@ -97,10 +101,9 @@ test.describe("Microbiology keyboard-only workflow", () => {
     });
 
     await test.step("Pick an isolate in a dialog that takes and returns focus", async () => {
-      const section = page.getByLabel("Testing section", { exact: true });
-      await tabTo(page, section);
-      await page.keyboard.type("Isolates");
-      await expect(section).toHaveValue("ISOLATES");
+      await tabTo(page, caseBarButton(page, "Isolates"));
+      await page.keyboard.press("Enter");
+      await expectMicrobiologyCaseScopeOpen(page, "ISOLATES");
       const pick = page
         .getByRole("button", { name: "Pick isolate", exact: true })
         .filter({ visible: true })
@@ -145,11 +148,28 @@ test.describe("Microbiology keyboard-only workflow", () => {
       await expect(
         page.getByRole("heading", { name: "Report and release", exact: true }),
       ).toBeVisible({ timeout: LONG_TIMEOUT });
-      const releasePartial = page.getByRole("button", {
-        name: "Release partial report",
-      });
+      const releasePartial = page
+        .locator("#case-scope-REPORT")
+        .getByRole("button", { name: "Release partial report" });
       await expect(releasePartial).toBeEnabled({ timeout: LONG_TIMEOUT });
       await tabTo(page, releasePartial);
+      await page.keyboard.press("Enter");
+      const partialDialog = page.getByRole("dialog", {
+        name: "Release partial report?",
+      });
+      await expect(
+        partialDialog.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeFocused({ timeout: LONG_TIMEOUT });
+      await page.keyboard.press("Enter");
+      await expect(partialDialog).toHaveCount(0);
+      await expect(releasePartial).toBeFocused();
+      await page.keyboard.press("Enter");
+      const confirmPartial = partialDialog.getByRole("button", {
+        name: "Release partial",
+        exact: true,
+      });
+      await expect(confirmPartial).toBeEnabled({ timeout: LONG_TIMEOUT });
+      await tabTo(page, confirmPartial);
       await page.keyboard.press("Enter");
       await expect(
         page.getByLabel("Report version").locator("option:checked"),
@@ -190,6 +210,20 @@ test.describe("Microbiology keyboard-only workflow", () => {
           exact: true,
         });
       await tabTo(page, releaseAmendment);
+      await page.keyboard.press("Enter");
+      const amendmentDialog = page.getByRole("dialog", {
+        name: "Release amended report?",
+      });
+      await expect(
+        amendmentDialog.getByRole("button", { name: "Cancel", exact: true }),
+      ).toBeFocused({ timeout: LONG_TIMEOUT });
+      await tabTo(
+        page,
+        amendmentDialog.getByRole("button", {
+          name: "Release amended report",
+          exact: true,
+        }),
+      );
       await page.keyboard.press("Enter");
       await expect(
         page.getByText("Amended report released; the case is locked again"),

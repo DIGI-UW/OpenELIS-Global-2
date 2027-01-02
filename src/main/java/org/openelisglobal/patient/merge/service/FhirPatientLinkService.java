@@ -48,6 +48,17 @@ public interface FhirPatientLinkService {
             String mergedFhirUuid) throws FhirLocalPersistingException;
 
     /**
+     * Validates that both patients' FHIR Patient resources exist in the FHIR store
+     * before a merge executes.
+     *
+     * @param primaryFhirUuid FHIR UUID of the primary (surviving) patient resource
+     * @param mergedFhirUuid  FHIR UUID of the merged (deactivated) patient resource
+     * @throws FhirLocalPersistingException If either patient's FHIR resource is not
+     *                                      found in the FHIR store
+     */
+    void validateFhirResourcesExist(String primaryFhirUuid, String mergedFhirUuid) throws FhirLocalPersistingException;
+
+    /**
      * Checks if a patient has an associated FHIR resource (non-null fhirUuid).
      *
      * @param patientId Internal database ID of the patient

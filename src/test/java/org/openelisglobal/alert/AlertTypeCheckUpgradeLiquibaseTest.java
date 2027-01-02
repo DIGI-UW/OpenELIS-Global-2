@@ -1,6 +1,7 @@
 package org.openelisglobal.alert;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -30,6 +31,47 @@ public class AlertTypeCheckUpgradeLiquibaseTest {
 
     private static final String QA_057 = "qa-057-extend-alert-type-check-for-eqa-submission";
     private static final String QA_084 = "qa-084-alert-type-union";
+    private static final String MAINTENANCE_DUE = "20270101T1701-OGC-1015-maintenance-due-alert-type";
+    private static final String OUT_OF_SERVICE = "20270101T1801-OGC-1015-out-of-service-alert-type";
+
+    /**
+     * qa/045 rewrites chk_alert_type from a fixed list and is included after
+     * 3.6.x.x, so the maintenance-due type must be added after it on a fresh
+     * install, or every maintenance-due alert insert fails. The same holds for the
+     * out-of-service type, which must also keep the maintenance-due one.
+     */
+    @Test
+    public void aFreshInstallAllowsTheMaintenanceDueAlertAddedAfterTheAlertTypeUnion() throws Exception {
+        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:14.4")) {
+            postgres.withCopyFileToContainer(MountableFile.forClasspathResource("postgre-db-init"),
+                    "/docker-entrypoint-initdb.d");
+            postgres.withEnv("POSTGRES_INITDB_ARGS", "--auth-host=md5");
+            postgres.withDatabaseName("clinlims");
+            postgres.withUsername("clinlims");
+            postgres.withPassword("clinlims");
+            postgres.start();
+
+            try (Connection connection = postgres.createConnection("")) {
+                Database database = DatabaseFactory.getInstance()
+                        .findCorrectDatabaseImplementation(new JdbcConnection(connection));
+                database.setDefaultSchemaName("clinlims");
+                new Liquibase("liquibase/base-changelog.xml", new ClassLoaderResourceAccessor(), database)
+                        .update(new Contexts("test"));
+
+                assertTrue("The maintenance-due type must be added after qa/045 rewrites the list",
+                        orderExecuted(connection, MAINTENANCE_DUE) > orderExecuted(connection, QA_084));
+                assertTrue("The out-of-service type must be added after qa/045 rewrites the list",
+                        orderExecuted(connection, OUT_OF_SERVICE) > orderExecuted(connection, QA_084));
+                insertAlert(connection, "EQUIPMENT_MAINTENANCE_DUE");
+                insertAlert(connection, "INSTRUMENT_OUT_OF_SERVICE");
+                insertAlert(connection, "EQA_SUBMISSION_FAILED");
+                assertEquals(1, count(connection,
+                        "SELECT count(*) FROM clinlims.alert WHERE alert_type = 'EQUIPMENT_MAINTENANCE_DUE'"));
+                assertEquals(1, count(connection,
+                        "SELECT count(*) FROM clinlims.alert WHERE alert_type = 'INSTRUMENT_OUT_OF_SERVICE'"));
+            }
+        }
+    }
 
     @Test
     public void upgradeWithAlertsOfCoreOnlyTypesKeepsThemAndAllowsEqaSubmissionFailures() throws Exception {
@@ -88,6 +130,17 @@ public class AlertTypeCheckUpgradeLiquibaseTest {
         }
         if (!connection.getAutoCommit()) {
             connection.commit();
+        }
+    }
+
+    private int orderExecuted(Connection connection, String id) throws Exception {
+        try (PreparedStatement statement = connection
+                .prepareStatement("SELECT orderexecuted FROM clinlims.databasechangelog WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue("No databasechangelog row for " + id, result.next());
+                return result.getInt(1);
+            }
         }
     }
 

@@ -159,7 +159,7 @@ public class TaskInterpreterImpl implements TaskInterpreter {
             if (system.equalsIgnoreCase("UriType[http://loinc.org]")) {
                 loincCode = serviceRequest.getCode().getCoding().get(i).getCodeElement().toString();
                 if (!GenericValidator.isBlankOrNull(loincCode)) {
-                    tests = testService.getTestsByLoincCode(loincCode);
+                    tests = testService.getActiveTestsByAnyLoinc(loincCode);
                     if (tests.size() != 0) {
                         // OGC-1145 FR-8: when the ServiceRequest carries no
                         // specimen and the code is specimen-ambiguous (several
@@ -168,8 +168,8 @@ public class TaskInterpreterImpl implements TaskInterpreter {
                         // accessioner resolves it with the sample-type chooser.
                         // A specimen-carrying order resolves at accession from
                         // its Specimen resource (FR-7), so it queues normally.
-                        if (!serviceRequest.hasSpecimen()
-                                && (tests.size() > 1 || testService.getTypeOfSamples(tests.get(0)).size() > 1)) {
+                        if (!serviceRequest.hasSpecimen() && (tests.size() > 1
+                                || testService.getTypeOfSamplesForLoinc(tests.get(0), loincCode).size() > 1)) {
                             specimenClarificationNeeded = true;
                             LogEvent.logWarn(this.getClass().getSimpleName(), "createTestFromFHIR",
                                     "LOINC " + loincCode + " is specimen-ambiguous and the order carries no"
@@ -359,7 +359,7 @@ public class TaskInterpreterImpl implements TaskInterpreter {
                     }
                 }
 
-                if ((test == null || !testIdentityService.doesActiveTestExistForLoinc(test.getLoinc()))
+                if (test == null
                         && (panel == null || !testIdentityService.doesActivePanelExistForLoinc(panel.getLoinc()))) {
                     results.add(InterpreterResults.UNSUPPORTED_TESTS);
                 }

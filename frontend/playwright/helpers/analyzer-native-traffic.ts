@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { csrfToken } from "./api-session";
 
@@ -184,6 +185,77 @@ export async function sendUnassignedGeneXpertFixture(
     error: null,
   });
   return destination;
+}
+
+/**
+ * The mock's container: by its Compose project when `COMPOSE_PROJECT_NAME` is
+ * set, `HARNESS_SIMULATOR_CONTAINER` to override, the contract name otherwise.
+ */
+function simulatorContainer(): string {
+  const named = process.env.HARNESS_SIMULATOR_CONTAINER?.trim();
+  if (named) {
+    return named;
+  }
+  const project = process.env.COMPOSE_PROJECT_NAME?.trim();
+  if (project) {
+    const found = execFileSync(
+      "docker",
+      [
+        "ps",
+        "-q",
+        "--filter",
+        `label=com.docker.compose.project=${project}`,
+        "--filter",
+        "label=com.docker.compose.service=astm-simulator",
+      ],
+      { encoding: "utf8" },
+    ).trim();
+    if (found) {
+      return found.split("\n")[0];
+    }
+  }
+  return "openelis-astm-simulator";
+}
+
+const PUSH_ASTM = [
+  "import sys",
+  "sys.path.insert(0, '/app')",
+  "from push import push_astm_to_destination",
+  "delivered, error = push_astm_to_destination(sys.argv[1], sys.stdin.read(), source_ip=sys.argv[2])",
+  "print('delivered' if delivered else f'not delivered: {error}')",
+].join("\n");
+
+/**
+ * Send ASTM records no manufacturer fixture covers, such as several samples
+ * in one message, from the provisioned GeneXpert mock's address to this
+ * connection's Bridge listener, framed by the mock's own ASTM sender. The
+ * header names `senderId`; `records` are the lines between it and the
+ * terminator.
+ */
+export async function sendAstmRecords(
+  page: Page,
+  analyzerId: string,
+  senderId: string,
+  records: string[],
+): Promise<void> {
+  const port = await activeListenerPort(page, analyzerId, senderId);
+  const source = await geneXpertMockSource(page.request, port);
+  const message = [`H|\\^&|||${senderId}`, ...records, "L|1|N"].join("\n");
+  const outcome = execFileSync(
+    "docker",
+    [
+      "exec",
+      "-i",
+      simulatorContainer(),
+      "python3",
+      "-c",
+      PUSH_ASTM,
+      source.destination,
+      source.ip,
+    ],
+    { input: `${message}\n`, encoding: "utf8" },
+  ).trim();
+  expect(outcome, message).toBe("delivered");
 }
 
 /**

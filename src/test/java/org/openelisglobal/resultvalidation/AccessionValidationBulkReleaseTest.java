@@ -156,12 +156,13 @@ public class AccessionValidationBulkReleaseTest extends BaseWebContextSensitiveT
     }
 
     @Test
-    public void theQueueItselfPutsOnlyTheInRangeRowWithoutAQcFailureInTheClearLane() {
+    public void theServedRowsPutOnlyTheInRangeRowWithoutAQcFailureInTheClearLane() {
         List<AnalysisItem> rows = new java.util.ArrayList<>(
                 validationUtility.getValidationAnalysisBySample(sampleService.getSampleByAccessionNumber(ACCESSION)));
         rows.addAll(validationUtility
                 .getValidationAnalysisBySample(sampleService.getSampleByAccessionNumber(QC_FAILED_ACCESSION)));
         assertEquals(3, rows.size());
+        validationUtility.markServedRows(rows);
         for (AnalysisItem row : rows) {
             boolean clear = org.openelisglobal.resultvalidation.util.ValidationSignals.isClear(row);
             assertEquals("the served verdict is the rule's verdict for " + row.getAnalysisId(), clear, row.isClear());

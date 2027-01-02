@@ -64,6 +64,20 @@
   text-decoration: underline;
 }
 
+.analyzers-list-name--plain {
+  color: var(--cds-text-primary, #161616);
+}
+
+.analyzers-list-name--plain:hover {
+  text-decoration: none;
+}
+
+.analyzers-list-secondary {
+  display: block;
+  color: var(--cds-text-secondary, #525252);
+  font-size: 0.75rem;
+}
+
 .analyzers-list-indicator {
   display: inline-flex;
   align-items: center;
@@ -122,4 +136,18 @@
 
 .analyzers-list__notice .cds--inline-notification {
   max-width: none;
+}
+
+.analyzers-list-due {
+  white-space: nowrap;
+}
+
+.analyzers-list-due--overdue {
+  color: var(--cds-text-error, #da1e28);
+  font-weight: 600;
+}
+
+.analyzers-list-due--soon {
+  color: var(--cds-support-warning-inverse, #8e6a00);
+  font-weight: 600;
 }

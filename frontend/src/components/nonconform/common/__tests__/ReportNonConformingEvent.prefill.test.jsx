@@ -50,6 +50,21 @@ describe("ReportNonConformingEvent pre-fill", () => {
             sampleItems: [{ id: "5", number: "1", type: "Serum" }],
           },
         ]);
+      } else if (url === "/rest/nce/categories") {
+        callback([
+          {
+            id: "3",
+            name: "Sample",
+            displayKey: "nce.category.sample",
+            types: [],
+          },
+          {
+            id: "4",
+            name: "Analysis",
+            displayKey: "nce.category.analysis",
+            types: [],
+          },
+        ]);
       } else if (url === "/rest/nce/generate-number") {
         callback({ nceNumber: "NCE-1" });
       } else {
@@ -68,6 +83,26 @@ describe("ReportNonConformingEvent pre-fill", () => {
     );
     expect(screen.getByDisplayValue("Patient sex not recorded")).toBeVisible();
     expect(screen.getByText("Serum (DEV01-1)")).toBeInTheDocument();
+  });
+
+  it("chooses the category and drafts the title from the link", async () => {
+    await renderAt(
+      "/ReportNonConformingEvent?labNumber=DEV01&category=nce.category.analysis&title=Referral%20discrepancy",
+    );
+    expect(screen.getByLabelText(/Category/)).toHaveValue("4");
+    expect(screen.getByDisplayValue("Referral discrepancy")).toBeVisible();
+  });
+
+  it("leaves the category unchosen without a link, even for a category with no display key", async () => {
+    getFromOpenElisServer.mockImplementation((url, callback) =>
+      callback(
+        url === "/rest/nce/categories"
+          ? [{ id: "9", name: "Site category", displayKey: null, types: [] }]
+          : [],
+      ),
+    );
+    await renderAt("/ReportNonConformingEvent");
+    expect(screen.getByLabelText(/Category/)).toHaveValue("");
   });
 
   it("opens empty without a link", async () => {

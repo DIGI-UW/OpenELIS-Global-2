@@ -18,6 +18,7 @@ public class MicroWhonetExportQueryForm {
     public List<String> significance = new ArrayList<>(List.of("CLINICALLY_SIGNIFICANT"));
     public boolean includeScreening;
     public boolean includeUnspecified;
+    public boolean excludeTaggedPurposes;
     public String dedup = "FIRST_ISOLATE_7_DAY";
     public String dedupBasis = "COLLECTION_DATE";
     public String dedupScope = "ANY_SOURCE";
@@ -107,6 +108,14 @@ public class MicroWhonetExportQueryForm {
 
     public void setIncludeUnspecified(boolean includeUnspecified) {
         this.includeUnspecified = includeUnspecified;
+    }
+
+    public boolean isExcludeTaggedPurposes() {
+        return excludeTaggedPurposes;
+    }
+
+    public void setExcludeTaggedPurposes(boolean excludeTaggedPurposes) {
+        this.excludeTaggedPurposes = excludeTaggedPurposes;
     }
 
     public String getDedup() {

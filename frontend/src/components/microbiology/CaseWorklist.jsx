@@ -185,7 +185,15 @@ export default function CaseWorklist({ service = serviceDefault }) {
                       value=""
                       text={t("microbiology.case.allStatuses")}
                     />
-                    {["IN_PROGRESS", "PARTIAL", "FINAL", "AMENDED"].map((s) => (
+                    {[
+                      "IN_PROGRESS",
+                      "PARTIAL",
+                      "FINAL",
+                      "AMENDED",
+                      "REJECTED",
+                      "LOST_SPECIMEN",
+                      "LOST_SPECIMEN_POSITIVE",
+                    ].map((s) => (
                       <SelectItem
                         key={s}
                         value={s}

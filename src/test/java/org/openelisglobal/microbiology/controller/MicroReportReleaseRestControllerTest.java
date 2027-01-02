@@ -23,10 +23,10 @@ public class MicroReportReleaseRestControllerTest {
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");
         when(releaseService.releasePreliminary("case-1", "42")).thenReturn(microCase);
-        when(releaseService.releaseFinal("case-1", "42", java.util.List.of(), java.util.List.of(), java.util.List.of()))
-                .thenReturn(microCase);
+        when(releaseService.releaseFinal("case-1", "42", java.util.List.of(), java.util.List.of(), java.util.List.of(),
+                null)).thenReturn(microCase);
         when(releaseService.releaseAmended("case-1", "42", java.util.List.of(), java.util.List.of(),
-                java.util.List.of())).thenReturn(microCase);
+                java.util.List.of(), null)).thenReturn(microCase);
         MicroReportReleaseRestController controller = new MicroReportReleaseRestController(releaseService,
                 projectionService);
 
@@ -36,9 +36,9 @@ public class MicroReportReleaseRestControllerTest {
 
         verify(releaseService).releasePreliminary("case-1", "42");
         verify(releaseService).releaseFinal("case-1", "42", java.util.List.of(), java.util.List.of(),
-                java.util.List.of());
+                java.util.List.of(), null);
         verify(releaseService).releaseAmended("case-1", "42", java.util.List.of(), java.util.List.of(),
-                java.util.List.of());
+                java.util.List.of(), null);
         PreAuthorize authorization = MicroReportReleaseRestController.class.getMethod("releaseAmended", String.class,
                 org.openelisglobal.microbiology.form.MicroReportReleaseRequestForm.class,
                 jakarta.servlet.http.HttpServletRequest.class).getAnnotation(PreAuthorize.class);

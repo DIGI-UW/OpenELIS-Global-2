@@ -8,9 +8,10 @@ import { BC5380, GENEXPERT, type ShippedProfile } from "./shipped-profiles";
 /** How the instrument reaches the Bridge: a sender on the shared listener, or a watched directory. */
 export type Connection = { senderId: string } | { importDirectory: string };
 
-/** Optional Bridge selection and assays to turn off during setup. */
+/** Optional Bridge selection, checks on the Assays step, and assays to turn off during setup. */
 export type SetupOptions = {
   assaysOff?: string[];
+  atAssays?: () => Promise<void>;
   bridgeName?: string;
 };
 

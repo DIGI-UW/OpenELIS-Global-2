@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Button,
   ComposedModal,
@@ -13,6 +13,7 @@ import {
   activateAnalyzer,
   changeAnalyzerUse,
   deactivateAnalyzer,
+  getInstrumentOpenRuns,
   reactivateAnalyzer,
   type AnalyzerActivationResultView,
   type AnalyzerDeactivationResultView,
@@ -53,8 +54,18 @@ const AnalyzerLifecycleModal = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [blockers, setBlockers] = useState<LifecycleBlocker[]>([]);
+  const [openRuns, setOpenRuns] = useState(0);
   const isDeactivation = action === "deactivate";
   const isDanger = isDeactivation || action === "retire" || action === "delete";
+
+  useEffect(() => {
+    if (!open || action !== "retire" || !analyzer.id) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    getInstrumentOpenRuns(analyzer.id, setOpenRuns, controller.signal);
+    return () => controller.abort();
+  }, [open, action, analyzer.id]);
 
   const message = (suffix: string) =>
     intl.formatMessage({ id: `analyzer.lifecycle.${action}.${suffix}` });
@@ -189,6 +200,14 @@ const AnalyzerLifecycleModal = ({
             { name: analyzer.name },
           )}
         </p>
+        {action === "retire" && openRuns > 0 && (
+          <p data-testid="analyzer-lifecycle-open-runs">
+            {intl.formatMessage(
+              { id: "analyzer.lifecycle.retire.openRuns" },
+              { count: openRuns },
+            )}
+          </p>
+        )}
       </ModalBody>
       <ModalFooter>
         <Button kind="secondary" onClick={handleClose} disabled={submitting}>

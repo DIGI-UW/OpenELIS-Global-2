@@ -1,5 +1,6 @@
 import { test, expect, Page } from "../../../helpers/test-base";
 import { createSampleOrder } from "../../../helpers/seed-tat-data";
+import { serverDateFormatter } from "../../../helpers/seed-vector-data";
 import { NAV_TIMEOUT, UI_TIMEOUT } from "../../../helpers/timeouts";
 
 /**
@@ -74,13 +75,17 @@ async function pickReferenceLab(page: Page, scope = page.locator("main")) {
   await expect(lab).toHaveValue(REFERENCE_LAB);
 }
 
+/**
+ * Today by the server's calendar, typed in the order the field asks for: the
+ * site's date format decides whether the month or the day comes first.
+ */
 async function fillCollectionDateTime(page: Page, sampleIndex: number) {
-  const now = new Date();
-  const dd = String(now.getUTCDate()).padStart(2, "0");
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = now.getUTCFullYear();
+  const [yyyy, mm, dd] = (await serverDateFormatter(page)).todayIso.split("-");
   const date = page.locator(`#collectionDate-${sampleIndex}`);
-  await date.fill(`${dd}/${mm}/${yyyy}`);
+  const monthFirst = /^mm/i.test(
+    (await date.getAttribute("placeholder")) || "",
+  );
+  await date.fill(monthFirst ? `${mm}/${dd}/${yyyy}` : `${dd}/${mm}/${yyyy}`);
   await page.keyboard.press("Escape");
   await page.locator(`#collectionTime-${sampleIndex}`).fill("10:00");
   await page.keyboard.press("Tab");
@@ -107,13 +112,16 @@ async function dashboardLists(
   return orders.find((order) => order.labNumber === accessionNumber) || null;
 }
 
+/** Whether Batch Workplan's Pending Tests lists the order's seeded test. */
 async function worklistLists(page: Page, accessionNumber: string) {
   const response = await page.request.get(
-    `${API}/rest/WorkPlanByTest?test_id=${SEED_TEST_ID}`,
+    `${API}/rest/batch-workplans/pending-tests/page?page=1&pageSize=100&testId=${SEED_TEST_ID}&search=${encodeURIComponent(accessionNumber)}`,
   );
   expect(response.status()).toBe(200);
-  const body = await response.text();
-  return body.includes(accessionNumber);
+  const body = (await response.json()) as {
+    items: { accessionNumber: string }[];
+  };
+  return body.items.some((item) => item.accessionNumber === accessionNumber);
 }
 
 test.describe("Refer Out from Prepare Samples (OGC-1423)", () => {

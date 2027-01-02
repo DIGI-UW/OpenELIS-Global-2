@@ -5,11 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "react-intl";
 import { vi } from "vitest";
 import CriticalCommunicationPanel from "../CriticalCommunicationPanel";
-import messages from "../../../languages/en.json";
-import { ConfigurationContext } from "../../layout/Layout";
+import MicrobiologyService from "../MicrobiologyService";
 import { getFromOpenElisServer } from "../../utils/Utils";
-import { loadLabClock, resetLabClock } from "../../utils/labClock";
-
 vi.mock("../../utils/Utils", async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -17,6 +14,9 @@ vi.mock("../../utils/Utils", async (importOriginal) => {
     getFromOpenElisServer: vi.fn(actual.getFromOpenElisServer),
   };
 });
+import messages from "../../../languages/en.json";
+import { ConfigurationContext } from "../../layout/Layout";
+import { loadLabClock, resetLabClock } from "../../utils/labClock";
 
 const renderPanel = (service, props = {}) =>
   render(
@@ -386,6 +386,110 @@ describe("CriticalCommunicationPanel", () => {
     },
   );
 
+  it("offers a case's specimens by label for a Sample Item target, starting on its own specimen", async () => {
+    const user = userEvent.setup();
+    const service = {
+      getCriticalCommunications: vi.fn().mockResolvedValue([]),
+      logCriticalCommunication: vi.fn().mockResolvedValue({ id: "comm-1" }),
+    };
+    renderPanel(service, {
+      specimens: [
+        { id: "sample-1", label: "DEV0127-1" },
+        { id: "sample-2", label: "DEV0127-2" },
+      ],
+    });
+
+    await user.selectOptions(
+      await screen.findByLabelText("Critical result target"),
+      "SAMPLE_ITEM",
+    );
+    const record = screen.getByLabelText("Target record");
+    expect(record).toHaveValue("sample-1");
+    await user.selectOptions(record, "DEV0127-2");
+    await user.type(screen.getByLabelText("Recipient"), "Provider on call");
+    await user.selectOptions(
+      screen.getByLabelText("Call outcome"),
+      "Confirmed (read back)",
+    );
+    await user.type(screen.getByLabelText("Message"), "Specimen rejected");
+    await user.click(screen.getByRole("button", { name: "Log communication" }));
+
+    await waitFor(() =>
+      expect(service.logCriticalCommunication).toHaveBeenCalledWith(
+        "case-1",
+        expect.objectContaining({
+          targetType: "SAMPLE_ITEM",
+          targetId: "sample-2",
+        }),
+      ),
+    );
+  });
+
+  it("names the result of a logged Result call on a case with several specimens", async () => {
+    renderPanel(
+      {
+        getCriticalCommunications: vi.fn().mockResolvedValue([
+          {
+            id: "comm-1",
+            recipient: "Provider on call",
+            message: "Positive stain called",
+            targetType: "RESULT",
+            targetId: "result-2",
+            communicationMethod: "PHONE",
+            outcome: "CONFIRMED",
+            acknowledgementStatus: "OPEN",
+          },
+        ]),
+      },
+      {
+        isReadOnly: true,
+        specimens: [
+          { id: "sample-1", label: "DEV0127-1" },
+          { id: "sample-2", label: "DEV0127-2" },
+        ],
+        projectedResults: [
+          { id: "result-1", label: "Gram stain (DEV0127-1)" },
+          { id: "result-2", label: "Gram stain (DEV0127-2)" },
+        ],
+      },
+    );
+
+    expect(
+      await screen.findByText("Gram stain (DEV0127-2)", { exact: false }),
+    ).toBeInTheDocument();
+  });
+
+  it("names the specimen of a logged Sample Item call", async () => {
+    renderPanel(
+      {
+        getCriticalCommunications: vi.fn().mockResolvedValue([
+          {
+            id: "comm-1",
+            recipient: "Provider on call",
+            message: "Specimen rejected",
+            targetType: "SAMPLE_ITEM",
+            targetId: "sample-2",
+            communicationMethod: "PHONE",
+            outcome: "CONFIRMED",
+            acknowledgementStatus: "OPEN",
+          },
+        ]),
+      },
+      {
+        isReadOnly: true,
+        specimens: [
+          { id: "sample-1", label: "DEV0127-1" },
+          { id: "sample-2", label: "DEV0127-2" },
+        ],
+      },
+    );
+
+    expect(
+      await screen.findByText("DEV0127-2", { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("DEV0127-1", { exact: false })).toBeNull();
+  });
+
   it("names who closed a follow-up and when", async () => {
     renderPanel({
       getCriticalCommunications: vi.fn().mockResolvedValue([
@@ -449,4 +553,34 @@ describe("CriticalCommunicationPanel", () => {
       resetLabClock();
     }
   });
+});
+it("keeps Log communication disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    renderPanel({ getCriticalCommunications: vi.fn().mockResolvedValue([]) });
+    expect(
+      await screen.findByRole("button", { name: "Log communication" }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});
+
+it("says the calls could not be loaded instead of listing none", async () => {
+  getFromOpenElisServer.mockImplementation((url, callback) =>
+    callback(undefined),
+  );
+  try {
+    renderPanel(MicrobiologyService);
+    expect(
+      await screen.findByText(messages["microbiology.case.loadError"]),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(messages["microbiology.critical.none"]),
+    ).toBeNull();
+  } finally {
+    getFromOpenElisServer.mockReset();
+  }
 });

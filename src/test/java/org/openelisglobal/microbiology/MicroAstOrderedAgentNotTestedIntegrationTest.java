@@ -11,8 +11,11 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.BaseWebContextSensitiveTest;
@@ -28,10 +31,12 @@ import org.openelisglobal.microbiology.dao.MicroCaseDAO;
 import org.openelisglobal.microbiology.dao.MicroIsolateDAO;
 import org.openelisglobal.microbiology.dao.MicroOrganismDAO;
 import org.openelisglobal.microbiology.fixture.MicrobiologyTestFixtures;
+import org.openelisglobal.microbiology.form.MicroAstWorkspaceForm;
 import org.openelisglobal.microbiology.service.MicroAstConflictException;
 import org.openelisglobal.microbiology.service.MicroAstPanelAssignmentService;
 import org.openelisglobal.microbiology.service.MicroAstReportChoiceService;
 import org.openelisglobal.microbiology.service.MicroAstService;
+import org.openelisglobal.microbiology.service.MicroAstWorkspaceService;
 import org.openelisglobal.microbiology.service.MicroBreakpointAdminService;
 import org.openelisglobal.microbiology.service.MicroCaseReadinessService;
 import org.openelisglobal.microbiology.service.MicroDstService;
@@ -41,6 +46,7 @@ import org.openelisglobal.microbiology.valueholder.MicroAstAttemptType;
 import org.openelisglobal.microbiology.valueholder.MicroAstPanelAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstReading;
 import org.openelisglobal.microbiology.valueholder.MicroAstRun;
+import org.openelisglobal.microbiology.valueholder.MicroAstRunAntibiotic;
 import org.openelisglobal.microbiology.valueholder.MicroAstTechnique;
 import org.openelisglobal.microbiology.valueholder.MicroBreakpointRule;
 import org.openelisglobal.microbiology.valueholder.MicroCase;
@@ -88,6 +94,8 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
     private MicroDstService dst;
     @Autowired
     private MicroCaseReadinessService readiness;
+    @Autowired
+    private MicroAstWorkspaceService workspace;
     @PersistenceContext
     private EntityManager em;
 
@@ -191,6 +199,74 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
     }
 
     @Test
+    public void agentsSharingADisplayOrderFollowTheirNamesOnThePanelAndTheNewRun() {
+        List<String> expected = new ArrayList<>(List.of(first, second, cycloserine));
+        expected.addAll(tiedPanelAgentsInNameOrder());
+
+        var run = ast.startRun(isolate, null, reference.standard().getId(), null, MicroAstTechnique.BROTH_MICRODILUTION,
+                List.of(), null, actor);
+
+        assertEquals(expected, ast.getPanelAntibiotics(reference.panel().getId()).stream()
+                .map(MicroAstPanelAntibiotic::getAntibioticId).toList());
+        assertEquals(expected, orderedAgentIds(run));
+    }
+
+    @Test
+    public void requestingTiedAgentsInNameOrderIsNotAPanelAdjustment() {
+        List<String> requested = new ArrayList<>(List.of(first, second, cycloserine));
+        requested.addAll(tiedPanelAgentsInNameOrder());
+
+        var run = ast.startRun(isolate, null, reference.standard().getId(), "Same agents",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), requested, actor);
+
+        assertEquals("ORGANISM_DEFAULT", run.getPanelProvenance());
+    }
+
+    @Test
+    public void runAgentsSharingADisplayOrderFollowTheirNames() {
+        var run = ast.startRun(isolate, null, reference.standard().getId(), null, MicroAstTechnique.BROTH_MICRODILUTION,
+                List.of(), null, actor);
+        List<String> expected = new ArrayList<>(List.of(first, second, cycloserine));
+        for (String antibioticId : tiedPanelAgentsInNameOrder()) {
+            var row = new MicroAstRunAntibiotic();
+            row.setId(descendingId(expected.size()));
+            row.setAstRunId(run.getId());
+            row.setAntibioticId(antibioticId);
+            row.setDisplayOrder(4);
+            orderedAgents.insert(row);
+            expected.add(antibioticId);
+        }
+
+        assertEquals(expected, orderedAgentIds(run));
+    }
+
+    private List<String> orderedAgentIds(MicroAstRun run) {
+        return ast.getOrderedAntibioticsForRun(run.getId()).stream().map(MicroAstRunAntibiotic::getAntibioticId)
+                .toList();
+    }
+
+    private List<String> tiedPanelAgentsInNameOrder() {
+        List<String> antibioticIds = new ArrayList<>();
+        for (String name : List.of("Tied agent A", "Tied agent B", "Tied agent C")) {
+            var drug = new MicroAntibiotic();
+            drug.setDisplayName(name);
+            antibiotics.insert(drug);
+            var row = new MicroAstPanelAntibiotic();
+            row.setId(descendingId(antibioticIds.size()));
+            row.setPanelId(reference.panel().getId());
+            row.setAntibioticId(drug.getId());
+            row.setDisplayOrder(4);
+            panelDrugs.insert(row);
+            antibioticIds.add(drug.getId());
+        }
+        return antibioticIds;
+    }
+
+    private static String descendingId(int position) {
+        return (9 - position) + UUID.randomUUID().toString().substring(1);
+    }
+
+    @Test
     public void anAgentMarkedNotTestedLetsTheRunBeValidatedWithoutAdjustingThePanel() {
         var run = startWithReadingsForTheFirstTwoAgents(null, null);
 
@@ -285,6 +361,80 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
     }
 
     @Test
+    public void usingARepeatForTheReportDropsTheEarlierResultForAnAgentTheRepeatMarkedNotTested() {
+        var run = startWithReadingsForTheFirstTwoAgents(null, null);
+        ast.recordReading(run.getId(), cycloserine, new BigDecimal("4"), actor);
+        ast.reviewRun(run.getId(), actor);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture contaminated",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(first, second, cycloserine), actor);
+        ast.recordReading(repeat.getId(), first, new BigDecimal("4"), actor);
+        ast.recordReading(repeat.getId(), second, new BigDecimal("4"), actor);
+        ast.markNotTested(repeat.getId(), cycloserine, "CONTAMINATED", null, actor);
+        ast.reviewRun(repeat.getId(), actor);
+
+        ast.selectReportableRun(repeat.getId(), actor);
+        em.flush();
+        em.clear();
+
+        var reported = reports.preview(caseId).isolates.stream().filter(i -> isolate.equals(i.id())).findFirst()
+                .orElseThrow();
+        assertEquals(
+                ast.latestReadings(repeat.getId()).stream().map(MicroAstReading::getId)
+                        .collect(java.util.stream.Collectors.toSet()),
+                reported.susceptibilities().stream().map(s -> s.readingId())
+                        .collect(java.util.stream.Collectors.toSet()));
+        assertEquals("CONTAMINATED", choices.getNotTested(isolate).get(cycloserine).getNotTestedReason());
+        assertTrue(activities.getByCaseId(caseId).stream()
+                .anyMatch(a -> "AST_REPORTABLE_SELECTED".equals(a.getActivityType())
+                        && "Reportable AST attempt selected; not tested: Cycloserine".equals(a.getNote())));
+    }
+
+    @Test
+    public void useForReportOnANotTestedAgentDropsOnlyItsEarlierResultAndClearsBothReleaseWarnings() {
+        var run = startWithReadingsForTheFirstTwoAgents(null, null);
+        ast.recordReading(run.getId(), cycloserine, new BigDecimal("4"), actor);
+        ast.reviewRun(run.getId(), actor);
+        var repeat = ast.startRepeatRun(run.getId(), MicroAstAttemptType.REPEAT, "Subculture contaminated",
+                MicroAstTechnique.BROTH_MICRODILUTION, List.of(), List.of(first, second, cycloserine), actor);
+        ast.recordReading(repeat.getId(), first, new BigDecimal("4"), actor);
+        ast.recordReading(repeat.getId(), second, new BigDecimal("4"), actor);
+        ast.markNotTested(repeat.getId(), cycloserine, "CONTAMINATED", null, actor);
+        ast.reviewRun(repeat.getId(), actor);
+        for (var reading : ast.latestReadings(repeat.getId()))
+            useForReport(repeat.getId(), reading.getAntibioticId(), reading.getId());
+        var warned = readiness.getReadiness(caseId);
+        assertEquals(1, warned.astNewerAttemptReadingIds.size());
+        assertEquals(List.of("ISO-1 Cycloserine"), warned.astNewerAttemptAgents);
+
+        useForReport(repeat.getId(), cycloserine, null);
+        em.flush();
+        em.clear();
+
+        var ready = readiness.getReadiness(caseId);
+        assertEquals(List.of(), ready.astNewerAttemptReadingIds);
+        assertEquals(0, ready.astResultsNotSelected);
+        assertEquals(Set.of(first, second),
+                reports.preview(caseId).isolates.stream().filter(i -> isolate.equals(i.id())).findFirst().orElseThrow()
+                        .susceptibilities().stream().map(s -> s.antibioticId()).collect(Collectors.toSet()));
+        assertTrue(activities.getByCaseId(caseId).stream()
+                .anyMatch(a -> "AST_REPORTABLE_SELECTED".equals(a.getActivityType())
+                        && "Reportable AST attempt selected; not tested: Cycloserine; reason: Repeat is reliable"
+                                .equals(a.getNote())));
+        assertEquals("AST_REPORT_NOTHING_TO_DROP", conflict(() -> useForReport(repeat.getId(), cycloserine, null)));
+    }
+
+    private void useForReport(String runId, String antibioticId, String readingId) {
+        var select = new MicroAstWorkspaceForm.Action();
+        select.isolateId = isolate;
+        select.action = "select";
+        select.runId = runId;
+        select.antibioticId = antibioticId;
+        select.readingId = readingId;
+        select.reason = "Repeat is reliable";
+        workspace.act(caseId, select, actor, true);
+    }
+
+    @Test
     public void aNotTestedAgentIsLeftOffThePatientReportAndNeverCountsAsTested() {
         var run = startWithReadingsForTheFirstTwoAgents(null, null);
         ast.markNotTested(run.getId(), cycloserine, "NOT_REPORTED_BY_REFERENCE_LAB", null, actor);
@@ -339,7 +489,9 @@ public class MicroAstOrderedAgentNotTestedIntegrationTest extends BaseWebContext
 
         var ready = readiness.getReadiness(caseId);
         assertFalse(ready.finalReleaseReady);
-        assertTrue(ready.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertTrue(ready.blockers.contains("AST_RESULTS_MISSING"));
+        assertFalse(ready.blockers.contains("AST_REVIEW_REQUIRED"));
+        assertEquals(List.of(isolate), ready.astMissingIsolates.stream().map(i -> i.id()).toList());
     }
 
     @Test

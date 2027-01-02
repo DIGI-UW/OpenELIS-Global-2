@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2131-OGC-1200-result-run-position-qc-result-fk"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <!-- OGC-1200 FR-I4: the control that filled a planned control position. qc_result
+      is created by the qc changelogs, which run after 3.6.x.x/changes, so on a
+      fresh install this waits (CONTINUE) and is added on the next start, once
+      qc_result exists. A database that already has the key keeps it. A deleted
+      control leaves its position open. -->
+ <changeSet id="20261230T2131-OGC-1200-result-run-position-qc-result-fk" author="mozzy11">
+  <preConditions onFail="CONTINUE">
+   <tableExists schemaName="clinlims" tableName="qc_result"/>
+   <tableExists schemaName="clinlims" tableName="result_run_position"/>
+  </preConditions>
+  <sql splitStatements="false">
+   DO $$
+   BEGIN
+     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'result_run_position_qc_result_fk') THEN
+       UPDATE clinlims.result_run_position p SET qc_result_id = NULL
+        WHERE p.qc_result_id IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM clinlims.qc_result q WHERE q.id = p.qc_result_id);
+       ALTER TABLE clinlims.result_run_position
+         ADD CONSTRAINT result_run_position_qc_result_fk FOREIGN KEY (qc_result_id)
+         REFERENCES clinlims.qc_result (id) ON DELETE SET NULL;
+     END IF;
+   END $$;
+  </sql>
+ </changeSet>
+</databaseChangeLog>
