@@ -41,7 +41,20 @@ public class DateUtilFormatStringDateTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void aDateWithUnknownDayAndMonthIsReturnedAsStored() {
+    public void invalidDatesAreNotRoundedDownToTheLastDayOfTheMonth() {
+        assertEquals("29/02/2023", DateUtil.formatStringDate("29/02/2023", "MM/dd/yyyy", DAY_FIRST));
+        assertEquals("04/31/2023", DateUtil.formatStringDate("04/31/2023", "dd/MM/yyyy", MONTH_FIRST));
+    }
+
+    @Test
+    public void aValidLeapDayIsConvertedInBothDirections() {
+        assertEquals("02/29/2024", DateUtil.formatStringDate("29/02/2024", "MM/dd/yyyy", DAY_FIRST));
+        assertEquals("29/02/2024", DateUtil.formatStringDate("02/29/2024", "dd/MM/yyyy", MONTH_FIRST));
+    }
+
+    @Test
+    public void unreadableDatesAreReturnedAsStored() {
+        assertEquals("01/01/0000", DateUtil.formatStringDate("01/01/0000", "MM/dd/yyyy", DAY_FIRST));
         assertEquals("XX/XX/1950", DateUtil.formatStringDate("XX/XX/1950", "dd/MM/yyyy", DAY_FIRST));
     }
 
