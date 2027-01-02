@@ -40,6 +40,8 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
     private static final Set<MicroCaseStage> POSITIVE_STAGES = EnumSet.of(MicroCaseStage.POSITIVE_SIGNAL,
             MicroCaseStage.GROWTH_DETECTED, MicroCaseStage.IDENTIFICATION, MicroCaseStage.AST_READY,
             MicroCaseStage.AST_IN_PROGRESS, MicroCaseStage.REVIEW_READY, MicroCaseStage.PRELIM_RELEASED);
+    private static final Set<MicroCaseStage> CLOSED_STAGES = EnumSet.of(MicroCaseStage.REJECTED,
+            MicroCaseStage.LOST_SPECIMEN, MicroCaseStage.LOST_SPECIMEN_POSITIVE);
 
     private final MicroCaseDAO caseDAO;
     private final MicroCaseActivityDAO activityDAO;
@@ -102,7 +104,10 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
             throw new IllegalArgumentException("Case sample item is unavailable");
         }
         List<MicroCase> affectedCases = disposition == MicroCaseNonconformanceDisposition.REJECT_TEST
-                ? caseDAO.getBySampleItem(currentCase.getSampleItemId())
+                ? caseDAO.getBySampleItem(currentCase.getSampleItemId()).stream()
+                        .filter(c -> c.getId().equals(caseId)
+                                || !CLOSED_STAGES.contains(MicroCaseStage.valueOf(c.getStage())))
+                        .toList()
                 : List.of(currentCase);
         String createdAstRunId = null;
         if (disposition == MicroCaseNonconformanceDisposition.REJECT_TEST) {
@@ -214,8 +219,7 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
         if (stage == MicroCaseStage.FINAL_RELEASED || stage == MicroCaseStage.AMENDED) {
             throw new MicroCaseLockedException("FINAL_CASE_LOCKED");
         }
-        if (stage == MicroCaseStage.REJECTED || stage == MicroCaseStage.LOST_SPECIMEN
-                || stage == MicroCaseStage.LOST_SPECIMEN_POSITIVE) {
+        if (CLOSED_STAGES.contains(stage)) {
             throw new MicroCaseLockedException("TERMINAL_CASE_LOCKED");
         }
     }
