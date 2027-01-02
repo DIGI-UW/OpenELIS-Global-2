@@ -150,7 +150,8 @@ public class TestUsageUpdate implements IResultUpdate {
 
             for (String test : testCountMap.keySet()) {
                 Long count = databaseTestCountList.get(test);
-                databaseTestCountList.put(test, count == null ? 1 : count + testCountMap.get(test));
+                long batchCount = testCountMap.get(test);
+                databaseTestCountList.put(test, count == null ? batchCount : count + batchCount);
             }
 
             for (String name : databaseTestCountList.keySet()) {
