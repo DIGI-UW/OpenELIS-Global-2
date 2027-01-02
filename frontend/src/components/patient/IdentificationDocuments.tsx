@@ -228,17 +228,27 @@ const IdentificationDocuments = ({
 
   const handleSaveEdit = () => {
     if (!selectedDoc) return;
+
+    setFileError("");
+
     const body: PatientDocument = {
       category: editCategory,
       description: editDescription,
     };
+
     if (newDocData) {
       body.data = newDocData;
     }
+
     putToOpenElisServer(
       `/rest/patient-id-documents/${selectedDoc.id}`,
       JSON.stringify(body),
-      () => {
+      (status: number) => {
+        if (status !== 200) {
+          setFileError(intl.formatMessage({ id: "error.save.msg" }));
+          return;
+        }
+
         loadSavedDocuments();
         setIsEditModalOpen(false);
         setSelectedDoc(null);
@@ -250,15 +260,24 @@ const IdentificationDocuments = ({
   };
 
   const handleDeleteDocument = (doc: PatientDocument) => {
+    setFileError("");
     setSelectedDoc(doc);
     setIsDeleteModalOpen(true);
   };
 
   const handleConfirmDelete = () => {
     if (!selectedDoc) return;
+
+    setFileError("");
+
     deleteFromOpenElisServer(
       `/rest/patient-id-documents/${selectedDoc.id}`,
-      () => {
+      (status: number) => {
+        if (status !== 200) {
+          setFileError(intl.formatMessage({ id: "error.delete.msg" }));
+          return;
+        }
+
         loadSavedDocuments();
         setIsDeleteModalOpen(false);
         setSelectedDoc(null);
@@ -626,6 +645,8 @@ const IdentificationDocuments = ({
         size="md"
       >
         <div className="id-documents-upload-form">
+          {fileError && <p className="id-doc-error">{fileError}</p>}
+
           <Select
             id="edit-doc-category"
             labelText={intl.formatMessage({
@@ -731,8 +752,6 @@ const IdentificationDocuments = ({
               </Button>
             </div>
           )}
-
-          {fileError && <p className="id-doc-error">{fileError}</p>}
         </div>
       </Modal>
 
@@ -740,6 +759,7 @@ const IdentificationDocuments = ({
       <Modal
         open={isDeleteModalOpen}
         onRequestClose={() => {
+          setFileError("");
           setIsDeleteModalOpen(false);
           setSelectedDoc(null);
         }}
@@ -755,6 +775,8 @@ const IdentificationDocuments = ({
         size="sm"
       >
         <p>{intl.formatMessage({ id: "patient.idDoc.deleteWarning" })}</p>
+
+        {fileError && <p className="id-doc-error">{fileError}</p>}
       </Modal>
     </div>
   );

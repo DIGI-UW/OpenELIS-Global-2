@@ -75,14 +75,16 @@ public class PatientIdDocumentServiceImpl extends AuditableBaseObjectServiceImpl
 
     @Transactional
     @Override
-    public void softDeleteDocument(Integer documentId, String sysUserId) throws LIMSRuntimeException {
+    public boolean softDeleteDocument(Integer documentId, String sysUserId) throws LIMSRuntimeException {
         Optional<PatientIdDocument> optDoc = getMatch("id", documentId);
-        if (optDoc.isPresent()) {
-            PatientIdDocument doc = optDoc.get();
-            doc.setDeleted(true);
-            doc.setSysUserId(sysUserId);
-            update(doc);
+        if (optDoc.isEmpty()) {
+            return false;
         }
+        PatientIdDocument doc = optDoc.get();
+        doc.setDeleted(true);
+        doc.setSysUserId(sysUserId);
+        update(doc);
+        return true;
     }
 
     @Transactional
