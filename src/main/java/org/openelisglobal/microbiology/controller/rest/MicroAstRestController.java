@@ -59,9 +59,10 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
     public ResponseEntity<MicroAstRunForm> startRun(@RequestBody MicroAstRunRequestForm request,
             HttpServletRequest httpRequest) {
         MicroAstRunSetupCommand command = new MicroAstRunSetupCommand(request.isolateId, request.panelId,
-                request.breakpointStandardId, request.panelAdjustmentReason, technique(request.technique),
-                lotSelections(request.lotSelections), request.orderedAntibioticIds, request.awaitAnalyzerResults,
-                request.analyzerInstrumentId, request.analyzerCardId);
+                request.breakpointStandardId, request.panelAdjustmentReason,
+                MicroAstTechnique.required(request.technique), lotSelections(request.lotSelections),
+                request.orderedAntibioticIds, request.awaitAnalyzerResults, request.analyzerInstrumentId,
+                request.analyzerCardId);
         return ResponseEntity.ok(responses.toRunForm(astService.startRun(command, authenticatedUserId(httpRequest))));
     }
 
@@ -93,17 +94,19 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
             @RequestBody MicroAstRunRequestForm request, HttpServletRequest httpRequest) {
         if (request.lotSelections == null || request.lotSelections.isEmpty()) {
             if (request.orderedAntibioticIds != null && !request.orderedAntibioticIds.isEmpty()) {
-                return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
-                        MicroAstAttemptType.valueOf(request.attemptType), request.reason, technique(request.technique),
-                        List.of(), request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+                return ResponseEntity.ok(responses.toRunForm(
+                        astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType),
+                                request.reason, MicroAstTechnique.required(request.technique), List.of(),
+                                request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
             }
-            return ResponseEntity.ok(responses
-                    .toRunForm(astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType),
-                            request.reason, technique(request.technique), authenticatedUserId(httpRequest))));
+            return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
+                    MicroAstAttemptType.valueOf(request.attemptType), request.reason,
+                    MicroAstTechnique.required(request.technique), authenticatedUserId(httpRequest))));
         }
-        return ResponseEntity.ok(responses.toRunForm(astService.startRepeatRun(sourceRunId,
-                MicroAstAttemptType.valueOf(request.attemptType), request.reason, technique(request.technique),
-                lotSelections(request.lotSelections), request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
+        return ResponseEntity.ok(responses.toRunForm(
+                astService.startRepeatRun(sourceRunId, MicroAstAttemptType.valueOf(request.attemptType), request.reason,
+                        MicroAstTechnique.required(request.technique), lotSelections(request.lotSelections),
+                        request.orderedAntibioticIds, authenticatedUserId(httpRequest))));
     }
 
     @PostMapping("/runs/{runId}/readings")
@@ -146,17 +149,6 @@ public class MicroAstRestController extends MicrobiologyRestControllerSupport {
             HttpServletRequest httpRequest) {
         return ResponseEntity
                 .ok(responses.toRunForm(astService.selectReportableRun(runId, authenticatedUserId(httpRequest))));
-    }
-
-    private MicroAstTechnique technique(String value) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
-        }
-        MicroAstTechnique technique = MicroAstTechnique.valueOf(value);
-        if (technique.isLegacyUnspecified()) {
-            throw new IllegalArgumentException("AST_TECHNIQUE_REQUIRED");
-        }
-        return technique;
     }
 
 }
