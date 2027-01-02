@@ -126,6 +126,69 @@ describe("case testing workspace", () => {
     ).toBeVisible();
   });
 
+  const twoUrines = {
+    ...detail,
+    samples: ["1", "2"].map((n) => ({
+      sampleItemId: `urine-${n}`,
+      sampleTypeId: "type-1",
+      specimenType: "Urine",
+      label: `ACC-${n}`,
+    })),
+  };
+  test("names the specimen of each test when the case has more than one", async () => {
+    const api = service();
+    api.getTests.mockResolvedValue([
+      { ...assay, sampleItemId: "urine-1" },
+      { ...assay, analysisId: "21", sampleItemId: "urine-2" },
+    ]);
+    show(api, twoUrines);
+    const table = (
+      await screen.findAllByRole("table", { name: "Testing and results" })
+    )[0];
+    expect(
+      within(table).getByRole("columnheader", { name: "Specimen" }),
+    ).toBeInTheDocument();
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(
+      rows.map((row) => within(row).getAllByRole("cell")[1].textContent),
+    ).toEqual(["ACC-1", "ACC-2"]);
+  });
+
+  test("names the specimen of each test picker when the case has more than one", async () => {
+    show(service(), twoUrines);
+    expect(
+      await screen.findByRole("button", { name: "Urine (ACC-1) — 0" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Urine (ACC-2) — 0" }),
+    ).toBeInTheDocument();
+  });
+
+  test("a case with one specimen keeps its test table and picker unchanged", async () => {
+    show(service());
+    const table = (
+      await screen.findAllByRole("table", { name: "Testing and results" })
+    )[0];
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual(
+      [
+        "test",
+        "result",
+        "flag",
+        "performedBy",
+        "status",
+        "actions",
+        "notes",
+      ].map((key) => messages[`microbiology.testing.${key}`]),
+    );
+    expect(
+      screen.getByRole("button", { name: "Sputum — 0" }),
+    ).toBeInTheDocument();
+  });
+
   test("rejected specimens are excluded from the test picker", async () => {
     const api = service();
     show(api, {
@@ -1152,6 +1215,52 @@ test("re-identifying from the Isolates section refreshes the case timeline", asy
   await waitFor(() => expect(api.isolateAction).toHaveBeenCalledTimes(1));
   await waitFor(() =>
     expect(api.getTimeline.mock.calls.length).toBeGreaterThan(fetched),
+  );
+});
+
+test("a critical call on the specimen targets the case's own specimen, not the first one listed", async () => {
+  const api = service();
+  api.getCriticalCommunications = vi.fn().mockResolvedValue([]);
+  api.logCriticalCommunication = vi
+    .fn()
+    .mockResolvedValue({ id: "communication-1" });
+  render(
+    <IntlProvider locale="en" messages={messages}>
+      <CaseTestingWorkspace
+        detail={{
+          ...detail,
+          sampleItemId: "sample-2",
+          samples: [
+            detail.samples[0],
+            { ...detail.samples[0], sampleItemId: "sample-2" },
+          ],
+        }}
+        service={api}
+        scanSearch="?scope=CRITICAL"
+      />
+    </IntlProvider>,
+  );
+  fireEvent.change(await screen.findByLabelText("Critical result target"), {
+    target: { value: "SAMPLE_ITEM" },
+  });
+  fireEvent.change(screen.getByLabelText("Recipient"), {
+    target: { value: "Provider" },
+  });
+  fireEvent.change(screen.getByLabelText("Call outcome"), {
+    target: { value: "CONFIRMED" },
+  });
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "Critical result called" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Log communication" }));
+  await waitFor(() =>
+    expect(api.logCriticalCommunication).toHaveBeenCalledWith(
+      "case-1",
+      expect.objectContaining({
+        targetType: "SAMPLE_ITEM",
+        targetId: "sample-2",
+      }),
+    ),
   );
 });
 

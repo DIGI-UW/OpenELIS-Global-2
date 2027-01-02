@@ -14139,6 +14139,7 @@
   "microbiology.testing.selfValidationBlocked": "You entered this result; another validator must validate it.",
   "microbiology.testing.noTests": "No tests in this section.",
   "microbiology.testing.addTests": "Add test or panel",
+  "microbiology.testing.specimenWithLabel": "{type} ({label})",
   "microbiology.testing.chooserHelp": "Choose catalog tests or panels for the case specimen.",
   "microbiology.testing.addSelected": "Add selected tests",
   "microbiology.testing.notes": "Case notes",

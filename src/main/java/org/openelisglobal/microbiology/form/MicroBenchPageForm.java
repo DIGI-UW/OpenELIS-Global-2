@@ -12,7 +12,7 @@ public class MicroBenchPageForm {
 
     public static class Row {
         public String id, caseId, cultureId, accessionNumber, patientName, labUnitId, labUnit, specimenType, priority,
-                stage, origin;
+                stage, origin, specimenLabel;
         public MicroCultureForm culture;
         public List<String> attention = new ArrayList<>();
         public List<IdValuePair> cultureTests = new ArrayList<>();
