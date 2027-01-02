@@ -121,6 +121,7 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
     @Override
     @Transactional
     public ServiceStatusView addCheck(String analyzerId, RequiredCheckRequest request, String userId) {
+        serialize();
         InstrumentDetails instrument = inUse(analyzerId);
         AnalyzerRequiredCheck check = new AnalyzerRequiredCheck();
         check.setAnalyzerId(instrument.analyzerId());
@@ -139,6 +140,7 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
     @Transactional
     public ServiceStatusView updateCheck(String analyzerId, String checkId, RequiredCheckRequest request,
             String userId) {
+        serialize();
         InstrumentDetails instrument = inUse(analyzerId);
         AnalyzerRequiredCheck persisted = activeCheck(instrument.analyzerId(), checkId);
         AnalyzerRequiredCheck update = new AnalyzerRequiredCheck();
@@ -154,6 +156,7 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
     @Override
     @Transactional
     public ServiceStatusView deactivateCheck(String analyzerId, String checkId, String userId) {
+        serialize();
         InstrumentDetails instrument = instrument(analyzerId);
         AnalyzerRequiredCheck persisted = activeCheck(instrument.analyzerId(), checkId);
         AnalyzerRequiredCheck update = new AnalyzerRequiredCheck();
@@ -171,6 +174,7 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
     @Override
     @Transactional
     public ServiceStatusView takeOutOfService(String analyzerId, String note, String userId) {
+        serialize();
         InstrumentDetails instrument = inUse(analyzerId);
         String text = trimToNull(note);
         if (text == null) {
@@ -197,6 +201,7 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
     @Override
     @Transactional
     public ServiceStatusView returnToService(String analyzerId, String note, String userId) {
+        serialize();
         InstrumentDetails instrument = instrument(analyzerId);
         AnalyzerServiceRemoval persisted = openRemoval(instrument.analyzerId());
         if (persisted == null) {
@@ -219,6 +224,19 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
         LocalDate today = LocalDate.now();
         refresh(Set.of(instrument.analyzerId()), today, userId, "Returned to service by " + userName(userId));
         return status(instrument.analyzerId(), today);
+    }
+
+    /**
+     * Makes this change wait for any other status or maintenance change in
+     * progress, under slice 2's lock (pg_advisory_xact_lock(1015, 1), held until
+     * the transaction ends), before its checks read anything. Two people taking an
+     * instrument out at once both passed the "already out" check, and the unique
+     * index then failed the second with a 500; now the second sees the first's row
+     * and is told the instrument is already out. Adding the same check, returning
+     * to service and changing or deactivating a check race the same way.
+     */
+    private void serialize() {
+        eventDAO.lockAlerts();
     }
 
     @Override
@@ -428,8 +446,9 @@ public class InstrumentServiceStatusServiceImpl extends AuditableBaseObjectServi
             nextDueState = next.neverDone() ? RequiredCheckRules.CheckState.NEVER_DONE.name()
                     : state == null ? null : state.name();
         }
-        AnalyzerMaintenanceEvent last = computed.events().stream()
-                .filter(event -> !event.isArchived() && event.getOutcome() == MaintenanceOutcome.COMPLETED).findFirst()
+        Set<String> corrected = MaintenanceDue.corrected(computed.events());
+        AnalyzerMaintenanceEvent last = computed.events().stream().filter(event -> !event.isArchived()
+                && !corrected.contains(event.getId()) && event.getOutcome() == MaintenanceOutcome.COMPLETED).findFirst()
                 .orElse(null);
         ServiceReasonView first = computed.reasons().isEmpty() ? null
                 : reasonView(computed.reasons().get(0), types, names);

@@ -18,10 +18,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,6 +47,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -546,6 +549,79 @@ public class InstrumentServiceStatusIntegrationTest extends BaseWebContextSensit
         assertEquals(1, changes(PIPETTE).size());
         assertEquals(1, count("SELECT count(*) FROM clinlims.alert WHERE alert_type = 'INSTRUMENT_OUT_OF_SERVICE'"
                 + " AND alert_entity_ref = ? AND status = 'OPEN'", PIPETTE));
+    }
+
+    @Test
+    public void theLastMaintenanceIsTheCorrectionNotTheEventItReplaced() throws Exception {
+        LocalDate today = LocalDate.now();
+        String firstId = json(mockMvc
+                .perform(as(post(MAINTENANCE + "/events"), TECH, "RESULTS")
+                        .content(write(event(PIPETTE, "SERVICE", today.minusDays(2), "COMPLETED"))))
+                .andExpect(status().isCreated()).andReturn()).path("id").asText();
+        assertEquals(today.minusDays(2).toString(),
+                serviceStatusService.summaries(today).get(PIPETTE).lastMaintenanceDate());
+
+        Map<String, Object> correction = event(PIPETTE, "SERVICE", today.minusDays(25), "COMPLETED");
+        correction.put("correctsEventId", firstId);
+        mockMvc.perform(as(post(MAINTENANCE + "/events"), TECH, "RESULTS").content(write(correction)))
+                .andExpect(status().isCreated());
+
+        InstrumentStatusSummary summary = serviceStatusService.summaries(today).get(PIPETTE);
+        assertEquals(today.minusDays(25).toString(), summary.lastMaintenanceDate());
+    }
+
+    @Test
+    public void simultaneousTakeOutsReturnsAndNewChecksGetOneSuccessAndARefusalByName() throws Exception {
+        List<String> takeOuts = race(4,
+                () -> as(post(BASE + "/{id}/take-out", PIPETTE), VALIDATOR, "VALIDATION").content(note("Leaking")));
+        assertEquals(List.of("200", "400 analyzer.service.error.alreadyOut", "400 analyzer.service.error.alreadyOut",
+                "400 analyzer.service.error.alreadyOut"), takeOuts);
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_service_removal WHERE analyzer_id = " + PIPETTE));
+
+        List<String> returns = race(4,
+                () -> as(post(BASE + "/{id}/return", PIPETTE), VALIDATOR, "VALIDATION").content("{}"));
+        assertEquals(List.of("200", "400 analyzer.service.error.notOut", "400 analyzer.service.error.notOut",
+                "400 analyzer.service.error.notOut"), returns);
+        assertEquals(2, changes(PIPETTE).size());
+
+        String check = write(check("INSPECTION", "INTERVAL", 6, "MONTHS", false));
+        List<String> added = race(4,
+                () -> as(post(BASE + "/{id}/checks", PIPETTE), ADMIN_USER, "ADMIN").content(check));
+        assertEquals(List.of("201", "400 analyzer.check.error.duplicate", "400 analyzer.check.error.duplicate",
+                "400 analyzer.check.error.duplicate"), added);
+        assertEquals(1, count("SELECT count(*) FROM clinlims.analyzer_required_check WHERE analyzer_id = " + PIPETTE));
+    }
+
+    /**
+     * Sends the same request from several threads at once and answers each response
+     * as its status, followed by the message key of a refusal, sorted.
+     */
+    private List<String> race(int requests, Callable<MockHttpServletRequestBuilder> request) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        CountDownLatch start = new CountDownLatch(1);
+        List<String> answers = new ArrayList<>();
+        try {
+            List<Future<String>> sent = new ArrayList<>();
+            for (int i = 0; i < requests; i++) {
+                sent.add(pool.submit(() -> {
+                    MockHttpServletRequestBuilder builder = request.call();
+                    start.await();
+                    MockHttpServletResponse response = mockMvc.perform(builder).andReturn().getResponse();
+                    String key = response.getStatus() == 400
+                            ? objectMapper.readTree(response.getContentAsString()).path("messageKey").asText()
+                            : "";
+                    return key.isEmpty() ? String.valueOf(response.getStatus()) : response.getStatus() + " " + key;
+                }));
+            }
+            start.countDown();
+            for (Future<String> answer : sent) {
+                answers.add(answer.get(120, TimeUnit.SECONDS));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        Collections.sort(answers);
+        return answers;
     }
 
     private JsonNode readStatus(String analyzerId, String role) throws Exception {

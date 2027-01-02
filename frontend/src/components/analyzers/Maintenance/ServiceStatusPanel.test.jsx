@@ -331,6 +331,118 @@ describe("ServiceStatusPanel (OGC-1015 FR-D4)", () => {
     expect(screen.getByTestId("required-check-42")).toBeInTheDocument();
   });
 
+  test("a first due date typed key by key is kept and saved", async () => {
+    const user = userEvent.setup();
+    getServiceStatus.mockImplementation((_id, callback) => callback(inService));
+    addRequiredCheck.mockImplementation((_id, _payload, callback) =>
+      callback({ ...inService, checks: [serviceCheck] }),
+    );
+    renderPanel();
+
+    await user.click(await screen.findByTestId("required-check-add"));
+    await user.selectOptions(screen.getByTestId("required-check-type"), "701");
+    const firstDue = screen.getByTestId("required-check-first-due");
+    await user.type(firstDue, "2027-03-15");
+    expect(firstDue).toHaveValue("2027-03-15");
+    await user.tab();
+    expect(firstDue).toHaveValue("2027-03-15");
+    await user.click(screen.getByTestId("required-check-save"));
+
+    expect(addRequiredCheck).toHaveBeenCalledWith(
+      "21",
+      expect.objectContaining({ firstDueDate: "2027-03-15" }),
+      expect.any(Function),
+    );
+  });
+
+  test("a first due date that is not a day keeps Save blocked instead of saving the check without it", async () => {
+    const user = userEvent.setup();
+    getServiceStatus.mockImplementation((_id, callback) => callback(inService));
+    renderPanel();
+
+    await user.click(await screen.findByTestId("required-check-add"));
+    await user.selectOptions(screen.getByTestId("required-check-type"), "701");
+    const firstDue = screen.getByTestId("required-check-first-due");
+    await user.type(firstDue, "2027-13-45");
+    await user.tab();
+    expect(firstDue).toHaveValue("2027-13-45");
+    await user.click(screen.getByTestId("required-check-save"));
+
+    expect(addRequiredCheck).not.toHaveBeenCalled();
+    expect(firstDue).toHaveValue("2027-13-45");
+  });
+
+  test("a day picked in the calendar after a first due date that is not a day is the one saved", async () => {
+    const user = userEvent.setup();
+    getServiceStatus.mockImplementation((_id, callback) => callback(inService));
+    addRequiredCheck.mockImplementation((_id, _payload, callback) =>
+      callback({ ...inService, checks: [serviceCheck] }),
+    );
+    renderPanel();
+
+    await user.click(await screen.findByTestId("required-check-add"));
+    await user.selectOptions(screen.getByTestId("required-check-type"), "701");
+    const firstDue = screen.getByTestId("required-check-first-due");
+    await user.type(firstDue, "2027-13-45");
+    await user.tab();
+    await user.click(firstDue);
+    const calendar = (
+      firstDue._flatpickr ||
+      firstDue.closest(".cds--date-picker").querySelector("input")._flatpickr
+    ).calendarContainer;
+    const day = Array.from(calendar.querySelectorAll(".flatpickr-day")).find(
+      (element) =>
+        element.textContent === "15" &&
+        !element.classList.contains("prevMonthDay") &&
+        !element.classList.contains("nextMonthDay"),
+    );
+    const picked = [
+      day.dateObj.getFullYear(),
+      String(day.dateObj.getMonth() + 1).padStart(2, "0"),
+      "15",
+    ].join("-");
+    await user.click(day);
+    expect(firstDue).toHaveValue(picked);
+    await user.click(screen.getByTestId("required-check-save"));
+
+    expect(addRequiredCheck).toHaveBeenCalledWith(
+      "21",
+      expect.objectContaining({ firstDueDate: picked }),
+      expect.any(Function),
+    );
+  });
+
+  test("a first due date picked and then typed over with one that is not a day keeps Save blocked", async () => {
+    const user = userEvent.setup();
+    getServiceStatus.mockImplementation((_id, callback) => callback(inService));
+    renderPanel();
+
+    await user.click(await screen.findByTestId("required-check-add"));
+    await user.selectOptions(screen.getByTestId("required-check-type"), "701");
+    const firstDue = screen.getByTestId("required-check-first-due");
+    await user.click(firstDue);
+    const calendar = (
+      firstDue._flatpickr ||
+      firstDue.closest(".cds--date-picker").querySelector("input")._flatpickr
+    ).calendarContainer;
+    const day = Array.from(calendar.querySelectorAll(".flatpickr-day")).find(
+      (element) =>
+        element.textContent === "15" &&
+        !element.classList.contains("prevMonthDay") &&
+        !element.classList.contains("nextMonthDay"),
+    );
+    await user.click(day);
+    expect(firstDue).not.toHaveValue("");
+
+    await user.clear(firstDue);
+    await user.type(firstDue, "2027-13-45");
+    await user.tab();
+    expect(firstDue).toHaveValue("2027-13-45");
+    await user.click(screen.getByTestId("required-check-save"));
+
+    expect(addRequiredCheck).not.toHaveBeenCalled();
+  });
+
   test("a certificate check sends no interval", async () => {
     const user = userEvent.setup();
     getServiceStatus.mockImplementation((_id, callback) => callback(inService));

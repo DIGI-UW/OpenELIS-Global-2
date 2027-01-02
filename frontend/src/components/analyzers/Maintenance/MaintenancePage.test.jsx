@@ -240,6 +240,36 @@ describe("MaintenancePage", () => {
     ).toBeInTheDocument();
   });
 
+  test("opening an event the filters hide clears them and says so", async () => {
+    const user = userEvent.setup();
+    renderPage({ path: "/analyzers/maintenance?analyzerId=21" });
+    await screen.findByTestId("maintenance-row-9001");
+
+    await user.type(
+      screen.getByTestId("maintenance-filter-vendor"),
+      "Nobody Ltd",
+    );
+    const from = screen.getByTestId("maintenance-filter-from");
+    await user.type(from, "2026-11-01");
+    await user.tab();
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("maintenance-row-9001"),
+      ).not.toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByTestId("service-status-open-event-9001"));
+
+    expect(
+      await screen.findByTestId("maintenance-detail-9001"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("maintenance-filter-vendor")).toHaveValue("");
+    expect(screen.getByTestId("maintenance-filter-from")).toHaveValue("");
+    expect(screen.getByTestId("maintenance-notice-info")).toHaveTextContent(
+      "Filters cleared to show the event.",
+    );
+  });
+
   test("a retired instrument in scope has no service status panel", async () => {
     renderPage({ path: "/analyzers/maintenance?analyzerId=23" });
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   Button,
@@ -34,7 +34,7 @@ import {
   updateRequiredCheck,
 } from "../../../services/instrumentServiceStatusService";
 import ServiceStatusTag, { reasonSentence } from "../ServiceStatusTag";
-import { ISO_DATE, refusalText, toIsoDate } from "./maintenanceText";
+import { isIsoDay, refusalText, toIsoDate } from "./maintenanceText";
 
 const REASON_TAG = {
   certExpired: ["analyzer.service.reasonTag.certificate", "red"],
@@ -92,14 +92,33 @@ const GatedButton = ({ allowed, needs, children, ...props }) => {
 
 /**
  * The inline row that adds or edits a required check (OGC-1015 FR-C1).
+ *
+ * The First due date follows the maintenance event form: the field's text is
+ * the value saved and checked, so text the picker refuses (2027-13-45) stays
+ * and keeps Save blocked, and the picker is given only the last date it
+ * picked, because text still being typed, passed back to it, cleared the
+ * field on every key.
  */
 const RequiredCheckForm = ({ initial, types, busy, onSave, onCancel }) => {
   const intl = useIntl();
   const t = (id, values) => intl.formatMessage({ id }, values);
   const [check, setCheck] = useState(initial);
   const [tried, setTried] = useState(false);
+  const [pickedFirstDue, setPickedFirstDue] = useState(
+    initial.firstDueDate || "",
+  );
+  const typedFirstDue = useRef(initial.firstDueDate || "");
   const set = (field) => (value) =>
     setCheck((current) => ({ ...current, [field]: value }));
+  const pickFirstDue = (dates) => {
+    const picked = dates && dates[0] ? toIsoDate(dates[0]) : "";
+    setPickedFirstDue(picked);
+    set("firstDueDate")(picked || typedFirstDue.current);
+  };
+  const typeFirstDue = (text) => {
+    typedFirstDue.current = text.trim();
+    set("firstDueDate")(text.trim());
+  };
   const typeMissing = !check.eventTypeId;
   const intervalInvalid =
     check.dueBy === "INTERVAL" &&
@@ -107,8 +126,7 @@ const RequiredCheckForm = ({ initial, types, busy, onSave, onCancel }) => {
       Number.isInteger(Number(check.intervalValue)) &&
       Number(check.intervalValue) >= 1
     );
-  const firstDueInvalid =
-    !!check.firstDueDate && !ISO_DATE.test(check.firstDueDate);
+  const firstDueInvalid = !!check.firstDueDate && !isIsoDay(check.firstDueDate);
   const save = () => {
     setTried(true);
     if (typeMissing || intervalInvalid || firstDueInvalid) {
@@ -211,10 +229,9 @@ const RequiredCheckForm = ({ initial, types, busy, onSave, onCancel }) => {
       <DatePicker
         datePickerType="single"
         dateFormat="Y-m-d"
-        value={check.firstDueDate || undefined}
-        onChange={(dates) =>
-          set("firstDueDate")(dates && dates[0] ? toIsoDate(dates[0]) : "")
-        }
+        value={pickedFirstDue}
+        invalid={tried && firstDueInvalid}
+        onChange={pickFirstDue}
       >
         <DatePickerInput
           id="required-check-first-due"
@@ -225,7 +242,7 @@ const RequiredCheckForm = ({ initial, types, busy, onSave, onCancel }) => {
           placeholder="yyyy-mm-dd"
           invalid={tried && firstDueInvalid}
           invalidText={t("analyzer.check.error.dateInvalid")}
-          onChange={(event) => set("firstDueDate")(event.target.value.trim())}
+          onChange={(event) => typeFirstDue(event.target.value)}
         />
       </DatePicker>
       <div className="maintenance-check-form__actions">

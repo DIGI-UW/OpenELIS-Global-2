@@ -94,6 +94,7 @@ const MaintenancePage = () => {
   const [vendorSearch, setVendorSearch] = useState("");
   const [dateRange, setDateRange] = useState(["", ""]);
   const [hasCertificate, setHasCertificate] = useState(false);
+  const [filtersCleared, setFiltersCleared] = useState(0);
   const [form, setForm] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -146,6 +147,7 @@ const MaintenancePage = () => {
     );
   const dateFilter = (index, id, labelId) => (
     <DatePicker
+      key={`${id}-${filtersCleared}`}
       datePickerType="single"
       dateFormat="Y-m-d"
       onChange={(dates) =>
@@ -396,8 +398,29 @@ const MaintenancePage = () => {
     }
   };
 
+  /**
+   * Opens an event named by the status panel. An event the filters hide is
+   * shown by clearing them, with a notice saying so: the click otherwise
+   * changed nothing on screen. The date filters are remounted to clear the
+   * text they show.
+   */
   const openEvent = (eventId) => {
-    const index = shown.findIndex((event) => event.id === eventId);
+    let index = shown.findIndex((event) => event.id === eventId);
+    if (index < 0) {
+      index = events.findIndex((event) => event.id === eventId);
+      if (index >= 0) {
+        setTypeFilter(ALL);
+        setOutcomeFilter(ALL);
+        setVendorSearch("");
+        setDateRange(["", ""]);
+        setHasCertificate(false);
+        setFiltersCleared((count) => count + 1);
+        setNotice({
+          kind: "info",
+          text: t("analyzer.maintenance.filtersClearedToOpen"),
+        });
+      }
+    }
     if (index >= 0) {
       setPage(Math.floor(index / pageSize) + 1);
     }

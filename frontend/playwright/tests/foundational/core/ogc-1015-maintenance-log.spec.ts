@@ -8,7 +8,8 @@ import { createLabUnitUser, signInAs } from "../../../helpers/lab-unit-users";
  * OGC-1015 slice 2: the maintenance log. A calibration of a balance is logged
  * from the Maintenance page with its certificate number and PDF; a file that is
  * not a PDF is refused before saving. The event is listed with its next due
- * date marked due soon and counted in the summary, its PDF is served, and the
+ * date marked due soon, and with one instrument chosen its status panel stands
+ * in for the summary (slice 3). Its PDF is served, and the
  * person who logged it is told they cannot verify it. It is edited, then a
  * second user holding only the Validation role verifies it, which locks it: the
  * logger corrects it with a new event that names it. Both are archived after a
@@ -211,7 +212,7 @@ test.describe("OGC-1015 maintenance log", () => {
     const row = () => page.getByTestId(`maintenance-row-${eventId}`);
     const detail = () => page.getByTestId(`maintenance-detail-${eventId}`);
 
-    await test.step("it is listed due soon with its PDF and counted in the summary", async () => {
+    await test.step("it is listed due soon with its PDF, and the status panel stands in for the summary", async () => {
       await expect(row()).toContainText("Calibration", { timeout: UI_TIMEOUT });
       await expect(row()).toContainText("Completed");
       await expect(row()).toContainText(certificateNumber);
@@ -222,15 +223,10 @@ test.describe("OGC-1015 maintenance log", () => {
       await expect(
         page.getByTestId(`maintenance-pdf-${eventId}`),
       ).toBeVisible();
-      await expect(page.getByTestId("maintenance-summary-shown")).toHaveText(
-        "Events shown: 1",
+      await expect(page.getByTestId("service-status-tag")).toHaveText(
+        "In service",
       );
-      await expect(page.getByTestId("maintenance-summary-due30")).toHaveText(
-        "Due in the next 30 days: 1",
-      );
-      await expect(page.getByTestId("maintenance-summary-overdue")).toHaveText(
-        "Overdue: 0",
-      );
+      await expect(page.getByTestId("maintenance-summary")).toHaveCount(0);
 
       const served = await page.evaluate(
         async ({ api, id }) => {
@@ -368,12 +364,15 @@ test.describe("OGC-1015 maintenance log", () => {
       await expect(
         page.getByTestId("maintenance-detail-corrects"),
       ).toContainText(performed);
-      await expect(page.getByTestId("maintenance-summary-due30")).toHaveText(
-        "Due in the next 30 days: 1",
+      await expect(
+        page.getByTestId(`maintenance-due-${correctionId}`),
+      ).toHaveText("Due soon");
+      await expect(page.getByTestId(`maintenance-due-${eventId}`)).toHaveCount(
+        0,
       );
     });
 
-    await test.step("archiving asks first; with both events archived nothing is due", async () => {
+    await test.step("archiving asks first, and with both events archived the list is empty", async () => {
       const archiveOpen = async (id: string) => {
         await page.getByTestId("maintenance-archive").click();
         const confirm = page.getByRole("dialog", {
@@ -386,8 +385,8 @@ test.describe("OGC-1015 maintenance log", () => {
         });
       };
       await archiveOpen(correctionId);
-      await expect(page.getByTestId("maintenance-summary-due30")).toHaveText(
-        "Due in the next 30 days: 1",
+      await expect(page.getByTestId(`maintenance-due-${eventId}`)).toHaveText(
+        "Due soon",
       );
       await page.getByTestId(`maintenance-row-edit-${eventId}`).click();
       await archiveOpen(eventId);
@@ -395,9 +394,6 @@ test.describe("OGC-1015 maintenance log", () => {
         page.getByTestId("maintenance-notice-success"),
       ).toContainText("Event archived.");
       await expect(page.getByTestId("maintenance-empty")).toBeVisible();
-      await expect(page.getByTestId("maintenance-summary-due30")).toHaveText(
-        "Due in the next 30 days: 0",
-      );
     });
 
     await test.step("Show archived lists both, and the verified event is unarchived", async () => {
@@ -418,8 +414,8 @@ test.describe("OGC-1015 maintenance log", () => {
       await expect(
         page.getByTestId(`maintenance-archived-tag-${eventId}`),
       ).toHaveCount(0);
-      await expect(page.getByTestId("maintenance-summary-due30")).toHaveText(
-        "Due in the next 30 days: 1",
+      await expect(page.getByTestId(`maintenance-due-${eventId}`)).toHaveText(
+        "Due soon",
       );
     });
   });
