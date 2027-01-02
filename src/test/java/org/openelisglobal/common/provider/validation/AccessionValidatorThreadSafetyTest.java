@@ -1,6 +1,8 @@
 package org.openelisglobal.common.provider.validation;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -30,6 +33,8 @@ import org.springframework.context.support.StaticMessageSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 public class AccessionValidatorThreadSafetyTest {
+
+    private static final int EXPECTED_MAX_CACHE_SIZE = 10_000;
 
     private Object previousFactory;
     private Object previousMessages;
@@ -120,6 +125,113 @@ public class AccessionValidatorThreadSafetyTest {
         Set<String> results = runConcurrentReservations(validator, 16, 50);
 
         assertEquals(16 * 50, results.size());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void yearNumValidator_boundsRequestedNumbersCacheAndEvictsOldest() {
+        String year = DateUtil.getTwoDigitYear();
+        AtomicInteger counter = new AtomicInteger(0);
+        when(sampleService.getLargestAccessionNumberWithPrefix(any()))
+                .thenAnswer(inv -> year + String.format("%06d", counter.getAndIncrement()));
+
+        YearNumAccessionValidator validator = new YearNumAccessionValidator(6, null);
+        int totalReservations = EXPECTED_MAX_CACHE_SIZE + 5;
+        for (int i = 0; i < totalReservations; i++) {
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> reserved = (Set<String>) ReflectionTestUtils.getField(YearNumAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(EXPECTED_MAX_CACHE_SIZE, reserved.size());
+        assertFalse(reserved.contains(year + "000001"));
+        assertFalse(reserved.contains(year + "000005"));
+        assertTrue(reserved.contains(year + "000006"));
+        assertTrue(reserved.contains(year + String.format("%06d", totalReservations)));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void digitValidator_boundsRequestedNumbersCacheAndEvictsOldest() {
+        AtomicInteger counter = new AtomicInteger(0);
+        when(sampleService.getLargestAccessionNumber())
+                .thenAnswer(inv -> String.format("%07d", counter.getAndIncrement()));
+
+        DigitAccessionValidator validator = new DigitAccessionValidator(7);
+        int totalReservations = EXPECTED_MAX_CACHE_SIZE + 5;
+        for (int i = 0; i < totalReservations; i++) {
+            validator.getNextAvailableAccessionNumber(null, true);
+        }
+
+        Set<String> reserved = (Set<String>) ReflectionTestUtils.getField(DigitAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(EXPECTED_MAX_CACHE_SIZE, reserved.size());
+        assertFalse(reserved.contains("0000001"));
+        assertFalse(reserved.contains("0000005"));
+        assertTrue(reserved.contains("0000006"));
+        assertTrue(reserved.contains(String.format("%07d", totalReservations)));
+    }
+
+    @Test
+    public void yearNumValidator_doesNotReissueEvictedReservationWhenDbMaxIsStale() {
+        String year = DateUtil.getTwoDigitYear();
+        AtomicInteger counter = new AtomicInteger(0);
+        when(sampleService.getLargestAccessionNumberWithPrefix(any())).thenAnswer(inv -> {
+            int n = counter.getAndIncrement();
+            // Advance DB max while filling the cache, then keep DB max stale at 000001
+            // across eviction
+            return year + String.format("%06d", n < EXPECTED_MAX_CACHE_SIZE ? n : 1);
+        });
+
+        YearNumAccessionValidator validator = new YearNumAccessionValidator(6, null);
+        // Reserve 10,000 entries cleanly (000001 .. 010000), DB max stays at 000001 for
+        // calls >= 2
+        Set<String> allIssued = new HashSet<>();
+        for (int i = 0; i < EXPECTED_MAX_CACHE_SIZE; i++) {
+            assertTrue(allIssued.add(validator.getNextAvailableAccessionNumber(null, true)));
+        }
+
+        // Next reservations exceed cache capacity while DB max is still stale at
+        // 000001;
+        // evicted entries (e.g. 000001, 000002) must never be re-issued.
+        for (int i = 0; i < 5; i++) {
+            String next = validator.getNextAvailableAccessionNumber(null, true);
+            assertTrue("Duplicate accession number issued after eviction: " + next, allIssued.add(next));
+        }
+
+        // Preview (reserve = false) must also skip evicted numbers when DB max is stale
+        String preview = validator.getNextAvailableAccessionNumber(null, false);
+        assertFalse("Preview must not return an evicted accession number: " + preview, allIssued.contains(preview));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void digitValidator_concurrentReservationsAcrossEvictionBoundaryHaveNoDuplicates() throws Exception {
+        AtomicInteger counter = new AtomicInteger(0);
+        when(sampleService.getLargestAccessionNumber()).thenAnswer(inv -> {
+            int n = counter.getAndIncrement();
+            return String.format("%07d", n < EXPECTED_MAX_CACHE_SIZE - 50 ? n : 0);
+        });
+
+        DigitAccessionValidator validator = new DigitAccessionValidator(7);
+        Set<String> preExisting = new HashSet<>();
+        for (int i = 0; i < EXPECTED_MAX_CACHE_SIZE - 50; i++) {
+            assertTrue(preExisting.add(validator.getNextAvailableAccessionNumber(null, true)));
+        }
+
+        // Now DB max stays stale at 0009950 while 8 threads concurrently reserve 25
+        // numbers each (200 total),
+        // pushing total reservations past EXPECTED_MAX_CACHE_SIZE (10,000) and
+        // triggering concurrent eviction.
+        Set<String> concurrentResults = runConcurrentReservations(validator, 8, 25);
+
+        assertEquals(8 * 25, concurrentResults.size());
+        assertTrue("Concurrent reservation re-issued an already-reserved/evicted number",
+                Collections.disjoint(concurrentResults, preExisting));
+
+        Set<String> reserved = (Set<String>) ReflectionTestUtils.getField(DigitAccessionValidator.class,
+                "REQUESTED_NUMBERS");
+        assertEquals(EXPECTED_MAX_CACHE_SIZE, reserved.size());
     }
 
     private static Set<String> runConcurrentReservations(IAccessionNumberGenerator validator, int threads,
