@@ -432,8 +432,17 @@ export function SampleItemsDisplay(props: SampleItemsDisplayProps) {
     const sampleItem = updatedSampleItems[sampleItemIndex];
     const externalId = getExternalId(sampleItem);
 
-    // Generate aliquot ID in format: external_id.{number}
-    const aliquotNumber = sampleItem.aliquots.length + 1;
+    // Generate aliquot ID in format: external_id.{number}. The number follows
+    // the highest one in use: counting the aliquots would repeat an ID after
+    // one in the middle was removed.
+    const aliquotNumber =
+      Math.max(
+        0,
+        ...sampleItem.aliquots.map(
+          (aliquot) =>
+            Number(aliquot.externalId.slice(externalId.length + 1)) || 0,
+        ),
+      ) + 1;
     const aliquotId = externalId
       ? `${externalId}.${aliquotNumber}`
       : `aliquot-${Date.now()}`;
