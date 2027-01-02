@@ -186,3 +186,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+// The two row actions of a draft sit together.
+.analyzer-type-drafts__actions {
+  align-items: center;
+  display: flex;
+  gap: spacing.$spacing-02;
+}

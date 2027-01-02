@@ -54,6 +54,17 @@ public class BridgeProfileManagementServiceImpl implements BridgeProfileManageme
     }
 
     @Override
+    public JsonNode listDrafts() {
+        requireConfigured();
+        return get(profilesUrl + "/drafts");
+    }
+
+    @Override
+    public void deleteDraft(String draftId) {
+        delete(draftUrl(draftId));
+    }
+
+    @Override
     public JsonNode getTemplate(String protocol) {
         if (protocol == null || !TEMPLATE_PROTOCOLS.contains(protocol)) {
             throw new BridgeProfileManagementException(400, "Protocol must be ASTM, HL7 or FILE");
@@ -149,6 +160,24 @@ public class BridgeProfileManagementServiceImpl implements BridgeProfileManageme
         requireConfigured();
         try {
             return parse(bridgeHttpClient.put(url, body.toString(), REQUEST_TIMEOUT));
+        } catch (IOException e) {
+            throw unavailable(e);
+        }
+    }
+
+    /** A successful delete has no body, so only a failure is parsed. */
+    private void delete(String url) {
+        requireConfigured();
+        try {
+            BridgeHttpClient.BridgeResponse response = bridgeHttpClient.delete(url, REQUEST_TIMEOUT);
+            if (response.status == 405) {
+                // A Bridge built before drafts could be discarded has no DELETE mapping.
+                throw new BridgeProfileManagementException(405,
+                        "Discarding the draft failed: this Analyzer Bridge version does not support discarding drafts. Update Analyzer Bridge.");
+            }
+            if (!response.isSuccess()) {
+                parse(response);
+            }
         } catch (IOException e) {
             throw unavailable(e);
         }

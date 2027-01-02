@@ -2,7 +2,11 @@ package org.openelisglobal.analyzer.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.StreamSupport;
 import org.openelisglobal.analyzer.service.AnalyzerControlRecognitionUpdate;
 import org.openelisglobal.analyzer.service.AnalyzerMappingCatalogService;
 import org.openelisglobal.analyzer.service.AnalyzerMappingEditorService;
@@ -17,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -94,10 +99,28 @@ public class AnalyzerTypeRestController extends BaseRestController {
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
+    @GetMapping("/drafts")
+    public ResponseEntity<List<DraftSummary>> listDrafts(@RequestParam(required = false) String search,
+            @RequestParam(required = false) String bridgeId) {
+        String needle = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
+        return ResponseEntity.ok(StreamSupport.stream(management(bridgeId).listDrafts().spliterator(), false)
+                .map(AnalyzerTypeRestController::toDraftSummary)
+                .filter(draft -> draft.displayName().toLowerCase(Locale.ROOT).contains(needle))
+                .sorted(Comparator.comparing((DraftSummary draft) -> Instant.parse(draft.updatedAt())).reversed())
+                .toList());
+    }
+
     @GetMapping("/drafts/{draftId}")
     public ResponseEntity<JsonNode> getDraft(@PathVariable String draftId,
             @RequestParam(required = false) String bridgeId) {
         return ResponseEntity.ok(management(bridgeId).getDraft(draftId));
+    }
+
+    @DeleteMapping("/drafts/{draftId}")
+    public ResponseEntity<Void> discardDraft(@PathVariable String draftId,
+            @RequestParam(required = false) String bridgeId) {
+        management(bridgeId).deleteDraft(draftId);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/templates/{protocol}")
@@ -193,6 +216,12 @@ public class AnalyzerTypeRestController extends BaseRestController {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse(exception.getMessage()));
     }
 
+    private static DraftSummary toDraftSummary(JsonNode draft) {
+        return new DraftSummary(draft.path("draftId").asText(),
+                draft.path("profile").path("profileMeta").path("displayName").asText(), draft.path("kind").asText(),
+                draft.path("updatedBy").asText(), draft.path("updatedAt").asText());
+    }
+
     public record ProfileMutationRequest(JsonNode profile) {
     }
 
@@ -203,6 +232,10 @@ public class AnalyzerTypeRestController extends BaseRestController {
     }
 
     public record DuplicateProfileRequest(int sourceRevision, String displayName) {
+    }
+
+    /** The Bridge draft without its profile body, which can be large. */
+    public record DraftSummary(String draftId, String displayName, String kind, String updatedBy, String updatedAt) {
     }
 
     public record ErrorResponse(String error) {
