@@ -2,6 +2,7 @@ package org.openelisglobal.reports.vectorsurveillance.manualentry.controller.res
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
+import java.util.List;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
@@ -22,7 +23,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Manual Entry Helper endpoints (US4). Permission module
+ * Manual Entry Helper endpoints (US4): GET the view, POST {@code /submit}, and
+ * GET {@code /audit} for submission history. Permission module
  * {@code VectorManualEntryHelper} (enforced by the
  * ModuleAuthenticationInterceptor via system_module_url mapping).
  */
@@ -43,6 +45,21 @@ public class ManualEntryRestController extends BaseRestController {
             @RequestParam(required = false) Integer siteId) {
         try {
             return ResponseEntity.ok(viewService.getView(periodStart, periodEnd, siteId));
+        } catch (Exception e) {
+            LogEvent.logError(e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+    }
+
+    @GetMapping(value = "/audit", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<List<ManualEntrySubmissionAudit>> getAudit(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodStart,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate periodEnd) {
+        if (periodStart != null && periodEnd != null && periodStart.isAfter(periodEnd)) {
+            return ResponseEntity.badRequest().build();
+        }
+        try {
+            return ResponseEntity.ok(submissionService.getAudit(periodStart, periodEnd));
         } catch (Exception e) {
             LogEvent.logError(e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

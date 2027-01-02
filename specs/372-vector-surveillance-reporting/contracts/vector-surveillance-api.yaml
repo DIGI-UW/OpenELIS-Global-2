@@ -75,6 +75,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ManualEntryAudit" }
         "401": { description: Not permitted }
+  /reports/vector-surveillance/manual-entry/audit:
+    get:
+      tags: [manual-entry]
+      summary: Submission audit rows, newest first (US4)
+      description: >-
+        Permission module VectorManualEntryHelper. A row is returned only when its whole
+        period falls inside the requested dates (row periodStart >= periodStart and row
+        periodEnd <= periodEnd), so a period that starts before periodStart or ends after
+        periodEnd is left out. Either date may be omitted to leave that side open.
+      parameters:
+        - { name: periodStart, in: query, required: false, schema: { type: string, format: date } }
+        - { name: periodEnd,   in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Audit rows ordered by submittedAt descending
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ManualEntryAudit" }
+        "400": { description: periodStart is after periodEnd }
+        "401": { description: Not permitted }
   /admin/vector/manual-entry-fields:
     get:
       tags: [admin]
