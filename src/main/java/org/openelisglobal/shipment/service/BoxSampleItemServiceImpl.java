@@ -3,7 +3,10 @@ package org.openelisglobal.shipment.service;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.hibernate.Hibernate;
 import org.openelisglobal.analysis.dao.AnalysisDAO;
 import org.openelisglobal.analysis.valueholder.Analysis;
@@ -95,6 +98,8 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
         try {
             List<BoxSampleItem> boxSampleItems = boxSampleItemDAO.findByShippingBoxId(shippingBoxId);
             List<SampleItemDTO> dtos = new ArrayList<>();
+            Set<String> carriedReferrals = referralDAO.getReferralsByBoxId(shippingBoxId).stream().map(Referral::getId)
+                    .collect(Collectors.toSet());
 
             for (BoxSampleItem boxSampleItem : boxSampleItems) {
                 initializeAssociations(boxSampleItem);
@@ -111,6 +116,12 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
                     SampleItemDTO dto = unassignedSampleItemService.getSampleItemById(sampleItem.getId());
                     if (dto == null) {
                         dto = buildDTOFromSampleItem(sampleItem);
+                    }
+                    List<ReferralTestDTO> carriedTests = dto.getReferralTests().stream()
+                            .filter(test -> carriedReferrals.contains(test.getReferralId())).toList();
+                    // Samples in an inbound box carry no referral of this lab: keep every test.
+                    if (!carriedTests.isEmpty()) {
+                        dto.setReferralTests(carriedTests);
                     }
                     // Mark as assigned to this box
                     dto.setAssignedBoxId(shippingBoxId);
@@ -300,6 +311,10 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
             // Get existing sample item from database
             SampleItem sampleItem = sampleItemDAO.get(sampleItemId)
                     .orElseThrow(() -> new IllegalArgumentException("Sample item not found with ID: " + sampleItemId));
+            List<Referral> referrals = referralDAO.getReferralsBySampleItemId(sampleItemId);
+            if (!Boolean.TRUE.equals(box.getInbound()) && !referrals.isEmpty()) {
+                refuseUnlessTheBoxLabAwaitsIt(box, sampleItem, referrals);
+            }
 
             // Create box sample item association
             BoxSampleItem boxSampleItem = new BoxSampleItem();
@@ -321,10 +336,9 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
                 shippingBoxDAO.adjustSampleCount(shippingBoxId, 1);
             }
 
-            // Assign all referrals for this sample item to this box
-            List<Referral> referrals = referralDAO.getReferralsBySampleItemId(sampleItemId);
             for (Referral referral : referrals) {
-                if (referral.getAssignedBox() == null) {
+                if (referral.getAssignedBox() == null && goesTo(box, referral)
+                        && UnassignedSampleItemServiceImpl.stillNeedsTheSpecimen(referral)) {
                     referral.setAssignedBox(box);
                     referral.setLastupdated(new Timestamp(System.currentTimeMillis()));
                     referralDAO.update(referral);
@@ -350,6 +364,32 @@ public class BoxSampleItemServiceImpl implements BoxSampleItemService {
             logger.error("Error adding sample item to box", e);
             throw new LIMSRuntimeException("Error adding sample item to box", e);
         }
+    }
+
+    private void refuseUnlessTheBoxLabAwaitsIt(ShippingBox box, SampleItem sampleItem, List<Referral> referrals) {
+        String accessionNumber = sampleItem.getSample() == null ? sampleItem.getId()
+                : sampleItem.getSample().getAccessionNumber();
+        List<Referral> open = referrals.stream().filter(UnassignedSampleItemServiceImpl::stillNeedsTheSpecimen)
+                .toList();
+        if (open.isEmpty()) {
+            throw new ShipmentRefusal("No referral of sample " + accessionNumber + " still waits for its specimen",
+                    "shipment.error.referralNotShippable", Map.of("accessionNumber", accessionNumber));
+        }
+        if (open.stream().noneMatch(referral -> goesTo(box, referral))) {
+            String boxLab = box.getDestinationFacility().getOrganizationName();
+            String referralLabs = open.stream().map(referral -> referral.getOrganization().getOrganizationName())
+                    .distinct().collect(Collectors.joining(", "));
+            throw new ShipmentRefusal(
+                    "Sample " + accessionNumber + " is referred to " + referralLabs + ", but box " + box.getBoxId()
+                            + " goes to " + boxLab,
+                    "shipment.error.referralDestinationMismatch",
+                    Map.of("accessionNumber", accessionNumber, "boxLab", boxLab, "referralLab", referralLabs));
+        }
+    }
+
+    private static boolean goesTo(ShippingBox box, Referral referral) {
+        return box.getDestinationFacility() == null || referral.getOrganization() == null
+                || Objects.equals(box.getDestinationFacility().getId(), referral.getOrganization().getId());
     }
 
     @Override

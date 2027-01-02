@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -49,6 +50,45 @@ public class UnassignedSampleItemServiceIntegrationTest extends BaseWebContextSe
     public void isAlreadyAssigned_nonExistentSampleItem_returnsFalse() {
         assertFalse("Non-existent sample item must return false",
                 unassignedSampleItemService.isAlreadyAssigned("99999"));
+    }
+
+    @Test
+    public void referralsTheReferenceLabRejectedOrAnsweredAreNotOfferedForShipping() {
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'REJECTED' WHERE id = 1");
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'COMPLETED' WHERE id = 2");
+
+        assertEquals(List.of(), unassignedSampleItemService.getAllUnassigned());
+        assertEquals(List.of(), unassignedSampleItemService.searchUnassignedByAccessionNumber("ACC-001"));
+    }
+
+    @Test
+    public void aSampleReferredAgainAfterARejectionIsOfferedWithOnlyItsOpenReferral() {
+        jdbcTemplate.update("UPDATE clinlims.referral SET status = 'REJECTED' WHERE id = 1");
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
+                + " referral_reason_id, referral_type_id, requester_name, status, canceled, referral_request_date,"
+                + " lastupdated, fhir_uuid) VALUES (4, 1, 1, 'National Reference Lab', 1, 1, 'Dr. Kamau', 'DRAFT',"
+                + " false, now(), now(), '44444444-4444-4444-4444-444444444444')");
+
+        SampleItemDTO blood = unassignedSampleItemService.getAllUnassigned().stream()
+                .filter(dto -> "1".equals(dto.getSampleItemId())).findFirst().orElseThrow();
+
+        assertEquals(List.of("DRAFT"), blood.getReferralTests().stream().map(t -> t.getStatus()).toList());
+    }
+
+    @Test
+    public void aSampleReferredToTwoLabsIsOfferedForEachOfThem() {
+        jdbcTemplate.update("INSERT INTO clinlims.organization (id, name, is_active, lastupdated)"
+                + " SELECT 902, 'Second Reference Lab', 'Y', now()"
+                + " WHERE NOT EXISTS (SELECT 1 FROM clinlims.organization WHERE id = 902)");
+        jdbcTemplate.update("INSERT INTO clinlims.referral (id, analysis_id, organization_id, organization_name,"
+                + " referral_reason_id, referral_type_id, requester_name, status, canceled, referral_request_date,"
+                + " lastupdated, fhir_uuid) VALUES (4, 1, 902, 'Second Reference Lab', 1, 1, 'Dr. Kamau', 'DRAFT',"
+                + " false, now(), now(), '44444444-4444-4444-4444-444444444444')");
+
+        List<SampleItemDTO> forSecondLab = unassignedSampleItemService.getUnassignedByDestinationFacility("902");
+
+        assertEquals(List.of("1"), forSecondLab.stream().map(SampleItemDTO::getSampleItemId).toList());
+        assertEquals(Set.of("1", "902"), Set.copyOf(forSecondLab.get(0).getDestinationFacilityIds()));
     }
 
     @Test

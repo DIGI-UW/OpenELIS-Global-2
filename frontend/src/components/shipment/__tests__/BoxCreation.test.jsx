@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Switch } from "react-router-dom";
 import messages from "../../../languages/en.json";
 import BoxCreation from "../BoxCreation";
 import AddToBoxModal from "../AddToBoxModal";
+import { NotificationContext } from "../../layout/contexts";
 
 vi.mock("../../common/PageBreadCrumb", () => ({
   default: function MockBreadCrumb() {
@@ -41,6 +42,7 @@ const sampleForAlpha = {
   typeOfSample: "Serum",
   referralTests: [{ testName: "HIV Viral Load" }],
   destinationFacilityId: "11",
+  destinationFacilityIds: ["11"],
 };
 
 const sampleForInactiveLab = {
@@ -49,6 +51,7 @@ const sampleForInactiveLab = {
   typeOfSample: "Serum",
   referralTests: [{ testName: "CD4" }],
   destinationFacilityId: "13",
+  destinationFacilityIds: ["13"],
 };
 
 const jsonResponse = (body, status = 200) =>
@@ -277,5 +280,64 @@ describe("Add to Box hands the sample to Create Box", () => {
     expect(destinationField()).toHaveTextContent("Alpha Lab");
     expect(summaryValue("Destination")).toBe("Alpha Lab");
     expectNoLinkMessages();
+  });
+});
+
+const scanForBravoLab = async (sample) => {
+  const fetchMock = serve({
+    "/rest/unassigned-sample/items/search?accessionNumber=DEV0100001": () =>
+      jsonResponse([sample]),
+  });
+  const addNotification = vi.fn();
+  render(
+    <MemoryRouter initialEntries={["/SampleShipment/create-box?facilityId=12"]}>
+      <IntlProvider locale="en" messages={messages}>
+        <NotificationContext.Provider value={{ addNotification }}>
+          <Route path="/SampleShipment/create-box">
+            <BoxCreation />
+          </Route>
+        </NotificationContext.Provider>
+      </IntlProvider>
+    </MemoryRouter>,
+  );
+  await settled(fetchMock);
+  await waitFor(() =>
+    expect(destinationField()).toHaveTextContent("Bravo Lab"),
+  );
+
+  const search = document.getElementById("sampleSearch");
+  fireEvent.change(search, { target: { value: "DEV0100001-1" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  return addNotification;
+};
+
+describe("Create Box takes only samples referred to its destination", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("refuses a scanned sample referred to another lab and names both labs", async () => {
+    const addNotification = await scanForBravoLab(sampleForAlpha);
+
+    await waitFor(() =>
+      expect(addNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "error",
+          message:
+            "DEV0100001-1 is referred to Alpha Lab, so it cannot go in a box for Bravo Lab.",
+        }),
+      ),
+    );
+    expect(summaryValue("Samples Added")).toBe("0");
+  });
+
+  test("takes a sample also referred to the box's lab", async () => {
+    await scanForBravoLab({
+      ...sampleForAlpha,
+      destinationFacilityIds: ["11", "12"],
+    });
+
+    await waitFor(() => expect(summaryValue("Samples Added")).toBe("1"));
   });
 });

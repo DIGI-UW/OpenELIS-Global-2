@@ -40,6 +40,15 @@ import useSiteDateFormat from "../common/useSiteDateFormat";
 
 const TAB_ROUTES = ["boxes", "unassigned"];
 
+const REFERRAL_STATUS_LABELS = {
+  DRAFT: "referral.status.draft",
+  CREATED: "referral.status.draft",
+  REQUESTED: "referral.status.requested",
+  SENT: "referral.status.requested",
+  RECEIVED: "referral.status.received",
+  IN_PROGRESS: "referral.status.inProgress",
+};
+
 const ShipmentDashboard = () => {
   const intl = useIntl();
   const siteDate = useSiteDateFormat();
@@ -485,6 +494,10 @@ const ShipmentDashboard = () => {
       header: intl.formatMessage({ id: "shipment.label.tests" }),
     },
     {
+      key: "referralStatus",
+      header: intl.formatMessage({ id: "shipment.label.referralStatus" }),
+    },
+    {
       key: "collectionDate",
       header: intl.formatMessage({ id: "sample.label.collectionDate" }),
     },
@@ -528,6 +541,15 @@ const ShipmentDashboard = () => {
       typeOfSample: sample.typeOfSample || "-",
       referralTests: sample.referralTests
         ? sample.referralTests.map((t) => t.testName).join(", ")
+        : "-",
+      referralStatus: sample.referralTests?.length
+        ? [...new Set(sample.referralTests.map((t) => t.status))]
+            .map((status) =>
+              REFERRAL_STATUS_LABELS[status]
+                ? intl.formatMessage({ id: REFERRAL_STATUS_LABELS[status] })
+                : status,
+            )
+            .join(", ")
         : "-",
       collectionDate: sample.collectionDate
         ? new Date(sample.collectionDate).toLocaleDateString()
