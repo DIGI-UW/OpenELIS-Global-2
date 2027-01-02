@@ -27,7 +27,7 @@ vi.mock("../common/CustomNotification", () => ({
 
 const addNotification = vi.fn();
 
-const send = (status) => {
+const renderPage = (status) => {
   getFromOpenElisServer.mockImplementation((_url, callback) =>
     callback([{ id: "7", displayName: "Ada Lab" }]),
   );
@@ -52,9 +52,16 @@ const send = (status) => {
   fireEvent.change(screen.getByLabelText("Message"), {
     target: { value: "Calibrate the analyzer" },
   });
+};
+
+const typeUser = (text) =>
   fireEvent.change(document.getElementById("user"), {
-    target: { value: "Ada" },
+    target: { value: text },
   });
+
+const send = (status) => {
+  renderPage(status);
+  typeUser("Ada");
   fireEvent.click(screen.getByText("Ada Lab"));
   fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 };
@@ -107,5 +114,26 @@ describe("Notify User", () => {
     expect(screen.getByLabelText("Message")).toHaveValue(
       "Calibrate the analyzer",
     );
+  });
+
+  test("does not send to a user who was typed but not chosen", () => {
+    renderPage(200);
+    typeUser("12");
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(postToOpenElisServer).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("User and Message are required"),
+    ).toBeInTheDocument();
+  });
+
+  test("forgets the chosen user when the name is changed", () => {
+    renderPage(200);
+    typeUser("Ada");
+    fireEvent.click(screen.getByText("Ada Lab"));
+    typeUser("Ada L");
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+
+    expect(postToOpenElisServer).not.toHaveBeenCalled();
   });
 });

@@ -82,9 +82,9 @@ export default function PushNotificationPage() {
     getUsers();
   }, []);
 
-  const handleUserAutoCompleteChange = (e) => {
-    // setData({ ...data, userId: parseInt(e.target.value) });
-    setUserId(e.target.value);
+  // Typed text is not a user ID; only choosing a user from the list sets one.
+  const handleUserAutoCompleteChange = () => {
+    setUserId(undefined);
   };
 
   const handleUserAutoCompleteSelect = (id) => {
