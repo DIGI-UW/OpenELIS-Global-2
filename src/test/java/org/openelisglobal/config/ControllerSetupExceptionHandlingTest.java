@@ -9,11 +9,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.Map;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.junit.Before;
 import org.junit.Test;
 import org.openelisglobal.coldstorage.controller.FreezerMonitoringExceptionHandler;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
+import org.openelisglobal.common.rest.BaseRestController;
 import org.openelisglobal.program.service.InvalidClinicalAttachmentException;
 import org.openelisglobal.sample.valueholder.OrderPriority;
 import org.springframework.context.support.StaticMessageSource;
@@ -52,7 +54,7 @@ public class ControllerSetupExceptionHandlingTest {
     }
 
     @RestController
-    static class ThrowingController {
+    static class ThrowingController extends BaseRestController {
 
         @PostMapping("/priority")
         public String priority(@RequestBody PriorityForm form) {
@@ -103,6 +105,19 @@ public class ControllerSetupExceptionHandlingTest {
         public String serverErrorStatus() {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "upstream failed");
         }
+
+        @GetMapping("/bad-argument")
+        public String badArgument() {
+            throw new IllegalArgumentException("internal parse failure");
+        }
+
+        @PostMapping("/fields")
+        public String fields(@RequestBody Map<String, Object> body) {
+            longField(body, "testId");
+            integerField(body, "count");
+            dateField(body, "collectedDate");
+            return "ok";
+        }
     }
 
     private MockMvc mockMvc;
@@ -127,6 +142,37 @@ public class ControllerSetupExceptionHandlingTest {
         mockMvc.perform(get("/attachment-invalid")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.messageKey").value("clinicalAttachment.uploadHint"));
+    }
+
+    @Test
+    public void plainIllegalArgumentException_still500() throws Exception {
+        mockMvc.perform(get("/bad-argument")).andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.status").value(500));
+    }
+
+    @Test
+    public void badLongField_answers400WithMessage() throws Exception {
+        mockMvc.perform(post("/fields").contentType(MediaType.APPLICATION_JSON).content("{\"testId\":\"abc\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("testId must be a number"));
+    }
+
+    @Test
+    public void badIntegerField_answers400WithMessage() throws Exception {
+        mockMvc.perform(post("/fields").contentType(MediaType.APPLICATION_JSON).content("{\"count\":\"1.5\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("count must be a whole number"));
+    }
+
+    @Test
+    public void badDateField_answers400WithMessage() throws Exception {
+        mockMvc.perform(
+                post("/fields").contentType(MediaType.APPLICATION_JSON).content("{\"collectedDate\":\"20-12-2026\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.error").value("Bad Request"))
+                .andExpect(jsonPath("$.message").value("collectedDate must be an ISO date (yyyy-MM-dd)"));
     }
 
     @Test

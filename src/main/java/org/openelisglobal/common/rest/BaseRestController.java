@@ -35,7 +35,7 @@ public class BaseRestController extends ControllerUtills implements IActionConst
         try {
             return Long.valueOf(value.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(key + " must be a number");
+            throw new InvalidRequestFieldException(key + " must be a number", e);
         }
     }
 
@@ -52,7 +52,7 @@ public class BaseRestController extends ControllerUtills implements IActionConst
         try {
             return Integer.valueOf(value.trim());
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(key + " must be a whole number");
+            throw new InvalidRequestFieldException(key + " must be a whole number", e);
         }
     }
 
@@ -70,7 +70,7 @@ public class BaseRestController extends ControllerUtills implements IActionConst
         try {
             return Date.valueOf(LocalDate.parse(value.trim()));
         } catch (DateTimeParseException e) {
-            throw new IllegalArgumentException(key + " must be an ISO date (yyyy-MM-dd)");
+            throw new InvalidRequestFieldException(key + " must be an ISO date (yyyy-MM-dd)", e);
         }
     }
 }

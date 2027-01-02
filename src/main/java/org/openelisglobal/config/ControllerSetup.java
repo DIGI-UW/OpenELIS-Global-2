@@ -1,6 +1,7 @@
 package org.openelisglobal.config;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -9,6 +10,7 @@ import java.util.stream.Collectors;
 import org.openelisglobal.common.exception.LIMSRuntimeException;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.propertyeditor.CaseInsensitiveEnumPropertyEditor;
+import org.openelisglobal.common.rest.InvalidRequestFieldException;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.AuthType;
 import org.openelisglobal.externalconnections.valueholder.ExternalConnection.ProgrammedConnection;
 import org.openelisglobal.microbiology.service.MicroCaseLockedException;
@@ -84,6 +86,24 @@ public class ControllerSetup extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Map<String, Object>> handleLockedMicrobiologyCase(MicroCaseLockedException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("status", HttpStatus.CONFLICT.value(), "error",
                 "MICROBIOLOGY_CASE_LOCKED", "message", ex.getMessage()));
+    }
+
+    /**
+     * Keeps request-field parsing failures on 400: {@code handleRuntimeException}
+     * would otherwise claim them, since {@link InvalidRequestFieldException}
+     * extends {@link IllegalArgumentException}. Plain
+     * {@link IllegalArgumentException}s from server code stay on 500.
+     */
+    @ExceptionHandler(value = { InvalidRequestFieldException.class })
+    protected ResponseEntity<Object> handleInvalidRequestFieldException(InvalidRequestFieldException ex,
+            WebRequest request) {
+        String origin = Arrays.stream(ex.getStackTrace())
+                .filter(frame -> frame.getClassName().startsWith("org.openelisglobal.")).findFirst()
+                .map(StackTraceElement::toString).orElse("outside OpenELIS code");
+        LogEvent.logWarn(this.getClass().getName(), "handleInvalidRequestFieldException", ex + " at " + origin);
+        Map<String, Object> body = buildGenericErrorBody(HttpStatus.BAD_REQUEST);
+        body.put("message", ex.getMessage());
+        return new ResponseEntity<>(body, new HttpHeaders(), HttpStatus.BAD_REQUEST);
     }
 
     @ExceptionHandler(value = { RuntimeException.class })
