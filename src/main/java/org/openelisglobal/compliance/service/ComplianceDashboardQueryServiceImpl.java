@@ -478,8 +478,9 @@ public class ComplianceDashboardQueryServiceImpl implements ComplianceDashboardQ
 
         Query q = em.createNativeQuery(sql.toString());
         setParams(q, siteIds, standardId, start, end);
+        long offset = (long) Math.max(page, 0) * Math.max(size, 1);
         q.setParameter("lim", size);
-        q.setParameter("off", page * size);
+        q.setParameter("off", offset);
 
         StringBuilder cntSql = new StringBuilder("SELECT COUNT(*) FROM (SELECT r.id ");
         cntSql.append(coreFrom());
