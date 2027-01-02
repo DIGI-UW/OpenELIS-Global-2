@@ -164,6 +164,12 @@ public class ObservationTransformServiceImpl implements ObservationTransformServ
         // to list
         if (result.getAnalysis().getStatusId().equals(statusService.getStatusID(AnalysisStatus.Finalized))) {
             observation.setStatus(ObservationStatus.FINAL);
+        } else if (result.getAnalysis().getStatusId().equals(statusService.getStatusID(AnalysisStatus.Canceled))
+                || result.getAnalysis().getStatusId()
+                        .equals(statusService.getStatusID(AnalysisStatus.TechnicalRejected))
+                || result.getAnalysis().getStatusId()
+                        .equals(statusService.getStatusID(AnalysisStatus.SampleRejected))) {
+            observation.setStatus(ObservationStatus.CANCELLED);
         } else if (result.getAnalysis().getStatusId().equals(statusService.getStatusID(AnalysisStatus.NotStarted))) {
             LogEvent.logError(this.getClass().getSimpleName(), "transformResultToObservation",
                     "recording result for analysis that is not started.");
