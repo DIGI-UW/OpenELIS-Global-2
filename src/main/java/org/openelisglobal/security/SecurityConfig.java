@@ -99,6 +99,8 @@ import org.springframework.security.web.authentication.www.BasicAuthenticationFi
 import org.springframework.security.web.context.NullSecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.session.HttpSessionEventPublisher;
+import org.springframework.security.web.session.InvalidSessionStrategy;
+import org.springframework.security.web.session.SimpleRedirectInvalidSessionStrategy;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -180,10 +182,9 @@ public class SecurityConfig {
     }
 
     /**
-     * FHIR paths answer an unauthenticated request with 401 and an
-     * OperationOutcome instead of redirecting to the login page (FHIR guide Known
-     * Issue 32, OGC-1405). The browser UI keeps its redirect: only these paths are
-     * matched.
+     * FHIR paths answer an unauthenticated request with 401 and an OperationOutcome
+     * instead of redirecting to the login page (FHIR guide Known Issue 32,
+     * OGC-1405). The browser UI keeps its redirect: only these paths are matched.
      */
     static final RequestMatcher FHIR_PATHS = request -> {
         String uri = request.getRequestURI();
@@ -196,6 +197,23 @@ public class SecurityConfig {
                 : uri;
         return path.equals("/fhir") || path.startsWith("/fhir/");
     };
+
+    /**
+     * An expired session on a FHIR path must not become a login redirect: the
+     * client gets the same 401 an unauthenticated call gets. Every other path keeps
+     * the redirect to the login page.
+     */
+    static InvalidSessionStrategy fhirAwareInvalidSessionStrategy() {
+        SimpleRedirectInvalidSessionStrategy redirect = new SimpleRedirectInvalidSessionStrategy("/LoginPage");
+        FhirAuthenticationEntryPoint unauthorized = new FhirAuthenticationEntryPoint();
+        return (request, response) -> {
+            if (FHIR_PATHS.matches(request)) {
+                unauthorized.commence(request, response, null);
+                return;
+            }
+            redirect.onInvalidSessionDetected(request, response);
+        };
+    }
 
     static void configureFhirAuthenticationEntryPoint(HttpSecurity http) throws Exception {
         http.exceptionHandling(exceptions -> exceptions
@@ -584,11 +602,14 @@ public class SecurityConfig {
                 // setup logout
                 .logout(logout -> logout.logoutUrl("/Logout").logoutSuccessUrl("/LoginPage")
                         .invalidateHttpSession(true))
-                .sessionManagement(sessionManagement -> sessionManagement.invalidSessionUrl("/LoginPage")
-                        .sessionFixation().migrateSession())
+                .sessionManagement(sessionManagement -> sessionManagement
+                        .invalidSessionStrategy(fhirAwareInvalidSessionStrategy()).sessionFixation().migrateSession())
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/ValidateLogin"))
-                .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(new FhirAuthenticationEntryPoint(),
-                        FHIR_PATHS).accessDeniedHandler(accessDeniedHandler()))
+                .exceptionHandling(
+                        ex -> ex.defaultAuthenticationEntryPointFor(new FhirAuthenticationEntryPoint(), FHIR_PATHS)
+                                .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/LoginPage"),
+                                        AnyRequestMatcher.INSTANCE)
+                                .accessDeniedHandler(accessDeniedHandler()))
                 // add security headers
                 .headers(headers -> headers.frameOptions().sameOrigin().contentSecurityPolicy(CONTENT_SECURITY_POLICY));
         return http.build();
