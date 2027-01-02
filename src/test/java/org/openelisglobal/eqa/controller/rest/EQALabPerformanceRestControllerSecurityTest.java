@@ -69,6 +69,11 @@ public class EQALabPerformanceRestControllerSecurityTest extends SecuritySliceMo
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    public void openNceCount_unauthenticated_isUnauthorized() throws Exception {
+        mockMvc.perform(get("/rest/eqa/lab-performance/open-nce-count")).andExpect(status().isUnauthorized());
+    }
+
     @Configuration
     @EnableWebMvc
     @EnableWebSecurity
