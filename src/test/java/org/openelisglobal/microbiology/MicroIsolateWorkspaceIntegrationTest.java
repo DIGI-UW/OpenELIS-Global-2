@@ -576,12 +576,13 @@ public class MicroIsolateWorkspaceIntegrationTest extends BaseWebContextSensitiv
         breakpointAdminService.activate(ref.standard().getId(), new java.sql.Date(System.currentTimeMillis()),
                 fixtures.defaultUserId());
 
-        var refused = assertThrows(IllegalArgumentException.class,
-                () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(), null,
-                        MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, "abc", "CARD-1", null, null,
-                        null), writer));
-
-        assertEquals("AST_ANALYZER_NOT_FOUND", refused.getMessage());
+        for (String analyzerId : List.of("abc", "99999999999999999999")) {
+            var refused = assertThrows(IllegalArgumentException.class,
+                    () -> ast.startRun(new MicroAstRunSetupCommand(id, ref.panel().getId(), ref.standard().getId(),
+                            null, MicroAstTechnique.BROTH_MICRODILUTION, List.of(), null, true, analyzerId, "CARD-1",
+                            null, null, null), writer));
+            assertEquals("AST_ANALYZER_NOT_FOUND", refused.getMessage());
+        }
         assertTrue(ast.getRunsForIsolate(id).isEmpty());
     }
 
