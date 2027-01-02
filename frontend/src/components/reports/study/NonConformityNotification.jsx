@@ -5,6 +5,8 @@ import CustomLabNumberInput from "../../common/CustomLabNumberInput";
 import { getFromOpenElisServer } from "../../utils/Utils";
 import config from "../../../config.json";
 import AutoComplete from "../../common/AutoComplete";
+import { PopupBlockedLinks } from "../../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../../common/usePopupWithFallback";
 import { ConfigurationContext } from "../../layout/Layout";
 
 const NonConformityNotification = (props) => {
@@ -14,6 +16,8 @@ const NonConformityNotification = (props) => {
   const [siteNames, setSiteNames] = useState([]);
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [, setSelectedSiteName] = useState("");
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
 
   function handleSiteName(e) {
     setSelectedSiteName(e.target.value);
@@ -40,6 +44,11 @@ const NonConformityNotification = (props) => {
     };
   }, []);
 
+  // The link opens the report as it was asked for, so a changed form drops it
+  useEffect(() => {
+    clearBlockedItems();
+  }, [accessionNumber, selectedSiteId]);
+
   const handleSubmit = (e) => {
     e.preventDefault();
 
@@ -47,7 +56,7 @@ const NonConformityNotification = (props) => {
     const baseUrl = `${config.serverBaseUrl}/ReportPrint`;
     const url = `${baseUrl}?${baseParams}&accessionDirect=${accessionNumber}&selectList.selection=${selectedSiteId}`;
 
-    window.open(url);
+    openPopups([{ url }]);
   };
 
   return (
@@ -122,6 +131,7 @@ const NonConformityNotification = (props) => {
         <Grid fullWidth={true}>
           <Column lg={16} md={8} sm={4}>
             <Section>
+              <PopupBlockedLinks items={blockedItems} />
               <Button data-cy="printableVersion" type="submit">
                 <FormattedMessage id="label.button.generatePrintableVersion" />
               </Button>

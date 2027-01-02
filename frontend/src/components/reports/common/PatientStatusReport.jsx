@@ -21,6 +21,8 @@ import CustomLabNumberInput from "../../common/CustomLabNumberInput";
 import config from "../../../config.json";
 import CustomDatePicker from "../../common/CustomDatePicker";
 import AutoComplete from "../../common/AutoComplete";
+import { PopupBlockedLinks } from "../../common/PopupBlockedLinks";
+import { usePopupWithFallback } from "../../common/usePopupWithFallback";
 import { ConfigurationContext } from "../../layout/Layout";
 import { Formik, Field } from "formik";
 import PatientStatusReportFormValues from "../../formModel/innitialValues/PatientStatusReportFormValues";
@@ -36,6 +38,8 @@ function PatientStatusReport(props) {
   const { configurationProperties } = useContext(ConfigurationContext);
 
   const intl = useIntl();
+  const { openPopups, blockedItems, clearBlockedItems } =
+    usePopupWithFallback();
   const itemList = [
     {
       id: "option-0",
@@ -89,11 +93,16 @@ function PatientStatusReport(props) {
     }));
   };
 
+  // The link opens the report as it was asked for, so a changed form drops it
+  useEffect(() => {
+    clearBlockedItems();
+  }, [reportFormValues, result, checkbox, items]);
+
   const handleReportPrint = () => {
     let barcodesPdf =
       config.serverBaseUrl +
       `/ReportPrint?report=${props.report}&type=patient&accessionDirect=${reportFormValues.from}&highAccessionDirect=${reportFormValues.to}&dateOfBirthSearchValue=&selPatient=${reportFormValues.selectedPatientId}&referringSiteId=${reportFormValues.referringSiteId}&referringSiteDepartmentId=${reportFormValues.referringSiteDepartmentId ? reportFormValues.referringSiteDepartmentId : ""}&onlyResults=${result}&_onlyResults=${checkbox}&dateType=${items}&lowerDateRange=${reportFormValues.startDate}&upperDateRange=${reportFormValues.endDate}`;
-    window.open(barcodesPdf);
+    openPopups([{ url: barcodesPdf }]);
   };
 
   function handleLabNoFrom(value) {
@@ -505,6 +514,7 @@ function PatientStatusReport(props) {
                     <br />
                   </Column>
                   <Column lg={16} md={8} sm={4}>
+                    <PopupBlockedLinks items={blockedItems} />
                     <Button
                       data-cy="printableVersion"
                       type="button"
