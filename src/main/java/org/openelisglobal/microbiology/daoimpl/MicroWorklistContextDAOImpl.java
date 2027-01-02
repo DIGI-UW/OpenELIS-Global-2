@@ -22,11 +22,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class MicroWorklistContextDAOImpl extends BaseDAOImpl<MicroCase, String> implements MicroWorklistContextDAO {
 
-    static final String SPECIMEN_CONTEXT_HQL = "select sampleItem.id, sample.accessionNumber, person.lastName, person.firstName, type.description, sampleItem.collectionDate, type.id "
+    static final String SPECIMEN_CONTEXT_HQL = "select sampleItem.id, sample.accessionNumber, person.lastName, person.firstName, type.description, sampleItem.collectionDate, type.id, site.name, site.code "
             + "from SampleItem sampleItem join sampleItem.sample sample "
             + "left join SampleHuman sampleHuman on sampleHuman.sampleId = sample.id "
             + "left join Patient patient on patient.id = sampleHuman.patientId "
             + "left join patient.person person left join sampleItem.typeOfSample type "
+            + "left join MicroCase microCase on microCase.sampleItemId = sampleItem.id "
+            + "left join VectorSamplingSite site on site.id = microCase.siteId "
             + "where sampleItem.id in (:sampleItemIds)";
 
     static final String WHONET_PATIENT_CONTEXT_HQL = "select sampleItem.id, patient.id, patient.nationalId, "
@@ -74,8 +76,11 @@ public class MicroWorklistContextDAOImpl extends BaseDAOImpl<MicroCase, String> 
         query.setParameterList("sampleItemIds", sampleItemIds);
         return query.list().stream()
                 .map(values -> new MicroWorklistSpecimenContext(text(values[0]), text(values[1]),
-                        patientDisplay(values[2], values[3]), text(values[4]), timestampValue(values[5]),
-                        text(values[6])))
+                        values[7] == null ? patientDisplay(values[2], values[3])
+                                : String.join(" \u00b7 ",
+                                        java.util.stream.Stream.of(text(values[7]), text(values[8]))
+                                                .filter(value -> !value.isEmpty()).toList()),
+                        text(values[4]), timestampValue(values[5]), text(values[6])))
                 .toList();
     }
 

@@ -41,7 +41,7 @@ const mount = (service) =>
   );
 test("environmental shell shows site and sampling point without patient labels", async () => {
   mount({ getCase: vi.fn().mockResolvedValue(detail) });
-  await screen.findByText(/Water station/);
+  await screen.findAllByText(/Water station/);
   expect(screen.getByText("Tap 2")).toBeTruthy();
   expect(
     screen.getByText("Patient-dependent rules: Skipped (Environmental)"),

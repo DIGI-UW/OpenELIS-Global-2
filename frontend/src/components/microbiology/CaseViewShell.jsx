@@ -240,6 +240,10 @@ export default function CaseViewShell({
       })
       .catch(() => setError(true));
   const currentScope = routedScope(location.search);
+  const subject =
+    detail?.domain === "ENVIRONMENTAL"
+      ? [detail.siteName, detail.siteCode].filter(Boolean).join(" · ")
+      : detail?.patientName || t("not.available");
   const worklistLink = (
     <RouterLink
       to={`${MICROBIOLOGY_WORKLIST_PATH}${worklistSearch.toString() ? `?${worklistSearch}` : ""}`}
@@ -277,7 +281,7 @@ export default function CaseViewShell({
                   <span>
                     <strong>{detail.accessionNumber || detail.id}</strong>
                     {" · "}
-                    {detail.patientName || t("not.available")}
+                    {subject}
                   </span>
                   <div>
                     <CaseStatusTags
@@ -405,13 +409,7 @@ export default function CaseViewShell({
                           : "common.patient",
                       )}
                     </p>
-                    <p>
-                      {detail.domain === "ENVIRONMENTAL"
-                        ? [detail.siteName, detail.siteCode]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : detail.patientName || t("not.available")}
-                    </p>
+                    <p>{subject}</p>
                     {detail.domain === "ENVIRONMENTAL" ? (
                       <>
                         <p>{detail.siteLocation}</p>
