@@ -558,7 +558,7 @@
 
   <!-- Cold-storage monitoring hardening (issues #3743/#3904). Its first changeset redeclares
        chk_alert_type wholesale (086's union plus FREEZER_OFFLINE). 092 below redeclares it once more to
-       add FREEZER_HUMIDITY and is now the last word on that constraint - see the note there. -->
+       add FREEZER_HUMIDITY; 099 reconciles both published versions after these have run. -->
   <include relativeToChangelogFile="true" file="089-cold-storage-monitoring-hardening.xml"/>
 
   <!-- Acknowledgment notes on alert, so the detail modal's notes field is no longer dropped on acknowledge. -->
@@ -568,9 +568,12 @@
        existence makes 089's guarded insert MARK_RAN. -->
   <include relativeToChangelogFile="true" file="091-freezer-monitoring-enabled-value-type.xml"/>
 
-  <!-- FREEZER_HUMIDITY on the alert_type constraint. This is now the last changeset anywhere in
-       base-changelog.xml that may redeclare chk_alert_type - it inherits 089's ordering invariant. -->
+  <!-- FREEZER_HUMIDITY on the alert_type constraint. Keep this after earlier constraint declarations. -->
   <include relativeToChangelogFile="true" file="092-freezer-humidity-alert-type.xml"/>
+
+  <!-- Final union: reconcile databases that ran the published freezer-only versions of 089/092.
+       Any future constraint migration must preserve every type in this union. -->
+  <include relativeToChangelogFile="true" file="099-reconcile-freezer-microbiology-alert-types.xml"/>
 
   <!-- Consent gating for the clinical collect step, off by default. -->
   <include relativeToChangelogFile="true" file="099-order-consent-required.xml"/>
