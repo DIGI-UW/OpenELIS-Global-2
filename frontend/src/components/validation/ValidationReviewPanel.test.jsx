@@ -512,6 +512,22 @@ describe("ValidationReviewPanel (OGC-1028)", () => {
     );
   });
 
+  it("failed QC of another lab number on the page does not hold this row's release", () => {
+    renderPanel(row(), {
+      qcAck: { required: true, satisfied: false, labNumbers: ["ACC9"] },
+    });
+    expect(screen.getByText("Validate & release")).toBeEnabled();
+    expect(screen.queryByTestId("review-qc-ack-hint")).toBeNull();
+  });
+
+  it("failed QC of this row's own lab number holds its release", () => {
+    renderPanel(row(), {
+      qcAck: { required: true, satisfied: false, labNumbers: ["ACC9", "ACC0"] },
+    });
+    expect(screen.getByText("Validate & release")).toBeDisabled();
+    expect(screen.getByTestId("review-qc-ack-hint")).toBeInTheDocument();
+  });
+
   it("a result a failed control holds cannot be released while the lab blocks on QC", () => {
     renderPanel(row({ qcHold: true }), {
       configurationProperties: { QC_FAIL_BLOCKS_VALIDATION: "true" },

@@ -10,8 +10,8 @@ import { expect, test } from "../../../helpers/test-base";
 import { seedMicrobiologyInitialTestingCase } from "../../../helpers/seed-microbiology-data";
 import { readMicrobiologyPatientReport } from "../../../helpers/microbiology-patient-report";
 import {
-  caseBarButton,
   openMicrobiologyCaseScope,
+  releasePartialReport,
 } from "../../../helpers/microbiology-ui";
 import { signIfAsked } from "../../../helpers/results-nce-ui";
 import { asInt, psql, SCHEMA } from "../../../helpers/db-container";
@@ -79,9 +79,7 @@ test.describe("OGC-1749 a test stored as not reportable reaches the microbiology
       await expect(
         page.getByRole("heading", { name: ASSAY, level: 5 }),
       ).toBeVisible();
-      const partial = caseBarButton(page, "Release partial report");
-      await expect(partial).toBeEnabled();
-      await partial.click();
+      await releasePartialReport(page);
       await expect(
         page.getByLabel("Report version", { exact: true }).locator("option"),
       ).toHaveCount(2, { timeout: LONG_TIMEOUT });

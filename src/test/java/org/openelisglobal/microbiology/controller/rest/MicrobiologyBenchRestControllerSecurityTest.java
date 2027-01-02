@@ -75,7 +75,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
     public void validationRoleReleasesFinalWithSessionActor() throws Exception {
         MicroCase microCase = new MicroCase();
         microCase.setId("case-1");
-        when(releaseService.releaseFinal("case-1", "42", List.of(), List.of(), List.of())).thenReturn(microCase);
+        when(releaseService.releaseFinal("case-1", "42", List.of(), List.of(), List.of(), null)).thenReturn(microCase);
 
         mockMvc.perform(
                 post("/rest/microbiology/cases/case-1/release/final").with(user("validator").roles("VALIDATION"))
@@ -83,7 +83,7 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
                         .contentType(MediaType.APPLICATION_JSON).content("{\"performedBy\":\"999\"}"))
                 .andExpect(status().isOk());
 
-        verify(releaseService).releaseFinal("case-1", "42", List.of(), List.of(), List.of());
+        verify(releaseService).releaseFinal("case-1", "42", List.of(), List.of(), List.of(), null);
     }
 
     @Test
@@ -94,9 +94,9 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
         List<String> newer = List.of("reading-2");
         List<MicroReportReleaseRequestForm.AstNotPerformed> astNotPerformed = List
                 .of(new MicroReportReleaseRequestForm.AstNotPerformed("isolate-1", "REFERENCE_LAB", "7", null));
-        when(releaseService.releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed))
+        when(releaseService.releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed, null))
                 .thenReturn(microCase);
-        when(releaseService.releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed))
+        when(releaseService.releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed, null))
                 .thenReturn(microCase);
 
         for (String endpoint : List.of("final", "amended")) {
@@ -111,8 +111,8 @@ public class MicrobiologyBenchRestControllerSecurityTest extends SecuritySliceMo
                     .andExpect(status().isOk());
         }
 
-        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed);
-        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed);
+        verify(releaseService).releaseFinal("case-confirmed", "42", confirmed, newer, astNotPerformed, null);
+        verify(releaseService).releaseAmended("case-confirmed", "42", confirmed, newer, astNotPerformed, null);
     }
 
     private UserSessionData sessionFor(int userId) {

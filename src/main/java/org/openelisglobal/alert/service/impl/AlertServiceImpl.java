@@ -94,7 +94,11 @@ public class AlertServiceImpl extends BaseObjectServiceImpl<Alert, Long> impleme
         if (existingAlert != null) {
             existingAlert.setDuplicateCount(existingAlert.getDuplicateCount() + 1);
             existingAlert.setLastDuplicateTime(OffsetDateTime.now());
+            boolean escalated = escalateSeverity(existingAlert, severity, message, contextDataJson);
             alertDAO.update(existingAlert);
+            if (escalated) {
+                eventPublisher.publishEvent(new AlertCreatedEvent(this, existingAlert));
+            }
             return existingAlert;
         }
 

@@ -287,7 +287,7 @@ public class MicroReportingRuleConfigurationHandler extends AbstractCatalogCsvHa
             if (antibioticId.equals(rule.antibioticId) && Objects.equals(organismId, rule.organismId)
                     && Objects.equals(organismGroup, rule.organismGroup)
                     && Objects.equals(clinicalContext, rule.clinicalContext)
-                    && new HashSet<>(rule.sampleTypeIds).equals(sampleTypeIds)) {
+                    && new HashSet<>(rule.sampleTypeIds).equals(sampleTypeIds) && rule.locationIds.isEmpty()) {
                 return rule;
             }
         }

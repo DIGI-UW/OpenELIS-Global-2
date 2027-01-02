@@ -142,6 +142,13 @@ public interface TestReflexDAO extends BaseDAO<TestReflex, String> {
 
     List<TestReflex> getFlaggedTestReflexesByTestResult(TestResult testResult, String flag) throws LIMSRuntimeException;
 
+    /**
+     * Whether another reflex row fires on the same trigger and adds the same test:
+     * same test, rule analyte, result, added test, relation and value, and the same
+     * component, sample type and added test's sample type (OGC-1821). A result
+     * fires only the rows of its own component and sample type, so rows that differ
+     * in either, or that add the test on another sample type, are not duplicates.
+     */
     boolean duplicateTestReflexExists(TestReflex testReflex) throws LIMSRuntimeException;
 
     /**
@@ -154,4 +161,14 @@ public interface TestReflexDAO extends BaseDAO<TestReflex, String> {
 
     /** All reflex rules whose source (trigger) test is {@code testId}. */
     List<TestReflex> getTestReflexsByTestId(String testId) throws LIMSRuntimeException;
+
+    /**
+     * The reflex rows a reflex rule's analyte fires, those of conditions taken off
+     * the rule included, leaving out any row whose test analyte a condition of
+     * another rule holds (OGC-1821).
+     *
+     * @param analyteId the rule's own analyte
+     * @param ruleId    the rule
+     */
+    List<TestReflex> getTestReflexesOfRule(Integer analyteId, Integer ruleId) throws LIMSRuntimeException;
 }

@@ -49,20 +49,25 @@ public class WHONETCSVRoutineColumnBuilder {
         private String provenance = "";
         private String siteCode = "";
         private String siteName = "";
+        private String institution = "";
+        private String ward = "";
 
         public WHONetRow microbiologyContext(String origin, String purpose, String provenance, String siteCode,
-                String siteName) {
+                String siteName, String institution, String ward) {
             this.origin = origin;
             this.purpose = purpose;
             this.provenance = provenance;
             this.siteCode = siteCode;
             this.siteName = siteName;
+            this.institution = institution;
+            this.ward = ward;
             return this;
         }
 
         public String getMicrobiologyRow() {
-            return getRow() + delimiter + String.join(delimiter, csvQuote(origin), csvQuote(purpose),
-                    csvQuote(provenance), csvQuote(siteCode), csvQuote(siteName));
+            return getRow() + delimiter
+                    + String.join(delimiter, csvQuote(origin), csvQuote(purpose), csvQuote(provenance),
+                            csvQuote(siteCode), csvQuote(siteName), csvQuote(institution), csvQuote(ward));
         }
 
         private String delimiter = ",";
@@ -125,7 +130,7 @@ public class WHONETCSVRoutineColumnBuilder {
     public static byte[] renderMicrobiologyRows(List<WHONetRow> rows) {
         var lines = new ArrayList<String>();
         lines.add(columnNamesLine().stripTrailing()
-                + ",\"ORIGIN\",\"CULTURE_PURPOSE\",\"RESULT_SOURCE\",\"SITE_CODE\",\"SITE_NAME\"");
+                + ",\"ORIGIN\",\"CULTURE_PURPOSE\",\"RESULT_SOURCE\",\"SITE_CODE\",\"SITE_NAME\",\"INSTITUTION\",\"WARD\"");
         rows.forEach(row -> lines.add(row.getMicrobiologyRow()));
         return (String.join(System.lineSeparator(), lines) + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
     }

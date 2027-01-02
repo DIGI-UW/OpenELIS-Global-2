@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261231T1300-OGC-1200-run-position-aliquot"
+ xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+ xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+ xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+ <changeSet id="20261231T1300-OGC-1200-run-position-aliquot" author="mozzy11">
+  <preConditions onFail="MARK_RAN">
+   <tableExists schemaName="clinlims" tableName="result_run_position"/>
+   <not>
+    <columnExists schemaName="clinlims" tableName="result_run_position" columnName="aliquot_sample_item_id"/>
+   </not>
+  </preConditions>
+  <comment>OGC-1200 FR-I3: the aliquot made for a planned duplicate, a sample item numbered {labNo}-{n}.{m} from its parent's, so the bench can tube and label it. A deleted sample item leaves the position without its aliquot.</comment>
+  <addColumn schemaName="clinlims" tableName="result_run_position">
+   <column name="aliquot_sample_item_id" type="numeric(10)"/>
+  </addColumn>
+  <addForeignKeyConstraint constraintName="result_run_position_aliquot_fk" baseTableSchemaName="clinlims"
+   baseTableName="result_run_position" baseColumnNames="aliquot_sample_item_id" referencedTableSchemaName="clinlims"
+   referencedTableName="sample_item" referencedColumnNames="id" onDelete="SET NULL"/>
+ </changeSet>
+</databaseChangeLog>

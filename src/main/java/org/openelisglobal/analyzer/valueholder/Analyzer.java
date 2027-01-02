@@ -98,6 +98,95 @@ public class Analyzer extends BaseObject<String> {
     @Column(name = "fhir_uuid")
     private UUID fhirUuid;
 
+    @Column(name = "sends_results", nullable = false)
+    private boolean sendsResults = true;
+
+    @Column(name = "kind_id", precision = 10, scale = 0)
+    @Type(type = "org.openelisglobal.hibernate.resources.usertype.LIMSStringNumberUserType")
+    private String kindId;
+
+    @Column(name = "make_model", length = 200)
+    private String makeModel;
+
+    @Column(name = "serial_number", length = 100)
+    private String serialNumber;
+
+    @Column(name = "asset_tag", length = 100)
+    private String assetTag;
+
+    @Column(name = "location", length = 200)
+    private String location;
+
+    @Column(name = "used_for_test_ids", columnDefinition = "TEXT")
+    @Convert(converter = StringListConverter.class)
+    private List<String> usedForTestIds = new ArrayList<>();
+
+    /**
+     * False for an instrument whose results are entered by hand (a balance, a
+     * pipette): it has no Bridge connection and no mapping, and it never sends a
+     * message (OGC-1015 FR-A1).
+     */
+    public boolean isSendsResults() {
+        return sendsResults;
+    }
+
+    public void setSendsResults(boolean sendsResults) {
+        this.sendsResults = sendsResults;
+    }
+
+    /** The INSTRUMENT_KIND dictionary entry; null reads as Analyzer. */
+    public String getKindId() {
+        return kindId;
+    }
+
+    public void setKindId(String kindId) {
+        this.kindId = kindId;
+    }
+
+    public String getMakeModel() {
+        return makeModel;
+    }
+
+    public void setMakeModel(String makeModel) {
+        this.makeModel = makeModel;
+    }
+
+    public String getSerialNumber() {
+        return serialNumber;
+    }
+
+    public void setSerialNumber(String serialNumber) {
+        this.serialNumber = serialNumber;
+    }
+
+    public String getAssetTag() {
+        return assetTag;
+    }
+
+    public void setAssetTag(String assetTag) {
+        this.assetTag = assetTag;
+    }
+
+    public String getLocation() {
+        return location;
+    }
+
+    public void setLocation(String location) {
+        this.location = location;
+    }
+
+    /**
+     * The tests an instrument that does not send results is used for. A connected
+     * analyzer's tests come from its mapping.
+     */
+    public List<String> getUsedForTestIds() {
+        return usedForTestIds;
+    }
+
+    public void setUsedForTestIds(List<String> usedForTestIds) {
+        this.usedForTestIds = usedForTestIds != null ? usedForTestIds : new ArrayList<>();
+    }
+
     @Override
     public String getId() {
         return id;

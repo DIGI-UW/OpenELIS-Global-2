@@ -264,4 +264,15 @@ public class MicroAstReading extends BaseObject<String> {
         return overrideRuleId != null && ("SUSCEPTIBLE".equals(interpretation)
                 || "SUSCEPTIBLE_DOSE_DEPENDENT".equals(interpretation) || "INTERMEDIATE".equals(interpretation));
     }
+
+    @Column(name = "override_rule_version")
+    private Integer overrideRuleVersion;
+
+    public Integer getOverrideRuleVersion() {
+        return overrideRuleVersion;
+    }
+
+    public void setOverrideRuleVersion(Integer overrideRuleVersion) {
+        this.overrideRuleVersion = overrideRuleVersion;
+    }
 }

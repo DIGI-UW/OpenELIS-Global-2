@@ -432,6 +432,58 @@ describe("AnalyzerSetup Instrument step", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("says another instrument in use has the name when a rename is refused", async () => {
+    getAnalyzer.mockImplementation((_id, callback) =>
+      callback({
+        id: "42",
+        name: "GeneXpert bench 1",
+        profileId: activeType.profileId,
+        profileRevision: 2,
+        profileFingerprint: `sha256:${"e".repeat(64)}`,
+        bridgeConnectionId: null,
+        testUnitIds: ["7"],
+        status: "SETUP",
+      }),
+    );
+    getAnalyzerTypeRevision.mockImplementation(
+      (profileId, revision, callback) =>
+        callback({
+          ...activeType,
+          profileId,
+          revision,
+          revisionFingerprint: `sha256:${"e".repeat(64)}`,
+        }),
+    );
+    updateAnalyzer.mockImplementation((_id, _payload, callback) =>
+      callback({
+        statusCode: 400,
+        error: "Another instrument in use is already named Balance B-03",
+        messageKey: "analyzer.instrument.error.nameTaken",
+        messageArgs: { name: "Balance B-03" },
+      }),
+    );
+    const history = renderSetupWithHistory(
+      `/analyzers?setup=instrument&analyzerId=42&profile=${activeType.profileId}&revision=2`,
+    );
+
+    const name = await screen.findByRole("textbox", { name: "Analyzer name" });
+    await waitFor(() => expect(name).toHaveValue("GeneXpert bench 1"));
+    await userEvent.clear(name);
+    await userEvent.type(name, "Balance B-03");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Continue to Connect" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Another instrument in use is already named Balance B-03.",
+      ),
+    ).toBeInTheDocument();
+    expect(new URLSearchParams(history.location.search).get("setup")).toBe(
+      "instrument",
+    );
+  });
+
   it("does not ask for the revision of an analyzer the catalog already lists", async () => {
     getAnalyzer.mockImplementation((_id, callback) =>
       callback({

@@ -285,11 +285,6 @@ const WhonetExport = ({ service = defaultService, now }) => {
           "microbiology.whonet.count.screeningPurpose",
         ],
         [
-          "unspecified-purpose",
-          preview.unspecifiedPurposeCases,
-          "microbiology.whonet.count.unspecifiedPurpose",
-        ],
-        [
           "after-purpose",
           preview.afterCulturePurpose,
           "microbiology.whonet.count.purposeIncluded",
@@ -661,6 +656,19 @@ const WhonetExport = ({ service = defaultService, now }) => {
                 checked={state.includeScreening}
                 onChange={(_, { checked }) =>
                   updateConfiguration({ includeScreening: checked })
+                }
+              />
+              <Checkbox
+                id="whonet-exclude-tagged"
+                aria-label={intl.formatMessage({
+                  id: "microbiology.whonet.culturePurpose.excludeTagged",
+                })}
+                labelText={intl.formatMessage({
+                  id: "microbiology.whonet.culturePurpose.excludeTagged",
+                })}
+                checked={Boolean(state.excludeTaggedPurposes)}
+                onChange={(_, { checked }) =>
+                  updateConfiguration({ excludeTaggedPurposes: checked })
                 }
               />
               <Checkbox

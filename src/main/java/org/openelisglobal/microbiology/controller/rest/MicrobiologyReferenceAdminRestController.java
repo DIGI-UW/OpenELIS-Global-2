@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.openelisglobal.microbiology.form.MicroAntibioticAdminForm;
 import org.openelisglobal.microbiology.form.MicroAstPanelAdminForm;
+import org.openelisglobal.microbiology.form.MicroCulturePurposeAdminForm;
 import org.openelisglobal.microbiology.form.MicroOrganismAdminForm;
 import org.openelisglobal.microbiology.form.MicroPanelCoverageForm;
 import org.openelisglobal.microbiology.form.MicroPatientOriginAdminForm;
@@ -128,6 +129,35 @@ public class MicrobiologyReferenceAdminRestController extends MicrobiologyRestCo
     public ResponseEntity<MicroReferenceAdminPageForm<MicroPatientOriginAdminForm>> getPatientOrigins(
             @ModelAttribute MicroReferenceAdminQueryForm query) {
         return ResponseEntity.ok(service.getPatientOrigins(query));
+    }
+
+    @GetMapping("/culture-purposes")
+    public ResponseEntity<MicroReferenceAdminPageForm<MicroCulturePurposeAdminForm>> getCulturePurposes(
+            @ModelAttribute MicroReferenceAdminQueryForm query) {
+        return ResponseEntity.ok(service.getCulturePurposes(query));
+    }
+
+    @GetMapping("/culture-purposes/{id}")
+    public ResponseEntity<MicroCulturePurposeAdminForm> getCulturePurpose(@PathVariable String id) {
+        return ResponseEntity.ok(service.getCulturePurpose(id));
+    }
+
+    @PostMapping("/culture-purposes")
+    public ResponseEntity<MicroCulturePurposeAdminForm> createCulturePurpose(HttpServletRequest request,
+            @RequestBody MicroCulturePurposeAdminForm purpose) {
+        return ResponseEntity.ok(service.saveCulturePurpose(null, purpose, authenticatedUserId(request)));
+    }
+
+    @PutMapping("/culture-purposes/{id}")
+    public ResponseEntity<MicroCulturePurposeAdminForm> updateCulturePurpose(@PathVariable String id,
+            HttpServletRequest request, @RequestBody MicroCulturePurposeAdminForm purpose) {
+        return ResponseEntity.ok(service.saveCulturePurpose(id, purpose, authenticatedUserId(request)));
+    }
+
+    @PatchMapping("/culture-purposes/{id}/active")
+    public ResponseEntity<MicroCulturePurposeAdminForm> setCulturePurposeActive(@PathVariable String id,
+            @RequestParam boolean active, HttpServletRequest request) {
+        return ResponseEntity.ok(service.setCulturePurposeActive(id, active, authenticatedUserId(request)));
     }
 
     @GetMapping("/options/{resource}")

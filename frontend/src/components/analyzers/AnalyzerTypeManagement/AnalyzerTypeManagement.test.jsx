@@ -330,9 +330,9 @@ describe("AnalyzerTypeManagement", () => {
     ).toBeInTheDocument();
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(breadcrumb).toHaveTextContent("Home");
-    expect(breadcrumb).toHaveTextContent("Analyzers");
+    expect(breadcrumb).toHaveTextContent("Instruments");
     expect(breadcrumb).toHaveTextContent("Analyzer Types");
-    expect(screen.getByRole("link", { name: "Analyzers" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Instruments" })).toHaveAttribute(
       "href",
       "/analyzers",
     );

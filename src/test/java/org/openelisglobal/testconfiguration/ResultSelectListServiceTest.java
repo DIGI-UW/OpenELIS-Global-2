@@ -102,9 +102,11 @@ public class ResultSelectListServiceTest extends BaseWebContextSensitiveTest {
     @Test
     public void getTestSelectDictionary_ShouldReturnATestDictionary() {
         Map<String, List<IdValuePair>> selectDictionaries = resultSelectListService.getTestSelectDictionary();
-        assertEquals(1, selectDictionaries.size());
+        assertEquals(2, selectDictionaries.size());
         assertEquals("201", selectDictionaries.get("1").get(0).getId());
         assertEquals("Dictionary Entry 1", selectDictionaries.get("1").get(0).getValue());
+        assertEquals("202", selectDictionaries.get("2").get(0).getId());
+        assertEquals("Dictionary Entry 2", selectDictionaries.get("2").get(0).getValue());
     }
 
     @Test

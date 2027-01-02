@@ -130,9 +130,10 @@ public class VectorSurveillanceDAOImpl implements VectorSurveillanceDAO {
     @Override
     public List<EffortAggregate> getCollectionEffort(LocalDate fromDate, LocalDate toDate, Integer siteId) {
         try {
-            // Trap-count and trap-nights are literal observations on the pool's Sample
-            // (mirroring vecTrapTypeId). Group by pool so a multi-member pool is not
-            // counted once per member; the service sums (traps x nights) per site/period.
+            // Trap-count and trap-nights are literal observations on the order's Sample
+            // (mirroring vecTrapTypeId). Group by that Sample so an order is counted once,
+            // however many organism pools or pool members it holds; the service sums
+            // (traps x nights) per site/period.
             String hql = "select function('to_char', si.collectionDate, 'IYYY-\"W\"IW'), si.collectionLocationId,"
                     + " tc.value, tn.value" + " from VectorPool p, Sample s, VectorPoolMember vpm, SampleItem si,"
                     + " ObservationHistory tc, ObservationHistoryType octc,"
@@ -144,7 +145,7 @@ public class VectorSurveillanceDAOImpl implements VectorSurveillanceDAO {
                     + " and tn.sampleId = s.id and octn.id = tn.observationHistoryTypeId"
                     + " and octn.typeName = 'vecTrapNights'"
                     + " and si.collectionDate >= :from and si.collectionDate < :to" + siteClause(siteId) + QC_EXCLUDE_SI
-                    + " group by function('to_char', si.collectionDate, 'IYYY-\"W\"IW'), si.collectionLocationId, p.id,"
+                    + " group by function('to_char', si.collectionDate, 'IYYY-\"W\"IW'), si.collectionLocationId, s.id,"
                     + " tc.value, tn.value";
             List<?> rows = bind(hql, fromDate, toDate, siteId).getResultList();
             List<EffortAggregate> out = new ArrayList<>();

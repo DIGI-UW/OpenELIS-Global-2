@@ -2,7 +2,9 @@ package org.openelisglobal.analyzer.service;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.persistence.PersistenceException;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Set;
 import org.openelisglobal.analyzer.dao.AnalyzerMappingDAO;
 import org.openelisglobal.analyzer.valueholder.Analyzer;
 import org.openelisglobal.analyzerresults.service.AnalyzerResultsService;
@@ -23,11 +25,14 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
     private final AuditTrailService auditTrailService;
     private final BridgeAnalyzerConnectionClient bridgeClient;
     private final BridgeProfileCatalogService profileCatalogService;
+    private final InstrumentRegisterService instrumentRegisterService;
+    private final InstrumentServiceStatusService serviceStatusService;
 
     public AnalyzerLifecycleServiceImpl(AnalyzerService analyzerService, AnalyzerMappingDAO mappingDAO,
             AnalyzerResultsService analyzerResultsService, AnalyzerActivationRecordService activationRecordService,
             AuditTrailService auditTrailService, BridgeAnalyzerConnectionClient bridgeClient,
-            BridgeProfileCatalogService profileCatalogService) {
+            BridgeProfileCatalogService profileCatalogService, InstrumentRegisterService instrumentRegisterService,
+            InstrumentServiceStatusService serviceStatusService) {
         this.analyzerService = analyzerService;
         this.mappingDAO = mappingDAO;
         this.analyzerResultsService = analyzerResultsService;
@@ -35,6 +40,8 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         this.auditTrailService = auditTrailService;
         this.bridgeClient = bridgeClient;
         this.profileCatalogService = profileCatalogService;
+        this.instrumentRegisterService = instrumentRegisterService;
+        this.serviceStatusService = serviceStatusService;
     }
 
     @Override
@@ -48,6 +55,7 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         }
         requireStoppedReception(analyzer);
         save(analyzer, Analyzer.AnalyzerStatus.RETIRED, actor);
+        serviceStatusService.refresh(Set.of(analyzer.getId()), LocalDate.now(), actor, "Retired");
     }
 
     @Override
@@ -57,13 +65,20 @@ public class AnalyzerLifecycleServiceImpl implements AnalyzerLifecycleService {
         if (analyzer.getStatus() != Analyzer.AnalyzerStatus.RETIRED) {
             throw new AnalyzerRequestException("analyzer.lifecycle.error.notRetired", "The analyzer is not retired");
         }
+        instrumentRegisterService.requireFreeInRegister(analyzer.getId(), analyzer.getName(),
+                analyzer.getSerialNumber(), analyzer.getKindId());
         save(analyzer, Analyzer.AnalyzerStatus.INACTIVE, actor);
+        serviceStatusService.refresh(Set.of(analyzer.getId()), LocalDate.now(), actor, "Restored");
     }
 
     @Override
     @Transactional
     public void delete(String analyzerId, String actor) {
         Analyzer analyzer = find(analyzerId);
+        if (!analyzer.isSendsResults()) {
+            throw new AnalyzerRequestException("analyzer.instrument.error.neverDeleted",
+                    "An instrument that does not send results is retired, never deleted");
+        }
         if (analyzer.getLastActivatedDate() != null
                 || !analyzerResultsService.getResultsbyAnalyzer(analyzer.getId()).isEmpty()
                 || !activationRecordService.findByAnalyzerId(analyzer.getId()).isEmpty()) {

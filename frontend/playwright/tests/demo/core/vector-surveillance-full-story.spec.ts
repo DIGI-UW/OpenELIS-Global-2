@@ -83,8 +83,8 @@ test.describe("Vector Surveillance — full user story", () => {
     await test.step("Act 3 — record the collection with trap-effort + pathogen tests", async () => {
       await chooseCarbonOption(page.locator("#sampleType-0"), "Mosquito");
       await page.locator("#collectedVolume-0").fill(String(quantity));
-      await page.locator("#trapCount-0").fill(String(traps));
-      await page.locator("#trapNights-0").fill(String(nights));
+      await page.locator("#trap-count").fill(String(traps));
+      await page.locator("#trap-nights").fill(String(nights));
       for (const term of ["Malaria", "CSP"]) {
         await page.locator("#testSearch-0").fill(term);
         await page.locator('label[for^="test-0-"]').first().click();

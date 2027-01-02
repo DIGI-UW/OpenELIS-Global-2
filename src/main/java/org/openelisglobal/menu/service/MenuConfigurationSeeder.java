@@ -27,8 +27,9 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code menus} seed rows that are missing and set the fields they name on rows
  * nobody has edited in Admin > Menu; a row edited there keeps its edits. When
  * {@code org.openelisglobal.menu.configuration.autocreate} is on, the file's
- * {@code includes} or {@code excludes} deactivate the rows they leave out, so
- * the navigation is filtered once here rather than on every request.
+ * {@code includes} or {@code excludes} deactivate the rows they leave out, and
+ * turn back on a row they turned off once they keep it again, so the navigation
+ * is filtered once here rather than on every request.
  */
 @Service
 public class MenuConfigurationSeeder {
@@ -182,41 +183,72 @@ public class MenuConfigurationSeeder {
     }
 
     public Set<String> leftOut(File configFile, List<MenuItem> tree) {
-        if (!configFile.isFile()) {
+        Set<String> kept = kept(configFile, tree);
+        if (kept == null) {
             return Set.of();
         }
-        JsonNode config;
-        try {
-            config = new ObjectMapper().readTree(configFile);
-        } catch (IOException e) {
-            LogEvent.logError("Error reading menu config file: " + configFile.getAbsolutePath(), e);
-            return Set.of();
-        }
-        List<MenuItem> selected = MenuUtil.filterByConfiguration(tree, config);
-        if (selected == null) {
-            return Set.of();
-        }
-        Set<String> kept = new HashSet<>();
-        collect(selected, kept);
         Set<String> all = new HashSet<>();
         collect(tree, all);
         all.removeAll(kept);
         return all;
     }
 
+    /** The entries the file's selection keeps, or null when it has none. */
+    private static Set<String> kept(File configFile, List<MenuItem> tree) {
+        if (!configFile.isFile()) {
+            return null;
+        }
+        JsonNode config;
+        try {
+            config = new ObjectMapper().readTree(configFile);
+        } catch (IOException e) {
+            LogEvent.logError("Error reading menu config file: " + configFile.getAbsolutePath(), e);
+            return null;
+        }
+        List<MenuItem> selected = MenuUtil.filterByConfiguration(tree, config);
+        if (selected == null) {
+            return null;
+        }
+        Set<String> kept = new HashSet<>();
+        collect(selected, kept);
+        return kept;
+    }
+
+    /**
+     * Turns off the rows the selection leaves out, and turns back on a row it keeps
+     * that an earlier selection turned off: a row the distribution last wrote,
+     * turned off, and not defined in the file's {@code menus}, which state its
+     * {@code isActive} themselves. A row edited in Admin, or shipped turned off, is
+     * left as it is.
+     */
     private void applySelection(File configFile, List<Menu> effective) {
-        Set<String> leftOut = leftOut(configFile, tree(effective));
+        Set<String> kept = kept(configFile, tree(effective));
+        if (kept == null) {
+            return;
+        }
         effective.replaceAll(menu -> {
-            if (!leftOut.contains(menu.getElementId()) || FROM_ADMIN.equals(menu.getConfigSource())) {
+            if (FROM_ADMIN.equals(menu.getConfigSource())) {
                 return menu;
             }
-            Menu selectedState = snapshot(menu);
-            selectedState.setIsActive(false);
-            Set<String> fields = new HashSet<>(menu.getConfigurationFields());
-            fields.add("isActive");
-            selectedState.setConfigurationFields(fields);
-            return selectedState;
+            if (!kept.contains(menu.getElementId())) {
+                return withActive(menu, false);
+            }
+            return hiddenBySelection(menu) ? withActive(menu, true) : menu;
         });
+    }
+
+    private static boolean hiddenBySelection(Menu menu) {
+        return !menu.getIsActive() && FROM_DISTRIBUTION.equals(menu.getConfigSource()) && !menu.isConfigurationOnly()
+                && menu.getConfigurationFields().isEmpty();
+    }
+
+    private static Menu withActive(Menu menu, boolean active) {
+        Menu selectedState = snapshot(menu);
+        selectedState.setIsActive(active);
+        Set<String> fields = new HashSet<>(menu.getConfigurationFields());
+        fields.add("isActive");
+        selectedState.setConfigurationFields(fields);
+        return selectedState;
     }
 
     private static Menu snapshot(Menu row) {

@@ -1,5 +1,8 @@
 package org.openelisglobal.result.service;
 
+import java.util.Collection;
+import java.util.Optional;
+import org.openelisglobal.qc.service.QcItemRules;
 import org.openelisglobal.result.valueholder.Result;
 
 /**
@@ -24,4 +27,21 @@ public interface QcEvaluationService {
      * @param result the result to evaluate (must have analysis loaded)
      */
     void evaluateQc(Result result);
+
+    /**
+     * What a QC item's result comes to, by the same rules as
+     * {@link #evaluateQc(Result)}, without changing the result: how a run shows a
+     * field blank or duplicate whose result landed in it (OGC-1200 FR-C13).
+     *
+     * @return empty when the result's sample item has no QC profile
+     */
+    Optional<QcItemRules.Outcome> outcomeOf(Result result);
+
+    /**
+     * Judges again, and saves when it changed, every field duplicate of the saved
+     * results' sample items on the same test: a duplicate saved before its parent
+     * had a result, or whose parent was corrected, is held to the parent's result
+     * as it now stands.
+     */
+    void reevaluateDuplicatesOf(Collection<Result> savedResults);
 }

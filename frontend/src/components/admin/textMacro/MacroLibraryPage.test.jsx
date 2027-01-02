@@ -159,6 +159,54 @@ describe("MacroLibraryPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows each phrase's source and filters the library by it", async () => {
+    const user = userEvent.setup();
+    getAdminMacroPage.mockResolvedValue({
+      items: [
+        {
+          id: "gpc",
+          code: ".gpc",
+          expansionText: "Gram-positive cocci",
+          category: "GRAM_STAIN",
+          contexts: ["MICROBIOLOGY_CULTURE_READING"],
+          active: true,
+          source: "PACKAGED",
+          packageName: "Reviewed test package",
+          packageVersion: "2026.1",
+        },
+        {
+          id: "ng24",
+          code: ".ng24",
+          expansionText: "No growth at 24 hours",
+          category: "CULTURE",
+          contexts: ["MICROBIOLOGY_CULTURE_READING"],
+          active: true,
+          source: "LOCAL",
+        },
+      ],
+      page: 1,
+      pageSize: 20,
+      total: 2,
+    });
+    renderPage();
+
+    expect(
+      await screen.findByRole("columnheader", { name: "Source" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(".gpc").closest("tr")).toHaveTextContent(
+      "Reviewed test package 2026.1",
+    );
+    expect(screen.getByText(".ng24").closest("tr")).toHaveTextContent("Local");
+
+    await user.selectOptions(screen.getByLabelText("Source"), "local");
+    await waitFor(() =>
+      expect(getAdminMacroPage).toHaveBeenLastCalledWith(
+        expect.stringContaining("source=local"),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("loads exact edit state from a bookmark and saves without an actor field", async () => {
     const user = userEvent.setup();
     renderPage(
@@ -385,6 +433,35 @@ describe("MacroLibraryPage", () => {
       action: "DELETE_LOCAL",
       ids: ["gpc"],
     });
+  });
+
+  it("lists only local phrases for removal and turns Remove off when only packaged ones are selected", async () => {
+    const user = userEvent.setup();
+    getAdminMacroPage.mockResolvedValue(
+      pageOf(
+        { ...phrase("pkg"), source: "PACKAGED" },
+        { ...phrase("own"), source: "LOCAL" },
+      ),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Phrase pkg")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Select .pkg" }));
+    const remove = screen.getByRole("button", { name: "Remove local phrases" });
+    expect(remove).toBeDisabled();
+
+    await user.click(screen.getByRole("checkbox", { name: "Select .own" }));
+    expect(remove).toBeEnabled();
+    await user.click(remove);
+
+    const confirmation = screen.getByRole("dialog", {
+      name: "Remove 1 local phrase?",
+    });
+    expect(
+      within(confirmation)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([".own"]);
   });
 
   it("exports through the shared download helper", async () => {

@@ -200,7 +200,7 @@ describe("Analyzer results page", () => {
         name: "Analyzer: FluoroCycler XT",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Analyzers" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Instruments" })).toHaveAttribute(
       "href",
       "/analyzers",
     );

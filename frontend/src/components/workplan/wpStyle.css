@@ -209,12 +209,95 @@ tr.oddRowHead {
 }
 
 .batch-workplan-print__blank {
+  inline-size: 20%;
   min-inline-size: 8rem;
 }
 
+.batch-workplan__list-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0.5rem 0;
+}
+
+.workplan-print__toolbar {
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.workplan-print__legend {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.workplan-print__legend img,
+.workplan-print__marker img {
+  vertical-align: middle;
+}
+
+.workplan-print__marker {
+  inline-size: 2rem;
+}
+
+.workplan-print__removed td {
+  color: #6f6f6f;
+  text-decoration: line-through;
+}
+
+.cds--data-table tbody tr.workplan-print__removed td {
+  background-color: #e0e0e0;
+}
+
+.batch-workplan-print__qc td {
+  background-color: var(--cds-layer-accent, #e0e0e0);
+}
+
 @media print {
-  .batch-workplan-print__actions {
+  .batch-workplan-print__qc td {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+@media print {
+  .batch-workplan-print__actions,
+  .workplan-print__screen-only,
+  .workplan-print__removed {
     display: none;
+  }
+
+  /* A portrait A4 sheet leaves about 718px; Carbon's scrolling table wrapper
+     would clip the columns past it, so the printout drops the page padding,
+     tightens the cells and lets names and tests wrap at their spaces. */
+  .batch-workplan-print {
+    padding: 0;
+  }
+
+  .batch-workplan-print .cds--data-table-content {
+    overflow: visible;
+  }
+
+  .batch-workplan-print .cds--data-table th,
+  .batch-workplan-print .cds--data-table td {
+    block-size: auto;
+    font-size: 0.6875rem;
+    line-height: 0.875rem;
+    padding: 0.25rem;
+    white-space: normal;
+  }
+
+  .batch-workplan-print .cds--data-table td.workplan-print__nowrap {
+    white-space: nowrap;
+  }
+
+  .batch-workplan-print .workplan-print__marker {
+    inline-size: 1.25rem;
+  }
+
+  .batch-workplan-print .batch-workplan-print__blank {
+    min-inline-size: 6rem;
   }
 }
 
@@ -233,5 +316,12 @@ tr.oddRowHead {
   body:has(.batch-workplan-print) .cds--content {
     margin: 0;
     padding: 0;
+  }
+
+  /* A pinned side menu pushes the page right with !important; the paper
+     has no menu, so the workplan takes the full width. */
+  body:has(.batch-workplan-print) .cds--content.content-nav-locked {
+    margin-left: 0 !important;
+    width: 100% !important;
   }
 }

@@ -148,7 +148,7 @@ public class CustomDateValidator extends DateValidator {
         } else if (relative.equals(DateRelation.FUTURE) && dateDiff < 0) {
             result = IActionConstants.INVALID_TO_SMALL;
         } else if (relative.equals(DateRelation.TODAY) && dateDiff > 0) {
-            result = IActionConstants.INVALID_TO_SMALL;
+            result = IActionConstants.INVALID_TO_LARGE;
         } else if (relative.equals(DateRelation.TODAY) && dateDiff < 0) {
             result = IActionConstants.INVALID_TO_SMALL;
         }
@@ -157,6 +157,9 @@ public class CustomDateValidator extends DateValidator {
     }
 
     public boolean validate24HourTime(String time) {
+        if (time == null) {
+            return false;
+        }
         return time.matches("([01]?[0-9]|2[0-3]):[0-5][0-9]");
     }
 }

@@ -184,7 +184,7 @@ function OrganizationManagement() {
   const { data: organizationsManagmentList } =
     useServerData<OrganizationMenuResponse>(
       panelSearchTerm
-        ? `/rest/SearchOrganizationMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${panelSearchTerm}`
+        ? `/rest/SearchOrganizationMenu?search=Y&startingRecNo=${startingRecNo}&searchString=${encodeURIComponent(panelSearchTerm)}`
         : `/rest/OrganizationMenu?startingRecNo=${startingRecNo}`,
     );
   const invalidateServerData = useInvalidateServerData();

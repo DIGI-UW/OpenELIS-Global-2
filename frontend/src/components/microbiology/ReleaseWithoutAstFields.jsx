@@ -8,6 +8,7 @@ const REASONS = [
   "REFERENCE_LAB",
   "REFERRED",
   "NOT_INDICATED",
+  "NO_REPORTABLE_RESULT",
   "OTHER",
 ];
 
@@ -61,7 +62,9 @@ export default function ReleaseWithoutAstFields({
               onChange={(e) => set(isolate.id, { reason: e.target.value })}
             >
               <SelectItem value="" text={t("choose")} />
-              {REASONS.map((reason) => (
+              {REASONS.filter(
+                (reason) => reason !== "NO_REPORTABLE_RESULT" || isolate.tested,
+              ).map((reason) => (
                 <SelectItem
                   key={reason}
                   value={reason}
