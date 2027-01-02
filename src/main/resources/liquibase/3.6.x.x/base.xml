@@ -102,6 +102,9 @@
   <include file="liquibase/3.5.x.x/125-amr-v2-environmental-migration.xml"/>
   <!-- #3983: remove legacy Reports-based WHONET export menu entry -->
   <include relativeToChangelogFile="true" file="051-remove-legacy-whonet-export.xml"/>
+
+  <!-- OGC-272: Organizations Management Redesign — hierarchical org tables (Region, District, Facility, Ward) -->
+  <include relativeToChangelogFile="true" file="ogc-272-org-hierarchy.xml"/>
   <!-- #4596: last_updated on storage_location_print_history for BaseObject optimistic locking -->
   <include relativeToChangelogFile="true" file="057-print-history-add-last-updated.xml"/>
   <!-- OGC-1239: the legacy Add Order menu entry is turned off; orders are entered in the domain flows -->
