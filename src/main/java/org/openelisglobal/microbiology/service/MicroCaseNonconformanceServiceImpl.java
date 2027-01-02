@@ -212,7 +212,11 @@ public class MicroCaseNonconformanceServiceImpl implements MicroCaseNonconforman
     private void requireRejectable(MicroCase microCase) {
         MicroCaseStage stage = MicroCaseStage.valueOf(microCase.getStage());
         if (stage == MicroCaseStage.FINAL_RELEASED || stage == MicroCaseStage.AMENDED) {
-            throw new IllegalStateException("Final microbiology work cannot be rejected");
+            throw new MicroCaseLockedException("FINAL_CASE_LOCKED");
+        }
+        if (stage == MicroCaseStage.REJECTED || stage == MicroCaseStage.LOST_SPECIMEN
+                || stage == MicroCaseStage.LOST_SPECIMEN_POSITIVE) {
+            throw new MicroCaseLockedException("TERMINAL_CASE_LOCKED");
         }
     }
 
