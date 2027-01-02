@@ -3,6 +3,7 @@ package org.openelisglobal.microbiology.service;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -131,8 +132,14 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
         if (f.referred)
             f.statusTags.add(0, "REFERRED");
         var routedInSets = new HashMap<String, Boolean>();
-        caseAnalyses.getByCaseId(id).forEach(link -> routedInSets.put(link.getAnalysisId(), link.getCollectedInSets()));
-        var setSampleIds = caseAnalyses.getAnalyses(id).stream()
+        var cultureOrderIds = new HashSet<String>();
+        caseAnalyses.getByCaseId(id).forEach(link -> {
+            routedInSets.put(link.getAnalysisId(), link.getCollectedInSets());
+            if (link.isCultureOrder())
+                cultureOrderIds.add(link.getAnalysisId());
+        });
+        var analysesOfCase = caseAnalyses.getAnalyses(id);
+        var setSampleIds = analysesOfCase.stream()
                 .filter(a -> Objects.requireNonNullElse(routedInSets.get(a.getId()), a.getTest().isCollectedInSets()))
                 .map(a -> a.getSampleItem().getId()).collect(java.util.stream.Collectors.toSet());
         for (var si : searchDAO.getSamples(id)) {
@@ -153,6 +160,9 @@ public class MicroCaseWorkspaceServiceImpl implements MicroCaseWorkspaceService 
             s.collector = si.getCollector();
             s.cultureSetNumber = si.getCultureSetNumber();
             s.collectedInSets = setSampleIds.contains(si.getId());
+            s.cultureOrderTestIds = analysesOfCase.stream()
+                    .filter(a -> cultureOrderIds.contains(a.getId()) && si.getId().equals(a.getSampleItem().getId()))
+                    .map(a -> a.getTest().getId()).toList();
             f.samples.add(s);
         }
         Set<Integer> pending = new LinkedHashSet<>();

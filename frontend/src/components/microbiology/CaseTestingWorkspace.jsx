@@ -1021,12 +1021,22 @@ export default function CaseTestingWorkspace({
                                 (test.cultureId || "") ===
                                 (placement === "CULTURE" ? cultureId : ""),
                             )
-                            .reduce((bySample, test) => {
-                              (bySample[test.sampleItemId] ||= []).push(
-                                String(test.testId),
-                              );
-                              return bySample;
-                            }, {})}
+                            .reduce(
+                              (bySample, test) => {
+                                (bySample[test.sampleItemId] ||= []).push(
+                                  String(test.testId),
+                                );
+                                return bySample;
+                              },
+                              placement === "CULTURE"
+                                ? {}
+                                : Object.fromEntries(
+                                    (detail.samples || []).map((s) => [
+                                      s.sampleItemId,
+                                      [...(s.cultureOrderTestIds || [])],
+                                    ]),
+                                  ),
+                            )}
                         />
                         <Button
                           onClick={addTests}
