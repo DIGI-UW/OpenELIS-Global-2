@@ -26,6 +26,7 @@ import {
   AlertDialog,
   NotificationKinds,
 } from "../../common/CustomNotification";
+import { isPasswordValid, passwordRuleFor } from "../../common/passwordRules";
 import { ConfigurationContext, NotificationContext } from "../../layout/Layout";
 import {
   getFromOpenElisServer,
@@ -48,10 +49,6 @@ const breadcrumbs = [
   },
 ];
 
-// The server's rule (HaitiPasswordValidation, used by the shipped CDI setting):
-// 7+ letters, digits, _ or *$#!, with at least one of *$#!. Accepting other
-// characters here let a save through that the server then refused.
-const passwordPatternRegex = /^(?=.*[*$#!])[A-Za-z0-9_*$#!]{7,}$/;
 // The shipped site setting "userNameCharset" (checked by NameValidator
 // USERNAME), used until the site's own arrives with the configuration
 // properties.
@@ -192,6 +189,7 @@ function UserAddModify() {
     removeNotification,
   } = useContext(NotificationContext);
   const { configurationProperties } = useContext(ConfigurationContext);
+  const passwordRule = passwordRuleFor(configurationProperties);
 
   const componentMounted = useRef(false);
   const intl = useIntl();
@@ -653,7 +651,7 @@ function UserAddModify() {
       userPassword: true,
     }));
     const value = e.target.value.trim();
-    const isValid = passwordPatternRegex.test(value);
+    const isValid = isPasswordValid(passwordRule, value);
 
     if (value && !isValid) {
       if (!notificationVisible) {
@@ -690,7 +688,7 @@ function UserAddModify() {
       confirmPassword: true,
     }));
     const value = e.target.value.trim();
-    const isValid = passwordPatternRegex.test(value);
+    const isValid = isPasswordValid(passwordRule, value);
 
     if (value && !isValid) {
       if (!notificationVisible) {
@@ -1158,18 +1156,11 @@ function UserAddModify() {
 
                     <h6>
                       <UnorderedList nested={true}>
-                        <ListItem>
-                          <FormattedMessage id="login.complexity.message.1" />
-                        </ListItem>
-                        <ListItem>
-                          <FormattedMessage id="login.complexity.message.2" />
-                        </ListItem>
-                        <ListItem>
-                          <FormattedMessage id="login.complexity.message.3" />
-                        </ListItem>
-                        <ListItem>
-                          <FormattedMessage id="login.complexity.message.4" />
-                        </ListItem>
+                        {passwordRule.instructions.map((id) => (
+                          <ListItem key={id}>
+                            <FormattedMessage id={id} />
+                          </ListItem>
+                        ))}
                       </UnorderedList>
                     </h6>
                   </Column>
@@ -1198,7 +1189,10 @@ function UserAddModify() {
                           passwordTouched.userPassword &&
                           userDataShow &&
                           userDataShow.userPassword &&
-                          !passwordPatternRegex.test(userDataShow.userPassword)
+                          !isPasswordValid(
+                            passwordRule,
+                            userDataShow.userPassword,
+                          )
                         )
                       }
                       // invalidText={errors.order}
@@ -1236,7 +1230,8 @@ function UserAddModify() {
                             userDataShow &&
                             userDataShow.userPassword &&
                             userDataShow.confirmPassword &&
-                            !passwordPatternRegex.test(
+                            !isPasswordValid(
+                              passwordRule,
                               userDataShow.confirmPassword,
                             )) ||
                           (passwordTouched.confirmPassword &&

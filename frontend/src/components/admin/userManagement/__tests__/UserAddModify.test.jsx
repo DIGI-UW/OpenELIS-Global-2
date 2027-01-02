@@ -667,6 +667,25 @@ describe("UserAddModify", () => {
       await userEvent.type(password, "abc_def*1");
       expect(password).not.toHaveAttribute("data-invalid");
     });
+
+    it("checks and describes the MINN rule on a MINN site (#5756)", async () => {
+      configurationProperties = { PasswordRequirments: "MINN" };
+      renderExisting("qa_heme", { [HEMATOLOGY]: [VALIDATION] });
+      await waitFor(() =>
+        expect(document.getElementById("login-password")).not.toBeNull(),
+      );
+      const password = document.getElementById("login-password");
+
+      expect(screen.getByText("Must be at least 8 characters")).toBeVisible();
+
+      await userEvent.clear(password);
+      await userEvent.type(password, "abcde1!");
+      expect(password).toHaveAttribute("data-invalid", "true");
+
+      await userEvent.clear(password);
+      await userEvent.type(password, "Password1");
+      expect(password).not.toHaveAttribute("data-invalid");
+    });
   });
 
   describe("save", () => {

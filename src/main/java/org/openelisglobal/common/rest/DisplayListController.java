@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -472,6 +473,11 @@ public class DisplayListController extends BaseRestController {
         // session — hence the open endpoint rather than the authenticated one.
         configs.put(Property.OVERRIDE_DEFAULT_TRANSLATION.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.OVERRIDE_DEFAULT_TRANSLATION));
+        // The password forms apply the site's rule, and Change Password can be
+        // opened without a session. A blank setting is sent as "", since nulls are
+        // left out of the response.
+        configs.put(Property.PasswordRequirments.toString(), Objects
+                .toString(ConfigurationProperties.getInstance().getPropertyValue(Property.PasswordRequirments), ""));
         configs.put(Property.releaseNumber.toString(),
                 ConfigurationProperties.getInstance().getPropertyValue(Property.releaseNumber));
         configs.put(Property.ACCESSION_NUMBER_VALIDATE.toString(),
