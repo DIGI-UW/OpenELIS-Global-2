@@ -5,6 +5,7 @@ import { useLabTimestamp } from "./MicrobiologyTime";
 import ContainerLabelButton from "./ContainerLabelButton";
 import PerformingLabFields, { performingLab } from "./PerformingLabFields";
 import { useOnline } from "./OfflineNotice";
+import { ReturnFocus } from "./returnFocus";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import MacroTextArea from "../common/textMacro/MacroTextArea";
@@ -145,6 +146,7 @@ export default function CaseAstWorkspace({
     setDraft(null);
   }, [detail.id, readOnly]);
   const current = useRef(detail);
+  const dialog = useRef(null);
   current.current = detail;
   useEffect(() => {
     let live = true;
@@ -326,6 +328,9 @@ export default function CaseAstWorkspace({
         lotError
           ? { localized: lotError }
           : failure.response?.message || failure.response?.error || true,
+      );
+      setTimeout(() =>
+        dialog.current?.querySelector(".cds--btn--secondary")?.focus(),
       );
     } finally {
       setBusy(false);
@@ -991,9 +996,11 @@ export default function CaseAstWorkspace({
         </Tile>
       )}
       <ReagentUsageHistory usages={lots.usages} />
+      {draft && <ReturnFocus />}
       {draft && (
         <Modal
           open
+          ref={dialog}
           modalHeading={t(`action.${draft.label || draft.action}`)}
           primaryButtonText={t(
             draft.action === "cancel" ? "action.cancel" : "save",
