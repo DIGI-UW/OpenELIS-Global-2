@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link as RouterLink, useHistory, useLocation } from "react-router-dom";
 import {
   Button,
@@ -109,6 +109,8 @@ export default function SentMessages() {
   const [details, setDetails] = useState({});
   const [resendingId, setResendingId] = useState(null);
 
+  const latestQuery = useRef("");
+
   const load = useCallback(() => {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
@@ -118,9 +120,15 @@ export default function SentMessages() {
     });
     params.set("page", String(page));
     params.set("pageSize", String(pageSize));
+    const query = params.toString();
+    latestQuery.current = query;
     setLoading(true);
     setLoadError(false);
-    getFromOpenElisServer(`/rest/delivery/messages?${params.toString()}`, (response) => {
+    getFromOpenElisServer(`/rest/delivery/messages?${query}`, (response) => {
+      // The filters or the page changed while this answer was on its way.
+      if (query !== latestQuery.current) {
+        return;
+      }
       if (!response || !Array.isArray(response.rows)) {
         setLoadError(true);
         setLoading(false);
