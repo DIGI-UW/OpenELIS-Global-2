@@ -74,6 +74,8 @@ public class FhirReferralEnvVectorRoundTripTest {
         ReflectionTestUtils.setField(service, "fhirTransformService", fhirTransformService);
         ReflectionTestUtils.setField(service, "fhirPersistanceService", fhirPersistanceService);
         ReflectionTestUtils.setField(service, "fhirConfig", fhirConfig);
+        ReflectionTestUtils.setField(service, "shippedIsolates",
+                org.mockito.Mockito.mock(org.openelisglobal.microbiology.service.MicroShippedIsolateFhirService.class));
 
         when(fhirConfig.getOeFhirSystem()).thenReturn("https://fhir.example/oe");
         when(fhirConfig.getRemoteStoreIdentifier()).thenReturn(Collections.<String>emptyList());

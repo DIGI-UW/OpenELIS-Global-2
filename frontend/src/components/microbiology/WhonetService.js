@@ -21,6 +21,7 @@ const requestSearch = (query) => {
     "includeUnspecified",
     "includeEnvironmentalIsolates",
   ].forEach((key) => params.set(key, String(Boolean(query[key]))));
+  if (query.excludeTaggedPurposes) params.set("excludeTaggedPurposes", "true");
   [
     "dedup",
     "dedupBasis",

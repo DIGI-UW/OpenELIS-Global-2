@@ -24,6 +24,11 @@ vi.mock("../../../services/analyzerService", () => ({
   getBridgePairing: vi.fn(),
   getAnalyzerLabUnits: vi.fn(),
   getAnalyzerTypeCatalog: vi.fn(),
+  getInstrumentKinds: vi.fn((callback) => callback([])),
+  getInstrumentOpenRuns: vi.fn((_id, callback) => callback(0)),
+  getInstrumentTestOptions: vi.fn((callback) => callback([])),
+  createInstrument: vi.fn(),
+  updateInstrumentDetails: vi.fn(),
   getAnalyzerTypeMapping: vi.fn(),
   getAnalyzerTypeRevision: vi.fn(),
   updateAnalyzer: vi.fn(),
@@ -208,14 +213,14 @@ describe("AnalyzersList profile-backed presentation", () => {
 
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "Analyzers",
+      "Instruments",
     );
     const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(
       within(breadcrumb).getByRole("link", { name: "Home" }),
     ).toHaveAttribute("href", "/");
     expect(breadcrumb.querySelector('[aria-current="page"]')).toHaveTextContent(
-      "Analyzers",
+      "Instruments",
     );
   });
 

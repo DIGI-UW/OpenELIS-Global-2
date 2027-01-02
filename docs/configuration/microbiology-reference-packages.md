@@ -170,8 +170,9 @@ is applied whole or not at all: a bad row rolls back the whole file. A failed
 load lists every bad row with its line number; a database error fails the file
 at once. A reload of an unchanged file writes no revision history. Rules absent
 from the file are left alone, and the AST rules page exports the same format, so
-an export re-imports without changes. An antibiotic that no rule matches is
-reported.
+an export re-imports without changes. Rules limited to locations or wards are
+kept on the AST rules page only: a file row never changes them, and the export
+leaves them out. An antibiotic that no rule matches is reported.
 
 QC range files carry one expected range per row:
 `qc_strain,agent,method,disk_content,guideline,version,low,high`. `agent` is a

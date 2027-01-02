@@ -23,6 +23,8 @@ public class MicroAstRunForm {
     public String method;
     public String technique;
     public String clinicalContext;
+    public String performingLabId;
+    public String referenceLabNumber;
     public String measurementType;
     public boolean reportable;
     public String status;

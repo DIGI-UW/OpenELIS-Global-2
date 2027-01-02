@@ -1,6 +1,10 @@
 package org.openelisglobal.microbiology.service;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.openelisglobal.common.constants.Constants;
 import org.openelisglobal.microbiology.dao.MicroCaseDAO;
@@ -43,19 +47,44 @@ public class MicrobiologyCaseAccessServiceImpl implements MicrobiologyCaseAccess
         var role = roles.getRoleByName(roleName);
         if (role == null || role.getId() == null || "-1".equals(role.getId()))
             return Set.of();
-        UserLabUnitRoles assignments = users.getUserLabUnitRoles(userId);
-        Set<String> ids = new LinkedHashSet<>();
-        if (assignments != null && assignments.getLabUnitRoleMap() != null) {
+        return assignedLabUnitIds(users.getUserLabUnitRoles(userId), List.of(role.getId())).get(role.getId());
+    }
+
+    @Override
+    public Map<String, Set<String>> permittedLabUnitIdsByRoleId(String userId, Collection<String> roleIds) {
+        Map<String, Set<String>> permitted = new HashMap<>();
+        if (userId == null || userId.isBlank()) {
+            roleIds.forEach(roleId -> permitted.put(roleId, Set.of()));
+            return permitted;
+        }
+        if (isAdministrator(userId)) {
+            roleIds.forEach(roleId -> permitted.put(roleId, null));
+            return permitted;
+        }
+        return assignedLabUnitIds(users.getUserLabUnitRoles(userId), roleIds);
+    }
+
+    private static Map<String, Set<String>> assignedLabUnitIds(UserLabUnitRoles assignments,
+            Collection<String> roleIds) {
+        Map<String, Set<String>> permitted = new HashMap<>();
+        for (String roleId : roleIds) {
+            Set<String> ids = new LinkedHashSet<>();
+            permitted.put(roleId, ids);
+            if (assignments == null || assignments.getLabUnitRoleMap() == null) {
+                continue;
+            }
             for (var assignment : assignments.getLabUnitRoleMap()) {
-                if (assignment.getRoles() != null && assignment.getRoles().contains(role.getId())) {
-                    if (UnifiedSystemUserController.ALL_LAB_UNITS.equals(assignment.getLabUnit()))
-                        return null;
+                if (assignment.getRoles() != null && assignment.getRoles().contains(roleId)) {
+                    if (UnifiedSystemUserController.ALL_LAB_UNITS.equals(assignment.getLabUnit())) {
+                        permitted.put(roleId, null);
+                        break;
+                    }
                     if (assignment.getLabUnit() != null)
                         ids.add(assignment.getLabUnit());
                 }
             }
         }
-        return ids;
+        return permitted;
     }
 
     private boolean isAdministrator(String userId) {

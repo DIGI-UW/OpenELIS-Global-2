@@ -178,4 +178,39 @@ describe("SearchableSelect", () => {
     await userEvent.keyboard("{Escape}");
     expect(onRequestClose).toHaveBeenCalled();
   });
+
+  const openListPosition = async (props) => {
+    const { container } = render(
+      <SearchableSelect
+        id="floating"
+        labelText="Sample type"
+        options={OPTIONS}
+        value=""
+        onChange={vi.fn()}
+        {...props}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Sample type" }),
+    );
+    return container.querySelector(".cds--list-box__menu").style.position;
+  };
+
+  it("floats its open list above a scrolling table when asked to, so the list is not cut off", async () => {
+    expect(await openListPosition({ autoAlign: true })).toBe("fixed");
+  });
+
+  it("keeps its open list in the page flow by default", async () => {
+    expect(await openListPosition({})).not.toBe("fixed");
+  });
+
+  it("holds the chosen label in its tooltip, so a label wider than the box reads whole", async () => {
+    const user = userEvent.setup();
+    render(<Controlled onChange={vi.fn()} />);
+    const box = screen.getByRole("combobox", { name: "Lab unit" });
+    expect(box).not.toHaveAttribute("title");
+    await user.click(box);
+    await user.click(screen.getByRole("option", { name: "Sérologie VIH" }));
+    expect(box).toHaveAttribute("title", "Sérologie VIH");
+  });
 });

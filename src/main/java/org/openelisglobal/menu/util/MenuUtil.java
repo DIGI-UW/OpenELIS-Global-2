@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.commons.validator.GenericValidator;
 import org.openelisglobal.common.log.LogEvent;
@@ -277,14 +278,30 @@ public class MenuUtil {
     }
 
     /**
+     * Entries retired for the one page that replaced them: the legacy workplans for
+     * Batch Workplan (OGC-1807) and the legacy result-entry pages for Results
+     * Entry. A menu file written before a retirement names the old entries, and its
+     * includes keep the replacement, so the page that took their place stays in the
+     * navigation.
+     */
+    private static final Map<String, String> REPLACED_BY = Map.of("menu_workplan_test", "menu_workplan_batch",
+            "menu_workplan_panel", "menu_workplan_batch", "menu_workplan_bench", "menu_workplan_batch",
+            "menu_workplan_priority", "menu_workplan_batch", "menu_results_logbook", "menu_results_unified",
+            "menu_results_patient", "menu_results_unified", "menu_results_accession", "menu_results_unified",
+            "menu_results_range", "menu_results_unified", "menu_results_status", "menu_results_unified");
+
+    /**
      * The menu tree as the configuration's "includes" (whitelist) or "excludes"
-     * (blacklist) would show it, or null when it has neither.
+     * (blacklist) would show it, or null when it has neither. Includes that name a
+     * retired entry also keep the entry that replaced it.
      */
     public static List<MenuItem> filterByConfiguration(List<MenuItem> menuTree, JsonNode configNode) {
         Set<String> elementIds = new HashSet<>();
         Set<String> wildcardParentIds = new HashSet<>();
         if (configNode.has("includes") && configNode.get("includes").isArray()) {
             extractElementIds(configNode.get("includes"), elementIds, wildcardParentIds);
+            new ArrayList<>(elementIds).stream().map(REPLACED_BY::get).filter(Objects::nonNull)
+                    .forEach(elementIds::add);
             return filterByIncludes(menuTree, elementIds, wildcardParentIds);
         }
         if (configNode.has("excludes") && configNode.get("excludes").isArray()) {

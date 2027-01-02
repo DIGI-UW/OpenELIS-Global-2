@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog logicalFilePath="20261230T2335-OGC-1807-retire-legacy-workplan-menus" xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd">
+
+    <changeSet id="20261230T2335-OGC-1807-retire-legacy-workplan-menus" author="mozzy11">
+        <comment>OGC-1807: the legacy workplan pages (By Test Type, By Panel, By Unit, By Priority) are retired and their addresses open Batch Workplan with the page's filter preset, so their four Workplan menu entries go and Batch Workplan is the Workplan menu's one entry.</comment>
+        <delete tableName="menu" schemaName="clinlims">
+            <where>element_id IN ('menu_workplan_test', 'menu_workplan_panel', 'menu_workplan_bench', 'menu_workplan_priority')</where>
+        </delete>
+        <rollback>
+            <sql>
+                INSERT INTO clinlims.menu (id, parent_id, presentation_order, element_id, action_url, display_key, tool_tip_key, new_window, is_active)
+                SELECT nextval('clinlims.menu_seq'), parent.id, entry.presentation_order, entry.element_id, entry.action_url, entry.display_key, entry.tool_tip_key, false, true
+                FROM clinlims.menu parent
+                CROSS JOIN (VALUES
+                    (1, 'menu_workplan_test', '/WorkPlanByTest?type=test', 'banner.menu.workplan.test', 'tooltip.bannner.menu.workplan.test'),
+                    (2, 'menu_workplan_panel', '/WorkPlanByPanel?type=panel', 'banner.menu.workplan.panel', 'tooltip.bannner.menu.workplan.panel'),
+                    (3, 'menu_workplan_bench', '/WorkPlanByTestSection?type=', 'banner.menu.workplan.bench', 'tooltip.bannner.menu.workplan.bench'),
+                    (4, 'menu_workplan_priority', '/WorkPlanByPriority?type=priority', 'banner.menu.workplan.priority', 'tooltip.bannner.menu.workplan.priority')
+                ) AS entry (presentation_order, element_id, action_url, display_key, tool_tip_key)
+                WHERE parent.element_id = 'menu_workplan'
+                  AND NOT EXISTS (SELECT 1 FROM clinlims.menu existing WHERE existing.element_id = entry.element_id);
+            </sql>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

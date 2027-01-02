@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog xmlns="http://www.liquibase.org/xml/ns/dbchangelog" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.8.xsd" logicalFilePath="20261230T1012-OGC-1741-microbiology-performing-lab">
+  <changeSet id="20261230T1012-OGC-1741-microbiology-performing-lab" author="openelisglobal">
+    <comment>The reference laboratory that performed a culture, an identification or an AST run, and its own lab number.</comment>
+    <addColumn tableName="micro_case_inoculation" schemaName="clinlims">
+      <column name="performing_lab_id" type="varchar(36)"/>
+      <column name="reference_lab_number" type="varchar(80)"/>
+    </addColumn>
+    <addColumn tableName="micro_isolate" schemaName="clinlims">
+      <column name="identification_lab_id" type="varchar(36)"/>
+      <column name="identification_lab_number" type="varchar(80)"/>
+    </addColumn>
+    <addColumn tableName="micro_isolate_identification_event" schemaName="clinlims">
+      <column name="previous_identification_lab_id" type="varchar(36)"/>
+      <column name="previous_identification_lab_number" type="varchar(80)"/>
+    </addColumn>
+    <addColumn tableName="micro_ast_run" schemaName="clinlims">
+      <column name="performing_lab_id" type="varchar(36)"/>
+      <column name="reference_lab_number" type="varchar(80)"/>
+    </addColumn>
+  </changeSet>
+</databaseChangeLog>

@@ -18,7 +18,11 @@ test("routes a site subject, records environmental culture context and releases 
   await page.goto(`/Microbiology/cases/${seeded.caseId}`, {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.getByText(/M8 water sampling site/)).toBeVisible();
+  await expect(
+    page
+      .getByLabel("Case summary", { exact: true })
+      .getByText(/M8 water sampling site/),
+  ).toBeVisible();
   await openMicrobiologyCaseInfo(page);
   await expect(page.getByText(/Outlet tap/)).toBeVisible();
   await expect(page.getByText(/Requester: Water requester/)).toBeVisible();

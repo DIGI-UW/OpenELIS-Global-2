@@ -23,7 +23,8 @@ public class MicroAstRunAntibioticDAOImpl extends BaseDAOImpl<MicroAstRunAntibio
     @Transactional(readOnly = true)
     public List<MicroAstRunAntibiotic> getByRunId(String runId) {
         Query<MicroAstRunAntibiotic> query = entityManager.unwrap(Session.class).createQuery(
-                "from MicroAstRunAntibiotic r where r.astRunId = :runId order by r.displayOrder, r.id",
+                "select r from MicroAstRunAntibiotic r, MicroAntibiotic a where a.id = r.antibioticId"
+                        + " and r.astRunId = :runId order by r.displayOrder, a.displayName",
                 MicroAstRunAntibiotic.class);
         query.setParameter("runId", runId);
         return query.list();

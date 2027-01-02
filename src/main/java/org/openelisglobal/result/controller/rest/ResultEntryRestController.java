@@ -184,6 +184,8 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
     private org.openelisglobal.result.service.ResultService resultService;
     @Autowired
     private org.openelisglobal.inventory.service.InventoryItemService inventoryItemService;
+    @Autowired(required = false)
+    private org.openelisglobal.inventory.service.ReagentConsumptionService reagentConsumptionService;
     @Autowired
     private SampleEQAService sampleEQAService;
     @Autowired
@@ -545,6 +547,20 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             }
         }
 
+        // #3530: voiding/rejecting an analysis issues compensating positive credit
+        // events
+        // so prior consumption is reversed without deleting any ledger rows.
+        if (item.isShadowRejected() && reagentConsumptionService != null) {
+            try {
+                Long persistedResultId = GenericValidator.isBlankOrNull(item.getResultId()) ? null
+                        : Long.valueOf(item.getResultId());
+                reagentConsumptionService.voidForAnalysis(Long.valueOf(analysisId), persistedResultId, item.getTestId(),
+                        getSysUserId(request));
+            } catch (RuntimeException e) {
+                LogEvent.logError(e);
+            }
+        }
+
         Analysis persisted = analysisService.get(analysisId);
         if (persisted != null && persisted.getLastupdated() != null) {
             body.put("analysisLastupdated", String.valueOf(persisted.getLastupdated().getTime()));
@@ -733,8 +749,7 @@ public class ResultEntryRestController extends LogbookResultsBaseController {
             return;
         }
         try {
-            headerNotificationService.notifyUser(currentUser,
-                    MessageUtil.getMessage(messageKey) + " " + String.join(", ", accessions));
+            headerNotificationService.notifyOrders(currentUser, MessageUtil.getMessage(messageKey), accessions);
         } catch (RuntimeException ex) {
             // Recording the notification must never fail the save it describes.
             LogEvent.logError(ex);

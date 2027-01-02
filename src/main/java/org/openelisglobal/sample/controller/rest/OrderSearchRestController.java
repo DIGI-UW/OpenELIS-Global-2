@@ -34,6 +34,7 @@ import org.openelisglobal.address.valueholder.AddressPart;
 import org.openelisglobal.address.valueholder.PersonAddress;
 import org.openelisglobal.analysis.service.AnalysisService;
 import org.openelisglobal.analysis.valueholder.Analysis;
+import org.openelisglobal.barcode.SpecimenAddress;
 import org.openelisglobal.clinicalfinding.service.ClinicalFindingService;
 import org.openelisglobal.common.log.LogEvent;
 import org.openelisglobal.common.rest.BaseRestController;
@@ -444,8 +445,8 @@ public class OrderSearchRestController extends BaseRestController {
                         if (!hasReferral(sampleItems)) {
                             continue;
                         }
-                    } else if (!stepState(sample, sampleItems, workflowBySample.get(sample.getId())).status()
-                            .equals(status)) {
+                    } else if (!stepState(sample, orderItems(sampleItems), workflowBySample.get(sample.getId()))
+                            .status().equals(status)) {
                         continue;
                     }
                 }
@@ -587,10 +588,22 @@ public class OrderSearchRestController extends BaseRestController {
         return summary;
     }
 
+    /**
+     * The items the order's steps work on: the tubes ordered and collected, and
+     * microbiology isolates. An aliquot taken from a tube later, on Sample
+     * Management or for a run's duplicate, is worked there, so it neither shows as
+     * one more tube on the order's steps nor holds a step up for having no tests. A
+     * test added to an aliquot still counts wherever the order's tests and
+     * referrals are counted, which reads every item.
+     */
+    static List<SampleItem> orderItems(List<SampleItem> sampleItems) {
+        return sampleItems.stream().filter(item -> !SpecimenAddress.isAliquot(item)).collect(Collectors.toList());
+    }
+
     /** One dashboard row, built only for the samples on the page shown. */
     private Map<String, Object> orderRow(Sample sample, String sampleWorkflowType) {
         List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
-        StepState steps = stepState(sample, sampleItems, sampleWorkflowType);
+        StepState steps = stepState(sample, orderItems(sampleItems), sampleWorkflowType);
 
         Map<String, Object> orderData = new HashMap<>();
         orderData.put("id", sample.getId());
@@ -752,7 +765,7 @@ public class OrderSearchRestController extends BaseRestController {
             }
 
             // Get sample items
-            List<SampleItem> sampleItems = sampleItemService.getSampleItemsBySampleId(sample.getId());
+            List<SampleItem> sampleItems = orderItems(sampleItemService.getSampleItemsBySampleId(sample.getId()));
             List<Map<String, Object>> samplesData = new ArrayList<>();
 
             // Map sample_item.id -> index in samplesData so we can resolve
@@ -796,6 +809,7 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleItemData.put("id", sampleItem.getId());
                 sampleItemData.put("sampleItemId", sampleItem.getId()); // For frontend to use in updates
                 sampleItemData.put("sortOrder", sampleItem.getSortOrder());
+                sampleItemData.put("labelCode", SpecimenAddress.codeOf(sampleItem, sample.getAccessionNumber()));
                 sampleItemData.put("sampleTypeId", sampleItem.getTypeOfSampleId());
                 // Vector pool fan-out parents (sample_item rows with quantity=N) are
                 // hard-deleted by VectorPoolFanOutServiceImpl and never reach this
@@ -1894,8 +1908,22 @@ public class OrderSearchRestController extends BaseRestController {
                 sampleId);
         if (vecCollectionNotes != null)
             envFields.put("vecCollectionNotes", vecCollectionNotes);
+        putTrapDetails(envFields, sampleId);
 
         return envFields;
+    }
+
+    /** OGC-777: the trap's lure, deployment window and storage temperature. */
+    private void putTrapDetails(Map<String, String> envFields, String sampleId) {
+        Map<ObservationType, String> trapDetails = Map.of(ObservationType.VS_LURE, "vecLure",
+                ObservationType.VS_DEPLOYMENT_START, "vecDeploymentStart", ObservationType.VS_DEPLOYMENT_END,
+                "vecDeploymentEnd", ObservationType.VS_STORAGE_TEMPERATURE_C, "vecStorageTemperatureC");
+        trapDetails.forEach((type, field) -> {
+            String value = observationHistoryService.getRawValueForSample(type, sampleId);
+            if (value != null) {
+                envFields.put(field, value);
+            }
+        });
     }
 
     /**

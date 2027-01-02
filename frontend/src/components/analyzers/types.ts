@@ -1,3 +1,4 @@
+import type { ServiceReason } from "./ServiceStatusTag";
 export type AnalyzerStatus =
   | "RETIRED"
   | "INACTIVE"
@@ -86,6 +87,26 @@ export interface Analyzer {
   connected?: boolean;
   connection?: AnalyzerConnection;
   connectionErrorKey?: string;
+  /** False for an instrument whose results are entered by hand (OGC-1015). */
+  sendsResults?: boolean;
+  kindId?: string | null;
+  kindCode?: string | null;
+  kindLabel?: string | null;
+  makeModel?: string | null;
+  serialNumber?: string | null;
+  assetTag?: string | null;
+  location?: string | null;
+  usedForTestIds?: string[];
+  /** IN_SERVICE, RESTRICTED or OUT_OF_SERVICE; null when retired. */
+  serviceStatus?: string | null;
+  /** How many reasons keep it out of service, and the first of them. */
+  serviceReasonCount?: number;
+  serviceReason?: ServiceReason | null;
+  /** The earliest due check or due date; null when nothing is due. */
+  nextDueDate?: string | null;
+  /** OVERDUE, DUE_SOON or NEVER_DONE when the next due needs attention. */
+  nextDueState?: string | null;
+  nextDueEventType?: string | null;
 }
 
 export interface AnalyzerApiError {

@@ -23,7 +23,7 @@ export default function OfflineNotice() {
       kind="warning"
       lowContrast
       hideCloseButton
-      title={intl.formatMessage({ id: "microbiology.offline.notice" })}
+      title={intl.formatMessage({ id: "microbiology.offline.cannotSave" })}
     />
   );
 }

@@ -294,3 +294,18 @@ it("accepts open-choice text when no predefined answers exist", async () => {
       .answer,
   ).toEqual([{ valueString: "Unlisted" }]);
 });
+it("keeps Save questionnaire answers disabled while the browser is offline", async () => {
+  const onLine = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(false);
+  try {
+    show();
+    expect(
+      await screen.findByRole("button", {
+        name: messages["microbiology.case.saveQuestions"],
+      }),
+    ).toBeDisabled();
+  } finally {
+    onLine.mockRestore();
+  }
+});

@@ -32,6 +32,7 @@ import org.openelisglobal.testcalculated.service.TestCalculationService;
 import org.openelisglobal.testcalculated.valueholder.Calculation;
 import org.openelisglobal.testcalculated.valueholder.Operation;
 import org.openelisglobal.testresult.service.TestResultService;
+import org.openelisglobal.typeofsample.service.TypeOfSampleService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -62,6 +63,8 @@ public class CodedCalculationIntegrationTest extends BaseWebContextSensitiveTest
     private SampleItemService sampleItemService;
     @Autowired
     private TestResultService testResultService;
+    @Autowired
+    private TypeOfSampleService typeOfSampleService;
     @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
@@ -109,6 +112,9 @@ public class CodedCalculationIntegrationTest extends BaseWebContextSensitiveTest
                         + " name_localization_id, reporting_name_localization_id) VALUES (?, 'CodedCalc PCR',"
                         + " 'coded calc pcr', 'Y', ?, NOW(), ?, ?)",
                 PCR_TEST, UUID.randomUUID().toString(), testName, testName);
+        jdbc.update("INSERT INTO clinlims.sampletype_test (id, sample_type_id, test_id, is_panel)"
+                + " VALUES (nextval('clinlims.sample_type_test_seq'), ?, ?, false)", SPECIMEN, PCR_TEST);
+        typeOfSampleService.clearCache();
         detected = answer("CodedCalc Detected");
         notDetected = answer("CodedCalc Not detected");
         invalid = answer("CodedCalc Invalid");
@@ -424,6 +430,7 @@ public class CodedCalculationIntegrationTest extends BaseWebContextSensitiveTest
         jdbc.update("DELETE FROM clinlims.person WHERE last_name = 'CODEDCALC'");
         jdbc.update("DELETE FROM clinlims.test_result WHERE test_id = ?", PCR_TEST);
         jdbc.update("DELETE FROM clinlims.test_result_component WHERE test_id = ?", PCR_TEST);
+        jdbc.update("DELETE FROM clinlims.sampletype_test WHERE test_id = ?", PCR_TEST);
         jdbc.update("DELETE FROM clinlims.test WHERE id = ?", PCR_TEST);
         jdbc.update("DELETE FROM clinlims.dictionary WHERE dict_entry LIKE 'CodedCalc%'");
         jdbc.update("DELETE FROM clinlims.type_of_sample WHERE id = ?", SPECIMEN);

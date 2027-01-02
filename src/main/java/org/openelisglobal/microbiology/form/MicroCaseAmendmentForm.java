@@ -10,6 +10,7 @@ public class MicroCaseAmendmentForm {
     public String reason;
     public Timestamp openedAt;
     public String openedBy;
+    public String openedByDisplay;
     public Timestamp closedAt;
     public String closedBy;
     public String closingReason;

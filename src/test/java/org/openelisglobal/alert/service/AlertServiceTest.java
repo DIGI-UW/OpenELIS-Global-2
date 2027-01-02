@@ -340,4 +340,20 @@ public class AlertServiceTest extends BaseWebContextSensitiveTest {
         assertEquals("Should only have 1 alert (deduplicated)", 1, alerts.size());
         assertEquals(Integer.valueOf(1), alerts.get(0).getDuplicateCount());
     }
+
+    @Test
+    public void testCreateAlert_WithEntityRef_WhenSeverityWorsens_EscalatesTheOpenAlert() {
+        Alert warning = alertService.createAlert(AlertType.EQUIPMENT_MAINTENANCE_DUE, "AnalyzerMaintenanceDue",
+                "601/702", AlertSeverity.WARNING, "Calibration of Balance B-03 is due on 2027-01-04", "{}");
+        int published = countAlertCreatedEventsDuring(
+                () -> alertService.createAlert(AlertType.EQUIPMENT_MAINTENANCE_DUE, "AnalyzerMaintenanceDue", "601/702",
+                        AlertSeverity.CRITICAL, "Calibration of Balance B-03 was due on 2027-01-04", "{}"));
+
+        List<Alert> alerts = alertService.getAlertsByEntityRef("AnalyzerMaintenanceDue", "601/702");
+        assertEquals("Escalation must reuse the open alert, not open a second one", 1, alerts.size());
+        assertEquals(warning.getId(), alerts.get(0).getId());
+        assertEquals(AlertSeverity.CRITICAL, alerts.get(0).getSeverity());
+        assertEquals("Calibration of Balance B-03 was due on 2027-01-04", alerts.get(0).getMessage());
+        assertEquals("The escalation notifies once", 1, published);
+    }
 }

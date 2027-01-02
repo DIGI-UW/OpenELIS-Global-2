@@ -24,6 +24,10 @@ export const MICROBIOLOGY_REFERENCE_SECTIONS = [
     key: "patient-origins",
     label: "microbiology.admin.patientOrigins.title",
   },
+  {
+    key: "culture-purposes",
+    label: "microbiology.admin.culturePurposes.title",
+  },
 ];
 
 export const DEFAULT_MICROBIOLOGY_REFERENCE_SECTION = "organisms";

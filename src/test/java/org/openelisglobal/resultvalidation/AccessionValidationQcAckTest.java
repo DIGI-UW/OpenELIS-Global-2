@@ -79,8 +79,8 @@ public class AccessionValidationQcAckTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void findFailedQcForAccession_returnsTheFailedBlank() {
-        List<QcFailureItem> failures = validationUtility.findFailedQcForAccession(ACCESSION);
+    public void findUnacknowledgedQcFailures_returnsTheFailedBlank() {
+        List<QcFailureItem> failures = validationUtility.findUnacknowledgedQcFailuresForAccessions(List.of(ACCESSION));
         assertEquals(1, failures.size());
         QcFailureItem item = failures.get(0);
         assertEquals(QC_ANALYSIS_ID, item.getAnalysisId());
@@ -91,8 +91,22 @@ public class AccessionValidationQcAckTest extends BaseWebContextSensitiveTest {
     }
 
     @Test
-    public void findFailedQcForAccession_unknownAccession_returnsEmpty() {
-        assertTrue(validationUtility.findFailedQcForAccession("DOES-NOT-EXIST").isEmpty());
+    public void findUnacknowledgedQcFailures_unknownAccession_returnsEmpty() {
+        assertTrue(validationUtility.findUnacknowledgedQcFailuresForAccessions(List.of("DOES-NOT-EXIST")).isEmpty());
+    }
+
+    @Test
+    public void findUnacknowledgedQcFailures_leavesOutAnAcknowledgedFailure() {
+        ValidationQcAcknowledgment ack = new ValidationQcAcknowledgment();
+        ack.setAnalysisId(Integer.valueOf(QC_ANALYSIS_ID));
+        ack.setAcknowledgedBy(1);
+        ack.setAcknowledgedAt(new Timestamp(System.currentTimeMillis()));
+        ack.setJustification("Reviewed");
+        resultValidationService.persistQcAcknowledgment(ack);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertTrue(validationUtility.findUnacknowledgedQcFailuresForAccessions(List.of(ACCESSION)).isEmpty());
     }
 
     @Test

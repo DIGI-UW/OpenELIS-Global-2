@@ -367,7 +367,12 @@ const ValidationReviewPanel = ({
       }),
     );
 
-  const qcAckBlocksRelease = Boolean(qcAck?.required && !qcAck?.satisfied);
+  const qcAckBlocksRelease = Boolean(
+    qcAck?.required &&
+    !qcAck?.satisfied &&
+    (!Array.isArray(qcAck?.labNumbers) ||
+      qcAck.labNumbers.includes(row.accessionNumber)),
+  );
   const qcHoldBlocksRelease =
     row.qcHold === true &&
     (row.qcHoldBlocksRelease === true ||

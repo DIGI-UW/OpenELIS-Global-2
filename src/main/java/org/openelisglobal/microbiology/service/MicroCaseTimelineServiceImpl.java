@@ -1,5 +1,6 @@
 package org.openelisglobal.microbiology.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -37,6 +38,9 @@ public class MicroCaseTimelineServiceImpl implements MicroCaseTimelineService {
     private org.openelisglobal.microbiology.dao.MicroAstReadingDAO readings;
     @Autowired
     private org.openelisglobal.microbiology.dao.MicroAstRunDAO runs;
+    @Autowired
+    private MicroReferralDiscrepancyService discrepancies;
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final String NOTE_SUBJECT_PREFIX = "MICROBIOLOGY_CASE:";
 
     private final MicroCaseDAO caseDAO;
@@ -82,6 +86,20 @@ public class MicroCaseTimelineServiceImpl implements MicroCaseTimelineService {
             if (subject(caseId).equals(note.getSubject())) {
                 timeline.add(toForm(note, caseId, userDisplayById));
             }
+        }
+        for (var isolate : isolates.getByCaseId(caseId)) {
+            var flags = discrepancies.flags(isolate);
+            if (flags == null)
+                continue;
+            var form = new MicroCaseActivityForm();
+            form.id = "discrepancy-" + isolate.getId();
+            form.caseId = caseId;
+            form.activityType = "REFERRAL_DISCREPANCY";
+            form.occurredAt = flags.at();
+            form.targetType = "ISOLATE";
+            form.targetId = isolate.getId();
+            form.structuredData = JSON.valueToTree(flags).toString();
+            timeline.add(form);
         }
         timeline.sort(Comparator.comparing(form -> form.occurredAt, Comparator.nullsLast(Comparator.naturalOrder())));
         return timeline;
