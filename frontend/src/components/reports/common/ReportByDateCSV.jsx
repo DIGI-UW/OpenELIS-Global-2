@@ -99,7 +99,7 @@ const ReportByDateCSV = (props) => {
         : `vlStudyType=${reportFormValues.studyType}`;
     const url = `${baseUrl}?${baseParams}&upperDateRange=${reportFormValues.endDate}&lowerDateRange=${reportFormValues.startDate}&${additionalParams}`;
 
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
     setLoading(false);
     setNotificationVisible(true);
   };

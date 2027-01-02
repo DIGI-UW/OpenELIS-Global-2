@@ -89,7 +89,11 @@ const ReportsSection = ({
                   size="md"
                   renderIcon={Launch}
                   onClick={() =>
-                    window.open(reportParams[index]?.reportLink, "_blank")
+                    window.open(
+                      reportParams[index]?.reportLink,
+                      "_blank",
+                      "noopener,noreferrer",
+                    )
                   }
                 >
                   <FormattedMessage id="pathology.label.view" />

@@ -24,7 +24,7 @@ function ReportByID(props) {
     const baseParams = `report=${props.report}&type=patient`;
     const baseUrl = `${config.serverBaseUrl}/ReportPrint`;
     const url = `${baseUrl}?${baseParams}&patientNumberDirect=${nationalId}`;
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
 
     setNationalId("");
     setErrors({});

@@ -88,7 +88,7 @@ const ReportByDate = (props) => {
 
     const url = `${baseUrl}?${baseParams}&upperDateRange=${reportFormValues.endDate}&lowerDateRange=${reportFormValues.startDate}`;
 
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
     setLoading(false);
     setNotificationVisible(true);
   };

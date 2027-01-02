@@ -82,7 +82,7 @@ const StatisticsReport = () => {
     const url = `${baseUrl}?${queryParams}`;
 
     // Redirect to the constructed URL
-    window.open(url, "_blank");
+    window.open(url, "_blank", "noopener,noreferrer");
 
     setLoading(false);
     setNotificationVisible(true);

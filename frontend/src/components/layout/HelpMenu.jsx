@@ -79,7 +79,7 @@ const HelpMenu = ({ helpOpen, handlePanelToggle, enabled = true }) => {
   // "manual" goes to the in-app viewer at /help when the site opted in.
   const openHelp = (type) => {
     if (type === "manual" && useInAppManual) {
-      window.open("/help", "_blank");
+      window.open("/help", "_blank", "noopener,noreferrer");
       handlePanelToggle("");
       return;
     }
