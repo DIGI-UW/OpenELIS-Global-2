@@ -52,6 +52,17 @@ public class ShippingBoxServiceImpl implements ShippingBoxService {
     private SystemUserService systemUserService;
 
     @Override
+    public ShippingBox receiveBox(Integer id, Integer systemUserId) {
+        ShippingBox box = changeBoxState(id, BoxState.RECEIVED, systemUserId);
+        if (systemUserId != null) {
+            box.setReceivedBy(systemUserService.getUserById(String.valueOf(systemUserId)));
+            shippingBoxDAO.update(box);
+            initializeLazyAssociations(box);
+        }
+        return box;
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<ShippingBox> getAllActiveBoxes() {
         try {
@@ -113,6 +124,12 @@ public class ShippingBoxServiceImpl implements ShippingBoxService {
             if (box.getDestinationFacility() != null) {
                 box.getDestinationFacility().getOrganizationName();
             }
+
+            // Force initialization of receivedBy
+            if (box.getReceivedBy() != null) {
+                box.getReceivedBy().getNameForDisplay();
+            }
+
             // Force initialization of createdBy
             if (box.getCreatedBy() != null) {
                 box.getCreatedBy().getNameForDisplay();

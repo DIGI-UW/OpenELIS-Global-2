@@ -207,6 +207,11 @@ const ShipmentReport = () => {
     );
   };
 
+  const getReceivingUser = (box) =>
+    box.state === "RECEIVED" || box.state === "RECONCILED"
+      ? box.receivedByName || "-"
+      : "-";
+
   const renderRows = () => {
     return boxes.map((box) => ({
       id: box.id?.toString() || box.boxId,
@@ -215,10 +220,7 @@ const ShipmentReport = () => {
       sentDate: formatDateTime(box.sentDate),
       sender: box.createdByName || "-",
       receivedStatus: renderStateTag(box.state),
-      receivingUser:
-        box.state === "RECEIVED" || box.state === "RECONCILED"
-          ? box.createdByName || "-"
-          : "-",
+      receivingUser: getReceivingUser(box),
     }));
   };
 
@@ -274,9 +276,7 @@ const ShipmentReport = () => {
         formatDateTime(box.sentDate),
         box.createdByName || "-",
         getStateLabel(box.state),
-        box.state === "RECEIVED" || box.state === "RECONCILED"
-          ? box.createdByName || "-"
-          : "-",
+        getReceivingUser(box),
       ]);
 
       doc.autoTable({
@@ -318,9 +318,7 @@ const ShipmentReport = () => {
           formatDateTime(box.sentDate),
           box.createdByName || "-",
           getStateLabel(box.state),
-          box.state === "RECEIVED" || box.state === "RECONCILED"
-            ? box.createdByName || "-"
-            : "-",
+          getReceivingUser(box),
         ]);
       });
 

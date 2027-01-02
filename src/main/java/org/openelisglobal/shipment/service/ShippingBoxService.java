@@ -124,6 +124,9 @@ public interface ShippingBoxService {
      */
     ShippingBox changeBoxState(Integer id, BoxState newState, Integer systemUserId);
 
+    /** Marks a box as received and records the user who took delivery. */
+    ShippingBox receiveBox(Integer id, Integer systemUserId);
+
     /**
      * Mark box as ready to send (validates the box holds at least one item of
      * contents — a patient sample item or EQA panel material)
