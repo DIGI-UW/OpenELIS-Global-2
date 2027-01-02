@@ -33,7 +33,7 @@
     @include type.type-style("heading-compact-01");
   }
 
-  .microbiology-case-workspace__bench-specimens p {
+  .microbiology-case-workspace__bench-specimens p:not(.cds--label) {
     @include type.type-style("body-compact-01");
   }
 
