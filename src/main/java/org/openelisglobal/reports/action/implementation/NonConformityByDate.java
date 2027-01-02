@@ -168,7 +168,7 @@ public abstract class NonConformityByDate extends Report implements IReportCreat
          */
         @Override
         public int compare(NonConformityReportData left, NonConformityReportData right) {
-            int compare = left.getAccessionNumber().compareTo(right.getAccessionNumber());
+            int compare = StringUtil.compareWithNulls(left.getAccessionNumber(), right.getAccessionNumber());
             if (compare != 0) {
                 return compare;
             }
@@ -176,7 +176,7 @@ public abstract class NonConformityByDate extends Report implements IReportCreat
             if (compare != 0) {
                 return compare;
             }
-            compare = StringUtil.compareWithNulls(left.getSiteSubjectNumber(), right.getSubjectNumber());
+            compare = StringUtil.compareWithNulls(left.getSiteSubjectNumber(), right.getSiteSubjectNumber());
             if (compare != 0) {
                 return compare;
             }
