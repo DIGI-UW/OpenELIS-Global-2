@@ -57,6 +57,9 @@ on:
         type: string
         default: ""
 
+permissions:
+  contents: read
+
 jobs:
   # ─── Playwright Core ────────────────────────────────────────────────────────
   # Runs core-app (foundational) and core-demo projects on the build stack.

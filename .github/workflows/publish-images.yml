@@ -13,6 +13,9 @@ concurrency:
   group: publish-images-${{ github.event.workflow_run.head_sha || github.sha }}
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   # A pull request build has nothing to publish. Deciding that here, rather than
   # inside the job, means no runner is taken for it: each pull request build and
@@ -33,7 +36,7 @@ jobs:
       build_run_attempt: ${{ steps.context.outputs.build_run_attempt }}
     steps:
       - name: Checkout trusted publication policy
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: |
             .github/scripts
@@ -43,7 +46,7 @@ jobs:
         run: node --test .github/scripts/publish-source.test.cjs
       - name: Select the build to publish and deploy
         id: context
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
             let run = context.payload.workflow_run;
@@ -93,12 +96,12 @@ jobs:
       checks: read
     steps:
       - name: Checkout candidate checkpoint gate
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.setup.outputs.head_sha }}
           sparse-checkout: .github/scripts
       - name: Require all checkpoints for the exact candidate
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
           CANDIDATE_SHA: ${{ needs.setup.outputs.head_sha }}
           BUILD_RUN_ID: ${{ needs.setup.outputs.build_run_id }}
@@ -155,14 +158,14 @@ jobs:
       # Trivy failed with "cannot find ignorefile" on every publish since the
       # scan was added. Check out just that file, at the commit being published.
       - name: Checkout Trivy ignore list
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.setup.outputs.head_sha }}
           sparse-checkout: .trivyignore
           sparse-checkout-cone-mode: false
 
       - name: Download image map from triggering build workflow
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: e2e-image-map
           path: /tmp/e2e-image-map
@@ -182,14 +185,14 @@ jobs:
           echo "ghcr_source=$SOURCE_GHCR_IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Login to DockerHub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: docker.io
           username: ${{ vars.DOCKERHUB_USERNAME }}
@@ -229,7 +232,7 @@ jobs:
 
       - name: Extract metadata (labels) for Docker
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ vars.DOCKERHUB_USERNAME }}/openelis-global-2${{ matrix.dockerhub_suffix != 'backend' && format('-{0}', matrix.dockerhub_suffix) || '' }}
 
@@ -237,7 +240,7 @@ jobs:
         run: docker pull "${{ steps.source.outputs.ghcr_source }}"
 
       - name: Scan tested image for vulnerabilities
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ steps.source.outputs.ghcr_source }}
           format: table
@@ -249,7 +252,7 @@ jobs:
 
       - name: Generate tested image SBOM
         if: always()
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: ${{ steps.source.outputs.ghcr_source }}
           output-file: ${{ format('sbom-{0}.spdx.json', matrix.dockerhub_suffix) }}
@@ -257,7 +260,7 @@ jobs:
 
       - name: Upload image security artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ format('publish-{0}-security-reports', matrix.dockerhub_suffix) }}
           path: |
@@ -316,7 +319,7 @@ jobs:
           pathlib.Path('published-images', env['PART_NAME'] + '.json').write_text(json.dumps(part))
           PY
       - name: Preserve published digest
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: published-image-${{ matrix.dockerhub_suffix }}
           path: published-images/*.json
@@ -326,12 +329,12 @@ jobs:
     needs: [setup, publish-images]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       actions: read
     outputs:
       manifest: ${{ steps.manifest.outputs.manifest }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: published-image-*
           merge-multiple: true
@@ -358,22 +361,29 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('manifest=' + encoded + '\n')
           PY
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: testing-deployment-manifest
           path: deployment-manifest.json
+
+  release-manifest:
+    name: Attach release manifest
+    needs: [setup, deployment-manifest]
+    if: needs.setup.outputs.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # attach the manifest to the release
+    steps:
       - name: Checkout trusted release asset publisher
-        if: needs.setup.outputs.event_name == 'release'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: publication-policy
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Attach immutable release manifest
-        if: needs.setup.outputs.event_name == 'release'
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         env:
-          IMAGE_MANIFEST: ${{ steps.manifest.outputs.manifest }}
+          IMAGE_MANIFEST: ${{ needs.deployment-manifest.outputs.manifest }}
         with:
           script: |
             const publish = require('./publication-policy/.github/scripts/publish-release-manifest.cjs');
@@ -385,6 +395,7 @@ jobs:
     if: needs.setup.outputs.event_name == 'push' && needs.setup.outputs.head_branch == 'develop'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    environment: testing
     concurrency:
       group: deploy-testing
       cancel-in-progress: false
@@ -397,7 +408,7 @@ jobs:
       SITE_PATH: ${{ vars.TESTING_SITE_PATH || '/home/ubuntu/openelis-testing' }}
     steps:
       - name: Checkout the application's deployment files
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.setup.outputs.head_sha }}
           sparse-checkout: |
@@ -445,11 +456,14 @@ jobs:
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.TESTING_VM_SSH_KEY }}
+          KNOWN_HOSTS: ${{ vars.TESTING_VM_KNOWN_HOSTS }}
         run: |
+          set -euo pipefail
+          [ -n "$KNOWN_HOSTS" ] || { echo "::error::Set TESTING_VM_KNOWN_HOSTS on the testing environment"; exit 1; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
           chmod 600 ~/.ssh/id_deploy
-          ssh-keyscan -p "$DEPLOY_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
       - name: Deploy published images and require readiness
         run: |
           set -euo pipefail
@@ -470,7 +484,7 @@ jobs:
           if [ -f deployment.log ]; then cp deployment.log diagnostics/; fi
       - name: Attach deployment diagnostics
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: testing-deployment-${{ github.run_id }}-${{ github.run_attempt }}
           path: diagnostics/
