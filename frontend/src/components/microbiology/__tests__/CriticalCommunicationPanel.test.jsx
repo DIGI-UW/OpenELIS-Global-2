@@ -386,6 +386,76 @@ describe("CriticalCommunicationPanel", () => {
     },
   );
 
+  it("offers a case's specimens by label for a Sample Item target, starting on its own specimen", async () => {
+    const user = userEvent.setup();
+    const service = {
+      getCriticalCommunications: vi.fn().mockResolvedValue([]),
+      logCriticalCommunication: vi.fn().mockResolvedValue({ id: "comm-1" }),
+    };
+    renderPanel(service, {
+      specimens: [
+        { id: "sample-1", label: "DEV0127-1" },
+        { id: "sample-2", label: "DEV0127-2" },
+      ],
+    });
+
+    await user.selectOptions(
+      await screen.findByLabelText("Critical result target"),
+      "SAMPLE_ITEM",
+    );
+    const record = screen.getByLabelText("Target record");
+    expect(record).toHaveValue("sample-1");
+    await user.selectOptions(record, "DEV0127-2");
+    await user.type(screen.getByLabelText("Recipient"), "Provider on call");
+    await user.selectOptions(
+      screen.getByLabelText("Call outcome"),
+      "Confirmed (read back)",
+    );
+    await user.type(screen.getByLabelText("Message"), "Specimen rejected");
+    await user.click(screen.getByRole("button", { name: "Log communication" }));
+
+    await waitFor(() =>
+      expect(service.logCriticalCommunication).toHaveBeenCalledWith(
+        "case-1",
+        expect.objectContaining({
+          targetType: "SAMPLE_ITEM",
+          targetId: "sample-2",
+        }),
+      ),
+    );
+  });
+
+  it("names the specimen of a logged Sample Item call", async () => {
+    renderPanel(
+      {
+        getCriticalCommunications: vi.fn().mockResolvedValue([
+          {
+            id: "comm-1",
+            recipient: "Provider on call",
+            message: "Specimen rejected",
+            targetType: "SAMPLE_ITEM",
+            targetId: "sample-2",
+            communicationMethod: "PHONE",
+            outcome: "CONFIRMED",
+            acknowledgementStatus: "OPEN",
+          },
+        ]),
+      },
+      {
+        isReadOnly: true,
+        specimens: [
+          { id: "sample-1", label: "DEV0127-1" },
+          { id: "sample-2", label: "DEV0127-2" },
+        ],
+      },
+    );
+
+    expect(
+      await screen.findByText("DEV0127-2", { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("DEV0127-1", { exact: false })).toBeNull();
+  });
+
   it("names who closed a follow-up and when", async () => {
     renderPanel({
       getCriticalCommunications: vi.fn().mockResolvedValue([
